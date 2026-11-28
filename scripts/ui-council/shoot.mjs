@@ -306,6 +306,10 @@ return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.contrast.lengt
   } finally {
     server.kill();
   }
+  // A view with no text measured means measure() looked in the wrong place (the Briefing once
+  // read 0 for every view, so its contrast checks never ran). Fail loudly, and cache nothing.
+  const blank = Object.keys(checks).filter((k) => checks[k].measured + checks[k].skipped === 0);
+  if (blank.length) throw new Error(`No text measured in #page-${cfg.root || cfg.page} for ${blank.join(', ')}: the screen is drawn somewhere else. Set root in SCREENS.`);
   fs.writeFileSync(path.join(OUT, 'checks.json'), JSON.stringify(checks, null, 2));
   // Start the cache entry empty so a --fresh rerun leaves no old shots in it.
   fs.rmSync(cacheDir, { recursive: true, force: true });
