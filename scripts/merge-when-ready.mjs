@@ -7,8 +7,9 @@
 //
 // The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft, not
 // Dependabot's, CI (`test`) green on the latest commit, no merge conflict, no unresolved
-// review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits for CI to register and finish (gh's own --watch quits early),
-// stops at the first broken rule and says which one. Never force-pushes or resets.
+// review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits
+// for CI to register and finish (gh's own --watch quits early), stops at the first broken
+// rule and says which one. Never force-pushes or resets.
 
 import { spawnSync } from 'node:child_process';
 
@@ -27,11 +28,12 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const stop = (why) => { console.error(`✗ Not merging #${PR}: ${why}`); process.exit(1); };
 const ghJson = (...argv) => { const r = gh(...argv); if (!r.ok) stop(`gh ${argv.slice(0, 2).join(' ')} failed: ${r.err.split('\n')[0]}`); return JSON.parse(r.out); };
 
-const pr = ghJson('pr', 'view', PR, '--json', 'state,isDraft,headRefName,author');
+const pr = ghJson('pr', 'view', PR, '--json', 'state,isDraft,headRefName,headRefOid,baseRefName,author');
 if (pr.state !== 'OPEN') stop(`it is ${pr.state}`);
 if (pr.isDraft) stop('it is a draft');
 if (!pr.headRefName.startsWith('claude/')) stop(`branch "${pr.headRefName}" is not a claude/* branch`);
 if (/dependabot/i.test(pr.author?.login || '')) stop('Dependabot PRs are never merged here');
+if (pr.baseRefName !== 'main') stop(`it targets ${pr.baseRefName}, not main`);
 
 // Tests runs on PRs only, so main gets exactly what CI tested only if the branch already has
 // main's latest commit. Behind: stop. Updating the branch starts a new CI run; doing it here
@@ -62,7 +64,9 @@ for (;;) {
   await sleep(POLL_MS);
 }
 if (!checks.some((c) => c.name === 'test' && c.bucket === 'pass')) stop('the "test" check did not pass');
-console.log(`✓ CI green (${checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')})`);
+// The checks above are for the head at the time; a push during the wait would be untested.
+if (ghJson('pr', 'view', PR, '--json', 'headRefOid').headRefOid !== pr.headRefOid) stop('the branch got a new commit while CI ran: run merge-pr again for its checks');
+console.log(`✓ CI green on ${pr.headRefOid.slice(0, 7)} (${checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')})`);
 
 // GitHub needs a moment to work out mergeability after the checks finish.
 let state = {};
@@ -84,7 +88,8 @@ console.log('✓ Branch has main\'s latest commit');
 
 if (DRY) { console.log(`Dry run: #${PR} is ready to merge. Nothing was changed.`); process.exit(0); }
 
-const merged = gh('pr', 'merge', PR, '--merge');
+// --match-head-commit: GitHub refuses the merge if the branch moved past the commit CI passed.
+const merged = gh('pr', 'merge', PR, '--merge', '--match-head-commit', pr.headRefOid);
 if (!merged.ok) stop(`gh pr merge failed: ${merged.err}`);
 console.log(`✓ Merged #${PR}`);
 

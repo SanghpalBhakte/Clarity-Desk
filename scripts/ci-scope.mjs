@@ -19,23 +19,27 @@ const QUICK = [
   /\.md$/,
   /^scripts\/(?!ci-scope\.mjs$)/,
   /^\.claude\//,
-  /^tests\/verify_[^/]+\.mjs$/,
   /^tests\/unit-tests\.json$/,
 ];
 
-export function decide({ event, files }) {
+// unitTests: the files npm test runs (tests/unit-tests.json). A tests/verify_*.mjs file is quick
+// only when npm test runs it: some (verify_scan_photo_check.mjs) drive a browser instead.
+export function decide({ event, files, unitTests = [] }) {
   if (event !== 'pull_request') return { full: true, reason: `event is ${event || 'unknown'}, not a pull request` };
   if (!Array.isArray(files)) return { full: true, reason: 'could not list the changed files' };
   if (!files.length) return { full: true, reason: 'no changed files listed' };
-  const other = files.filter((f) => !QUICK.some((re) => re.test(f)));
+  const other = files.filter((f) => !QUICK.some((re) => re.test(f)) && !(/^tests\/verify_[^/]+\.mjs$/.test(f) && unitTests.includes(f)));
   if (other.length) return { full: true, reason: `${other.length} file(s) need the browser suites, e.g. ${other[0]}` };
   return { full: false, reason: `all ${files.length} changed file(s) are tooling` };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const r = spawnSync('git', ['diff', '--name-only', 'HEAD^1', 'HEAD'], { encoding: 'utf8' });
+  // --no-renames lists both paths of a moved file, so moving a spec into docs/ is not "docs only".
+  const r = spawnSync('git', ['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD'], { encoding: 'utf8' });
   const files = r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null;
-  const { full, reason } = decide({ event: process.env.GITHUB_EVENT_NAME, files });
+  let unitTests = [];
+  try { unitTests = JSON.parse(fs.readFileSync('tests/unit-tests.json', 'utf8')); } catch { /* none: verify_* files then count as full */ }
+  const { full, reason } = decide({ event: process.env.GITHUB_EVENT_NAME, files, unitTests });
   console.log(`CI scope: ${full ? 'full' : 'quick'} (${reason})`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${full}\n`);
 }

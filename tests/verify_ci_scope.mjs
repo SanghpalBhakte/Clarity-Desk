@@ -10,7 +10,8 @@ const expect = (name, input, full) => {
   const r = decide(input);
   check(name, r.full === full, `got ${r.full ? 'full' : 'quick'} (${r.reason}), want ${full ? 'full' : 'quick'}`);
 };
-const pr = (...files) => ({ event: 'pull_request', files });
+const UNIT = ['tests/verify_bash_guard.mjs', 'tests/verify_x.mjs', 'tests/messy-desk.mjs'];
+const pr = (...files) => ({ event: 'pull_request', files, unitTests: UNIT });
 
 // Quick: every file is tooling.
 expect('docs only, any file type (docs/** is not published)', pr('docs/ARCHITECTURE.md', 'docs/superpowers/specs/assets/a.png'), false);
@@ -28,6 +29,12 @@ for (const f of ['app.js', 'style.css', 'index.html', 'data.js', 'sw.js', 'manif
   expect(`full: ${f}`, pr(f), true);
   expect(`full: ${f} beside a quick file`, pr('docs/a.md', f), true);
 }
+
+// Full: a verify_*.mjs file npm test does not run (it may drive a browser), or a helper that is on
+// the npm test list but is not a verify_* file.
+expect('full: verify file npm test does not run', pr('tests/verify_scan_photo_check.mjs'), true);
+expect('full: listed helper that is not verify_*', pr('tests/messy-desk.mjs'), true);
+expect('full: verify file with no npm test list', { event: 'pull_request', files: ['tests/verify_x.mjs'] }, true);
 
 // Full: any doubt.
 expect('full: push event', { event: 'push', files: ['docs/a.md'] }, true);

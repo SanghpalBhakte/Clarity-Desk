@@ -33,7 +33,7 @@ jobs:
           cache: npm
 
       # Writes full=false only for a tooling-only PR. The browser steps below skip only on an
-      # explicit "false", so a scope step that fails or writes nothing means the full suite.
+      # explicit "false". If this step crashes, the run goes red and nothing can merge.
       - id: scope
         run: node scripts/ci-scope.mjs
 
