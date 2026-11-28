@@ -77,7 +77,8 @@ const SCREENS = {
   calendar: { page: 'calendar', states: { busy: BUSY_TASKS } },
   subjects: { page: 'subjects', states: { busy: BUSY_TASKS } },
   settings: { page: 'settings', states: { busy: BUSY_TASKS } },
-  briefing: { page: 'summary', states: { busy: BUSY_TASKS } },
+  // navigateTo('summary') draws the Briefing inside #page-resources; #page-summary stays empty.
+  briefing: { page: 'summary', root: 'resources', states: { busy: BUSY_TASKS } },
 };
 
 // Self-contained on purpose: it is also serialised into mcp-job.js, so it
@@ -204,7 +205,7 @@ async function runShots(browser, cfg) {
         await page.evaluate((p) => window.navigateTo(p), cfg.page);
         await page.waitForTimeout(600);
         const name = `${state}-${theme}-${size}`;
-        checks[name] = await page.evaluate(measure, { pageId: cfg.page, isMobile: size === 'mobile' });
+        checks[name] = await page.evaluate(measure, { pageId: cfg.root || cfg.page, isMobile: size === 'mobile' });
         if (cfg.crop) {
           // Some elements only exist at one size (a laptop sheet, a phone bar): skip the sizes without it.
           const el = page.locator(cfg.crop).first();
@@ -259,7 +260,7 @@ async function main() {
     const { desktop, ...rest } = sizes;
     sizes = { ...rest, ...Object.fromEntries(widths.map((w) => [`desktop-${w}`, { ...desktop, width: w }])) };
   }
-  const cfg = { base: BASE, out: OUT, page: screen.page, states: messy ? { messy: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK } : null, crop: typeof args.crop === 'string' ? args.crop : null };
+  const cfg = { base: BASE, out: OUT, page: screen.page, root: screen.root || null, states: messy ? { messy: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK } : null, crop: typeof args.crop === 'string' ? args.crop : null };
 
   if (args.mcp) {
     const job = path.join(OUT, 'mcp-job.js');
