@@ -48,7 +48,8 @@ test('no Notices item in the sidebar or the More sheet', async ({ page }) => {
   await expect(page.locator('#global-search')).toHaveCount(0);
 });
 
-test('laptop sidebar has the College portal link: saved link opens, none opens Settings → Profile', async ({ page, context }) => {
+test('laptop sidebar has the College portal link: saved link opens, none opens Settings → Profile', async ({ page, context, isMobile }) => {
+  test.skip(isMobile, 'a phone has no sidebar; the More sheet row is tested below');
   await openApp(page, '', { whatsappTitle: 'ERP', whatsappUrl: 'https://erp.example.edu/' });
   await context.route('https://erp.example.edu/**', (r) => r.fulfill({ status: 200, body: 'ok' }));
   const [popup] = await Promise.all([context.waitForEvent('page'), page.getByTestId('sidebar-college-portal').click()]);
