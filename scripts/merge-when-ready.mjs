@@ -7,7 +7,7 @@
 //
 // The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft, not
 // Dependabot's, CI (`test`) green on the latest commit, no merge conflict, no unresolved
-// review thread. It waits for CI to register and finish (gh's own --watch quits early),
+// review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits for CI to register and finish (gh's own --watch quits early),
 // stops at the first broken rule and says which one. Never force-pushes or resets.
 
 import { spawnSync } from 'node:child_process';
@@ -32,6 +32,18 @@ if (pr.state !== 'OPEN') stop(`it is ${pr.state}`);
 if (pr.isDraft) stop('it is a draft');
 if (!pr.headRefName.startsWith('claude/')) stop(`branch "${pr.headRefName}" is not a claude/* branch`);
 if (/dependabot/i.test(pr.author?.login || '')) stop('Dependabot PRs are never merged here');
+
+// Tests runs on PRs only, so main gets exactly what CI tested only if the branch already has
+// main's latest commit. Behind: stop. Updating the branch starts a new CI run; doing it here
+// could let the old commit's green checks pass for the new one.
+const { nameWithOwner } = ghJson('repo', 'view', '--json', 'nameWithOwner');
+const [owner, name] = nameWithOwner.split('/');
+const requireUpToDate = () => {
+  const { behind_by: behind } = ghJson('api', `repos/${owner}/${name}/compare/main...${encodeURIComponent(pr.headRefName)}`);
+  if (typeof behind !== 'number') stop('could not tell whether the branch has main\'s latest commit');
+  if (behind > 0) stop(`the branch is ${behind} commit(s) behind main. Run: gh pr update-branch ${PR}, then npm run merge-pr -- ${PR} again (CI reruns on the updated branch)`);
+};
+requireUpToDate();
 
 // Wait until the checks exist and none is pending.
 const started = Date.now();
@@ -62,13 +74,13 @@ for (let i = 0; i < 6; i++) {
 if (state.mergeable !== 'MERGEABLE') stop(`mergeable is ${state.mergeable} (${state.mergeStateStatus})`);
 console.log(`✓ No conflict (${state.mergeStateStatus})`);
 
-const { nameWithOwner } = ghJson('repo', 'view', '--json', 'nameWithOwner');
-const [owner, name] = nameWithOwner.split('/');
 const threads = ghJson('api', 'graphql', '-f', `query={repository(owner:"${owner}",name:"${name}"){pullRequest(number:${PR}){reviewThreads(first:100){nodes{isResolved}}}}}`)
   .data.repository.pullRequest.reviewThreads.nodes;
 const open = threads.filter((t) => !t.isResolved).length;
 if (open) stop(`${open} review thread(s) unresolved`);
 console.log(`✓ No unresolved review threads (${threads.length} total)`);
+requireUpToDate();   // again: main may have moved while CI ran
+console.log('✓ Branch has main\'s latest commit');
 
 if (DRY) { console.log(`Dry run: #${PR} is ready to merge. Nothing was changed.`); process.exit(0); }
 
