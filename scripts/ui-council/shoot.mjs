@@ -23,8 +23,11 @@
 //   --desk messy        the messy desk from docs/POLISH.md (tests/messy-desk.mjs)
 //                       at its own clock, instead of the busy task list.
 //   --scale <n>         phone pixel ratio (default 2); 1 halves the image size.
+//   --widths 1280,1920  laptop widths to shoot instead of 1440; files end in
+//                       -desktop-<width>.png.
 //   Direct runs are cached in test-results/ui-council-cache/<hash>/, keyed on
-//   index.html, app.js, style.css, data.js, this script, the screen and --crop.
+//   index.html, app.js, style.css, data.js, this script, the screen and the
+//   options (--crop, --desk, --scale, --widths).
 //   Same hash = files copied back, no browser. --fresh skips the cache.
 //   (--mcp runs inside the browser tool, which has no file access: no cache.)
 //
@@ -249,7 +252,13 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const messy = args.desk === 'messy';
   if (args.desk && !messy) throw new Error(`Unknown desk "${args.desk}". Known: messy`);
-  const sizes = args.scale ? { ...SIZES, mobile: { ...SIZES.mobile, scale: Number(args.scale) } } : SIZES;
+  let sizes = args.scale ? { ...SIZES, mobile: { ...SIZES.mobile, scale: Number(args.scale) } } : SIZES;
+  if (args.widths) {
+    const widths = String(args.widths).split(',').map(Number);
+    if (widths.some((w) => !Number.isInteger(w) || w < 320)) throw new Error(`Bad --widths "${args.widths}". Example: --widths 1280,1920`);
+    const { desktop, ...rest } = sizes;
+    sizes = { ...rest, ...Object.fromEntries(widths.map((w) => [`desktop-${w}`, { ...desktop, width: w }])) };
+  }
   const cfg = { base: BASE, out: OUT, page: screen.page, states: messy ? { messy: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK } : null, crop: typeof args.crop === 'string' ? args.crop : null };
 
   if (args.mcp) {
@@ -275,7 +284,8 @@ return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.contrast.lengt
   if (!args.fresh && fs.existsSync(path.join(cacheDir, 'checks.json'))) {
     for (const f of fs.readdirSync(cacheDir)) fs.copyFileSync(path.join(cacheDir, f), path.join(OUT, f));
     const cached = JSON.parse(fs.readFileSync(path.join(OUT, 'checks.json'), 'utf8'));
-    console.log(`Cache hit (${path.basename(cacheDir)}): ${Object.keys(cached).length} screenshots + checks.json copied to ${OUT}, no browser started`);
+    const shots = fs.readdirSync(cacheDir).filter((f) => f.endsWith('.png')).length;
+    console.log(`Cache hit (${path.basename(cacheDir)}): ${shots} screenshots + checks.json copied to ${OUT}, no browser started`);
     summarise(cached);
     return;
   }
@@ -296,9 +306,13 @@ return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.contrast.lengt
     server.kill();
   }
   fs.writeFileSync(path.join(OUT, 'checks.json'), JSON.stringify(checks, null, 2));
+  // Start the cache entry empty so a --fresh rerun leaves no old shots in it.
+  fs.rmSync(cacheDir, { recursive: true, force: true });
   fs.mkdirSync(cacheDir, { recursive: true });
-  for (const f of fs.readdirSync(OUT)) if (/\.(png|json)$/.test(f) && fs.statSync(path.join(OUT, f)).mtimeMs >= startedAt) fs.copyFileSync(path.join(OUT, f), path.join(cacheDir, f));
-  console.log(`Saved ${Object.keys(checks).length} screenshots + checks.json to ${OUT}`);
+  // Count the files this run wrote: --crop can skip a size, and a phone shot can add an -end.png.
+  const written = fs.readdirSync(OUT).filter((f) => /\.(png|json)$/.test(f) && fs.statSync(path.join(OUT, f)).mtimeMs >= startedAt);
+  for (const f of written) fs.copyFileSync(path.join(OUT, f), path.join(cacheDir, f));
+  console.log(`Saved ${written.filter((f) => f.endsWith('.png')).length} screenshots + checks.json to ${OUT}`);
   summarise(checks);
 }
 
