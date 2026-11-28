@@ -165,7 +165,8 @@ async function install() {
 await check('Install fails (old version keeps serving) when a core file (index.html, app.js, style.css, data.js) cannot be cached', async () => {
   const out = [];
   for (const core of ['index.html', 'app.js', 'style.css', 'data.js']) {
-    addImpl = async (u) => { if (String(u).endsWith(core)) throw new Error('offline'); };
+    // split: this site's copy is spelled ./app.js?v=N (ship --local-files)
+    addImpl = async (u) => { if (String(u).split('?')[0].endsWith(core)) throw new Error('offline'); };
     out.push(await install());
   }
   addImpl = async () => {};
