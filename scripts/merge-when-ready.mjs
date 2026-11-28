@@ -12,6 +12,7 @@
 // rule and says which one. Never force-pushes or resets.
 
 import { spawnSync } from 'node:child_process';
+import { readMinutes, describe } from './ci-minutes.mjs';
 
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
@@ -58,7 +59,8 @@ for (;;) {
   const pending = checks.filter((c) => c.bucket === 'pending');
   if (checks.length && !pending.length) break;
   const waited = Date.now() - started;
-  if (!checks.length && waited > WAIT_FOR_CHECKS_MS) stop('no CI checks appeared after 3 minutes');
+  // The usual cause: the month's Actions minutes ran out, which turns Actions off for the account.
+  if (!checks.length && waited > WAIT_FOR_CHECKS_MS) stop(`no CI checks appeared after 3 minutes. ${describe(readMinutes())}`);
   if (waited > WAIT_FOR_GREEN_MS) stop(`CI still pending after 20 minutes: ${pending.map((c) => c.name).join(', ')}`);
   console.log(checks.length ? `… waiting for ${pending.map((c) => c.name).join(', ')}` : '… waiting for CI to start');
   await sleep(POLL_MS);
