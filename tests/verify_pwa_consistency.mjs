@@ -58,7 +58,8 @@ check('index.html and sw.js use the cache version in CACHE_NAME',
   !version ? ['no CACHE_NAME version in sw.js'] : [...versions].filter((v) => v !== version).map((v) => `?v=${v} differs from CACHE_NAME v${version}`));
 
 const pins = new Set([...`${html}\n${sw}`.matchAll(/Clarity-Desk@([0-9a-f]{40})\//g)].map((m) => m[1]));
-check('index.html and sw.js pin one jsDelivr commit', pins.size === 1 ? [] : [`found ${pins.size} commits: ${[...pins].map((p) => p.slice(0, 7)).join(', ')}`]);
+// None at all after npm run ship -- --local-files (the app files then come from this site).
+check('index.html and sw.js pin at most one jsDelivr commit', pins.size <= 1 ? [] : [`found ${pins.size} commits: ${[...pins].map((p) => p.slice(0, 7)).join(', ')}`]);
 
 const manifest = JSON.parse(read('manifest.json'));
 const manifestFiles = [...(manifest.icons || []), ...(manifest.screenshots || []), ...(manifest.shortcuts || []).flatMap((s) => s.icons || [])]

@@ -48,7 +48,8 @@ const PRECACHE_ASSETS = [
 // keeps working offline and the browser tries again later); a half-saved
 // version would delete the old copy and fail to open offline. Everything else
 // is best effort and also saved on first use.
-const isCoreAsset = (a) => a === './index.html' || /\/(app|data)\.js$|\/style\.css$/.test(a);
+// The ?v=N spellings are this site's copy (npm run ship -- --local-files).
+const isCoreAsset = (a) => a === './index.html' || /\/(app|data)\.js(\?v=\d+)?$|\/style\.css(\?v=\d+)?$/.test(a);
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => Promise.all([

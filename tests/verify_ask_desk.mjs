@@ -458,14 +458,14 @@ check('Nothing is ever dropped: every model is still tried when all are cooling'
   return ai._healthyFirst(['a', 'b'], m => `gemini:${m}`).join(',') === 'a,b' ? true : 'list changed';
 });
 
-check('Lazy load: app.js imports desk-assistant.js, which sw.js precaches and ship.mjs publishes', () => {
+check('Lazy load: app.js imports desk-assistant.js, which sw.js precaches and scripts/app-files.mjs publishes', () => {
   const sw = fs.readFileSync(`${ROOT}/sw.js`, 'utf8');
-  const ship = fs.readFileSync(`${ROOT}/scripts/ship.mjs`, 'utf8');
+  const ship = fs.readFileSync(`${ROOT}/scripts/app-files.mjs`, 'utf8');
   const precache = sw.slice(sw.indexOf('PRECACHE_ASSETS = ['), sw.indexOf('];', sw.indexOf('PRECACHE_ASSETS = [')));
   if (appSrc.includes('const ClarityAssistant = (() => {')) return 'the assistant is still built inside app.js';
   if (!appSrc.includes("import('./desk-assistant.js')")) return 'app.js does not import desk-assistant.js';
   if (!/\/desk-assistant\.js'/.test(precache)) return 'sw.js does not precache desk-assistant.js (Ask Desk offline)';
-  if (!/CDN_FILES = \[[^\]]*'desk-assistant\.js'/.test(ship)) return 'ship.mjs does not check desk-assistant.js on jsDelivr';
+  if (!/CDN_FILES = \[[^\]]*'desk-assistant\.js'/.test(ship)) return 'scripts/app-files.mjs does not check desk-assistant.js on jsDelivr';
   return true;
 });
 

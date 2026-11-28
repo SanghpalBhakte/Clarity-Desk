@@ -110,14 +110,14 @@ const CDN_ALL = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@
 scenario('Lazy modules app.js imports (Ask Desk, scanners, timetable reader, first-run tour) are precached and checked on jsDelivr', () => {
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  const ship = fs.readFileSync(path.join(ROOT, 'scripts/ship.mjs'), 'utf8');
+  const ship = fs.readFileSync(path.join(ROOT, 'scripts/app-files.mjs'), 'utf8');
   const list = sw.slice(sw.indexOf('PRECACHE_ASSETS = ['), sw.indexOf('];', sw.indexOf('PRECACHE_ASSETS = [')));
   const cdn = (ship.match(/CDN_FILES = \[([^\]]*)\]/) || [, ''])[1];
   const bad = [];
   for (const f of ['desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js']) {
     if (!app.includes(`import('./${f}')`)) bad.push(`app.js does not import ${f}`);
     if (!list.includes(`/${f}'`)) bad.push(`sw.js does not precache ${f} (offline)`);
-    if (!cdn.includes(`'${f}'`)) bad.push(`ship.mjs CDN_FILES is missing ${f}`);
+    if (!cdn.includes(`'${f}'`)) bad.push(`scripts/app-files.mjs CDN_FILES is missing ${f}`);
     if (!RUNTIME_FILES.includes(f)) bad.push(`${f} is not a runtime file`);
   }
   return bad.length ? bad.join('; ') : true;
@@ -168,11 +168,20 @@ scenario('modulepreload links match the URLs the app really loads (no double dow
   return bad.length === 0 ? true : bad.join('; ');
 });
 
-scenario('App files load from one jsDelivr commit, with this site as the fallback', () => {
+scenario('App files load from one jsDelivr commit with this site as the fallback, or from this site (ship --local-files)', () => {
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const sw = read('sw.js');
   const ver = (sw.match(/CACHE_NAME\s*=\s*'clarity-desk-v(\d+)'/) || [])[1];
   const shas = new Set(['index.html', '404.html', 'sw.js'].flatMap(f => [...read(f).matchAll(CDN_ALL)].map(m => m[1])));
+  if (shas.size === 0) {
+    const bad = [];
+    for (const f of ['index.html', '404.html']) {
+      if (!read(f).includes(`<link rel="stylesheet" href="./style.css?v=${ver}"`)) bad.push(`${f}: style.css from ./style.css?v=${ver}`);
+      if (!read(f).includes(`<script type="module" src="./app.js?v=${ver}"`)) bad.push(`${f}: app.js from ./app.js?v=${ver}`);
+    }
+    for (const u of [`./app.js?v=${ver}`, `./style.css?v=${ver}`, './data.js']) if (!sw.includes(`'${u}'`)) bad.push(`sw.js does not precache ${u}`);
+    return bad.length === 0 ? true : bad.join('; ');
+  }
   if (shas.size !== 1) return `expected one jsDelivr commit in index.html, 404.html and sw.js, found ${shas.size}`;
   const cdn = `https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@${[...shas][0]}/`;
   const bad = [];
@@ -184,7 +193,7 @@ scenario('App files load from one jsDelivr commit, with this site as the fallbac
   for (const u of ['app.js', 'style.css', 'data.js']) if (!sw.includes(`'${cdn}${u}'`)) bad.push(`sw.js does not precache the jsDelivr ${u}`);
   // Local tests must run the working tree, not the last deployed commit.
   if (!read('tests/serve.mjs').includes('Clarity-Desk@[0-9a-f]{40}')) bad.push('tests/serve.mjs does not rewrite jsDelivr URLs');
-  if (!read('scripts/ship.mjs').includes("const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';")) bad.push('scripts/ship.mjs uses a different jsDelivr address');
+  if (!read('scripts/app-files.mjs').includes("export const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';")) bad.push('scripts/app-files.mjs uses a different jsDelivr address');
   return bad.length === 0 ? true : bad.join('; ');
 });
 

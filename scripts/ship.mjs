@@ -5,6 +5,8 @@
 //   npm run ship:check              shows what would happen; changes nothing
 //   node scripts/ship.mjs "Msg"     same as ship, message given up front
 //   node scripts/ship.mjs --skip-tests   emergencies only
+//   npm run ship -- --local-files   load the app files from this site, not jsDelivr (when
+//                                   jsDelivr can't read the repo); a later plain ship moves them back
 //
 // Order: bump the cache version if app files changed and it wasn't bumped
 // (changed = uncommitted, or different from what the live site serves, e.g.
@@ -13,9 +15,10 @@
 // -> (after the smoke test) the same check from GitHub's servers via
 // .github/workflows/live-check.yml, whose result decides when this
 // computer's network can't reach the site quickly
-// -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files
-// (own "chore:" commit, only if they changed) -> push -> check jsDelivr serves
-// exactly those files -> firebase deploy (+ AI proxy if ai-proxy/ changed) -> wait until each
+// -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files, or with
+// --local-files at this site's copy (own "chore:" commit, only if they changed; a move
+// either way bumps the cache) -> push -> check jsDelivr serves exactly those files
+// (skipped with --local-files) -> firebase deploy (+ AI proxy if ai-proxy/ changed) -> wait until each
 // of SITES serves the new index.html and sw.js -> live smoke test (npm run test:smoke against
 // each of SITES, output also in .ship-smoke.log; a failure warns in red and exits 1,
 // but the deploy stays live -- nothing is rolled back). Stops at the
@@ -29,11 +32,13 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CDN, CDN_FILES, toLocal, toCdn, modeOf } from './app-files.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
 const SKIP_TESTS = args.includes('--skip-tests');
+const LOCAL = args.includes('--local-files');
 let message = args.filter((a) => !a.startsWith('--')).join(' ').trim();
 const EXCLUDE = ['Claude outputs'].map((p) => `:(exclude)${p}`);
 const SITE = 'https://claritydesk.web.app';
@@ -42,10 +47,8 @@ const SITE = 'https://claritydesk.web.app';
 const SITES = [SITE, 'https://campusos-83365.web.app'];
 // app.js, style.css and data.js load from jsDelivr (Cloudflare) pinned to a git
 // commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js and welcome-tour.js come along
-// through app.js's import(). See index.html.
-const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';
+// through app.js's import(). See index.html. CDN and CDN_FILES live in scripts/app-files.mjs.
 const CDN_RE = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@([0-9a-f]{40})\//g;
-const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js'];
 const CDN_PAGES = ['index.html', '404.html', 'sw.js'];
 
 const step = (s) => console.log(`\n▶ ${s}`);
@@ -65,11 +68,12 @@ function git(...a) {
   return r.stdout;
 }
 
-// The one jsDelivr commit index.html, 404.html and sw.js load the app from.
-function cdnCommit() {
-  const shas = new Set(CDN_PAGES.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(CDN_RE)].map((m) => m[1])));
-  if (shas.size !== 1) fail(`index.html, 404.html and sw.js must load the app from one jsDelivr commit (found ${shas.size}).`);
-  return [...shas][0];
+// Where index.html, 404.html and sw.js load the app files from: { local: true } (this
+// site) or { sha } (one jsDelivr commit).
+function pageMode() {
+  const m = modeOf(CDN_PAGES.map((f) => fs.readFileSync(f, 'utf8')));
+  if (!m.ok) fail(`index.html, 404.html and sw.js disagree on where the app files load from (${m.why}).`);
+  return m;
 }
 // True when the app files at `sha` are the same as at HEAD.
 const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], { capture: true }).status === 0
@@ -91,7 +95,8 @@ async function checkCdn(sha) {
       await new Promise((res) => setTimeout(res, 5000));
     }
     if (why) fail(`jsDelivr does not serve ${f} for commit ${sha.slice(0, 7)} (${why}).\n` +
-      '  The commit is pushed but NOT deployed; the live site is unchanged. Run npm run ship again in a few minutes.');
+      '  The commit is pushed but NOT deployed; the live site is unchanged. Run npm run ship again in a few minutes.\n' +
+      "  If jsDelivr can't read the repo at all (GitHub shows it as 404), run npm run ship -- --local-files to load the app files from this site.");
   }
 }
 
@@ -151,7 +156,9 @@ for (const f of ['index.html', '404.html', 'sw.js']) {
   const bad = [...fs.readFileSync(f, 'utf8').matchAll(/\?v=(\d+)/g)].filter((m) => Number(m[1]) !== cur);
   if (bad.length) fail(`${f} has ?v=${bad[0][1]} but sw.js is v${cur}. Make them match before shipping.`);
 }
-const cdnFrom = cdnCommit();
+const from = pageMode();
+// Moving the app files between jsDelivr and this site changes what sw.js saves.
+const switching = LOCAL !== !!from.local;
 const runtime = new Set(['404.html', ...[...(swSrc.match(/PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\]/) || [, ''])[1]
   .matchAll(/'([^']*)'/g)].map((m) => m[1].replace(/^\.\//, '').replace(new RegExp(CDN_RE.source), '').replace(/\?v=\d+$/, '')).filter(Boolean)]);
 const appChanged = changes.some((c) => runtime.has(c.file));
@@ -208,7 +215,7 @@ function committedSinceBump() {
 const live = await liveCheck();
 const liveStale = !!live && live.liveVer === cur && live.differs.length > 0;
 const committed = !live && cur === head ? committedSinceBump() : [];
-const needsBump = (appChanged && cur === head) || liveStale || committed.length > 0;
+const needsBump = ((appChanged || switching) && cur === head) || liveStale || committed.length > 0;
 const ver = needsBump ? cur + 1 : cur;
 // A bump with nothing else to commit still needs its own commit.
 const bumpOnly = needsBump && !changes.length;
@@ -222,13 +229,16 @@ if (changes.length) {
 } else {
   console.log('Nothing new to commit: will push and deploy what is already committed.');
 }
-const bumpWhy = appChanged && cur === head ? 'app files changed'
+const bumpWhy = switching && cur === head ? `the app files move ${LOCAL ? 'to this site' : 'back to jsDelivr'}`
+  : appChanged && cur === head ? 'app files changed'
   : liveStale ? `the live site is v${cur} but ${live.differs.join(', ')} ${live.differs.length === 1 ? 'differs' : 'differ'} from it`
   : `${committed.join(', ')} changed in commits after v${cur} was set`;
 console.log(`Cache version: ${needsBump ? `v${cur} -> v${ver} (${bumpWhy})` : `v${ver}${cur !== head ? ' (already bumped)' : ''}`}`);
 if (bumpOnly) console.log(`The bump gets its own commit: "chore: bump the cache version to v${ver}".`);
 if (workerChanged) console.log('ai-proxy/ changed: the AI proxy will be deployed too.');
-console.log(`jsDelivr copy: commit ${cdnFrom.slice(0, 7)}${!changes.length && sameAppFiles(cdnFrom) ? ' (same app files as HEAD, stays)' : ' (moves to the commit being deployed if app files changed)'}.`);
+if (LOCAL) console.log(`App files: from this site (--local-files)${from.local ? '' : ', moving off jsDelivr'}; the jsDelivr check is skipped.`);
+else if (from.local) console.log('App files: back to jsDelivr, at the commit being deployed.');
+else console.log(`jsDelivr copy: commit ${from.sha.slice(0, 7)}${!changes.length && sameAppFiles(from.sha) ? ' (same app files as HEAD, stays)' : ' (moves to the commit being deployed if app files changed)'}.`);
 console.log(`After deploy: live smoke test against ${SITES.join(' and ')} (npm run test:smoke), from here and from GitHub's servers (live-check.yml).`);
 if (DRY) {
   console.log('\nDev Notes (commits so far; this commit is added too unless it starts with chore:/test:):');
@@ -283,18 +293,36 @@ if (notesChanged.includes('data.js')) {
   git('checkout', '--', '.devnotes-state.json');
 }
 
-step('Pointing the app at its jsDelivr copy');
-let cdnSha = cdnCommit();
-if (sameAppFiles(cdnSha)) {
-  console.log(`Unchanged: commit ${cdnSha.slice(0, 7)} has the same app files.`);
-} else {
-  const headSha = git('rev-parse', 'HEAD').trim();
-  for (const f of CDN_PAGES) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(cdnSha).join(headSha));
-  git('add', '--', ...CDN_PAGES);
-  if (run('git', ['commit', '-m', `chore: load the app files from jsDelivr at ${headSha.slice(0, 7)}`]).status !== 0) {
-    fail('Commit failed. Nothing was pushed or deployed.');
+let cdnSha = null;
+const now = pageMode();
+if (LOCAL) {
+  step("Pointing the app at this site's copy (--local-files)");
+  if (now.local) {
+    console.log('Unchanged: the pages already load the app files from this site.');
+  } else {
+    for (const f of CDN_PAGES) fs.writeFileSync(f, toLocal(fs.readFileSync(f, 'utf8'), ver));
+    git('add', '--', ...CDN_PAGES);
+    if (run('git', ['commit', '-m', 'chore: load the app files from this site instead of jsDelivr']).status !== 0) {
+      fail('Commit failed. Nothing was pushed or deployed.');
+    }
   }
-  cdnSha = headSha;
+} else {
+  step('Pointing the app at its jsDelivr copy');
+  if (!now.local && sameAppFiles(now.sha)) {
+    console.log(`Unchanged: commit ${now.sha.slice(0, 7)} has the same app files.`);
+    cdnSha = now.sha;
+  } else {
+    const headSha = git('rev-parse', 'HEAD').trim();
+    for (const f of CDN_PAGES) {
+      const text = fs.readFileSync(f, 'utf8');
+      fs.writeFileSync(f, now.local ? toCdn(text, headSha) : text.split(now.sha).join(headSha));
+    }
+    git('add', '--', ...CDN_PAGES);
+    if (run('git', ['commit', '-m', `chore: load the app files from jsDelivr at ${headSha.slice(0, 7)}`]).status !== 0) {
+      fail('Commit failed. Nothing was pushed or deployed.');
+    }
+    cdnSha = headSha;
+  }
 }
 
 step(`Pushing to origin/${branch}`);
@@ -302,8 +330,10 @@ if (run('git', ['push']).status !== 0) {
   fail('Push failed. Nothing was deployed. Your commit is saved locally: fix the push, then run npm run ship again.');
 }
 
-step(`Checking the jsDelivr copy at ${cdnSha.slice(0, 7)}`);
-await checkCdn(cdnSha);
+if (cdnSha) {
+  step(`Checking the jsDelivr copy at ${cdnSha.slice(0, 7)}`);
+  await checkCdn(cdnSha);
+}
 
 step('Deploying hosting');
 if (sh('firebase deploy --only hosting').status !== 0) fail('Firebase deploy failed. Code is committed and pushed.');
