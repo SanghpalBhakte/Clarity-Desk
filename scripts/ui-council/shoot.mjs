@@ -306,11 +306,13 @@ return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.contrast.lengt
     server.kill();
   }
   fs.writeFileSync(path.join(OUT, 'checks.json'), JSON.stringify(checks, null, 2));
+  // Start the cache entry empty so a --fresh rerun leaves no old shots in it.
+  fs.rmSync(cacheDir, { recursive: true, force: true });
   fs.mkdirSync(cacheDir, { recursive: true });
   // Count the files this run wrote: --crop can skip a size, and a phone shot can add an -end.png.
-  const fresh = fs.readdirSync(OUT).filter((f) => /\.(png|json)$/.test(f) && fs.statSync(path.join(OUT, f)).mtimeMs >= startedAt);
-  for (const f of fresh) fs.copyFileSync(path.join(OUT, f), path.join(cacheDir, f));
-  console.log(`Saved ${fresh.filter((f) => f.endsWith('.png')).length} screenshots + checks.json to ${OUT}`);
+  const written = fs.readdirSync(OUT).filter((f) => /\.(png|json)$/.test(f) && fs.statSync(path.join(OUT, f)).mtimeMs >= startedAt);
+  for (const f of written) fs.copyFileSync(path.join(OUT, f), path.join(cacheDir, f));
+  console.log(`Saved ${written.filter((f) => f.endsWith('.png')).length} screenshots + checks.json to ${OUT}`);
   summarise(checks);
 }
 
