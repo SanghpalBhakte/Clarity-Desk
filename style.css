@@ -7396,6 +7396,8 @@ body.holiday-mode .holiday-banner {
    Headline, a number column (one figure and one line per fact, #463), the
    rest of the day one line per class, then the week as thin day tracks. */
 .bf { display: flex; flex-direction: column; gap: 26px; max-width: 720px; }
+/* The holiday Briefing is one list: same 720px cap as the one-column Briefing. */
+#resources-subtab-content:has(> .holiday-banner) { max-width: 720px; }
 .bf-facts, .bf-day { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
 .bf-kicker { font-size: 0.875rem; color: var(--text-muted); }
 #page-resources .page-subtitle { font-size: 0.875rem; }

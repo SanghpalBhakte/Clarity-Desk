@@ -308,12 +308,18 @@ test.describe('Daily Briefing on a laptop (#480)', () => {
     }
   });
 
-  test('1280px on a holiday: the holiday briefing shows, with no columns', async ({ browser, baseURL }) => {
+  test('1280px on a holiday: the holiday briefing shows, with no columns, 720px at most', async ({ browser, baseURL }) => {
     const { ctx, page } = await open(browser, baseURL, 1280, 'dashboard');
     await page.evaluate(() => { localStorage.setItem('cos_holiday', JSON.stringify({ on: true, since: '2026-11-20', until: '2026-12-05' })); (window as any).navigate('summary'); });
     await expect(page.getByRole('region', { name: 'Holiday briefing' })).toBeVisible();
     await expect(page.getByText('Deadlines during your break')).toBeVisible();
     await expect(page.locator('#page-resources .bf')).toHaveCount(0);
+    // One list, so it keeps the one-column Briefing's 720px cap.
+    for (const width of [1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const box = await page.getByRole('region', { name: 'Holiday briefing' }).boundingBox();
+      expect(box!.width).toBeLessThanOrEqual(720);
+    }
     await ctx.close();
   });
 });
