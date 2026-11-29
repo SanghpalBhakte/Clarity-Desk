@@ -12,7 +12,6 @@
 // rule and says which one. Never force-pushes or resets.
 
 import { spawnSync } from 'node:child_process';
-import { readMinutes, describe } from './ci-minutes.mjs';
 
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
@@ -59,8 +58,8 @@ for (;;) {
   const pending = checks.filter((c) => c.bucket === 'pending');
   if (checks.length && !pending.length) break;
   const waited = Date.now() - started;
-  // The usual cause: the month's Actions minutes ran out, which turns Actions off for the account.
-  if (!checks.length && waited > WAIT_FOR_CHECKS_MS) stop(`no CI checks appeared after 3 minutes. ${describe(readMinutes())}`);
+  // Seen on 2026-11-29: GitHub flagged the account, which turned Actions off.
+  if (!checks.length && waited > WAIT_FOR_CHECKS_MS) stop('no CI checks appeared after 3 minutes; check that Actions is on (repo Settings > Actions) and the account is not flagged');
   if (waited > WAIT_FOR_GREEN_MS) stop(`CI still pending after 20 minutes: ${pending.map((c) => c.name).join(', ')}`);
   console.log(checks.length ? `… waiting for ${pending.map((c) => c.name).join(', ')}` : '… waiting for CI to start');
   await sleep(POLL_MS);

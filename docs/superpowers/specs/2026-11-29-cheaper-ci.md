@@ -1,6 +1,6 @@
 # Cheaper CI, same safety (2026-11-29)
 
-GitHub Free's Actions minutes ran out on 2026-11-29 (they reset on 1 Dec), which blocked every merge and ship. This spec cuts the minutes that CI spends without lowering what it protects.
+Actions stopped on 2026-11-29 because GitHub flagged the account, which blocked every merge and ship. (It was first blamed on running out of minutes, but the repo is public, so Actions minutes are free.) This spec still cuts the time CI spends, so merges wait less, without lowering what it protects.
 
 ## Today
 
