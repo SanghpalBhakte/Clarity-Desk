@@ -60,7 +60,7 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 ## Git safety
 - No `git reset --hard`, `git clean -fd`, force push, or branch deletion.
 - Claude may commit and push to its own `claude/*` branch and open a PR without asking. Never push to `main` directly; `main` only changes through a merged PR or `npm run ship`.
-- Claude may merge its own `claude/*` PR into `main` without asking, only when CI (`Tests`) is green on the latest commit, there is no merge conflict, and no review thread is unresolved. Never merge Dependabot or anyone else's PR.
+- Claude may merge its own `claude/*` PR into `main` without asking, only when CI (`Tests`) is green on the latest commit, the branch has `main`'s latest commit (Tests runs on PRs only), there is no merge conflict, and no review thread is unresolved. Never merge Dependabot or anyone else's PR.
 - Before pull/merge/rebase, report `git status`, branch, and remotes first.
 
 ## Shipping (batched: only when the user says "ship")

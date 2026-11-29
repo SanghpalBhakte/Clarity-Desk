@@ -1,28 +1,41 @@
 name: Tests
 
-# Runs the deterministic suite, the PWA smoke suite and the visual suite on every push to main
-# and on every pull request.
+# Runs on every pull request (and when "Refresh Linux screenshots" starts it). Not on pushes to
+# main: npm run merge-pr only merges a branch that already has main's latest commit, so main gets
+# exactly what this tested. A PR that changes only tooling runs lint + npm test; everything else
+# runs the full suite (scripts/ci-scope.mjs, spec docs/superpowers/specs/2026-11-29-cheaper-ci.md).
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:   # started by "Refresh Linux screenshots" after it commits
 
 permissions:
   contents: read
 
+# A newer push to the same PR cancels its older run. Manual runs each get their own group.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Depth 2: the PR's merge commit and its first parent (main), so ci-scope can list the PR's files.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+
+      # Writes full=false only for a tooling-only PR. The browser steps below skip only on an
+      # explicit "false". If this step crashes, the run goes red and nothing can merge.
+      - id: scope
+        run: node scripts/ci-scope.mjs
 
       - run: npm ci
 
@@ -34,6 +47,7 @@ jobs:
       # whole runs for reasons that have nothing to do with the code. Retry, then
       # fall back to the browser alone (the runner image already carries its libraries).
       - name: Install Chromium
+        if: steps.scope.outputs.full != 'false'
         run: |
           for attempt in 1 2; do
             timeout 150 npx playwright install --with-deps chromium && exit 0
@@ -44,20 +58,26 @@ jobs:
           npx playwright install chromium
 
       - run: npm run test:photo-check
+        if: steps.scope.outputs.full != 'false'
 
       - run: npm run test:pwa-smoke
+        if: steps.scope.outputs.full != 'false'
 
       - run: npm run test:onboarding
+        if: steps.scope.outputs.full != 'false'
 
       # Sign-in startup and offline sync in a real browser (fake Firebase, no network).
       - run: npm run test:sync-flows
+        if: steps.scope.outputs.full != 'false'
 
       # Faint text, missing labels, spoken names that differ from the button text.
       - run: npm run test:a11y
+        if: steps.scope.outputs.full != 'false'
 
       # Screenshots compare against the *-linux.png files; refresh them with
       # the "Refresh Linux screenshots" workflow after a deliberate UI change.
       - run: npm run test:visual
+        if: steps.scope.outputs.full != 'false'
 
       - name: Upload Playwright report on failure
         if: failure()
