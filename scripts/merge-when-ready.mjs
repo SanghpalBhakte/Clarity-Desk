@@ -2,6 +2,7 @@
 // scripts/merge-when-ready.mjs -- merge one of Claude's own PRs once it is safe, then bring main up to date.
 //
 //   npm run merge-pr -- 448             wait for CI, check the rules, merge, pull main
+//                                       (on another branch: main moves forward, you stay put)
 //   npm run merge-pr -- 448 --dry-run   same checks, merges nothing
 //
 // The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft, not
@@ -79,6 +80,17 @@ console.log(`✓ Merged #${PR}`);
 const git = (...argv) => { const r = run('git', argv); return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() }; };
 console.log(`git status: ${git('status', '-sb').out.split('\n')[0]}`);
 console.log(`remote: ${git('remote', 'get-url', 'origin').out}`);
+// Already working on another branch (the merged one is not checked out): move main forward
+// without a checkout, so that branch and its unsaved edits stay as they are.
+const current = git('branch', '--show-current').out;
+if (current && current !== 'main' && current !== pr.headRefName) {
+  const r = git('fetch', 'origin', 'main:main');
+  if (!r.ok) { console.error(`✗ git fetch origin main:main failed: ${r.err}`); process.exit(1); }
+  const head = git('rev-parse', 'main').out;
+  const ok = head === git('rev-parse', 'origin/main').out;
+  console.log(ok ? `✓ main = origin/main at ${head.slice(0, 7)}; you stay on ${current}` : `✗ main is at ${head.slice(0, 7)}, not origin/main`);
+  process.exit(ok ? 0 : 1);
+}
 if (git('status', '--porcelain').out) { console.error('✗ Working tree has changes, so main was not pulled. Merge is done.'); process.exit(1); }
 for (const step of [['switch', 'main'], ['pull', '--ff-only']]) {
   const r = git(...step);

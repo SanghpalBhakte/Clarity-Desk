@@ -21,6 +21,7 @@
 //   --crop <selector>   shoot only that element (e.g. .tk-strip) instead of the
 //                       page: fewer pixels for a reviewer to read.
 //   --desk messy        the messy desk from docs/POLISH.md (tests/messy-desk.mjs)
+//   --desk messy-holiday  the same desk on a holiday break (the holiday Briefing and Today).
 //                       at its own clock, instead of the busy task list.
 //   --scale <n>         phone pixel ratio (default 2); 1 halves the image size.
 //   --widths 1280,1920  laptop widths to shoot instead of 1440; files end in
@@ -251,8 +252,10 @@ async function main() {
   const screen = SCREENS[SCREEN];
   if (!screen) throw new Error(`Unknown screen "${SCREEN}". Known: ${Object.keys(SCREENS).join(', ')}`);
   fs.mkdirSync(OUT, { recursive: true });
-  const messy = args.desk === 'messy';
-  if (args.desk && !messy) throw new Error(`Unknown desk "${args.desk}". Known: messy`);
+  // The holiday runs 20 Nov to 5 Dec around the messy desk's clock (24 Nov), as in laptop-layouts.spec.ts.
+  const DESKS = { messy: {}, 'messy-holiday': { cos_holiday: JSON.stringify({ on: true, since: '2026-11-20', until: '2026-12-05' }) } };
+  if (args.desk && !DESKS[args.desk]) throw new Error(`Unknown desk "${args.desk}". Known: ${Object.keys(DESKS).join(', ')}`);
+  const messy = !!args.desk;
   let sizes = args.scale ? { ...SIZES, mobile: { ...SIZES.mobile, scale: Number(args.scale) } } : SIZES;
   if (args.widths) {
     const widths = String(args.widths).split(',').map(Number);
@@ -260,7 +263,7 @@ async function main() {
     const { desktop, ...rest } = sizes;
     sizes = { ...rest, ...Object.fromEntries(widths.map((w) => [`desktop-${w}`, { ...desktop, width: w }])) };
   }
-  const cfg = { base: BASE, out: OUT, page: screen.page, root: screen.root || null, states: messy ? { messy: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK } : null, crop: typeof args.crop === 'string' ? args.crop : null };
+  const cfg = { base: BASE, out: OUT, page: screen.page, root: screen.root || null, states: messy ? { [args.desk]: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK, ...DESKS[args.desk] } : null, crop: typeof args.crop === 'string' ? args.crop : null };
 
   if (args.mcp) {
     const job = path.join(OUT, 'mcp-job.js');
