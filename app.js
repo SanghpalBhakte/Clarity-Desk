@@ -11707,7 +11707,9 @@ function noteTimetableDay() {
 function checkOnboarding() {
   const p = loadProfile();
   if (!p.name && !safeGetStorage('cos_onboarding_dismissed', '') && !hasExistingUserData()) {
-    setTimeout(showOnboardingModal, 400);
+    // After the rest of start-up, with no extra wait: a 400 ms delay showed an
+    // empty Today first and held the welcome back on every new phone.
+    setTimeout(showOnboardingModal, 0);
   }
 }
 
