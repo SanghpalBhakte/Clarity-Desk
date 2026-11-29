@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u377",
+    date: "2026-11-29",
+    title: "Holiday Briefing on a laptop stays a readable 720 px wide instead of stretching across the screen",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Holiday Briefing on a laptop stays a readable 720 px wide instead of stretching across the screen",
+    points: [
+
+    ]
+  },
+  {
+    id: "u376",
+    date: "2026-11-28",
+    title: "Daily Briefing on a laptop: your numbers on the left, the rest of the day beside them, three columns on a big screen",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Daily Briefing on a laptop: your numbers on the left, the rest of the day beside them, three columns on a big screen",
+    points: [
+
+    ]
+  },
+  {
     id: "u375",
     date: "2026-11-28",
     title: "Settings on a laptop: a small picture of your Today sits beside the form and shows the Theme you pick",
