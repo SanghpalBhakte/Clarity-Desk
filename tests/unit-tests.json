@@ -88,5 +88,6 @@
   "tests/verify_pwa_consistency.mjs",
   "tests/verify_docs_names.mjs",
   "tests/verify_today_preview_selectors.mjs",
-  "tests/verify_shots_colours.mjs"
+  "tests/verify_shots_colours.mjs",
+  "tests/verify_bash_guard.mjs"
 ]
