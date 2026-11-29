@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u378",
+    date: "2026-11-29",
+    title: "New here? The welcome now opens as soon as the app is ready, about 0.4 s sooner, without a blank Today showing first",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "New here? The welcome now opens as soon as the app is ready, about 0.4 s sooner, without a blank Today showing first",
+    points: [
+
+    ]
+  },
+  {
     id: "u377",
     date: "2026-11-29",
     title: "Holiday Briefing on a laptop stays a readable 720 px wide instead of stretching across the screen",
