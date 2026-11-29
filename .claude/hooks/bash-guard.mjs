@@ -1,8 +1,9 @@
 // PreToolUse hook for Bash. Refuses two command shapes that defeat the sandbox
 // exclusions in .claude/settings.local.json (`gh *`, `npx playwright *`, `npm run test*`)
 // and waste calls: a leading `cd` into the folder the shell is already in, and a
-// multi-line gh / Playwright / test command (the exclusion stops matching and gh fails
-// with "x509: OSStatus -26276"). Exit 2 blocks the call and shows stderr to the agent.
+// gh / Playwright / test command that is multi-line, piped, or chained with other commands
+// (the exclusion stops matching: gh fails with "x509: OSStatus -26276", Chromium crashes).
+// Exit 2 blocks the call and shows stderr to the agent. Tested by tests/verify_bash_guard.mjs.
 import fs from 'fs';
 import path from 'path';
 
@@ -24,7 +25,15 @@ if (cd) {
   }
 }
 
-if (/^(gh\s|npx\s+playwright\s|npm\s+run\s+test)/.test(cmd) && cmd.includes('\n')) {
-  console.error('Keep gh / npx playwright / npm run test* commands on one line, or the sandbox exclusion does not match (gh then fails with x509: OSStatus -26276). For a long PR or issue body, write it to "$TMPDIR/body.md" with the Write tool and pass --body-file "$TMPDIR/body.md".');
+// The exclusions match only a command that IS the tool: first word, one line, no pipe, nothing
+// chained before or after. Quoted text is blanked first so `--title "a | b"` is fine.
+// The body file sits in test-results/ (git-ignored): gh runs outside the sandbox, where
+// $TMPDIR is a different folder, so a body written to $TMPDIR is not found.
+const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+test)`;
+const first = new RegExp('^' + TOOL).test(bare);
+const later = new RegExp(String.raw`(?:&&|\|\|?|;|\n)\s*` + TOOL).test(bare);
+if (later || (first && (cmd.includes('\n') || /\||;|&&/.test(bare)))) {
+  console.error('Run gh / npx playwright / npm run test* as the whole command: first word, one line, no pipe, nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write test-results/pr-body.md with the Write tool and pass --body-file test-results/pr-body.md.');
   process.exit(2);
 }
