@@ -9377,3 +9377,40 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 :root[data-theme="paper-slate"][data-accent="lavender"] .panel-header, :root[data-theme="paper-slate"][data-accent="lavender"] .section-heading { background-image: none; }
 /* Campus Sunset dark: buttons and links were the same persimmon as "now"; they take a light navy sky instead (Light uses navy too). */
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --raw-brand-1: #a9c0da; --raw-brand-2: #c0d2e6; --color-thread: #a9c0da; --color-hover-fill: rgba(169, 192, 218, 0.10); --color-pressed-fill: rgba(169, 192, 218, 0.16); }
+
+/* Exam break: a quiet, readable Today header and a left-aligned desktop desk. */
+body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead {
+  padding: 18px 24px;
+  border: 1px solid color-mix(in srgb, var(--holiday-sun) 18%, var(--border));
+  border-radius: var(--radius);
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--holiday-sun) 22%, var(--surface)),
+    color-mix(in srgb, var(--holiday-rose) 14%, var(--surface)));
+}
+body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child {
+  display: block;
+  min-width: 0;
+}
+body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top .desk-greeting {
+  margin: 0;
+  color: var(--text-primary);
+  text-shadow: none;
+}
+:is(#page-dashboard, .today-preview) .desk-break-date, :is(#page-dashboard, .today-preview) .desk-break-note {
+  font-family: var(--font-sans);
+  font-size: .875rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+:is(#page-dashboard, .today-preview) .desk-break-date { margin-bottom: 6px; font-weight: 600; }
+:is(#page-dashboard, .today-preview) .desk-break-note { margin: 6px 0 0; }
+@media (max-width: 767px) {
+  body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top {
+    padding: 14px 16px;
+    margin-bottom: 0;
+  }
+  body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead { padding: 0; }
+}
+@media (min-width: 1100px) {
+  body.holiday-mode :is(#page-dashboard, .today-preview).active { margin-inline: 0 auto; }
+}

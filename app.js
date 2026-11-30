@@ -12666,10 +12666,16 @@ function renderDashboard(opts) {
     <div class="desk-masthead${dashboardSettled ? ' is-settled' : ''}">
       <div class="desk-masthead-top">
         <div>
+          ${onHoliday ? `
+            <div class="desk-break-date">${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.getDate()} ${now.toLocaleDateString('en-GB', { month: 'long' })}</div>
+            <div class="desk-greeting">${askName ? 'Hey there.' : escHtml_cd(headGreeting)}</div>
+            <p class="desk-break-note">${examSoon || recentOverdue > 0 ? contextLine : 'Classes are paused.'}</p>
+          ` : `
           <div class="desk-date">${headGreeting && night ? `<span class="desk-dday">${escHtml_cd(headGreeting)}</span>` : `<span class="desk-dnum" aria-hidden="true">${now.getDate()}</span><span class="desk-dday"><span class="sr-only">${now.getDate()} </span>${now.toLocaleDateString('en-GB', { weekday: 'long' })} · ${now.toLocaleDateString('en-GB', { month: 'long' })}</span>`}</div>
           <div class="c2-dtitle" aria-hidden="true">${night ? 'Tomorrow' : headGreeting ? escHtml_cd(headGreeting) : 'Today'}</div>
           <div class="desk-greeting${smartHTML ? ' c2-smart' : ''}">${askName ? `Hey there.` : smartHTML || greetingParts.title}</div>
           ${greetingParts.quip && !askName && smartHTML ? `<p class="c2-quip">${escHtml_cd(greetingParts.quip)}</p>` : ''}
+          `}
           ${askName ? `
           <div class="greet-ask">
             <label class="greet-ask-line" for="greet-name">Your week's all set. What should we call you?</label>
@@ -12680,7 +12686,7 @@ function renderDashboard(opts) {
             </div>
             <button type="button" class="setup-first-alt greet-ask-skip" onclick="onbSaveGreetingName(true)">Not now</button>
           </div>` : ''}
-          ${subHTML && !smartHTML ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
+          ${!onHoliday && subHTML && !smartHTML ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
           ${deskNoteLinksHTML}
           ${holidaySoonHTML}
         </div>
