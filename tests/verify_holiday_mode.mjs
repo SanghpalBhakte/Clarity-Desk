@@ -330,7 +330,7 @@ check('Reminders (app): deadline reminders still come during the break', () => {
     cos_notif_prefs: { classReminders: '15_min', attendanceAlerts: 'off', taskUpcoming: 'day_before', taskOverdue: 'instant', dailySummaryTime: '08:00', newNotices: 'off' } });
   at('2026-10-19T09:50:00');
   makeApp().checkScheduledNotifications();
-  const ok = sent.some(t => /DBMS assignment/.test(t)) && sent.some(t => /Old quiz/.test(t)) && sent.includes('Clarity Desk: Holiday check-in') && !sent.some(t => /Class Starting Soon/.test(t));
+  const ok = sent.some(t => /DBMS assignment/.test(t)) && sent.some(t => /Old quiz/.test(t)) && sent.includes('Clarity Desk: Holiday Briefing') && !sent.some(t => /Class Starting Soon/.test(t));
   return ok ? true : JSON.stringify(sent);
 });
 

@@ -7744,14 +7744,14 @@ function checkScheduledNotifications() {
     }
   }
 
-  // 5. Daily Summary Notification Check
+  // 5. Daily Briefing notification (students see "Daily briefing", the same word as the page and Settings)
   if (prefs.dailySummaryTime && prefs.dailySummaryTime !== 'off') {
     const summaryKey = `daily_summary_${today}`;
     if (currentHHMM >= prefs.dailySummaryTime && !notifiedMap[summaryKey]) {
       // Holiday: resting ongoing tasks are left out of the count.
       const pendingCountVal = tasks.filter(t => !(onHoliday && isTaskPausedForHoliday(t, today))).length;
       const dueTodayCount = tasks.filter(t => t.dueDate === today).length;
-      dispatchNotification(onHoliday ? 'Clarity Desk: Holiday check-in' : `Clarity Desk: Daily Summary`, {
+      dispatchNotification(onHoliday ? 'Clarity Desk: Holiday Briefing' : 'Clarity Desk: Daily Briefing', {
         body: onHoliday
           ? (pendingCountVal > 0 ? `Enjoy the break. ${pendingCountVal} task${pendingCountVal !== 1 ? 's' : ''} to keep an eye on (${dueTodayCount} due today).` : 'Nothing due. Enjoy the break.')
           : `You have ${pendingCountVal} pending task${pendingCountVal !== 1 ? 's' : ''} (${dueTodayCount} due today).`,
