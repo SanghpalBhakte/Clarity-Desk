@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u383",
+    date: "2026-12-02",
+    title: "On exam breaks and days with no timetable, Today sits beside the sidebar on wide screens, and the laptop date shows the day number",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On exam breaks and days with no timetable, Today sits beside the sidebar on wide screens, and the laptop date shows the day number",
+    points: [
+
+    ]
+  },
+  {
+    id: "u382",
+    date: "2026-12-01",
+    title: "Make the exam break screen easier to read",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Make the exam break screen easier to read",
+    points: [
+
+    ]
+  },
+  {
     id: "u381",
     date: "2026-12-02",
     title: "New look for Settings → Look, a highlighter-tip marker for Highlighter, no lines on Old Campus titles, and new students start on Highlighter",
