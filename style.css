@@ -8697,6 +8697,8 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   :is(#page-dashboard, .today-preview).active:has(.panel-day[style*="display:none"]) .panel-due { grid-column: 1; grid-row: 10 / 12; }
   :is(#page-dashboard, .today-preview).active:has(.panel-day[style*="display:none"]) .dashboard-right-panel { grid-row: 11; }
   :is(#page-dashboard, .today-preview).active:has(.panel-day[style*="display:none"]) .desk-setup-guide.setup-first { grid-row: 12; }
+  /* With one column on a wide screen, Today sits beside the sidebar instead of floating in the middle. */
+  :is(#page-dashboard, .today-preview).active:has(.panel-day[style*="display:none"]) { margin-left: 0; }
   /* The right column is plain flow here, not the old sticky scroll box (no stray scrollbar). */
   :is(#page-dashboard, .today-preview).active .dashboard-right-panel { position: static; max-height: none; overflow: visible; }
 }
@@ -9219,8 +9221,10 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { display: none; }
 }
 @media (min-width: 768px) {
-  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { display: block; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--c2-mut); margin: 0; }
-  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dnum { display: none; }
+  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { display: flex; align-items: baseline; gap: .38em; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--c2-mut); margin: 0; }
+  /* The day number follows the month in the same small caps ("THURSDAY · SEPTEMBER 24"), as on a phone. */
+  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dday { order: 1; }
+  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dnum { order: 2; padding: 0; font-family: inherit; font-size: var(--text-xs); font-weight: 700; line-height: inherit; letter-spacing: .08em; color: var(--text-muted); }
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle { display: block; font-size: 38px; line-height: 1.05; font-weight: 700; letter-spacing: -0.025em; color: var(--c2-ink); margin: 2px 0 0; }
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child > .desk-greeting.c2-smart { font-size: 22px; }
 }
@@ -9377,40 +9381,3 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 :root[data-theme="paper-slate"][data-accent="lavender"] .panel-header, :root[data-theme="paper-slate"][data-accent="lavender"] .section-heading { background-image: none; }
 /* Campus Sunset dark: buttons and links were the same persimmon as "now"; they take a light navy sky instead (Light uses navy too). */
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --raw-brand-1: #a9c0da; --raw-brand-2: #c0d2e6; --color-thread: #a9c0da; --color-hover-fill: rgba(169, 192, 218, 0.10); --color-pressed-fill: rgba(169, 192, 218, 0.16); }
-
-/* Exam break: a quiet, readable Today header and a left-aligned desktop desk. */
-body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead {
-  padding: 18px 24px;
-  border: 1px solid color-mix(in srgb, var(--holiday-sun) 18%, var(--border));
-  border-radius: var(--radius);
-  background: linear-gradient(165deg,
-    color-mix(in srgb, var(--holiday-sun) 22%, var(--surface)),
-    color-mix(in srgb, var(--holiday-rose) 14%, var(--surface)));
-}
-body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child {
-  display: block;
-  min-width: 0;
-}
-body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top .desk-greeting {
-  margin: 0;
-  color: var(--text-primary);
-  text-shadow: none;
-}
-:is(#page-dashboard, .today-preview) .desk-break-date, :is(#page-dashboard, .today-preview) .desk-break-note {
-  font-family: var(--font-sans);
-  font-size: .875rem;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-:is(#page-dashboard, .today-preview) .desk-break-date { margin-bottom: 6px; font-weight: 600; }
-:is(#page-dashboard, .today-preview) .desk-break-note { margin: 6px 0 0; }
-@media (max-width: 767px) {
-  body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead-top {
-    padding: 14px 16px;
-    margin-bottom: 0;
-  }
-  body.holiday-mode :is(#page-dashboard, .today-preview) .desk-masthead { padding: 0; }
-}
-@media (min-width: 1100px) {
-  body.holiday-mode :is(#page-dashboard, .today-preview).active { margin-inline: 0 auto; }
-}
