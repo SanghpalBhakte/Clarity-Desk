@@ -433,7 +433,7 @@ console.log('\n6. sw.js push handler');
     location: { origin: 'https://campusos-83365.web.app' },
     skipWaiting() {}, clients: { claim() {} },
   };
-  const ctx = { self, caches: {}, clients: {}, console: { warn() {}, log() {} }, importScripts: () => { throw new Error('offline'); }, URL, Response, fetch: async () => ({}) };
+  const ctx = { self, caches: {}, clients: {}, console: { warn() {}, log() {} }, importScripts: () => { throw new Error('offline'); }, URL, Response, btoa, fetch: async () => ({}) };
   vm.createContext(ctx);
   vm.runInContext(swSrc, ctx);
   const push = async (obj) => {
@@ -449,6 +449,11 @@ console.log('\n6. sw.js push handler');
   check('Same tag already showing: replaced quietly (no second buzz)', notes.length === 2 && notes[1].renotify === false);
   await push({ data: { title: 'from FCM' } });
   check('FCM-shaped payloads are still left to the FCM handler', notes.length === 2);
+  const png = fs.readFileSync(`${ROOT}/badge-96.png`);
+  ctx.caches.match = async (u) => (u === './badge-96.png' ? new Response(png) : undefined);
+  await push({ title: 'Cached badge', body: 'x', tag: 'cached-badge', url: './#dashboard' });
+  const cb = notes[notes.length - 1];
+  check('Badge comes from the cache as a data: URL (no download needed for the status-bar C)', cb && cb.badge === 'data:image/png;base64,' + png.toString('base64'));
   const swVer = (swSrc.match(/clarity-desk-v(\d+)/) || [])[1];
   const htmlVer = (fs.readFileSync(`${ROOT}/index.html`, 'utf8').match(/app\.js\?v=(\d+)/) || [])[1];
   check('Cache version (sw.js) matches the page asset version, and is past v205', !!swVer && swVer === htmlVer && +swVer > 205, `${swVer} vs ${htmlVer}`);

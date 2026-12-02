@@ -201,6 +201,24 @@ self.addEventListener('fetch', (e) => {
 const NOTIF_DEFAULT_ICON = './icon-192.png';
 const NOTIF_DEFAULT_BADGE = './badge-96.png'; // monochrome transparent PNG for Android status bar
 
+// Android downloads the badge each time a notification shows. After days away
+// (or on a sleeping, offline phone) that download can fail and the status bar
+// gets a generic icon, so hand it over from the cache as a data: URL.
+// Same helper in app.js (notifBadgeUrl).
+const notifBadgeUrl = () => {
+  return Promise.resolve()
+    .then(() => caches.match(NOTIF_DEFAULT_BADGE))
+    .then((res) => res ? res.arrayBuffer() : null)
+    .then((buf) => {
+      if (!buf || !buf.byteLength) return NOTIF_DEFAULT_BADGE;
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return 'data:image/png;base64,' + btoa(bin);
+    })
+    .catch(() => NOTIF_DEFAULT_BADGE);
+};
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = event.notification.data?.url || './#dashboard';
@@ -249,11 +267,14 @@ self.addEventListener('push', (event) => {
     // The same reminder can also come from the open app or the older push
     // job under the same tag. If it is already showing, replace it quietly
     // instead of buzzing twice. (Always show: a silent push is not allowed.)
-    self.registration.getNotifications({ tag }).catch(() => []).then((shown) =>
+    Promise.all([
+      self.registration.getNotifications({ tag }).catch(() => []),
+      data.badge ? data.badge : notifBadgeUrl()
+    ]).then(([shown, badge]) =>
       self.registration.showNotification(title, {
         body,
         icon:      data.icon  || NOTIF_DEFAULT_ICON,
-        badge:     data.badge || NOTIF_DEFAULT_BADGE,
+        badge,
         tag,
         renotify:  shown.length === 0,
         data:      { url }
