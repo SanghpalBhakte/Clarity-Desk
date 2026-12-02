@@ -9224,7 +9224,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { display: flex; align-items: baseline; gap: .38em; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--c2-mut); margin: 0; }
   /* The day number follows the month in the same small caps ("THURSDAY · SEPTEMBER 24"), as on a phone. */
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dday { order: 1; }
-  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dnum { order: 2; padding: 0; font-family: inherit; font-size: var(--text-xs); font-weight: 700; line-height: inherit; letter-spacing: .08em; color: var(--text-muted); }
+  :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) .desk-dnum { order: 2; padding: 0; font-family: inherit; font-size: 0.875rem; font-weight: 700; line-height: inherit; letter-spacing: .08em; color: var(--text-muted); }
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle { display: block; font-size: 38px; line-height: 1.05; font-weight: 700; letter-spacing: -0.025em; color: var(--c2-ink); margin: 2px 0 0; }
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child > .desk-greeting.c2-smart { font-size: 22px; }
 }
