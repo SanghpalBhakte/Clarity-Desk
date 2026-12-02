@@ -3313,11 +3313,9 @@ function selectTimetableFile() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
-  // Hints mobile browsers to offer the rear camera directly rather than
-  // defaulting straight to the photo library -- most mobile browsers still
-  // also offer a gallery/file option alongside it, so this only speeds up
-  // the common case without removing any existing choice.
-  input.capture = 'environment';
+  // No `capture` attribute: on Android and iOS it skips the picker and opens
+  // only the camera. Without it the phone offers camera, photos and files,
+  // so a screenshot of the timetable can be picked too.
   input.onchange = handleTimetableImageUpload;
   loadTimetableOcr().catch(() => {});   // fetch while the student picks a photo
   input.click();
@@ -7364,6 +7362,23 @@ async function reminderSheetCalendar() {
 const NOTIF_DEFAULT_ICON = './icon-192.png';
 const NOTIF_DEFAULT_BADGE = './badge-96.png'; // monochrome transparent PNG for Android status bar
 
+// Android downloads the badge each time a notification shows; when that fails
+// (first open after days away, slow network) the status bar gets a generic
+// icon. Hand it over from the offline cache instead. Same helper in sw.js.
+function notifBadgeUrl() {
+  return Promise.resolve()
+    .then(() => caches.match(NOTIF_DEFAULT_BADGE))
+    .then((res) => res ? res.arrayBuffer() : null)
+    .then((buf) => {
+      if (!buf || !buf.byteLength) return NOTIF_DEFAULT_BADGE;
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return 'data:image/png;base64,' + btoa(bin);
+    })
+    .catch(() => NOTIF_DEFAULT_BADGE);
+}
+
 function dispatchNotification(title, options = {}) {
   if (typeof Notification === 'undefined') return;
 
@@ -7388,9 +7403,10 @@ function dispatchNotification(title, options = {}) {
   };
 
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-    navigator.serviceWorker.ready.then(reg => {
+    const badgeReady = merged.badge ? Promise.resolve(merged.badge) : notifBadgeUrl();
+    Promise.all([navigator.serviceWorker.ready, badgeReady]).then(([reg, badge]) => {
       if (reg && reg.showNotification) {
-        reg.showNotification(title, notifOptions);
+        reg.showNotification(title, { ...notifOptions, badge });
       } else {
         new Notification(title, notifOptions);
       }
