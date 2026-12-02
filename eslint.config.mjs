@@ -37,7 +37,7 @@ const strict = {
 
 export default [
   {
-    ignores: ['node_modules/**', 'tests/**', 'scripts/**', 'ai-proxy/**', 'firebase-config.local.example.js', 'motion/**', 'docs/**', 'test-results/**', 'playwright-report/**'],
+    ignores: ['node_modules/**', 'tests/**', 'scripts/**', 'ai-proxy/**', 'firebase-config.local.example.js', 'motion/**', 'docs/**', 'test-results/**', 'playwright-report/**', '.claude/**'], // .claude/worktrees/ holds other sessions' copies of the app
   },
   {
     files: ['*.js'],

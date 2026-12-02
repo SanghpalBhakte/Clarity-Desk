@@ -7838,6 +7838,8 @@ const THEME_LABELS = {
 };
 
 const ALL_ACCENTS = ['terracotta', 'rose', 'lavender', 'apricot'];
+// The Theme a new student starts on (and the fallback for an unknown saved value). The index.html head matches it.
+const DEFAULT_ACCENT = 'terracotta';
 
 // Each accent value names a whole Theme (colours, title weight and one "now" detail, in
 // both Light and Dark; see the Themes layer at the end of style.css). The stored values
@@ -7849,12 +7851,12 @@ const ACCENT_LABELS = {
   'apricot':    'Lo-fi'
 };
 
-// Settings preview colours: page, ink, now-card colour. Order as on the #458 board.
+// Settings preview colours: page, ink, now-card colour; acc is the Theme's accent dot. Order as on the #458 board.
 const PALETTE_SWATCHES = [
-  { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'] },
-  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#683238'] },
-  { accent: 'lavender',   note: 'Navy · persimmon',     colors: ['#EAEEF2', '#1D3346', '#223F5D'] },
-  { accent: 'apricot',    note: 'Iron teal · lilac',    colors: ['#E7EDEB', '#1D3433', '#1C4A4E'] }
+  { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
+  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#683238'], acc: '#8A9645' },
+  { accent: 'lavender',   note: 'Navy · persimmon',     colors: ['#EAEEF2', '#1D3346', '#223F5D'], acc: '#D0794F' },
+  { accent: 'apricot',    note: 'Iron teal · lilac',    colors: ['#E7EDEB', '#1D3433', '#1C4A4E'], acc: '#B3A5EE' }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)
@@ -7987,8 +7989,8 @@ function initAccent() {
     const legacyTheme = safeGetStorage(KEY_THEME, '');
     accent = LEGACY_ACCENT_THEME_MAP[legacyTheme] || null;
   }
-  // New students start on Old Campus ('rose'); a saved choice always wins.
-  if (!accent || !ALL_ACCENTS.includes(accent)) accent = 'rose';
+  // New students start on Highlighter; a saved choice always wins.
+  if (!accent || !ALL_ACCENTS.includes(accent)) accent = DEFAULT_ACCENT;
   safeSetStorage(KEY_ACCENT, accent);
   document.documentElement.setAttribute('data-accent', accent);
   applyThemeColorMeta(document.documentElement.getAttribute('data-theme'));
@@ -18721,67 +18723,26 @@ function renderSettings() {
 
     <section class="st-sec" id="st-look" aria-labelledby="st-look-h">
       <div class="st-head"><h2 class="st-title" id="st-look-h">Look</h2><span class="st-saved" role="status"></span></div>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div class="form-group" style="margin-bottom:20px">
-        <label class="form-label" style="margin-bottom:6px">Light / Dark / Auto</label>
-        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:14px">Auto follows your phone. Every Theme works in both.</div>
-        <div class="theme-swatch-grid" role="group" aria-label="Light, Dark or Auto" style="grid-template-columns:repeat(auto-fit, minmax(180px, 1fr))">
-          <button type="button" class="theme-swatch ${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'auto' ? 'active' : ''}" onclick="setTheme('auto', event)" aria-pressed="${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'auto'}" aria-label="Auto: follows your phone">
-            <div class="swatch-preview" aria-hidden="true">
-              <div class="swatch-bg" style="background:linear-gradient(90deg,#EEF0E4 50%,#0E0F0C 50%)"></div>
-              <div class="swatch-surface" style="background:linear-gradient(90deg,#FFFFFF 50%,#1B1D22 50%)"></div>
-              <div class="swatch-accent" style="background:#8A9645"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:2px;text-align:left">
-              <span class="swatch-name" style="font-weight:600">Auto</span>
-              <span style="font-size:var(--text-xs);color:var(--text-muted)">Follows your phone</span>
-            </div>
-          </button>
-          <button type="button" class="theme-swatch ${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'paper-slate' ? 'active' : ''}" onclick="setTheme('paper-slate', event)" aria-pressed="${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'paper-slate'}" aria-label="Light: for the day">
-            <div class="swatch-preview" aria-hidden="true">
-              <div class="swatch-bg" style="background:#F2F2EC"></div>
-              <div class="swatch-surface" style="background:#FBFBF7"></div>
-              <div class="swatch-accent" style="background:#1E3A2F"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:2px;text-align:left">
-              <span class="swatch-name" style="font-weight:600">Light</span>
-              <span style="font-size:var(--text-xs);color:var(--text-muted)">For the day</span>
-            </div>
-          </button>
-          <button type="button" class="theme-swatch ${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'midnight-ink' ? 'active' : ''}" onclick="setTheme('midnight-ink', event)" aria-pressed="${normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === 'midnight-ink'}" aria-label="Dark: for night study">
-            <div class="swatch-preview" aria-hidden="true">
-              <div class="swatch-bg" style="background:#101613"></div>
-              <div class="swatch-surface" style="background:#161E19"></div>
-              <div class="swatch-accent" style="background:#A9DCBD"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:2px;text-align:left">
-              <span class="swatch-name" style="font-weight:600">Dark</span>
-              <span style="font-size:var(--text-xs);color:var(--text-muted)">For night study</span>
-            </div>
-          </button>
-        </div>
-      </div>
-      <div class="form-group" style="margin-bottom:0">
-        <label class="form-label" style="margin-bottom:6px">Theme</label>
-        <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:14px">Colours, titles and how "now" is marked.</div>
-        <div class="theme-swatch-grid" role="group" aria-label="Theme" style="grid-template-columns:repeat(auto-fit, minmax(180px, 1fr))">
-          ${PALETTE_SWATCHES.map(p => {
-            const on = (safeGetStorage(KEY_ACCENT, '') || 'rose') === p.accent;
-            return `<button type="button" class="theme-swatch palette-swatch ${on ? 'active' : ''}" data-accent="${p.accent}" onclick="setAccent('${p.accent}', event)" aria-pressed="${on}" aria-label="${escAttr_cd(ACCENT_LABELS[p.accent] + ': ' + p.note)}">
-            <div class="swatch-preview" aria-hidden="true">
-              <div class="swatch-bg" style="background:${p.colors[0]}"></div>
-              <div class="swatch-surface" style="background:${p.colors[1]}"></div>
-              <div class="swatch-accent" style="background:${p.colors[2]}"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:2px;text-align:left">
-              <span class="swatch-name" style="font-weight:600">${ACCENT_LABELS[p.accent]}</span>
-              <span style="font-size:var(--text-xs);color:var(--text-muted)">${p.note}</span>
-            </div>
-          </button>`;
-          }).join('')}
-        </div>
-      </div>
+    <h3 class="st-sub">Theme</h3>
+    <div class="look-themes" role="group" aria-label="Theme">
+      ${PALETTE_SWATCHES.map(p => {
+        const on = (safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT) === p.accent;
+        const [bg, ink, now] = p.colors;
+        return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${p.accent}" onclick="setAccent('${p.accent}', event)" aria-pressed="${on}">
+        <span class="look-sw" aria-hidden="true" style="background:${bg}"><u style="background:${ink}"></u><s style="background:${ink}"></s><i style="background:${now};box-shadow:5px -5px 0 -2px ${p.acc}"></i></span>
+        <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[p.accent]}</span> <small>${p.note}</small></span>
+        <span class="look-tick" aria-hidden="true">${icons.check()}</span>
+      </button>`;
+      }).join('')}
     </div>
+    <h3 class="st-sub">Light / Dark / Auto</h3>
+    <div class="look-modes" role="group" aria-label="Light, Dark or Auto">
+      ${[['paper-slate', 'Light', 'Light: for the day'], ['midnight-ink', 'Dark', 'Dark: for night study'], ['auto', 'Auto', 'Auto: follows your phone']].map(([v, name, label]) => {
+        const on = normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === v;
+        return `<button type="button" class="theme-swatch look-mode ${on ? 'active' : ''}" onclick="setTheme('${v}', event)" aria-pressed="${on}" aria-label="${label}"><span class="swatch-name">${name}</span></button>`;
+      }).join('')}
+    </div>
+    <p class="look-hint">Auto follows your phone. Every Theme works in both.</p>
 
     </section>
 
@@ -19533,7 +19494,7 @@ const DESK_DATASETS = [
         initTheme();
       }
     } },
-  { key: KEY_ACCENT, backup: 'accent', at: { restore: 20, cloud: 12, apply: 11, signin: 18 }, read: () => safeGetStorage(KEY_ACCENT, '') || 'rose',
+  { key: KEY_ACCENT, backup: 'accent', at: { restore: 20, cloud: 12, apply: 11, signin: 18 }, read: () => safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT,
     restore: (v) => {
       if (!v) return;
       safeSetStorage(KEY_ACCENT, v);

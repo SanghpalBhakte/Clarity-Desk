@@ -6,7 +6,7 @@
   <!-- theme-color must be declared BEFORE the inline script below: the
        script queries this meta tag synchronously during parsing, and a
        tag declared later in <head> would still be null at that point. -->
-  <meta name="theme-color" content="#eef0e4" />
+  <meta name="theme-color" content="#f3f1ea" />
   <script>
     (function() {
       try {
@@ -29,9 +29,9 @@
         document.documentElement.setAttribute('data-theme', dark ? 'midnight-ink' : 'paper-slate');
         // Palette before first paint, so a chosen palette doesn't flash the default.
         var a = localStorage.getItem('cos_accent');
-        // No saved or an unknown palette: Old Campus (rose).
+        // No saved or an unknown palette: Highlighter (terracotta), same as DEFAULT_ACCENT in app.js.
         var bars = { terracotta: ['#f3f1ea', '#0d0e10'], rose: ['#eef0e4', '#0e0f0c'], lavender: ['#eaeef2', '#0b0e12'], apricot: ['#e7edeb', '#0a0f0f'] };
-        if (!Object.prototype.hasOwnProperty.call(bars, a)) a = 'rose';
+        if (!Object.prototype.hasOwnProperty.call(bars, a)) a = 'terracotta';
         document.documentElement.setAttribute('data-accent', a);
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute('content', bars[a][dark ? 1 : 0]);
@@ -83,23 +83,23 @@
   <link rel="manifest" href="manifest.json" />
 
   <!-- Favicon & App Icons -->
-  <link rel="icon" href="favicon.ico?v=316" sizes="any" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=316" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=316" />
-  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=316" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=316" />
+  <link rel="icon" href="favicon.ico?v=317" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=317" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=317" />
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=317" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=317" />
 
   <!-- Styles. style.css, app.js and data.js load from jsDelivr (Cloudflare),
        pinned to the exact git commit that was deployed: some Indian networks
        reach Firebase Hosting's CDN very slowly. If jsDelivr fails, the same
        file loads from this site instead. scripts/ship.mjs sets the commit. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3a38fbd75644217afde6cf8b336017c99fe19706/style.css" onerror="this.onerror=null;this.href='style.css?v=316'" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@ac71688fa09b169ee512968d9c3f4840879945ba/style.css" onerror="this.onerror=null;this.href='style.css?v=317'" />
 
   <!-- Start downloading the app and its data now, in parallel, instead of
        after the scripts at the end of <body> (data.js is only found once
        app.js has arrived). Same URLs as the module script below. -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3a38fbd75644217afde6cf8b336017c99fe19706/app.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3a38fbd75644217afde6cf8b336017c99fe19706/data.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@ac71688fa09b169ee512968d9c3f4840879945ba/app.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@ac71688fa09b169ee512968d9c3f4840879945ba/data.js" />
 </head>
 <body>
 
@@ -116,7 +116,7 @@
         </svg>
       </button>
       <div class="topbar-brand" onclick="navigateTo('dashboard')" style="cursor:pointer" title="Go to Today" role="button" tabindex="0" aria-label="Clarity Desk: go to Today">
-        <img class="logo-icon" src="favicon.svg?v=316" alt="" width="28" height="28" />
+        <img class="logo-icon" src="favicon.svg?v=317" alt="" width="28" height="28" />
         <span>Clarity <span class="brand-desk">Desk</span></span>
       </div>
     </div>
@@ -162,7 +162,7 @@
     <!-- Sidebar (desktop) -->
     <nav class="sidebar" role="navigation" aria-label="Main navigation">
       <div class="c2-side-brand" onclick="navigateTo('dashboard')" role="button" tabindex="0" aria-label="Clarity Desk: go to Today" title="Go to Today">
-        <img class="logo-icon" src="favicon.svg?v=316" alt="" width="26" height="26" />
+        <img class="logo-icon" src="favicon.svg?v=317" alt="" width="26" height="26" />
         <span class="nav-label">Clarity <span class="brand-desk">Desk</span></span>
       </div>
       <div class="nav-item active" data-nav="dashboard" onclick="navigateTo('dashboard')" id="sidebar-dashboard" role="button" tabindex="0" data-tip="Today">
@@ -492,8 +492,8 @@
     document.write('<script src="firebase-config.local.js" onerror="this.remove()"><\/script>');
   }
 </script>
-<script src="firebase-config.js?v=316"></script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3a38fbd75644217afde6cf8b336017c99fe19706/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=316';document.body.appendChild(s)"></script>
+<script src="firebase-config.js?v=317"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@ac71688fa09b169ee512968d9c3f4840879945ba/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=317';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship
      smoke test, Playwright), so local runs and tests aren't counted. -->

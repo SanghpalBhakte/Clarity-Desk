@@ -170,6 +170,42 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u381",
+    date: "2026-12-02",
+    title: "New look for Settings → Look, a highlighter-tip marker for Highlighter, no lines on Old Campus titles, and new students start on Highlighter",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "Look lists each Theme with a small colour swatch and a tick, then one Light / Dark / Auto switch.",
+    points: [
+      "Highlighter marks now with a see-through marker nib instead of the round dot. Old Campus loses its notebook and margin lines on Today. Anyone with a saved Theme keeps it. Lint now skips .claude/ (other sessions' worktrees)."
+    ]
+  },
+  {
+    id: "u380",
+    date: "2026-12-02",
+    title: "Reminders now always show the Clarity Desk C in the phone's top bar, not a generic square, even after days away or on a slow network",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Reminders now always show the Clarity Desk C in the phone's top bar, not a generic square, even after days away or on a slow network",
+    points: [
+
+    ]
+  },
+  {
+    id: "u379",
+    date: "2026-12-02",
+    title: "Scanning a timetable now lets you pick a photo or screenshot from your gallery, not only take a new one",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Scanning a timetable now lets you pick a photo or screenshot from your gallery, not only take a new one",
+    points: [
+
+    ]
+  },
+  {
     id: "u378",
     date: "2026-11-29",
     title: "New here? The welcome now opens as soon as the app is ready, about 0.4 s sooner, without a blank Today showing first",
