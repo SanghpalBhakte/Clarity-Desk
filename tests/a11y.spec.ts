@@ -7,11 +7,11 @@ import AxeBuilder from '@axe-core/playwright';
 // the busy states (classes, calendar chips, attendance buttons) are checked.
 const PAGES = ['dashboard', 'timetable', 'assignments', 'subjects', 'calendar', 'resources', 'summary', 'settings'];
 
-// The default Theme (Old Campus) is checked on every page above; the other Themes on the four main screens (#459).
+// The default Theme (Highlighter) is checked on every page above; the other Themes on the four main screens (#459).
 const THEME_PAGES = ['dashboard', 'assignments', 'subjects', 'settings'];
 const RUNS = [
   ...['light', 'dark'].map((theme) => ({ theme, accent: '', pages: PAGES })),
-  ...['terracotta', 'lavender', 'apricot'].flatMap((accent) => ['light', 'dark'].map((theme) => ({ theme, accent, pages: THEME_PAGES }))),
+  ...['rose', 'lavender', 'apricot'].flatMap((accent) => ['light', 'dark'].map((theme) => ({ theme, accent, pages: THEME_PAGES }))),
 ];
 
 for (const { theme, accent, pages } of RUNS) {
