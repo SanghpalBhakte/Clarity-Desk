@@ -9389,7 +9389,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 .look-row.active .look-tick { visibility: visible; }
 #page-settings .look-modes { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 420px; margin-top: 12px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--text-primary) 6%, var(--bg)); }
 #page-settings .theme-swatch.look-mode { display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; color: var(--text-muted); transform: none; }
-#page-settings .theme-swatch.look-mode .swatch-name { font-size: 0.9375rem; font-weight: 500; }
+#page-settings .theme-swatch.look-mode .swatch-name { font-size: 1rem; font-weight: 500; }
 #page-settings .theme-swatch.look-mode.active { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 #page-settings .theme-swatch.look-mode.active .swatch-name { font-weight: 600; }
 #page-settings .theme-swatch.look-mode:hover { transform: none; }

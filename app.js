@@ -18712,9 +18712,9 @@ function renderSettings() {
       ${PALETTE_SWATCHES.map(p => {
         const on = (safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT) === p.accent;
         const [bg, ink, now] = p.colors;
-        return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${p.accent}" onclick="setAccent('${p.accent}', event)" aria-pressed="${on}" aria-label="${escAttr_cd(ACCENT_LABELS[p.accent] + ': ' + p.note)}">
+        return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${p.accent}" onclick="setAccent('${p.accent}', event)" aria-pressed="${on}">
         <span class="look-sw" aria-hidden="true" style="background:${bg}"><u style="background:${ink}"></u><s style="background:${ink}"></s><i style="background:${now};box-shadow:5px -5px 0 -2px ${p.acc}"></i></span>
-        <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[p.accent]}</span><small>${p.note}</small></span>
+        <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[p.accent]}</span> <small>${p.note}</small></span>
         <span class="look-tick" aria-hidden="true">${icons.check()}</span>
       </button>`;
       }).join('')}
