@@ -3313,11 +3313,9 @@ function selectTimetableFile() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
-  // Hints mobile browsers to offer the rear camera directly rather than
-  // defaulting straight to the photo library -- most mobile browsers still
-  // also offer a gallery/file option alongside it, so this only speeds up
-  // the common case without removing any existing choice.
-  input.capture = 'environment';
+  // No `capture` attribute: on Android and iOS it skips the picker and opens
+  // only the camera. Without it the phone offers camera, photos and files,
+  // so a screenshot of the timetable can be picked too.
   input.onchange = handleTimetableImageUpload;
   loadTimetableOcr().catch(() => {});   // fetch while the student picks a photo
   input.click();
