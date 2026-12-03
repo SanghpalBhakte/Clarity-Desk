@@ -637,7 +637,7 @@ export function createClarityAssistant(deps) {
   }
 
   function buildHelp() {
-    return `Ask Desk operates as your academic assistant grounded in your live schedule &amp; records:<ul class="cd-list">
+    return `Quick check looks things up in your own classes, tasks and attendance. Try:<ul class="cd-list">
       <li><span class="cd-item-label">Parser &amp; Setup Review</span><span class="cd-item-meta">"Review timetable import" · "Check pending imports"</span></li>
       <li><span class="cd-item-label">Post-Cleanup Followup</span><span class="cd-item-meta">"What changed after cleanup?" · "Recovery status"</span></li>
       <li><span class="cd-item-label">Weekly Academic Plan</span><span class="cd-item-meta">"Plan my week" · "Help me rebalance this week"</span></li>
@@ -1600,7 +1600,7 @@ export function createClarityAssistant(deps) {
     }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.ex);
     const picks = scored.length ? scored : ['What do I have today?', 'How is my attendance?', 'What tasks are urgent?', 'Plan my week'];
     const buttons = picks.map(ex => `<button class="btn btn-sm btn-secondary" onclick="sendAssistantMessage(${jsArg_cd(ex)})" style="font-size:var(--text-sm);padding:4px 10px">${escHtml(ex)}</button>`).join('');
-    return `${scored.length ? 'Did you mean:' : "I didn't get that. I answer questions about your classes, attendance and tasks. Try:"}
+    return `${scored.length ? 'Did you mean:' : "Quick check only looks up your classes, tasks and attendance on this phone. Try:"}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${buttons}</div>`;
   }
 
