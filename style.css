@@ -1754,6 +1754,8 @@ a.card:hover,
   gap: 18px;
   min-width: 0;
 }
+/* Sections on a phone sit further apart than rows inside them (docs/POLISH.md). */
+@media (max-width: 600px) { .dashboard-left { gap: 32px; } }
 
 /* ── Inner 2-Column Dashboard Grid (inside left column) ──────── */
 .dashboard-grid-2col {
@@ -1882,7 +1884,8 @@ a.card:hover,
 }
 
 @media (max-width: 600px) {
-  .content-area { padding: 16px 12px calc(var(--nav-h) + var(--fab-safe)); }
+  /* Side gutter 20 (docs/POLISH.md) from about 390px; a 320px phone keeps 16 so the timetable's class names stay readable. */
+  .content-area { padding: 16px clamp(16px, 5.1vw, 20px) calc(var(--nav-h) + var(--fab-safe)); }
   .today-hero-surface { padding: 18px 16px; }
   .greeting-text { font-size: 1.25rem; }
 }
@@ -5413,7 +5416,7 @@ body::before {
   :is(#page-dashboard, .today-preview).active { display: flex; flex-direction: column; }
   :is(#page-dashboard, .today-preview) > * { order: 4; }
   :is(#page-dashboard, .today-preview) .desk-masthead { display: contents; }
-  :is(#page-dashboard, .today-preview) .desk-masthead-top { order: 0; padding-top: 20px; margin-bottom: 16px; }
+  :is(#page-dashboard, .today-preview) .desk-masthead-top { order: 0; padding-top: 20px; margin-bottom: 32px; }
   :is(#page-dashboard, .today-preview) .desk-masthead:not(.is-settled) .desk-masthead-top {
     animation: deskSettleIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
@@ -6763,6 +6766,7 @@ body.holiday-mode .holiday-banner {
 .stale-tasks { border-bottom: 1px solid var(--c2-line, var(--border)); } /* Today's one Late line, above the Due rows */
 .stale-line { display: flex; align-items: center; gap: 10px; min-height: 52px; white-space: nowrap; font-size: var(--text-sm); color: var(--text-secondary); }
 .stale-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stale-what > .c2-st { vertical-align: top; } /* the icon no longer lifts "3 Late" off the line's baseline */
 .stale-what strong { color: var(--text-primary); font-weight: 600; }
 .stale-what .c2-st.bad strong { color: inherit; }
 .stale-acts { display: flex; gap: 14px; margin-left: auto; }
@@ -9059,10 +9063,10 @@ html body .bottom-nav, html body .sidebar {
 .c2-att b { color: var(--c2-ink); font-weight: 600; }
 
 /* rows */
-.c2-rows { list-style: none; margin: 6px 0 0; padding: 0; }
+.c2-rows { list-style: none; margin: 8px 0 0; padding: 0; }
 .c2-row, .c2-gaprow { position: relative; overflow: hidden; border-bottom: 1px solid var(--c2-line); }
 .c2-row:last-child, .c2-gaprow:last-child { border-bottom: 0; }
-.c2-face, .c2-face-static { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 54px; padding: 6px 0; margin: 0; border: 0; border-radius: 0; background: var(--c2-bg); color: var(--c2-ink); font: inherit; text-align: left; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: background 0.15s ease; }
+.c2-face, .c2-face-static { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 58px; padding: 8px 0; margin: 0; border: 0; border-radius: 0; background: var(--c2-bg); color: var(--c2-ink); font: inherit; text-align: left; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: background 0.15s ease; }
 .c2-face.settle { transition: transform 0.38s cubic-bezier(0.23, 1, 0.32, 1), background 0.15s ease; }
 .c2-row .c2-face:active { background: var(--c2-blk-end); }
 .c2-face.c2-lift { transform: scale(0.975); background: var(--c2-blk-end); transition: transform 0.18s cubic-bezier(0.23, 1, 0.32, 1), background 0.18s ease; }
@@ -9182,13 +9186,15 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-tface .c2-tname b { margin-top: 0; }
 .c2-tface .task-ledger-meta { display: block; margin-top: 0; font-size: 14px; color: var(--c2-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c2-tface .task-checkbox { position: relative; width: 44px; height: 44px; border: 0; border-radius: 0; background: none; animation: none; }
-.c2-tface .task-checkbox::before { content: ""; position: absolute; width: 22px; height: 22px; left: 11px; top: 11px; box-sizing: border-box; border: 2px solid var(--c2-mut); border-radius: 50%; transition: background 0.15s ease, border-color 0.15s ease; }
+.c2-tface .task-checkbox::before { content: ""; position: absolute; width: 22px; height: 22px; left: 0; top: 11px; box-sizing: border-box; border: 2px solid var(--c2-mut); border-radius: 50%; transition: background 0.15s ease, border-color 0.15s ease; }
 .c2-tface .task-checkbox:hover { background: none; }
 .c2-tface .task-checkbox:hover::before { border-color: var(--c2-ink); }
 .c2-tface .task-checkbox.checked::before { background: var(--c2-ok); border-color: var(--c2-ok); }
 .c2-tface .task-checkbox svg { position: relative; width: 14px; height: 14px; color: #fff; stroke-width: 3; }
 .c2-tface .task-checkbox:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; border-radius: 10px; }
 .c2-tface .c2-st { font-size: 14px; }
+/* No pill on Today, so no pill padding: status words end on the same edge as "All tasks →". */
+:is(#page-dashboard, .today-preview) .c2-tface .due-badge { padding-right: 0; }
 .c2-pick { position: relative; }
 .c2-pick .today-focus-date.is-shown { margin: 0 0 8px; width: 100%; }
 .c2-namerow b { font-weight: 600; }
@@ -9265,7 +9271,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 .c2-foot-link:focus-visible { outline: 2.5px solid var(--c2-ink); outline-offset: 2px; border-radius: 4px; }
 
 /* ── Study shortcuts on the class: a quiet link beside "Can I skip this?", and an Open list in the class sheet ── */
-.c2-rowlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: -4px 0 4px 86px; }
+.c2-rowlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: -8px 0 8px 86px; }
 .c2-rowlinks .c2-skipq { margin: 0; }
 .c2-reslink { max-width: 100%; text-decoration: none; }
 .c2-reslink svg { width: 16px; height: 16px; flex: none; margin-right: 6px; }

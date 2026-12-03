@@ -9625,7 +9625,11 @@ function c2FitNames() {
     try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
     for (const n of names) {
       b.textContent = n;
-      if (!b.clientWidth || b.scrollWidth <= b.clientWidth + 1) break;
+      if (!b.clientWidth) break;
+      // Measure the text itself: scrollWidth rounds, so a name 0.3px too wide passed and showed "…".
+      const r = document.createRange();
+      r.selectNodeContents(b);
+      if (r.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5) break;
     }
   });
 }
