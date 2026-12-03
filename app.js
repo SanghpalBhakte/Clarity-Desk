@@ -6994,7 +6994,7 @@ const USAGE_HOSTS = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'camp
 const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_started', 'scan_review_shown', 'scan_failed',
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
-  'week4_return', 'attendance_two_weeks'];
+  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -13508,6 +13508,29 @@ function saveAttendanceBaselines(baselines) {
   syncToCloud();
 }
 
+// Days since the newest ERP scan (photo or typed counts), for the "Last ERP
+// scan: N days ago" line on Subjects. Null unless it is 14+ days old AND a
+// class was marked on a later date, so a break or exam weeks never nag.
+// Read-only.
+const ERP_SCAN_STALE_DAYS = 14;
+function erpScanStaleDays(today = todayStr()) {
+  if (isSelfStudyMode()) return null;
+  let newest = null;
+  Object.values(loadAttendanceBaselines()).forEach(b => {
+    const at = b && typeof b === 'object' ? Date.parse(b.updatedAt || '') : NaN;
+    if (!Number.isFinite(at)) return;
+    const key = localDateKey(new Date(at));
+    if (!newest || key > newest) newest = key;
+  });
+  if (!newest) return null;
+  const days = usageDaysBetween(newest, today);
+  if (days < ERP_SCAN_STALE_DAYS) return null;
+  const att = safeGetStorage(KEY_ATTENDANCE, null);
+  const markedSince = !!att && typeof att === 'object' && Object.keys(att).some(date =>
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && date > newest && date <= today && att[date] && typeof att[date] === 'object' && Object.keys(att[date]).length > 0);
+  return markedSince ? days : null;
+}
+
 function loadLiveAttendanceActions() {
   return safeGetStorage(KEY_ATTENDANCE_LIVE, {}) || {};
 }
@@ -16369,6 +16392,7 @@ function renderSubjectsOverview(el, subjects) {
   }
 
   const anyMissingBaseline = !isSelfStudyMode() && subjects.some(s => !getSubjectAttendance(s).hasBaseline);
+  const erpStaleDays = erpScanStaleDays();
 
   // Display-only grouping of the existing attendance numbers: Safe at/above the
   // target, Watch within 10 points under it, At risk below that. Lowest first so
@@ -16484,6 +16508,8 @@ function renderSubjectsOverview(el, subjects) {
           </button>
         </div>
       </div>
+    ` : erpStaleDays ? `
+      <button type="button" class="sj-notice" onclick="showBaselineModal(null, 'scan')"><span>Last ERP scan: ${erpStaleDays} days ago</span><strong>Scan again →</strong></button>
     ` : ''}
 
     <div class="sj-body${paneSubject ? ' has-pane' : ''}">
