@@ -31,6 +31,7 @@
   "tests/verify_sync_merge.mjs",
   "tests/verify_sync_stamps.mjs",
   "tests/verify_sync_two_devices.mjs",
+  "tests/verify_sync_timetable_clear.mjs",
   "tests/verify_signin_merge.mjs",
   "tests/verify_beacon_countdown.mjs",
   "tests/verify_today_focus.mjs",
