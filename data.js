@@ -170,6 +170,22 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u387",
+    date: "2026-12-03",
+    title: "Today: more room at the edges, and rows that line up",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today: more room at the edges, and rows that line up",
+    points: [
+      "Side gutter 20 on phones (16 on a 320px phone), as docs/POLISH.md says; it was 12.",
+      "Sections and the smart line 32 apart; rows 58 tall with 8px padding.",
+      "Task circles start on the gutter; due dates end on the same edge as \"All tasks\".",
+      "\"3 Late\" sits on the same baseline as the rest of its line.",
+      "A class name a fraction of a pixel too wide now switches to its short name instead of showing \"…\"."
+    ]
+  },
+  {
     id: "u386",
     date: "2026-12-03",
     title: "Ask Desk is now called Quick check, and says plainly that it looks things up in your own classes, tasks and attendance on this phone. Task reminders now start with \"Pick it up\"",
