@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u388",
+    date: "2026-12-03",
+    title: "Clearing your timetable now sticks on every device, and you can hide the old subjects too",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A timetable cleared on one device could come back if your other device had its own change waiting to sync (a tick, a mark, a new task), or if it was closed before that change was sent.",
+    points: [
+      "That device now takes the clear and only keeps the things it changed itself. After clearing, a sheet offers to hide the subjects the old timetable added; attendance and vault files are kept."
+    ]
+  },
+  {
     id: "u387",
     date: "2026-12-03",
     title: "Today: more room at the edges, and rows that line up",
