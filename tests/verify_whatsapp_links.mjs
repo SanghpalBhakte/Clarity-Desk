@@ -184,6 +184,7 @@ check('A changed subject is used when saving', () => {
 });
 
 check('Usage event is allow-listed', () => app.USAGE_EVENTS.includes('wa_links_saved') ? true : 'missing');
+check('Task import usage event is allow-listed', () => app.USAGE_EVENTS.includes('wa_tasks_saved') ? true : 'missing');
 
 check('Parser stays private: no storage, network or console calls', () => {
   const bad = ['localStorage', 'sessionStorage', 'indexedDB', 'fetch(', 'XMLHttpRequest', 'sendBeacon', 'console.'].filter(w => parserSrc.includes(w));
