@@ -208,7 +208,7 @@ test.describe('laptop: no top bar', () => {
     expect(ask.y).toBeLessThan(24);
     expect(ask.x + ask.width).toBeGreaterThan(1280 - 40);
     await expect(page.locator('#assistant-toggle-btn span')).toBeHidden();   // icon only; the name is the aria-label
-    await expect(page.locator('#assistant-toggle-btn')).toHaveAttribute('aria-label', 'Open Desk Assistant');
+    await expect(page.locator('#assistant-toggle-btn')).toHaveAttribute('aria-label', 'Open Quick check');
   });
 
   test('theme switch, saving status, avatar and clock are not drawn (they live in Settings and the sidebar)', async ({ page }) => {

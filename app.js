@@ -7451,7 +7451,7 @@ function buildOngoingNudge(t, dateKey) {
   const lines = [
     { title: `A small step on "${name}"`, body: `${where}Even 15 minutes counts.` },
     { title: `"${name}" is ready when you are`, body: `${where}No rush. A little progress today is plenty.` },
-    { title: `Quick check-in: ${name}`, body: `${where}Pick it up for a few minutes?` }
+    { title: `Pick it up: ${name}`, body: `${where}Pick it up for a few minutes?` }
   ];
   const l = lines[day % lines.length];
   return { tag: `ongoing_nudge_${dateKey}`, title: l.title, body: l.body, url: taskReminderUrl(t) };
@@ -19949,7 +19949,7 @@ function loadClarityAssistant() {
 
 // Shown in place of an answer when desk-assistant.js can't be fetched
 // (first use while offline before the service worker cached it).
-const ASSISTANT_LOAD_ERROR = 'Ask Desk could not load. Check your connection and try again.';
+const ASSISTANT_LOAD_ERROR = 'Quick check could not load. Check your connection and try again.';
 
 // ── Assistant Panel UI ────────────────────────────────────────
 
