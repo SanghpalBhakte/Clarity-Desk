@@ -22,6 +22,9 @@
     "cos_sync_waiting": {
       "why": "sync badge state"
     },
+    "cos_sync_base": {
+      "why": "sync bookkeeping: a fingerprint of each whole field as this account last had it, so an unsent change keeps only the fields it touched"
+    },
     "cos_signin_seen": {
       "why": "per-device sign-in review state"
     },

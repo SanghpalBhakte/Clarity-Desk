@@ -90,7 +90,8 @@ const restoredOld = await restoredDesk(OLD_BACKUP, { cos_strip_labels: J({ 'Oper
 function appliedDesk(cloud, store, { keepLocal = false } = {}) {
   const app = loadApp(['applyCloudDataInner'], { store });
   app.eval('state.currentPage = "none"; state.customTasks = loadCustomTasks()');
-  if (keepLocal) app.eval('keepLocalWhole = true');
+  // Every whole field changed on this phone: all of them keep this phone's copy.
+  if (keepLocal) app.eval('keepLocalWhole = new Set(deskRowsIn("apply").filter(d => d.whole).map(d => d.cloud))');
   let pushes = 0;
   globalThis.__deskPush = () => { pushes++; };
   app.eval('syncToCloud = () => globalThis.__deskPush()');

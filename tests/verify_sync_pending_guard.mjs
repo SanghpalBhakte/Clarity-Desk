@@ -1,15 +1,18 @@
 // A cleared timetable must not come back: while a local change is still waiting to reach
-// the cloud, neither the cached read nor the live listener may apply the (older) cloud copy.
+// the cloud, both the cached read and the live listener apply the cloud copy only to fields
+// this phone has not changed (syncBase); the two-device behaviour is checked in
+// verify_sync_timetable_clear.mjs.
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 const src = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'app.js'), 'utf8');
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? '✓' : '✗'} ${name}`); if (!ok) failed++; };
-const guards = src.split('if (cloudApplyDeferred()) return;').length - 1;
-check('both cloud read paths (cache + listener) skip while a local push is pending', guards === 2);
-check('guard sits before the payload hash is remembered',
-  [...src.matchAll(/if \(cloudApplyDeferred\(\)\) return;[^\n]*\n\s*lastCloudPayloadHash = currentHash;/g)].length === 2);
+const guards = src.split('{ pending: cloudApplyDeferred() });').length - 1;
+check('both cloud read paths (cache + listener) apply field by field while a local push is pending', guards === 2);
+check('a pending apply keeps the whole fields this phone changed',
+  /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
+  && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));
 check('syncToCloud marks the pending change', /if \(!currentUser\) return;\n  localPushPendingAt = Date\.now\(\);/.test(src));
 check('a landed push (or nothing to push) clears the flag',
   /function onCloudPushOk\([^)]*\) \{\n  localPushPendingAt = 0;/.test(src) && /lastPushed\.hash === hash\) \{\n(?:[^\n]*\n)*?    localPushPendingAt = 0;\n(?:[^\n]*\n)*?    return;\n  \}/.test(src));

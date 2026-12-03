@@ -41,6 +41,9 @@ const KEY_CLOUD_SIGNED_IN     = 'cos_cloud_signed_in';
 // this phone is not yet confirmed by that account. Badge only; kept across a
 // reload so an offline restart still says "Waiting to sync".
 const KEY_SYNC_WAITING        = 'cos_sync_waiting';
+// Local-only (never synced, not in backups): { uid, f: { field: fingerprint } },
+// each whole field as this account last had it. See syncBase.
+const KEY_SYNC_BASE           = 'cos_sync_base';
 const KEY_THEME               = 'cos_theme';
 const KEY_NOTIF_PREFS         = 'cos_notif_prefs';
 const KEY_NOTICE_CHANNELS     = 'cos_notice_channels';
@@ -1192,6 +1195,8 @@ function retryCloudPush() {
 function onCloudPushOk(sent = lastPushed) {
   localPushPendingAt = 0;
   if (sent && (!ackedPush || ackedPush.uid !== sent.uid || sent.seq >= ackedPush.seq)) ackedPush = sent;
+  // The account now has what the newest confirmed push carried.
+  if (sent && sent.payload) { if (ackedPush === sent) rememberSyncBase(sent.uid, sent.payload); sent.payload = null; }
   unconfirmedChange = !!sent && localChangeSeq > ackedPush.seq;
   if (sent && !unconfirmedChange && currentUser && sent.uid === currentUser.uid) setSyncWaiting(false);
   settlePushRetry(true, sent ? ackedPush.seq : Infinity);
@@ -3916,11 +3921,17 @@ function syncSubjectsAfterTimetableSave(newTT) {
     syncToCloud();
   }
 
+  return { added, stale: subjectsNotIn(scanned, links) };
+}
+
+// The Subject Hub subjects a timetable doesn't teach (all of them for an
+// empty one), with what each still holds, for the "hide these?" sheet.
+function subjectsNotIn(scanned, links = loadCustomLinks()) {
   const baselines = loadAttendanceBaselines();
   const baselineKeys = new Set(Object.entries(baselines || {}).map(([k, b]) =>
     getCanonicalSubjectKey((b && typeof b === 'object' && b.subjectName) || k)).filter(Boolean));
 
-  const stale = getSubjectList()
+  return getSubjectList()
     .filter(s => !scanned.has(getCanonicalSubjectKey(s.name)))
     .map(s => {
       const key = getCanonicalSubjectKey(s.name);
@@ -3934,13 +3945,11 @@ function syncSubjectsAfterTimetableSave(newTT) {
         .reduce((n, l) => n + ((l.resources || []).length), 0);
       return { key, name: s.name, hasAttendance: held > 0, vaultFiles };
     });
-
-  return { added, stale };
 }
 
 let pendingStaleSubjects = [];
 
-function showStaleSubjectsModal(stale) {
+function showStaleSubjectsModal(stale, { cleared = false } = {}) {
   pendingStaleSubjects = stale.slice();
   document.getElementById('stale-subjects-backdrop')?.remove();
 
@@ -3963,7 +3972,7 @@ function showStaleSubjectsModal(stale) {
     <div class="modal" onclick="event.stopPropagation()" style="max-width:460px;width:95%">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title">Not in your new timetable</h2>
+          <h2 class="modal-title">${cleared ? 'From your old timetable' : 'Not in your new timetable'}</h2>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
             Hide these from Subject Hub? Their attendance history and vault files are kept.
           </div>
@@ -5354,11 +5363,11 @@ function subscribeUserCloudData(uid) {
       // rebuilt the current page's DOM even when nothing had changed,
       // which is what made the dashboard cards look like they were
       // popping in and out.
-      if (currentHash && currentHash === lastCloudPayloadHash) { if (!signinHeld(uid)) markSigninSeen(uid); return; }
+      if (currentHash && currentHash === lastCloudPayloadHash) { if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); } return; }
       if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-      if (cloudApplyDeferred()) return;   // a newer local change is still on its way up
       lastCloudPayloadHash = currentHash;
-      applyCloudDataToLocalState(data, 'cache');
+      // A newer local change still on its way up keeps its fields (see syncBase).
+      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyDeferred() });
     }
   }).catch(() => {});
 
@@ -5383,14 +5392,14 @@ function subscribeUserCloudData(uid) {
     const currentHash = calculatePayloadHash(data);
     // Same as this phone already: nothing to mix, so no first sign-in question later.
     if (currentHash && currentHash === lastCloudPayloadHash) {
-      if (!signinHeld(uid)) { markSigninSeen(uid); if (fromServer) settleSavedWaiting(uid, currentHash); }
+      if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); if (fromServer) settleSavedWaiting(uid, currentHash); }
       return;
     }
     if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-    if (cloudApplyDeferred()) return;   // a newer local change is still on its way up
     lastCloudPayloadHash = currentHash;
 
-    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache');
+    // A newer local change still on its way up keeps its fields (see syncBase).
+    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyDeferred() });
     if (fromServer && !signinHeld(uid)) settleSavedWaiting(uid, currentHash);
   }, err => {
     if (err.code === 'permission-denied') {
@@ -5402,19 +5411,67 @@ function subscribeUserCloudData(uid) {
   });
 }
 
+// ── Whole fields: what the account last had (syncBase) ──
+// Whole fields (timetable, attendance maps, profile, ...) are sent and applied
+// whole. While this phone has a change on its way up (`pending`), or after a
+// reload with a change the account never got, a cloud copy is still applied,
+// field by field: a whole field this phone changed since it was last in step
+// with the account keeps this phone's copy (the push sends it); any other
+// takes the account's. Skipping the cloud copy instead (as before) let this
+// phone's next push send back a timetable cleared on another device.
+// A fingerprint per field, of the account's copy as last applied, matched or
+// confirmed here. Missing (first start after the update, another account):
+// every whole field counts as changed, so this phone's copy stays, as before.
+let syncBase = null;   // memory copy of KEY_SYNC_BASE
+function wholeFieldPrint(d, v) {
+  const s = stableStringify(d.checkValue ? d.checkValue(v) : (v ?? null));
+  // cyrb53: short, so the saved copy stays small
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function loadSyncBase(uid) {
+  if (!syncBase || syncBase.uid !== uid) {
+    const b = safeGetStorage(KEY_SYNC_BASE, null);
+    syncBase = (b && b.uid === uid && b.f && typeof b.f === 'object') ? b : { uid, f: {} };
+  }
+  return syncBase;
+}
+// `src` is a cloud-shaped copy the account now has.
+function rememberSyncBase(uid, src) {
+  if (!uid || !src || typeof src !== 'object') return;
+  const b = loadSyncBase(uid);
+  deskRowsIn('apply').forEach(d => { if (d.whole) b.f[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
+  safeSetStorage(KEY_SYNC_BASE, b);
+}
+// The whole fields this phone changed since it was last in step with the
+// account. The three attendance maps go together: the synced base for
+// deletes (rememberSyncedAttendance) is taken from all three at once.
+const SYNC_ATTENDANCE_FIELDS = ['attendance', 'attendanceBaseline', 'attendanceLive'];
+function locallyChangedWholeFields(uid) {
+  const b = loadSyncBase(uid), local = deskCloudCopy(), out = new Set();
+  deskRowsIn('apply').forEach(d => { if (d.whole && b.f[d.cloud] !== wholeFieldPrint(d, local[d.cloud])) out.add(d.cloud); });
+  if (SYNC_ATTENDANCE_FIELDS.some(f => out.has(f))) SYNC_ATTENDANCE_FIELDS.forEach(f => out.add(f));
+  return out;
+}
+
 // After a reload, a saved "waiting" mark means this phone holds a change the
 // account never got (the app closed before the push). Until the first server
-// snapshot has been applied, whole fields keep this phone's copy; the push that
-// follows (settleSavedWaiting) sends it. Only the live listener asks for this
-// (`source`); sign-in choices and restores still apply the account's copy.
+// snapshot has been applied, whole fields this phone changed keep its copy; the
+// push that follows (settleSavedWaiting) sends it. Only the live listener asks
+// for this (`source`); sign-in choices and restores still apply the account's copy.
 let bootCloudSettled = false;
-let keepLocalWhole = false;
-function applyCloudDataToLocalState(data, source) {
+let keepLocalWhole = null;   // Set of cloud field names that keep this phone's copy
+function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
   syncUndoNew = 0;
-  keepLocalWhole = !!source && !bootCloudSettled && syncWaitingSaved();
-  try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = false; }
+  const uid = currentUser && currentUser.uid;
+  keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved())) ? locallyChangedWholeFields(uid) : null;
+  try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
+  if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
   if (source === 'server') bootCloudSettled = true;
   if (syncUndoNew) { const n = syncUndoNew; syncUndoNew = 0; showSyncUndoToast(n); }
   if (phoneStorageFull !== mergeWriteFailed) { phoneStorageFull = mergeWriteFailed; updateSyncUI(); }
@@ -5473,7 +5530,7 @@ function pushLocalDataToCloud(uid) {
     if (ackedPush === lastPushed) updateSyncUI();
     return;
   }
-  const sent = lastPushed = { uid, hash, seq: localChangeSeq };
+  const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
   payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
   // Mark this write's hash as already-seen so its own ack echo (which
   // comes back through onSnapshot once the server confirms it) isn't
@@ -10454,6 +10511,10 @@ function doResetTimetable() {
   syncToCloud();
   renderPage(state.currentPage);
   showToast('Timetable cleared', 'note', { where: true });
+  // A clean slate: offer to hide the subjects the old timetable added (the
+  // same sheet as after a rescan; attendance and vault files are kept).
+  const stale = subjectsNotIn(new Map());
+  if (stale.length) showStaleSubjectsModal(stale, { cleared: true });
 }
 
 function todayClasses() {
@@ -19326,8 +19387,9 @@ function saveNoticeChannelsFromSettings() {
 //   cloudRead()  the value sent, when it differs from read()
 //   apply(v, data)  puts a cloud value on this phone, by the row's rule; true =
 //            this phone kept something the cloud lacks, so push once
-//   whole    a whole-field replace: skipped while this phone's copy is kept
-//            after a reload (keepLocalWhole); per-record merges still run
+//   whole    a whole-field replace: skipped while this phone's own change to
+//            it is not in the account yet (keepLocalWhole, syncBase);
+//            per-record merges still run
 //   check    its short name in the change check (calculatePayloadHash);
 //            absent = a change to it never counts as new
 //   checkValue(v)  the value compared there (default: v || null). `(v) => v`
@@ -19562,14 +19624,14 @@ function deskCloudCopy() {
   return data;
 }
 
-// Puts a cloud copy on this phone, row by row in apply order. keepLocal: this
-// phone's whole fields stay (closed before its push landed, after a reload);
-// per-record merges still run. Returns true when this phone kept something
-// the cloud lacks, so one push is due.
-function applyDeskFromCloud(data, { keepLocal = false } = {}) {
+// Puts a cloud copy on this phone, row by row in apply order. keepLocal: a Set
+// of whole fields (cloud names) where this phone's copy stays (changed here and
+// not yet in the account); per-record merges still run. Returns true when this
+// phone kept something the cloud lacks, so one push is due.
+function applyDeskFromCloud(data, { keepLocal = null } = {}) {
   let needsPush = false;
   deskRowsIn('apply').forEach(d => {
-    if (keepLocal && d.whole) return;
+    if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
     if (d.apply(data[d.cloud], data)) needsPush = true;
   });
   return needsPush;
