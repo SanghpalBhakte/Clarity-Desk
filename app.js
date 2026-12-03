@@ -6994,7 +6994,7 @@ const USAGE_HOSTS = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'camp
 const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_started', 'scan_review_shown', 'scan_failed',
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
-  'week4_return', 'attendance_two_weeks'];
+  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;

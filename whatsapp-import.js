@@ -443,6 +443,7 @@ export function createWhatsAppImport(deps) {
     updateNavBadges();
     maybeOfferClosedAppReminders(chosen);
     const n = ids.length;
+    trackUsage('wa_tasks_saved', n <= 5 ? '1-5' : n <= 20 ? '6-20' : '21plus');
     showUndoToast(`${n} task${n === 1 ? '' : 's'} added from your message`, () => {
       const drop = new Set(ids);
       state.customTasks = state.customTasks.filter(t => !drop.has(t.id));
