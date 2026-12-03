@@ -170,6 +170,42 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u386",
+    date: "2026-12-03",
+    title: "Ask Desk is now called Quick check, and says plainly that it looks things up in your own classes, tasks and attendance on this phone. Task reminders now start with \"Pick it up\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Ask Desk is now called Quick check, and says plainly that it looks things up in your own classes, tasks and attendance on this phone. Task reminders now start with \"Pick it up\"",
+    points: [
+
+    ]
+  },
+  {
+    id: "u385",
+    date: "2026-12-03",
+    title: "Subjects now shows \"Last ERP scan: N days ago\" with a Scan again button when your ERP numbers are 2+ weeks old and you have marked classes since",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Subjects now shows \"Last ERP scan: N days ago\" with a Scan again button when your ERP numbers are 2+ weeks old and you have marked classes since",
+    points: [
+
+    ]
+  },
+  {
+    id: "u384",
+    date: "2026-12-03",
+    title: "The morning notification is now called Daily Briefing, the same name as its page and its Settings time, and the holiday one is Holiday Briefing",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The morning notification is now called Daily Briefing, the same name as its page and its Settings time, and the holiday one is Holiday Briefing",
+    points: [
+
+    ]
+  },
+  {
     id: "u383",
     date: "2026-12-02",
     title: "On exam breaks and days with no timetable, Today sits beside the sidebar on wide screens, and the laptop date shows the day number",
