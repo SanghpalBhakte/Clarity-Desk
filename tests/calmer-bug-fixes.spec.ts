@@ -39,6 +39,39 @@ test('Settings tabs sit in the middle of their bar', async ({ page }) => {
   for (const gap of gaps) expect(gap).toBeLessThan(3);
 });
 
+test('Settings tabs fade at the edge, and the last tab clears the fade when scrolled to the end', async ({ page }) => {
+  await openDesk(page);
+  await go(page, 'settings');
+  const nav = page.locator('#page-settings .st-nav');
+  expect(await nav.evaluate((e) => getComputedStyle(e).maskImage)).toContain('linear-gradient');
+  const gap = await nav.evaluate(async (e) => {
+    e.scrollLeft = e.scrollWidth;
+    await new Promise((r) => requestAnimationFrame(r));
+    const last = [...e.querySelectorAll('.st-nav-btn')].pop()!;
+    return e.getBoundingClientRect().right - last.getBoundingClientRect().right;
+  });
+  expect(gap, 'last tab ends before the 40 px fade').toBeGreaterThanOrEqual(39);
+});
+
+test('Subject Hub ring: the line marker shows only while short of the line', async ({ page }) => {
+  await openDesk(page);
+  await go(page, 'subjects');
+  const rings: { pct: number; line: number; tick: boolean }[] = [];
+  // Data Structures is past the line (84%), Operating Systems short of it (68%).
+  for (const name of ['Data Structures', 'Operating Systems']) {
+    await go(page, 'subjects');
+    await page.evaluate(() => (window as any).closeSubjectHub?.());
+    await page.locator('#page-subjects').getByText(name, { exact: true }).first().click();
+    const ring = page.locator('svg.hub-ring', { has: page.locator('.sj-ring-track') }).filter({ visible: true }).first();
+    await expect(ring).toHaveAttribute('aria-label', new RegExp(`^${name} attendance`));
+    const m = (await ring.getAttribute('aria-label'))!.match(/([\d.]+)%, line at (\d+)%/);
+    if (m) rings.push({ pct: +m[1], line: +m[2], tick: (await ring.locator('.sj-ring-tick').count()) > 0 });
+  }
+  expect(rings.some((r) => r.pct >= r.line), 'sample desk has a subject past the line').toBe(true);
+  expect(rings.some((r) => r.pct < r.line), 'sample desk has a subject short of the line').toBe(true);
+  for (const r of rings) expect(r.tick, `${r.pct}% with the line at ${r.line}%`).toBe(r.pct < r.line);
+});
+
 test('Daily Briefing is titled Daily Briefing', async ({ page }) => {
   await openDesk(page);
   await go(page, 'summary');

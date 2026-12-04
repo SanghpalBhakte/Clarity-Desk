@@ -16711,7 +16711,8 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
   const nameQ = (subj.name || '').replace(/'/g, "\\'");
   const codeQ = (subj.code || '').replace(/'/g, "\\'");
 
-  // Ring: same gauge as the overview, larger, with the 75% notch.
+  // Ring: same gauge as the overview, larger, with the 75% notch. Past the
+  // line the notch would only look like a scratch on the ring, so it goes.
   const tier = att.pct === null ? 'none' : att.isSafe ? 'safe' : att.pct >= att.targetPct - 10 ? 'watch' : 'risk';
   const RING_C = 2 * Math.PI * 42;
   const ringPct = att.pct === null ? 0 : Math.max(0, Math.min(100, att.exactPct !== null ? att.exactPct : att.pct));
@@ -16773,7 +16774,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           <svg class="sj-ring hub-ring ${tier}" width="104" height="104" viewBox="0 0 104 104" role="img" aria-label="${escAttr_cd(`${subj.name} attendance ${pctText || 'not marked yet'}, line at ${att.targetPct}%`)}">
             <circle class="sj-ring-track" cx="52" cy="52" r="42"/>
             <circle class="sj-ring-fill" cx="52" cy="52" r="42" stroke-dasharray="${RING_C.toFixed(2)}" stroke-dashoffset="${(RING_C * (1 - ringPct / 100)).toFixed(2)}" transform="rotate(-90 52 52)"/>
-            <line class="sj-ring-tick" x1="${tick[0]}" y1="${tick[1]}" x2="${tick[2]}" y2="${tick[3]}"/>
+            ${ringPct < att.targetPct ? `<line class="sj-ring-tick" x1="${tick[0]}" y1="${tick[1]}" x2="${tick[2]}" y2="${tick[3]}"/>` : ''}
             ${ringCode ? `<text class="hub-ring-code${ringCode.length > 3 ? ' is-long' : ''}" x="52" y="${pctText ? 47 : 52}" text-anchor="middle" dominant-baseline="central" aria-hidden="true">${escHtml_cd(ringCode)}</text>` : ''}
             ${pctText ? `<text class="hub-ring-pct" x="52" y="72" text-anchor="middle" aria-hidden="true">${escHtml_cd(pctText)}</text>` : ''}
           </svg>
