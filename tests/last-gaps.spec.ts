@@ -51,7 +51,7 @@ test('Weekly Review lists only classes left to mark, and a tap marks one', async
   // Every class of the week, with OD and "didn't happen", stays one tap away.
   await review.locator('details.rv-more').first().locator('> summary').click();
   await expect(review.locator('.att-more-menu button', { hasText: "Didn't happen" }).first()).toBeAttached();
-  await expect(review.locator('.rv-att-line')).toContainText('of 1 marked class');
+  await expect(review.locator('.rv-att-line')).toContainText('this week · 1 marked');
 });
 
 test('Study Vault keeps Edit and Delete behind a row menu', async ({ page }) => {

@@ -9149,7 +9149,10 @@ html body .bottom-nav, html body .sidebar {
 body.c2-sheeted .c2-scrim { opacity: 1; pointer-events: auto; }
 body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: transform 0.38s cubic-bezier(0.23, 1, 0.32, 1), visibility 0s; }
 .c2-grab { width: 38px; height: 5px; border-radius: 3px; background: var(--c2-line); margin: 0 auto 14px; }
-.c2-sheet h3 { font-size: 20px; font-weight: 600; margin: 0; line-height: 1.2; color: var(--c2-ink); }
+.c2-sheet h3 { font-size: 20px; font-weight: 600; margin: 0; padding-right: 40px; line-height: 1.2; color: var(--c2-ink); }
+.c2-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--c2-mut); cursor: pointer; }
+.c2-x svg { width: 20px; height: 20px; }
+.c2-x:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; }
 .c2-sheet-m { font-size: 15px; color: var(--c2-mut); margin: 2px 0 0; }
 .c2-sheet-fx { margin: 16px 0 4px; }
 .c2-sl { font-size: 13px; font-weight: 600; color: var(--c2-mut); margin: 18px 0 2px; }

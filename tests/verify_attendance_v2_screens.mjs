@@ -152,7 +152,8 @@ check('Weekly review uses your own target (85%), not a fixed 75%', () => {
   const marks = { DS_0900: 'attended', DS_1000: 'attended', DS_1100: 'attended', DS_1200: 'attended', DS_1300: 'skipped' };
   seed({ timetable: tt({ 1: mon }), attendance: { '2026-10-12': marks }, mode: 'v2', target: 85 });
   const html = app.renderWeeklyAttendanceTracker();
-  return html.includes('reach the 85% target') && html.includes('80.00%') ? true : 'weekly guidance does not use 85%';
+  // The week's figure is marked low against 85% (it would pass at 75%), and the bar's line sits at 85%.
+  return html.includes('<strong class="is-low">80.00%</strong>') && html.includes('your line is 85%') ? true : 'weekly guidance does not use 85%';
 });
 
 check('On-device alert uses the overall % (baseline included), not daily marks alone', () => {
