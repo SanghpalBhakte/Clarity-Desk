@@ -206,15 +206,22 @@ const CLEAR_DATE = new RegExp(`\\b\\d{1,2}\\/\\d{1,2}\\b|\\b\\d{1,2}[.-]\\d{1,2}
 // Every date-looking piece is a candidate; the best-scored one wins.
 // swapImpossible (pasted text only): 11/30 can only be MM/DD, so read it that way.
 export function findDate(masked, base, dayFirst = true, swapImpossible = false) {
+  const hit = findDateMatch(masked, base, dayFirst, swapImpossible);
+  return hit ? hit.date : null;
+}
+
+// The same read as findDate, plus where it was written: spans [start, end]
+// of every piece that means the chosen day ("Wednesday 21st Oct" gives two).
+export function findDateMatch(masked, base, dayFirst = true, swapImpossible = false) {
   const cands = [];
   let m;
   const year = (y) => { if (!y) return null; y = +y; return y < 100 ? y + 2000 : y; };
-  const make = (y, mo, d, score, idx, explicitYear) => {
+  const make = (y, mo, d, score, idx, explicitYear, len) => {
     if (mo < 0 || mo > 11 || d < 1 || d > 31) return;
     const dt = new Date(y ?? base.getFullYear(), mo, d);
     if (dt.getDate() !== d) return;
     if (!explicitYear && dt < addDays(atMidnight(base), -45)) dt.setFullYear(dt.getFullYear() + 1);
-    cands.push({ date: dt, score, idx });
+    cands.push({ date: dt, score, idx, len });
   };
 
   RE_NUMERIC.lastIndex = 0;
@@ -222,28 +229,28 @@ export function findDate(masked, base, dayFirst = true, swapImpossible = false) 
     const a = +m[1], b = +m[2];
     let [dd, mm] = dayFirst ? [a, b] : [b, a];
     if (swapImpossible && dayFirst && b > 12 && a <= 12) [dd, mm] = [b, a];
-    make(year(m[3]), mm - 1, dd, m[3] ? 5 : 3, m.index, !!m[3]);
+    make(year(m[3]), mm - 1, dd, m[3] ? 5 : 3, m.index, !!m[3], m[0].length);
   }
   RE_DAY_MONTH.lastIndex = 0;
-  while ((m = RE_DAY_MONTH.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[2]), +m[1], 6, m.index, !!m[3]);
+  while ((m = RE_DAY_MONTH.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[2]), +m[1], 6, m.index, !!m[3], m[0].length);
   RE_MONTH_DAY.lastIndex = 0;
-  while ((m = RE_MONTH_DAY.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[1]), +m[2], 6, m.index, !!m[3]);
+  while ((m = RE_MONTH_DAY.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[1]), +m[2], 6, m.index, !!m[3], m[0].length);
   RE_ORDINAL.lastIndex = 0;
   while ((m = RE_ORDINAL.exec(masked))) {
     const d = +m[1];
     let dt = new Date(base.getFullYear(), base.getMonth(), d);
     if (dt < atMidnight(base)) dt = new Date(base.getFullYear(), base.getMonth() + 1, d);
-    cands.push({ date: dt, score: 3, idx: m.index });
+    cands.push({ date: dt, score: 3, idx: m.index, len: m[0].length });
   }
   for (const [re, n] of RELATIVE) {
-    if ((m = masked.match(re))) { cands.push({ date: addDays(atMidnight(base), n), score: 4, idx: m.index }); break; }
+    if ((m = masked.match(re))) { cands.push({ date: addDays(atMidnight(base), n), score: 4, idx: m.index, len: m[0].length }); break; }
   }
   const wm = masked.match(RE_WEEKDAY);
   const wd = wm ? DAYS.indexOf(wm[1]) : -1;
   if (wd >= 0) {
     let diff = (wd - base.getDay() + 7) % 7;
     if (diff === 0 && !/\btoday\b/.test(masked)) diff = 7;
-    cands.push({ date: addDays(atMidnight(base), diff), score: 2, idx: wm.index, fromWeekday: true });
+    cands.push({ date: addDays(atMidnight(base), diff), score: 2, idx: wm.index, len: wm[0].length, fromWeekday: true });
   }
   if (!cands.length) return null;
 
@@ -255,7 +262,23 @@ export function findDate(masked, base, dayFirst = true, swapImpossible = false) 
     if (days > 150) c.score -= 3;  // probably not a date at all
   }
   cands.sort((x, y) => y.score - x.score || x.idx - y.idx);
-  return new Date(cands[0].date);
+  const best = cands[0].date;
+  const spans = cands.filter(c => c.date.getTime() === best.getTime()).map(c => [c.idx, c.idx + c.len]);
+  return { date: new Date(best), spans };
+}
+
+// "CN quiz tomorrow" -> "CN quiz": the title without the date that was read
+// into Due Date (and an "on", "by" or "due" just before it). spans come from
+// findDateMatch on findTimes(text).masked, which keeps text's length.
+export function titleWithoutDate(text, spans) {
+  let s = String(text);
+  if (!spans || !spans.length || findTimes(s).masked.length !== s.length) return s;
+  [...spans].sort((a, b) => b[0] - a[0]).forEach(([a, b]) => {
+    const before = s.slice(0, a).replace(/(?:\s*\b(?:(?:is\s+)?due|on|by|before|till|until|this|next|coming)\b)+\s*$/i, '');
+    s = before + ' ' + s.slice(b);
+  });
+  const out = s.replace(/\s+/g, ' ').replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').trim();
+  return out || String(text).trim();
 }
 
 // ── Titles ────────────────────────────────────────────────────

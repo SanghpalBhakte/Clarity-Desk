@@ -85,6 +85,16 @@ for (const width of [320, 375]) {
   });
 }
 
+test('quick-add: Enter opens the form with the date read and gone from the title; nothing saves until Save', async ({ page }) => {
+  const tk = await open(page, [task('a', 'OS quiz', '2026-09-22')]);
+  const input = tk.getByRole('textbox', { name: 'Type a task and press Enter' });
+  await input.fill('CN quiz tomorrow');
+  await input.press('Enter');
+  await expect(page.locator('#task-title')).toHaveValue('CN quiz');
+  await expect(page.locator('#task-due')).not.toHaveValue('');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]').length)).toBe(1);
+});
+
 test('a task with no subject shows no "General" label', async ({ page }) => {
   const tk = await open(page, [{ id: 'g', subject: 'General', code: 'GEN', title: 'Pay hostel fee', taskType: 'assignment', dueDate: '2026-09-26', priority: 'medium', status: 'pending' }]);
   const row = tk.locator('.tk-card', { hasText: 'Pay hostel fee' });

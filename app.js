@@ -17604,11 +17604,11 @@ async function tkQuickAdd(input) {
   const text = String(input && input.value || '').trim();
   // The + with nothing typed opens the full Add Task form.
   if (!text) { showAddTaskModal(); return; }
-  let dateKey = null;
+  let dateKey = null, cleanTitle = '';
   try {
     const P = await loadWaParser();
-    const d = P.findDate(P.findTimes(text).masked, new Date());
-    if (d) dateKey = localDateKey(d);
+    const hit = P.findDateMatch(P.findTimes(text).masked, new Date());
+    if (hit) { dateKey = localDateKey(hit.date); cleanTitle = P.titleWithoutDate(text, hit.spans); }
   } catch (e) { /* offline before the parser was cached: the form still opens */ }
   const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const subj = getSubjectList().find(sj => (sj.code && words.includes(String(sj.code).toLowerCase()))
@@ -17618,11 +17618,11 @@ async function tkQuickAdd(input) {
   // their very first add: General is picked for them (still changeable).
   const sel = document.getElementById('task-subject');
   if (sel && !subj && !sel.value && !getSubjectList().length) sel.value = 'General|||GEN';
-  // The date was read into Due Date, so "Lab report due Friday" keeps only
-  // "Lab report" as the title. The form still shows it before saving.
+  // The date was read into Due Date, so "Lab report due Friday" and "CN quiz
+  // tomorrow" keep only "Lab report" / "CN quiz" as the title. The form still
+  // shows it before saving.
   const t = document.getElementById('task-title');
-  const title = dateKey ? text.replace(/\s+(?:is\s+)?due\b.*$/i, '').trim() : '';
-  if (t) t.value = title || text;
+  if (t) t.value = cleanTitle || text;
   // No date could be read: say the date is only a default, never pass it off as read.
   if (!dateKey) {
     const due = document.getElementById('task-due');
