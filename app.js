@@ -4437,6 +4437,9 @@ function sanitizeTask(t) {
   // When this task was last changed on a device (sync stamp). Only kept when
   // it is a real number, so older tasks keep exactly their old shape.
   if (Number.isFinite(t.updatedAt)) extra.updatedAt = t.updatedAt;
+  // The day it was marked Done (Weekly Review counts by it). Only on Done tasks;
+  // tasks done before this field existed have none and count by their due date.
+  if (t.status === 'submitted' && typeof t.doneOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.doneOn)) extra.doneOn = t.doneOn;
   // The student's own first step ("Read the aim, 15 min"). Kept only when set.
   const step = typeof t.firstStep === 'string' ? t.firstStep.trim().slice(0, TASK_STEP_MAX) : '';
   if (step) extra.firstStep = step;
@@ -9915,7 +9918,7 @@ function c2SheetEls() {
   sheet.addEventListener('click', (e) => {
     const m = e.target.closest('[data-c2-mark]');
     if (m) { c2Mark(m.dataset.key, m.dataset.c2Mark); return; }
-    if (e.target.closest('[data-c2-keep]')) { closeSheet(); return; }
+    if (e.target.closest('[data-c2-keep], [data-c2-close]')) { closeSheet(); return; }
     const tk = e.target.closest('[data-c2-task]');
     if (tk) { c2TaskAct(tk); return; }
     const rs = e.target.closest('[data-c2-res]');
@@ -9963,8 +9966,9 @@ function c2SheetEls() {
 function c2SheetHTML(x) {
   const c = x.c, key = c2Attr(x.key);
   const st = c2Standing(c);
-  const later = x.state === 'later' || x.state === 'next';
-  let h = `<div class="c2-grab" aria-hidden="true"></div>
+  // Once a later class is marked, the sheet shows that mark instead of "Can I skip this?".
+  const later = (x.state === 'later' || x.state === 'next') && x.status === 'unset';
+  let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
     <h3 id="c2-sheet-title">${escHtml_cd(c.subject)}</h3>
     <p class="c2-sheet-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>`;
   if (st) h += `<div class="c2-fx c2-sheet-fx">${c2RingHTML(st)}<div class="c2-fx-t"><b>${st.pct}% in ${escHtml_cd(classShortName(c))}</b><span>${st.attended} of ${st.held} classes so far</span></div></div>`;
@@ -10044,7 +10048,7 @@ function c2MoveSheetHTML(t) {
   const real = t.subject && t.subject !== 'General' ? `${escHtml_cd(t.subject)} · ` : '';
   const rel = (t.noDeadline || !t.dueDate) ? 'Ongoing' : formatRelativeDueDate(t.dueDate).label;
   const opt = (act, label, note) => `<button type="button" class="c2-opt" data-c2-task="${act}" data-id="${id}"><span>${label}${note ? `<small>${note}</small>` : ''}</span></button>`;
-  let h = `<div class="c2-grab" aria-hidden="true"></div>
+  let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
     <h3 id="c2-sheet-title">${escHtml_cd(t.title)}</h3>
     <p class="c2-sheet-m">${real}${rel}</p>`;
   if (own) {
@@ -10091,7 +10095,7 @@ window.openClassSheet = function(key) {
   [...document.body.children].forEach(n => {
     if (n !== sheet && n.id !== 'c2-scrim' && !n.inert) { n.inert = true; c2Inerted.push(n); }
   });
-  const f = sheet.querySelector('button');
+  const f = sheet.querySelector('button:not(.c2-x)');
   if (f) f.focus({ preventScroll: true });
 };
 
@@ -10981,7 +10985,7 @@ function resolveTask(taskId, change = {}) {
   // A copy, because closing a task more than 14 days past its date also
   // clears it (pruneDoneTasks), and Undo must still bring it back.
   const copy = { ...t };
-  if (change.done) t.status = 'submitted';
+  if (change.done) setTaskDone(t, true);
   else if (/^\d{4}-\d{2}-\d{2}$/.test(change.dueDate || '')) t.dueDate = change.dueDate;
   else return false;
   saveCustomTasks();
@@ -10992,7 +10996,7 @@ function resolveTask(taskId, change = {}) {
   const label = change.done ? 'is done' : `moved to ${localDateKey(d) === localDateKey(tmr) ? 'tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   showUndoToast(label, () => {
     const x = state.customTasks.find(y => y.id === taskId);
-    if (x) { x.status = before.status; x.dueDate = before.dueDate; }
+    if (x) { setTaskDone(x, before.status === 'submitted'); x.dueDate = before.dueDate; }
     else state.customTasks.push({ ...copy, ...before });
     saveCustomTasks();
     renderPage(state.currentPage);
@@ -11041,7 +11045,7 @@ window.resolveStaleTasks = function(scope) {
   const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && t.status === 'pending') : isTaskStale);
   if (!list.length) return;
   const before = list.map(t => ({ ...t }));
-  list.forEach(t => { t.status = 'submitted'; });
+  list.forEach(t => setTaskDone(t, true));
   staleTasksOpen = false;
   saveCustomTasks();
   haptic();
@@ -11049,7 +11053,7 @@ window.resolveStaleTasks = function(scope) {
   updateNavBadges();
   showUndoToast(`${list.length} ${today ? 'late' : 'older'} task${list.length !== 1 ? 's' : ''} marked done`, () => {
     // Closing a task long past its date can clear it: put the copies back.
-    before.forEach(c => { const x = state.customTasks.find(y => y.id === c.id); if (x) x.status = c.status; else state.customTasks.push(c); });
+    before.forEach(c => { const x = state.customTasks.find(y => y.id === c.id); if (x) setTaskDone(x, c.status === 'submitted'); else state.customTasks.push(c); });
     saveCustomTasks();
     renderPage(state.currentPage);
     updateNavBadges();
@@ -11115,7 +11119,8 @@ function renderReview() {
   const lookbackStr = localDateKey(last7);
   const todayS = todayStr();
   
-  const tasksCompleted = allTasks().filter(t => t.status === 'submitted' && t.dueDate && t.dueDate >= lookbackStr && t.dueDate <= todayS);
+  // Done in the last 7 days, by the day it was marked Done; older tasks without that day count by their due date.
+  const tasksCompleted = allTasks().filter(t => { const d = t.status === 'submitted' && (t.doneOn || t.dueDate); return d && d >= lookbackStr && d <= todayS; });
   const tasksRolledOver = allTasks().filter(t => isTaskOverdue(t) && t.dueDate >= lookbackStr);
   
   const next7 = new Date(); next7.setDate(now.getDate() + 7);
@@ -11202,7 +11207,7 @@ function renderReview() {
     <section class="rv-lookback">
       <div class="section-heading">Last week · ${formatDate(lookbackStr)} – ${formatDate(todayS)}</div>
       <p class="rv-sentence">
-        You finished <button type="button" class="rv-link" onclick="filterAndNavigateToAssignments('submitted')">${tasksCompleted.length} task${tasksCompleted.length !== 1 ? 's' : ''}</button>${tasksRolledOver.length > 0
+        <button type="button" class="rv-link" onclick="filterAndNavigateToAssignments('submitted')">${tasksCompleted.length} task${tasksCompleted.length !== 1 ? 's' : ''}</button> Done${tasksRolledOver.length > 0
           ? `, and <button type="button" class="rv-link is-alert" onclick="filterAndNavigateToAssignments('overdue')">${tasksRolledOver.length} ${tasksRolledOver.length !== 1 ? 'are' : 'is'} still open</button>.`
           : '. Nothing rolled over.'}
       </p>
@@ -11494,6 +11499,13 @@ function attMoreMenuHTML(dateStr, classKey, status) {
     </details>`;
 }
 
+// " · 71% overall" after the week's figure, so a good week never reads as the whole term.
+function overallAttText() {
+  const o = getOverallAttendance();
+  if (!o.hasAnyData || o.pct === null) return '';
+  return ` · <strong class="${o.isSafe === false ? 'is-low' : ''}">${o.pctLabel ?? o.pct}%</strong> <span>overall</span>`;
+}
+
 function renderWeeklyAttendanceTracker() {
   const ttData = loadTimetable();
   const attendanceData = safeGetStorage(KEY_ATTENDANCE, {}) || {};
@@ -11656,7 +11668,7 @@ function renderWeeklyAttendanceTracker() {
 
       <div class="rv-health">
         <p class="rv-att-line">
-          ${pctText ? `<strong class="${guidance.isSafe ? '' : 'is-low'}">${pctText}</strong> <span>of ${marked} marked class${marked !== 1 ? 'es' : ''} this week. ${guidance.message}</span>` : `<span>${guidance.message}</span>`}
+          ${pctText ? `<strong class="${guidance.isSafe ? '' : 'is-low'}">${pctText}</strong> <span>this week · ${marked} marked</span>${overallAttText()}` : `<span>${guidance.message}</span>`}
         </p>
         ${pctText ? `<div class="rv-att-bar" role="img" aria-label="${pctText} this week, your line is ${target}%"><i style="width:${barPct}%"></i><b style="left:${target}%"></b></div>` : ''}
         ${streak > 0 ? `<p class="rv-done">${streak}-class streak.</p>` : ''}
@@ -11855,8 +11867,8 @@ function onboardingDateLine(d = new Date(), tail = ' \u00b7 Today') {
 // Tasks bar (tkQuickAdd), so nothing is saved unchecked.
 window.onboardingAddDue = function() {
   const text = (document.getElementById('ob-due')?.value || '').trim();
-  // Nothing typed: stay on the welcome, the field is the place to start.
-  if (!text) { document.getElementById('ob-due')?.focus(); return; }
+  // Nothing typed: stay on the welcome and say so under the field.
+  if (!text) { const box = document.getElementById('ob-due'); fieldError(box, 'Type what is due first, like "Lab report due Friday".', null, box?.closest('form')); box?.focus(); return; }
   trackUsage('welcome_choice', 'task');
   window.dismissOnboarding();
   tkQuickAdd({ value: text });
@@ -20391,16 +20403,22 @@ function taskStatusUndo(id, custom, to) {
     const task = (custom ? state.customTasks : state.assignments).find(x => x.id === id);
     if (!task) { showToast('Couldn’t undo: that task was removed', 'note'); return; }
     if (task.status === to) return;
-    task.status = to;
+    setTaskDone(task, to === 'submitted');
     custom ? saveCustomTasks() : saveAssignments();
     renderPage(state.currentPage);
     updateNavBadges();
   };
 }
 
+// Done or back on the list, with the day it was marked Done (Weekly Review counts by it).
+function setTaskDone(task, done) {
+  task.status = done ? 'submitted' : 'pending';
+  if (done) task.doneOn = todayStr(); else delete task.doneOn;
+}
+
 function toggleTaskStatus(task, custom) {
   const isNowDone = task.status !== 'submitted';
-  task.status = isNowDone ? 'submitted' : 'pending';
+  setTaskDone(task, isNowDone);
   custom ? saveCustomTasks() : saveAssignments();
   if (isNowDone) {
     celebrateTaskDone(taskStatusUndo(task.id, custom, 'pending'), task);

@@ -249,6 +249,13 @@ console.log('\n10. Plain pasted text (a circular, no WhatsApp timestamps)');
   check('plain: lines with MM/DD dates still split one row each', usList.items.length === 2 && usList.items.map(i => fmtDay(i.date)).join('|') === 'Wed 28 Oct|Mon 30 Nov', usList.items.map(describe).join(' ; '));
   const usChat = P.scanChat(asChat('Assignment due 11/30/2026') + '\n' + asChat('ok'), NOW);
   check('chat: DD/MM chat headers still drop an impossible 11/30 (unchanged)', usChat.items.length === 0, JSON.stringify(usChat.items.map(describe)));
+  // Two deadlines in one line: each sentence with its own date is its own row (Gemini report, 2026-12-05).
+  const two = P.scanChat('DBMS assignment 3 submission by Dec 15 11:59pm. Also OS viva on Monday.', NOW);
+  check('plain: two dated sentences give two rows with their own kinds', two.items.length === 2 && two.items.map(i => i.kind).sort().join('|') === 'exam|sub', two.items.map(describe).join(' ; '));
+  const twoChat = P.scanChat(asChat('DBMS assignment 3 submission by Dec 15 11:59pm. Also OS viva on Monday.'), NOW);
+  check('chat: the same message splits too', twoChat.items.length === 2, twoChat.items.map(describe).join(' ; '));
+  const oneDate = P.scanChat(asChat('Submit the journal to Prof. A. Sharma by Friday. Bring it signed.'), NOW);
+  check('chat: sentences without their own date stay one row', oneDate.items.length === 1, oneDate.items.map(describe).join(' ; '));
   check('findDate without the flag keeps DD/MM only', P.findDate('due 11/30/2026', NOW, true) === null);
   check('entry points say "Paste a message or circular"', (appSrc2.match(/Paste a message or circular/g) || []).length >= 4 && !/Paste from WhatsApp|>From WhatsApp</.test(appSrc2));
   // The import screen's promise must match what is saved: the chat itself is

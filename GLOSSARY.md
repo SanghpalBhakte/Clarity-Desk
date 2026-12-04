@@ -10,7 +10,11 @@ A task whose due date has passed and is not done.
 _Avoid_: overdue, slipped (the recovery line may say a task "slipped" as a friendly phrase, but the label is Late)
 
 **Due**
-Tasks with a date coming up that are not done yet.
+Tasks with a date coming up that are not **Done** yet.
+
+**Done**
+A task the student has ticked off.
+_Avoid_: finished, completed, submitted
 
 **Now**
 The class happening at this moment. The only thing on Today shown as a card.
@@ -54,10 +58,24 @@ _Avoid_: batch, section
 A photo of the college's official attendance figures. It is the official number as it stood on the day it was taken.
 _Avoid_: baseline, ERP snapshot, screenshot
 
+**Portal counts**
+Official attendance figures the student types in from the college portal. Like an **ERP scan**, they are the official number as it stood on the day they were typed.
+
 **Your count**
-The student's attendance as Clarity Desk shows it: the newest **ERP scan** plus every class they have **Marked** since.
+The student's attendance as Clarity Desk shows it: the newest **ERP scan** or **Portal counts**, plus every class they have **Marked** since.
 _Avoid_: tracked attendance, app percentage
+
+**Weekly Review**
+A look back over the last 7 days: tasks **Done**, classes left to **Mark**, and attendance this week next to **Your count** overall.
+_Avoid_: weekly summary
+
+**Subject Hub**
+One subject's page: its attendance, syllabus and files.
 
 **Quick check**
 Fast answers about the student's own classes, tasks and attendance on this phone, such as what's next, whether they can skip, and what's due. It looks things up; it does not think or chat.
 _Avoid_: Ask Desk, Desk Assistant, assistant, AI, chat
+
+**This phone**
+The device the student is using right now, where their desk is kept. On a laptop or PC the app says "this computer".
+_Avoid_: this device, local storage
