@@ -256,6 +256,22 @@ console.log('\n10. Plain pasted text (a circular, no WhatsApp timestamps)');
   check('chat: the same message splits too', twoChat.items.length === 2, twoChat.items.map(describe).join(' ; '));
   const oneDate = P.scanChat(asChat('Submit the journal to Prof. A. Sharma by Friday. Bring it signed.'), NOW);
   check('chat: sentences without their own date stay one row', oneDate.items.length === 1, oneDate.items.map(describe).join(' ; '));
+  // Tasks quick-add: the date read into Due Date leaves the title (#513).
+  const clean = (s) => { const hit = P.findDateMatch(P.findTimes(s).masked, NOW); return hit ? P.titleWithoutDate(s, hit.spans) : s; };
+  const TITLES = [
+    ['CN quiz tomorrow', 'CN quiz'],
+    ['CN quiz on 13 Nov', 'CN quiz'],
+    ['WD assignment 2 by 13 Nov', 'WD assignment 2'],
+    ['Lab report due Friday', 'Lab report'],
+    ['Lab report is due on Friday', 'Lab report'],
+    ['Submit journal 21/10 to Prof. More', 'Submit journal to Prof. More'],
+    ['Extra lecture on Wednesday 21st Oct', 'Extra lecture'],
+    ['DBMS viva day after tomorrow', 'DBMS viva'],
+    ['Unit 3-4 notes by Friday', 'Unit 3-4 notes'],
+    ['tomorrow', 'tomorrow'],
+  ];
+  TITLES.forEach(([s, want]) => { const got = clean(s); check(`quick-add title: "${s}" -> "${want}"`, got === want, got); });
+  check('findDate still returns the same date as findDateMatch', P.findDate('quiz on 13 nov', NOW).getTime() === P.findDateMatch('quiz on 13 nov', NOW).date.getTime());
   check('findDate without the flag keeps DD/MM only', P.findDate('due 11/30/2026', NOW, true) === null);
   check('entry points say "Paste a message or circular"', (appSrc2.match(/Paste a message or circular/g) || []).length >= 4 && !/Paste from WhatsApp|>From WhatsApp</.test(appSrc2));
   // The import screen's promise must match what is saved: the chat itself is
