@@ -14986,15 +14986,15 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
           </div>
           <div class="form-group" style="margin-bottom:0">
             <label class="form-label" style="display:flex;align-items:center;gap:6px">
-              <span style="color:var(--yellow)">●</span> Leave Count <span class="form-label-hint">optional</span>
+              <span style="color:var(--yellow)">●</span> Leave
             </label>
-            <input type="number" id="ab-leave" min="0" class="form-input" value="${baseline.hasBaseline ? baseline.leave : ''}" placeholder="0" oninput="updateBaselinePreview()">
+            <input type="number" id="ab-leave" min="0" class="form-input" value="${baseline.hasBaseline ? baseline.leave : ''}" placeholder="optional" oninput="updateBaselinePreview()">
           </div>
           <div class="form-group" style="margin-bottom:0">
             <label class="form-label" style="display:flex;align-items:center;gap:6px">
-              <span style="color:var(--text-muted)">●</span> Not Entered <span class="form-label-hint">optional</span>
+              <span style="color:var(--text-muted)">●</span> Not entered
             </label>
-            <input type="number" id="ab-not-entered" min="0" class="form-input" value="${baseline.hasBaseline ? baseline.notEntered : ''}" placeholder="0" oninput="updateBaselinePreview()">
+            <input type="number" id="ab-not-entered" min="0" class="form-input" value="${baseline.hasBaseline ? baseline.notEntered : ''}" placeholder="optional" oninput="updateBaselinePreview()">
           </div>
         </div>
 
@@ -16875,7 +16875,7 @@ function showTimetableEntryModal(day = state.ttDay, idx = null) {
         </div>
         <div class="form-group">
           <label class="form-label">Faculty / Teacher</label>
-          <input type="text" class="form-input" id="tte-teacher" placeholder="e.g. V. J. More (no need to type Prof. -- added automatically)" value="${item ? (item.teacher || '').replace(/"/g, '&quot;') : ''}">
+          <input type="text" class="form-input" id="tte-teacher" placeholder="e.g. V. J. More" value="${item ? (item.teacher || '').replace(/"/g, '&quot;') : ''}">
         </div>
       </div>
 
@@ -16891,7 +16891,7 @@ function showTimetableEntryModal(day = state.ttDay, idx = null) {
 
       <div class="form-group">
         <label class="form-label">Notes / Exception (Optional)</label>
-        <input type="text" class="form-input" id="tte-notes" placeholder="e.g. Room changed to SF-32 on 24 Oct" value="${item ? (item.notes || '').replace(/"/g, '&quot;') : ''}">
+        <input type="text" class="form-input" id="tte-notes" placeholder="e.g. In SF-32 today" value="${item ? (item.notes || '').replace(/"/g, '&quot;') : ''}">
       </div>
 
       <div class="form-actions">
@@ -18476,11 +18476,11 @@ function renderSettings() {
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="s-name">Name</label>
-          <input type="text" class="form-input" id="s-name" value="${(p.name || '').replace(/"/g, '&quot;')}" placeholder="Full name (e.g. Alex Morgan)">
+          <input type="text" class="form-input" id="s-name" value="${(p.name || '').replace(/"/g, '&quot;')}" placeholder="Your name">
         </div>
         <div class="form-group">
           <label class="form-label" for="s-roll">Roll no.</label>
-          <input type="text" class="form-input" id="s-roll" value="${(p.rollNo || '').replace(/"/g, '&quot;')}" placeholder="Student ID or Roll number (e.g. 2026/CS/042)">
+          <input type="text" class="form-input" id="s-roll" value="${(p.rollNo || '').replace(/"/g, '&quot;')}" placeholder="e.g. 42">
         </div>
       </div>
       <div class="form-group">
@@ -18490,11 +18490,11 @@ function renderSettings() {
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="s-branch">Branch</label>
-          <input type="text" class="form-input" id="s-branch" value="${(p.branch || '').replace(/"/g, '&quot;')}" placeholder="e.g. Computer Science, Mechanical, Biology">
+          <input type="text" class="form-input" id="s-branch" value="${(p.branch || '').replace(/"/g, '&quot;')}" placeholder="e.g. Mechanical">
         </div>
         <div class="form-group">
           <label class="form-label" for="s-year">Year</label>
-          <input type="text" class="form-input" id="s-year" value="${(p.year || '').replace(/"/g, '&quot;')}" placeholder="e.g. 3rd Semester, Year 2, Fall 2026">
+          <input type="text" class="form-input" id="s-year" value="${(p.year || '').replace(/"/g, '&quot;')}" placeholder="e.g. 2nd year">
         </div>
         <div class="form-group">
           <label class="form-label" for="s-batch">Batch</label>
@@ -18515,7 +18515,7 @@ function renderSettings() {
         </div>
         <div class="form-group">
           <label class="form-label" for="nc-wa-url">ERP Portal Link / URL</label>
-          <input type="url" class="form-input" id="nc-wa-url" value="${(channels.whatsappUrl || '').replace(/"/g, '&quot;')}" placeholder="https://erp.yourcollege.edu">
+          <input type="url" class="form-input" id="nc-wa-url" value="${(channels.whatsappUrl || '').replace(/"/g, '&quot;')}" placeholder="https://erp.college.edu">
         </div>
       </div>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px;line-height:1.4">
@@ -18536,7 +18536,7 @@ function renderSettings() {
       <div class="form-row">
         <div class="form-group">
           <label class="form-label">Counting down to</label>
-          <input type="text" class="form-input" id="s-exam-label" maxlength="30" value="${(p.examLabel || '').replace(/"/g, '&quot;')}" placeholder="End-Sem exams, GATE, Boards, Syllabus done" style="max-width:280px;margin-bottom:8px">
+          <input type="text" class="form-input" id="s-exam-label" maxlength="30" value="${(p.examLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. End-Sem" style="max-width:280px;margin-bottom:8px">
           <label class="form-label">Date</label>
           <input type="date" class="form-input" id="s-exam-date" aria-label="Exam date" value="${p.examDate || ''}" style="max-width:240px">
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">
