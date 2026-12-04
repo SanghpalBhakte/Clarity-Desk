@@ -3920,7 +3920,8 @@ button:disabled {
 /* ── Feedback & Trust System: Toast, Offline, Empty States ── */
 #toast-container {
   position: fixed;
-  bottom: 24px;
+  /* Above the Add Task button (bottom 24, about 40 tall), so a toast never hides it. */
+  bottom: 76px;
   right: 24px;
   z-index: 99999;
   display: flex;
@@ -6853,6 +6854,8 @@ body.holiday-mode .holiday-banner {
 .install-banner-actions { display: flex; gap: 8px; margin-left: auto; }
 @media (min-width: 769px) {
   .install-banner { left: auto; right: 20px; bottom: 20px; width: 380px; }
+  /* The install card would sit on the side panel of Tasks and Subjects; it waits for Today or another page. */
+  body:has(#page-assignments.active, #page-subjects.active) #install-banner { display: none; }
 }
 @keyframes install-banner-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
@@ -7638,7 +7641,7 @@ body.holiday-mode .holiday-banner {
 }
 #page-settings .st-nav-long { display: none; }
 #page-settings .st-nav-btn[aria-current] { color: var(--text-primary); font-weight: 700; box-shadow: inset 0 -2px 0 var(--color-thread, var(--accent)); }
-#page-settings .st-nav-btn.is-danger { color: var(--color-thread, var(--accent)); }
+#page-settings .st-nav-btn.is-danger { color: var(--status-error); }
 
 #page-settings .st-body { max-width: 720px; }
 #page-settings .st-sec { scroll-margin-top: calc(var(--topbar-h, 56px) + 56px); margin-top: 30px; }
@@ -8944,6 +8947,8 @@ html body .bottom-nav, html body .sidebar {
   /* The bar floats 24 px above the home indicator, so the add button has to clear the safe area too */
   html body .fab { bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom, 0px)); }
   html body .bottom-nav .bnav-dot { top: 11px; right: 11px; width: 8px; height: 8px; background: var(--c2-bad); box-shadow: 0 0 0 2px var(--c2-dock); }
+  /* The open tab shows its label, so the dot moves to the pill's corner, clear of the last letter. */
+  html body .bottom-nav .bottom-nav-item.active .bnav-dot { top: 4px; right: 4px; }
 
   /* Narrow phones (320 px): the label of the active tab still has to fit beside four icons */
   @media (max-width: 359px) {
