@@ -47,7 +47,7 @@ const code = appSrc
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `)
   .replace(/function showUndoToast\(msg, onUndo([^)]*)\) \{/, 'function showUndoToast(msg, onUndo$1) { globalThis.__undo = onUndo;');
-const app = new Function(`${code}\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
+const app = new Function(`${code}\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, setTaskDone, renderReview, todayStr, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
 app.state.currentPage = 'none';
 
 let total = 0, passed = 0; const errors = [];
@@ -229,6 +229,28 @@ check('sanitizeTask keeps a finite updatedAt and drops a bad one', () => {
   const b = app.sanitizeTask({ ...task('x'), updatedAt: 'soon' });
   const c = app.sanitizeTask({ ...task('x'), updatedAt: NaN });
   return a.updatedAt === 12345 && !('updatedAt' in b) && !('updatedAt' in c) ? true : JSON.stringify([a, b, c]);
+});
+
+check('doneOn: set when a task is marked Done, cleared when it goes back, kept by sanitizeTask only on Done tasks', () => {
+  const t = { ...task('d1'), status: 'pending' };
+  app.setTaskDone(t, true);
+  const done = t.status === 'submitted' && t.doneOn === app.todayStr();
+  const kept = app.sanitizeTask(t).doneOn === app.todayStr();
+  const badDay = !('doneOn' in app.sanitizeTask({ ...t, doneOn: 'yesterday' }));
+  const onPending = !('doneOn' in app.sanitizeTask({ ...t, status: 'pending' }));
+  app.setTaskDone(t, false);
+  const back = t.status === 'pending' && !('doneOn' in t);
+  return done && kept && badDay && onPending && back ? true : JSON.stringify({ done, kept, badDay, onPending, back });
+});
+
+check('Weekly Review counts a task Done today even when it is due next month', () => {
+  const later = new Date(); later.setDate(later.getDate() + 30);
+  const t = { ...task('d2'), title: 'Due later, done today', dueDate: app.localDateKey(later), status: 'pending' };
+  app.setTaskDone(t, true);
+  app.state.customTasks = [t];
+  app.renderReview();
+  const html = document.getElementById('page-review').innerHTML;
+  return />1 task<\/button> Done/.test(html) ? true : 'Review did not count it';
 });
 
 check('stampChanges: tombstones are written through the shared 200 cap / dedupe (re-adding clears the stone)', () => {

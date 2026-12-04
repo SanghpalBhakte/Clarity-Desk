@@ -158,6 +158,20 @@ test.describe('class sheet', () => {
     await expect(sheet.getByRole('button', { name: /^Present/ })).toHaveCount(0);
   });
 
+  test('a later class already marked shows its mark, not "Can I skip this?"; the ✕ closes the sheet', async ({ page }) => {
+    const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: { OS: { subjectName: 'Operating Systems', subjectCode: 'OS', present: 18, absent: 2, leave: 0, notEntered: 0 } } });
+    const key = await today.locator('.c2-row', { hasText: 'Operating Systems Lab' }).first().getAttribute('data-row');
+    await page.evaluate((k) => localStorage.setItem('cos_attendance', JSON.stringify({ '2026-09-24': { [k as string]: 'attended' } })), key);
+    await page.reload();
+    await page.waitForFunction(() => typeof (window as any).navigate === 'function');
+    await face(today, 'Operating Systems Lab').click();
+    const sheet = page.locator('.c2-sheet');
+    await expect(sheet.getByRole('button', { name: /^Present/ })).toHaveAttribute('aria-current', 'true');
+    await expect(sheet).not.toContainText('Can I skip this?');
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(page.locator('body')).not.toHaveClass(/c2-sheeted/);
+  });
+
   test('skip check decides from exact counts: 56 of 75 is under 75%, never shown as 75%', async ({ page }) => {
     // 56 of 74 now; skipping makes it 56 of 75 = 74.67%, which used to round to 75% and read as "right on".
     const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: { OS: { subjectName: 'Operating Systems', subjectCode: 'OS', present: 56, absent: 18, leave: 0, notEntered: 0 } } });

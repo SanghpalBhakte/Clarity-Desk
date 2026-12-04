@@ -101,6 +101,18 @@ function splitPlain(raw) {
   return msgs;
 }
 
+// "DBMS assignment by Dec 15. Also OS viva on Monday." is two deadlines: a
+// message splits into sentences when two or more carry their own date.
+// A sentence with no date stays with the one before it ("Prof. A. Sharma").
+function splitDatedSentences(text) {
+  const parts = text.split(/(?<=[.!?])\s+(?=[A-Z])/);
+  if (parts.length < 2) return [text];
+  const hasDate = (s) => !!findDate(findTimes(s).masked, new Date(), true, true);
+  const groups = [];
+  parts.forEach(p => { if (hasDate(p) || !groups.length) groups.push(p); else groups[groups.length - 1] += ' ' + p; });
+  return groups.length >= 2 && groups.every(hasDate) ? groups : [text];
+}
+
 function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
 function atMidnight(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
 
@@ -326,8 +338,7 @@ export function extractLinks(raw) {
 export function scanChat(raw, now = new Date()) {
   const { msgs, dayFirst, recognised, plain } = splitMessages(raw);
   const out = [];
-  for (const msg of msgs) {
-    const text = msg.text.trim();
+  for (const msg of msgs) for (const text of splitDatedSentences(msg.text.trim())) {
     if (!text || SKIP.test(text)) continue;
     const kind = (KINDS.find(([, re]) => re.test(text)) || [])[0];
     if (!kind && !plain) continue;
@@ -364,7 +375,7 @@ export function scanChat(raw, now = new Date()) {
   return {
     items,
     links: linksFromMessages(msgs),
-    stats: { messages: msgs.length, recognised, plain, ignored: msgs.length - out.length, first: sentDates[0] || null, last: sentDates[sentDates.length - 1] || null },
+    stats: { messages: msgs.length, recognised, plain, ignored: Math.max(0, msgs.length - out.length), first: sentDates[0] || null, last: sentDates[sentDates.length - 1] || null },
   };
 }
 
