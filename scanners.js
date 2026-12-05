@@ -317,9 +317,9 @@ async function handleAttendancePhotoUpload(event) {
   reader.readAsDataURL(file);
 }
 
-// readMode 'device' never sends the photo: it goes straight to the on-phone
-// readers below.
-async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType, readMode = 'online') {
+// Only readMode 'online' sends the photo; anything else (the default too)
+// goes straight to the on-phone readers below.
+async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType, readMode = 'device') {
   const existingSubjects = getSubjectList();
   const rawOcrText = typeof ocrData === 'string' ? ocrData : (ocrData?.text || '');
 

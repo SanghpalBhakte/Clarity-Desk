@@ -85,7 +85,7 @@ const pipelineJs = [
      const worker = await getTesseractWorker();
      const ocr = await worker.recognize(preprocessed);
      const visionDataUrl = await reencodeDataUrl(preprocessed, mimeType, 0.92);
-     return await extractAttendanceRowsFromOCR(ocr?.data, visionDataUrl.split(',')[1], mimeType);
+     return await extractAttendanceRowsFromOCR(ocr?.data, visionDataUrl.split(',')[1], mimeType, 'online');
    };
    window.__AIService = AIService;`
 ].join('\n');
