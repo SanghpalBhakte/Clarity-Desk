@@ -277,7 +277,7 @@ for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['laptop
       // ── 4. Rescan cleanup: a short-named duplicate merges into its subject ──
       // A timetable rescan read a new Tuesday 14:00 class as "Disc Math" (no
       // code). Cleanup merges it before it is marked; totals do not move.
-      // (A mark made before the merge is lost: #565, its own test below.)
+      // (A class marked before the merge: its own tests below, #565.)
       await at(page, '2026-10-27', '09:00');
       await saveClass(page, 2, null, { subject: 'Disc Math', code: '', time: '14:00', end: '15:00' });
       await cleanUp(page);
@@ -317,10 +317,10 @@ for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['laptop
   });
 }
 
-// Known gaps the term walk found, written with the right numbers and marked
-// as expected failures until they are fixed. When a fix lands, its test
-// starts passing, Playwright reports that, and the test.fail line goes.
-test.describe('known gaps', () => {
+// Small desks for single cases. A known gap is written with the right
+// numbers and marked test.fail until it is fixed; when a fix lands, its
+// test starts passing, Playwright reports that, and the test.fail line goes.
+test.describe('small desks', () => {
   test.use({ viewport: { width: 393, height: 852 }, timezoneId: 'Asia/Kolkata', serviceWorkers: 'block' });
 
   async function open(page: Page) {
@@ -332,15 +332,44 @@ test.describe('known gaps', () => {
     await expect(page.locator('#ab-review-modal-backdrop')).toHaveCount(0);
   }
 
-  test('#565: a class marked before Declutter merges it keeps its mark in the subject', async ({ page }) => {
-    test.fail(true, 'https://github.com/SanghpalBhakte/Clarity-Desk/issues/565');
+  // A timetable rescan read Tuesday 14:00 as "Disc Math" (no code), and it
+  // was marked Present before Declutter merged it.
+  async function markedThenMerged(page: Page) {
     await open(page);
     await saveClass(page, 2, null, { subject: 'Disc Math', code: '', time: '14:00', end: '15:00' });
     await at(page, '2026-10-27', '18:00'); await mark(page, 'Disc Math', 'Present');
     await mark(page, CN, 'Present');
     await cleanUp(page);
+  }
+
+  test('#565: a class marked before Declutter merges it keeps its mark in the subject', async ({ page }) => {
+    await markedThenMerged(page);
     // DM 20+1 / 26+1, CN 13/17, AS 8/10
     await expectTotals(page, { [DM]: [21, 27], [CN]: [13, 17], [AS]: [8, 10] }, ['Disc Math']);
+  });
+
+  test('#565: bringing back the earlier setup brings back the Disc Math card and its mark', async ({ page }) => {
+    await markedThenMerged(page);
+    await page.evaluate(() => (window as any).showRestoreDeskModal());
+    await page.getByRole('button', { name: /Confirm & Restore Desk/ }).click();
+    await expect(page.locator('#restore-desk-backdrop')).toHaveCount(0);
+    await expectTotals(page, { 'Disc Math': [1, 1], [DM]: [20, 26], [CN]: [13, 17], [AS]: [8, 10] });
+  });
+
+  test('#565: a replaced class keeps its own subject through Declutter (#542)', async ({ page }) => {
+    await open(page);
+    // Monday 26 Oct: Applied Statistics marked Absent, then replaced by Economics.
+    await at(page, '2026-10-26', '18:00'); await mark(page, AS, 'Absent');
+    const asEntry = await page.evaluate(() => JSON.parse(localStorage.getItem('cos_mark_subjects') || '{}')['2026-10-26']);
+    await page.evaluate(() => (window as any).deleteTimetableEntry(1, 1));
+    await confirm(page, 'Delete');
+    await saveClass(page, 1, null, { subject: 'Economics', code: 'EC101', time: '11:00', end: '12:00' });
+    await saveClass(page, 2, null, { subject: 'Disc Math', code: '', time: '14:00', end: '15:00' });
+    await cleanUp(page);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_mark_subjects') || '{}')['2026-10-26'])).toEqual(asEntry);
+    await page.evaluate(() => (window as any).openSubjectHub('Economics'));
+    await expect(page.locator('.hub-title:visible')).toHaveText('Economics');
+    await expect(page.locator('.hub-tally:visible')).not.toContainText('attended');
   });
 
   test('#566: a subject deleted on this phone stays deleted on a second device', async ({ page, browser }) => {
