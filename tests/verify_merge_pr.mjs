@@ -1,6 +1,6 @@
 // merge-pr decisions (scripts/merge-when-ready.mjs): given what GitHub says about a PR, does it
 // wait, merge, or stop and say why? Fake snapshots only: nothing here calls gh or touches git.
-import { decide, afterUpdate } from '../scripts/merge-when-ready.mjs';
+import { decide, afterUpdate, bucketOf } from '../scripts/merge-when-ready.mjs';
 
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
@@ -26,6 +26,9 @@ const expect = (name, snap, action, reasonRe) => {
 expect('green, up to date, no conflict, no threads -> merge', ready(), 'merge');
 expect('CI still running -> wait', with_({ checks: [{ name: 'test', bucket: 'pending' }] }), 'wait');
 expect('no checks yet -> wait', with_({ checks: [] }), 'wait');
+// Seen on #526 right after an update: GitGuardian had reported, Tests had not registered yet.
+expect('other checks done, "test" not registered yet -> wait', with_({ checks: [{ name: 'GitGuardian Security Checks', bucket: 'pass' }] }), 'wait');
+expect('"test" never registers within 3 minutes -> stop', with_({ checks: [{ name: 'GitGuardian Security Checks', bucket: 'pass' }], waitedMs: 3 * 60 * 1000 + 1 }), 'stop', /"test" check/);
 expect('GitHub still working out mergeability -> wait', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' }), 'wait');
 
 // Timeouts.
@@ -35,7 +38,7 @@ expect('still pending after 20 minutes -> stop', with_({ checks: [{ name: 'test'
 // Every broken rule stops with its reason, even when CI is green.
 expect('red CI -> stop', with_({ checks: [{ name: 'test', bucket: 'fail' }] }), 'stop', /CI failed: test/);
 expect('cancelled CI -> stop', with_({ checks: [{ name: 'test', bucket: 'cancel' }] }), 'stop', /CI failed/);
-expect('green checks but no "test" check -> stop', with_({ checks: [{ name: 'lint', bucket: 'pass' }] }), 'stop', /"test" check did not pass/);
+expect('"test" skipped -> stop', with_({ checks: [{ name: 'test', bucket: 'skipping' }] }), 'stop', /"test" check did not pass/);
 expect('conflict -> stop', with_({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }), 'stop', /mergeable is CONFLICTING/);
 expect('draft -> stop', with_({ pr: { isDraft: true } }), 'stop', /draft/);
 expect('unresolved review thread -> stop', with_({ unresolvedThreads: 2 }), 'stop', /2 review thread/);
@@ -65,6 +68,22 @@ const pinOther = afterUpdate({ pinnedOid: 'aaa111', head: { oid: 'ddd444', paren
 check('someone pushed on top -> stop', !pinOther.pin && /untested commit/.test(pinOther.stop || ''), JSON.stringify(pinOther));
 const pinSame = afterUpdate({ pinnedOid: 'aaa111', head: { oid: 'aaa111', parents: ['zzz000'] } });
 check('head did not move yet -> no pin, no stop (look again)', !pinSame.pin && !pinSame.stop, JSON.stringify(pinSame));
+
+// Check runs are read for the pinned commit itself (GitHub's check-runs API), so a green run can
+// only ever belong to the commit that gets merged. bucketOf maps one run to gh's buckets.
+const buckets = [
+  [{ status: 'queued', conclusion: null }, 'pending'],
+  [{ status: 'in_progress', conclusion: null }, 'pending'],
+  [{ status: 'completed', conclusion: 'success' }, 'pass'],
+  [{ status: 'completed', conclusion: 'neutral' }, 'pass'],
+  [{ status: 'completed', conclusion: 'skipped' }, 'skipping'],
+  [{ status: 'completed', conclusion: 'cancelled' }, 'cancel'],
+  [{ status: 'completed', conclusion: 'failure' }, 'fail'],
+  [{ status: 'completed', conclusion: 'timed_out' }, 'fail'],
+  [{ status: 'completed', conclusion: 'action_required' }, 'fail'],
+  [{ status: 'completed', conclusion: 'stale' }, 'fail'],
+];
+for (const [run, want] of buckets) check(`check run ${run.status}/${run.conclusion} -> ${want}`, bucketOf(run) === want, `got ${bucketOf(run)}`);
 
 if (fails) process.exit(1);
 console.log('merge-pr decision checks passed.');

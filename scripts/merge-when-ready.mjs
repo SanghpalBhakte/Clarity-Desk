@@ -25,6 +25,7 @@ const POLL_MS = 20 * 1000;
 const MERGEABLE_POLL_MS = 5 * 1000;          // GitHub needs a moment to work out mergeability
 const WAIT_FOR_MERGEABLE_MS = 30 * 1000;
 const MAX_UPDATES = 3;                       // main keeps moving: give up rather than chase it forever
+const HEAD_MOVE_POLLS = 12;                  // × MERGEABLE_POLL_MS: about a minute for GitHub to move the head
 
 // snap: { pr: {number,state,isDraft,headRefName,headRefOid,baseRefName,author}, pinnedOid, behind,
 //         checks: [{name,bucket}], mergeable, mergeStateStatus, unresolvedThreads, waitedMs,
@@ -66,6 +67,11 @@ export function decide(snap) {
     if (waitedMs > WAIT_FOR_GREEN_MS) return stop(`CI still pending after 20 minutes: ${pending.map((c) => c.name).join(', ')}`);
     return wait(`waiting for ${pending.map((c) => c.name).join(', ')}`);
   }
+  // Other checks (GitGuardian) can finish before Tests even registers on a fresh commit.
+  if (!checks.some((c) => c.name === 'test')) {
+    if (waitedMs > WAIT_FOR_CHECKS_MS) return stop('no "test" check appeared after 3 minutes');
+    return wait('waiting for the "test" check to start');
+  }
   if (!checks.some((c) => c.name === 'test' && c.bucket === 'pass')) return stop('the "test" check did not pass');
 
   if (snap.mergeable === 'UNKNOWN') {
@@ -75,6 +81,15 @@ export function decide(snap) {
   if (snap.mergeable !== 'MERGEABLE') return stop(`mergeable is ${snap.mergeable} (${snap.mergeStateStatus})`);
   if (snap.unresolvedThreads) return stop(`${snap.unresolvedThreads} review thread(s) unresolved`);
   return { action: 'merge', reason: `CI green on ${snap.pinnedOid.slice(0, 7)}, no conflict, no unresolved threads, has main's latest commit` };
+}
+
+// One check run from GitHub's check-runs API, as the bucket names gh pr checks uses.
+export function bucketOf({ status, conclusion }) {
+  if (status !== 'completed') return 'pending';
+  if (conclusion === 'success' || conclusion === 'neutral') return 'pass';
+  if (conclusion === 'skipped') return 'skipping';
+  if (conclusion === 'cancelled') return 'cancel';
+  return 'fail';
 }
 
 // After merge-pr's own update: the new head is pinned only if it is that update, a merge commit
@@ -107,8 +122,9 @@ async function main() {
     const snap = { pr, pinnedOid: pinnedOid || pr.headRefOid, waitedMs, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus };
     if (pr.state !== 'OPEN') return snap;   // decide() stops before needing the rest (a merged branch may be gone)
     snap.behind = ghJson('api', `repos/${owner}/${name}/compare/main...${encodeURIComponent(pr.headRefName)}`).behind_by;
-    const c = gh('pr', 'checks', PR, '--json', 'name,bucket');
-    snap.checks = c.out ? JSON.parse(c.out) : [];   // "no checks reported" exits non-zero with no JSON
+    // The pinned commit's own check runs (latest run per name), never whatever the PR shows now.
+    snap.checks = ghJson('api', `repos/${owner}/${name}/commits/${snap.pinnedOid}/check-runs?per_page=100`)
+      .check_runs.map((r) => ({ name: r.name, bucket: bucketOf(r) }));
     snap.unresolvedThreads = ghJson('api', 'graphql', '-f', `query={repository(owner:"${owner}",name:"${name}"){pullRequest(number:${PR}){reviewThreads(first:100){nodes{isResolved}}}}}`)
       .data.repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved).length;
     return snap;
@@ -138,11 +154,12 @@ async function main() {
         const a = afterUpdate({ pinnedOid, head: { oid: headRefOid, parents: parents.map((p) => p.sha) } });
         if (a.stop) stop(a.stop);
         if (a.pin) { pinnedOid = a.pin; break; }
-        if (i >= 12) stop('GitHub did not move the branch within a minute of updating it');
+        if (i >= HEAD_MOVE_POLLS) stop('GitHub did not move the branch within a minute of updating it');
         await sleep(MERGEABLE_POLL_MS);
       }
       console.log(`… updated to ${pinnedOid.slice(0, 7)}; waiting for its CI`);
       started = Date.now();
+      unknownSince = null;   // the new commit gets its own 30 s for mergeability
       snap = snapshot(pinnedOid, 0);
       continue;
     }
@@ -173,7 +190,7 @@ async function main() {
   const mainAt = git('worktree', 'list', '--porcelain').out.split('\n\n')
     .find((w) => /^branch refs\/heads\/main$/m.test(w))?.split('\n')[0].replace(/^worktree /, '');
   const here = git('rev-parse', '--show-toplevel').out;
-  if (current !== 'main' && mainAt && here && fs.realpathSync(mainAt) !== fs.realpathSync(here)) {
+  if (current !== 'main' && mainAt && here && fs.existsSync(mainAt) && fs.realpathSync(mainAt) !== fs.realpathSync(here)) {
     const r = git('fetch', 'origin', 'main');
     if (!r.ok) { console.error(`✗ git fetch origin main failed: ${r.err}`); process.exit(1); }
     console.log(`✓ origin/main at ${git('rev-parse', '--short', 'origin/main').out}. main is checked out in ${mainAt}: run git pull --ff-only there`);
