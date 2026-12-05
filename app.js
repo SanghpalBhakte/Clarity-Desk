@@ -4750,14 +4750,17 @@ function mergeVaultLinks(localLinks, cloudLinks, tombstones) {
   return { links, lost: folded || lostLocal(lf, merged, keyOf) };
 }
 
-// Same 14-day rule saveCustomTasks applies: done dated tasks older than 14 days go.
+// Same 14-day rule saveCustomTasks applies: a done dated task goes 14 days
+// after the day it was marked done (doneOn), or after its due date when that
+// day is unknown. Ticking an old Late task keeps it, so Undo still works and
+// the Weekly Review counts it.
 function pruneDoneTasks(list) {
   const d = new Date();
   d.setDate(d.getDate() - 14);
   const cutoffStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   return list.filter(t => {
     if (t.noDeadline || (t.taskType === 'mission' && !t.dueDate)) return true;
-    if (t.status === 'submitted' && t.dueDate && t.dueDate < cutoffStr) return false;
+    if (t.status === 'submitted' && t.dueDate && (t.doneOn || t.dueDate) < cutoffStr) return false;
     return true;
   });
 }
