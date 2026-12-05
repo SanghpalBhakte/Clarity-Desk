@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { thisPhone } from './helpers/this-phone';
 
 // ==================================================================
 // Clarity Desk: feedback voice (toasts, queue, saved-location line,
@@ -482,7 +483,7 @@ async function openSignedIn(page: Page) {
     localStorage.setItem('cos_timetable_choice', 'aids');
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => typeof (window as any).whereSavedLine === 'function' && (window as any).whereSavedLine() !== 'On this phone only');
+  await page.waitForFunction(() => typeof (window as any).whereSavedLine === 'function' && !/^On this (phone|computer) only$/.test((window as any).whereSavedLine()));
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 2000));
   await page.evaluate(() => {
@@ -517,8 +518,8 @@ test.describe('saved-location line', () => {
   test('signed out says On this phone only', async ({ page }) => {
     await openApp(page);
     await show(page, 'is done', 'done', { item: 'Lab record', where: true });
-    expect(await visibleLine2(page)).toBe('On this phone only');
-    expect(await badge(page)).toBe('On this phone only');
+    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
+    expect(await badge(page)).toBe(`On ${await thisPhone(page)} only`);
     expect(await badgeIcon(page)).toMatch(NO_EMOJI);
   });
 
@@ -573,10 +574,10 @@ test.describe('saved-location line', () => {
     await page.evaluate(() => (window as any).syncToCloud());
     await pushWaiting(page);
     await page.evaluate(() => (window as any).logoutUser());
-    await expect(page.locator('.toast .toast-line2', { hasText: 'On this phone only' })).toHaveCount(1);
+    await expect(page.locator('.toast .toast-line2', { hasText: `On ${await thisPhone(page)} only` })).toHaveCount(1);
     await settlePush(page, true);
     await page.clock.runFor(50);
-    expect(await page.locator('.toast .toast-line2').first().textContent()).toBe('On this phone only');
+    expect(await page.locator('.toast .toast-line2').first().textContent()).toBe(`On ${await thisPhone(page)} only`);
   });
 
   test('sign out then in again before the old push lands keeps On this phone only', async ({ page }) => {
@@ -585,11 +586,11 @@ test.describe('saved-location line', () => {
     await page.evaluate(() => (window as any).syncToCloud());
     await pushWaiting(page);
     await page.evaluate(() => (window as any).logoutUser());
-    await expect(page.locator('.toast .toast-line2', { hasText: 'On this phone only' })).toHaveCount(1);
+    await expect(page.locator('.toast .toast-line2', { hasText: `On ${await thisPhone(page)} only` })).toHaveCount(1);
     await page.evaluate(() => (window as any).__authCb((window as any).__user));
     await settlePush(page, true);
     await page.clock.runFor(50);
-    expect(await page.locator('.toast .toast-line2').first().textContent()).toBe('On this phone only');
+    expect(await page.locator('.toast .toast-line2').first().textContent()).toBe(`On ${await thisPhone(page)} only`);
   });
 
   test('reload with a pending change while offline says Waiting to sync', async ({ page, context }) => {
@@ -1018,12 +1019,12 @@ test.describe('task tick says where', () => {
     await page.evaluate(() => { const w = window as any; if (w.toastState.visible) w.closeToast(w.toastState.visible, true); });
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     expect(await visibleLine1(page)).toBe('Lab record is done');
-    expect(await visibleLine2(page)).toBe('On this phone only');
+    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     expect(await visibleLine1(page)).toBe('Lab record is back on your list');
-    expect(await visibleLine2(page)).toBe('On this phone only');
+    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
   });
 });
 
@@ -1181,7 +1182,7 @@ test.describe('review fixes: focus, timers, reading, celebration', () => {
   test('line 2 is read out with line 1', async ({ page }) => {
     await openApp(page);
     await show(page, 'is done', 'done', { item: 'Lab record', where: true });
-    expect((await announcers(page))[0]).toBe('Lab record is done. On this phone only');
+    expect((await announcers(page))[0]).toBe(`Lab record is done. On ${await thisPhone(page)} only`);
   });
 
   test('a celebration waits while a retry is still running', async ({ page }) => {
@@ -1259,7 +1260,7 @@ test.describe('review round 2: sync truth', () => {
     await openApp(page);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     expect(await visibleLine1(page)).toBe('Back online');
-    expect(await visibleLine2(page)).toBe('On this phone only');
+    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
   });
 });
 

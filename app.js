@@ -1108,9 +1108,15 @@ function setSyncWaiting(on) {
 // Phone storage was too full to keep the account's latest copy (badge only).
 let phoneStorageFull = false;
 
+// The device the desk is kept on, as students read it (GLOSSARY → This phone): "this computer"
+// where the main pointer is a mouse or trackpad, "this phone" on phones and tablets.
+const ON_COMPUTER = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+const THIS_PHONE = ON_COMPUTER ? 'this computer' : 'this phone';
+const THIS_PHONE_CAP = ON_COMPUTER ? 'This computer' : 'This phone';
+
 // Line 2 of a toast made with { where: true }: where this change is kept now.
 function whereSavedLine(status = null) {
-  if (!currentUser) return 'On this phone only';
+  if (!currentUser) return `On ${THIS_PHONE} only`;
   if (cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
   if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
@@ -1137,7 +1143,7 @@ function bumpToastAuthGen() {
   toastAuthGen++;
   eachWhereToast(t => {
     if (t.gen === toastAuthGen) return;
-    if (!currentUser) setToastWhere(t, 'On this phone only');
+    if (!currentUser) setToastWhere(t, `On ${THIS_PHONE} only`);
     t.where = false;
   });
 }
@@ -1223,7 +1229,7 @@ function onCloudPushError(err) {
     // Size guard: nothing was sent. Retrying can't help until the desk shrinks.
     if (!cloudFullToastShown) {
       cloudFullToastShown = true;
-      showToast('Couldn’t sync: your cloud copy is full', 'fail', { key: 'fail:sync:full', detail: 'Everything is safe on this phone. Remove large vault links or old tasks to sync again.' });
+      showToast('Couldn’t sync: your cloud copy is full', 'fail', { key: 'fail:sync:full', detail: `Everything is safe on ${THIS_PHONE}. Remove large vault links or old tasks to sync again.` });
     }
     return;
   }
@@ -1239,11 +1245,11 @@ function onCloudPushError(err) {
   if (!cloudPushFailToastShown) {
     cloudPushFailToastShown = true;
     if (code === 'invalid-argument') {
-      showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: 'Everything is still saved on this phone. Remove large vault files to fix it.' });
+      showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: `Everything is still saved on ${THIS_PHONE}. Remove large vault files to fix it.` });
     } else {
       showToast('Couldn’t sync to your account', 'fail', {
         key: 'fail:sync:push',
-        detail: 'Everything is still saved on this phone. It tries again on your next change.',
+        detail: `Everything is still saved on ${THIS_PHONE}. It tries again on your next change.`,
         action: { label: 'Retry', fn: () => retryToast('fail:sync:push', retryCloudPush) },
       });
     }
@@ -1269,20 +1275,20 @@ function updateSyncUI(status = null) {
   };
 
   if (status === 'denied') {
-    set('Sync blocked · saved here', 'var(--red)', 'Your account turned this change away. Everything is saved on this phone. Check sign-in in Settings.', 'Sync blocked, saved on this phone');
+    set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
   } else if (isOnline && currentUser && (status === 'failed' || (cloudPushFailed && !status))) {
-    set('Couldn’t sync · saved here', 'var(--yellow)', 'Your last change didn’t reach your account. Everything is saved on this phone; it tries again on your next change.', 'Couldn’t sync, saved on this phone');
+    set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
-    set('Phone storage full · saved here', 'var(--yellow)', 'This phone is too full to keep changes from your other devices. Everything on this phone is safe. Remove a big vault file to make room.', 'Phone storage full, saved on this phone');
+    set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
   } else if (syncLooksPending()) {
-    if (isOnline) set('Syncing…', 'var(--yellow)', 'Saved here · syncing to your account', 'Syncing to your account, saved on this phone');
-    else set('Waiting to sync', 'var(--yellow)', 'Offline · saved here, and it syncs when you are back online', 'Waiting to sync, saved on this phone');
+    if (isOnline) set('Syncing…', 'var(--yellow)', 'Saved here · syncing to your account', `Syncing to your account, saved on ${THIS_PHONE}`);
+    else set('Waiting to sync', 'var(--yellow)', 'Offline · saved here, and it syncs when you are back online', `Waiting to sync, saved on ${THIS_PHONE}`);
   } else if (status === 'offline' || !isOnline) {
-    set('Offline · saved here', 'var(--yellow)', 'Offline · every change is saved on this phone', 'Offline, saved on this phone. Backup is in Settings');
+    set('Offline · saved here', 'var(--yellow)', `Offline · every change is saved on ${THIS_PHONE}`, `Offline, saved on ${THIS_PHONE}. Backup is in Settings`);
   } else if (currentUser) {
     set(lastSyncedAt ? `Synced · ${syncTimeLabel(lastSyncedAt)}` : 'Synced', 'var(--green)', 'Saved here · synced to your account', 'Saved and synced to your account. Backup is in Settings');
   } else {
-    set('On this phone only', 'var(--green)', 'On this phone only · every change is saved here automatically', 'Saved on this phone only. Backup is in Settings');
+    set(`On ${THIS_PHONE} only`, 'var(--green)', `On ${THIS_PHONE} only · every change is saved here automatically`, `Saved on ${THIS_PHONE} only. Backup is in Settings`);
   }
   // The save status shows in Settings (the topbar badge is hidden).
   const settingsText = document.getElementById('settings-sync-text');
@@ -4996,7 +5002,7 @@ function showSyncUndoReview() {
       <h2 class="modal-title" id="sync-undo-title" style="margin:0 0 6px;font-size:var(--text-xl);font-weight:700">Undo the last sync?</h2>
       <div style="font-size:var(--text-sm);color:var(--text-secondary);line-height:1.45">
         ${plan.count
-          ? `On ${escHtml_cd(syncUndoWhen(plan.at))}, syncing with your account replaced or removed ${plural(plan.count)} on this phone. Put ${plan.count === 1 ? 'it' : 'them'} back as ${plan.count === 1 ? 'it was' : 'they were'}?`
+          ? `On ${escHtml_cd(syncUndoWhen(plan.at))}, syncing with your account replaced or removed ${plural(plan.count)} on ${THIS_PHONE}. Put ${plan.count === 1 ? 'it' : 'them'} back as ${plan.count === 1 ? 'it was' : 'they were'}?`
           : 'Everything the last sync replaced has been changed again since, so there is nothing to put back.'}
       </div>
       ${plan.count ? `<ul style="margin:10px 0 0 18px;padding:0;font-size:var(--text-sm);line-height:1.5">${shown}</ul>` : ''}
@@ -5016,7 +5022,7 @@ function showSyncUndoReview() {
       backdrop.remove();
       const res = applySyncUndo();
       if (res.ok) showToast(`Put back ${plural(res.count)}`, 'success');
-      else showToast("Couldn't put them back: this phone's storage is full. Nothing else was changed; you can try again from Settings.", 'error');
+      else showToast(`Couldn't put them back: ${THIS_PHONE}'s storage is full. Nothing else was changed; you can try again from Settings.`, 'error');
     } else if (act === 'keep') {
       backdrop.remove();
       dismissSyncUndo();
@@ -5030,7 +5036,7 @@ window.showSyncUndoReview = showSyncUndoReview;
 
 function showSyncUndoToast(n) {
   if (signinHold) return;
-  showUndoToast(`Sync replaced or removed ${n} item${n === 1 ? '' : 's'} on this phone`, showSyncUndoReview, 'info');
+  showUndoToast(`Sync replaced or removed ${n} item${n === 1 ? '' : 's'} on ${THIS_PHONE}`, showSyncUndoReview, 'info');
 }
 
 // ── Push guards ──
@@ -5192,17 +5198,17 @@ function showSigninReviewModal() {
     <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" onclick="event.stopPropagation()" style="max-width:480px;padding:22px 18px">
       <h2 class="modal-title" id="signin-review-title" style="margin:0 0 6px;font-size:var(--text-xl);font-weight:700">Your account has saved data too</h2>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:12px;line-height:1.45">
-        This phone: ${here}. Your account: ${there}. Timetable and attendance count too. How should we put them together?
+        ${THIS_PHONE_CAP}: ${here}. Your account: ${there}. Timetable and attendance count too. How should we put them together?
       </div>
       <div style="background:var(--surface-2);border-left:3px solid var(--accent);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:var(--text-sm);color:var(--text-secondary);line-height:1.4">
-        ${ok ? 'We saved a copy of this phone first, so you can undo your choice.'
-             : "We couldn't save a safety copy on this phone (storage is full), so only Keep both is offered. Nothing gets removed."}
+        ${ok ? `We saved a copy of ${THIS_PHONE} first, so you can undo your choice.`
+             : `We couldn't save a safety copy on ${THIS_PHONE} (storage is full), so only Keep both is offered. Nothing gets removed.`}
       </div>
       ${opt('both', 'btn-primary', 'Keep both (recommended)', 'Tasks and vault items from both are kept. Timetable and attendance come from your account.')}
-      ${ok ? opt('cloud', 'btn-secondary', "Use my account's copy", "This phone's tasks, vault, timetable and attendance are replaced by your account's. Files saved only on this phone are not kept.") : ''}
-      ${ok ? opt('device', 'btn-secondary', "Use this phone's copy", "Your account gets this phone's tasks, vault, timetable and attendance. Where the same item differs, this phone's version wins.") : ''}
+      ${ok ? opt('cloud', 'btn-secondary', "Use my account's copy", `${THIS_PHONE_CAP}'s tasks, vault, timetable and attendance are replaced by your account's. Files saved only on ${THIS_PHONE} are not kept.`) : ''}
+      ${ok ? opt('device', 'btn-secondary', `Use ${THIS_PHONE}'s copy`, `Your account gets ${THIS_PHONE}'s tasks, vault, timetable and attendance. Where the same item differs, ${THIS_PHONE}'s version wins.`) : ''}
       <button type="button" class="btn-secondary" onclick="signinDecideLater()" style="display:block;width:100%;margin-top:4px;font-size:var(--text-sm);color:var(--text-secondary)">
-        Decide later (syncing waits; nothing on this phone changes)
+        Decide later (syncing waits; nothing on ${THIS_PHONE} changes)
       </button>
     </div>`;
   document.body.appendChild(backdrop);
@@ -5270,10 +5276,10 @@ function applySigninChoice(choice, cloudData) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = setTimeout(() => pushLocalDataToCloud(uid), SIGNIN_UNDO_MS);
   }
-  const msg = choice === 'cloud' ? "Using your account's copy on this phone"
-    : choice === 'device' ? "Using this phone's copy for your account" : 'Kept everything from this phone and your account';
-  if (backupOk) showUndoToast(msg, () => { if (!undoSignin()) showToast("Couldn't undo. Your data is still on this phone.", 'error'); });
-  else showToast("We couldn't save a safety copy on this phone, so we kept everything from both. Nothing was removed.", 'info');
+  const msg = choice === 'cloud' ? `Using your account's copy on ${THIS_PHONE}`
+    : choice === 'device' ? `Using ${THIS_PHONE}'s copy for your account` : `Kept everything from ${THIS_PHONE} and your account`;
+  if (backupOk) showUndoToast(msg, () => { if (!undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); });
+  else showToast(`We couldn't save a safety copy on ${THIS_PHONE}, so we kept everything from both. Nothing was removed.`, 'info');
   return choice;
 }
 function vaultPlaceholderOrSelf(r) {
@@ -5290,7 +5296,7 @@ window.chooseSigninOption = (choice) => {
 function signinDecideLater() {
   if (signinHold) signinHold.later = true;
   closeSigninReviewModal();
-  showToast('Syncing is paused until you choose. Everything on this phone stays as it is.', 'info');
+  showToast(`Syncing is paused until you choose. Everything on ${THIS_PHONE} stays as it is.`, 'info');
 }
 window.signinDecideLater = signinDecideLater;
 
@@ -5486,7 +5492,7 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
     lastCloudPayloadHash = null;
     if (!mergeWriteFailedTold) {
       mergeWriteFailedTold = true;
-      showToast('This phone’s storage is full', 'fail', { key: 'fail:storage:local', detail: 'Updates from your other devices couldn’t be saved here. Everything on this phone is safe. Remove a big vault file to make room.' });
+      showToast(`${THIS_PHONE_CAP}’s storage is full`, 'fail', { key: 'fail:storage:local', detail: `Updates from your other devices couldn’t be saved here. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.` });
     }
   }
 }
@@ -5525,7 +5531,7 @@ function pushLocalDataToCloud(uid) {
   if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }); return; }
   if (guard.level === 'warn' && !cloudFullWarned) {
     cloudFullWarned = true;
-    showToast('Your cloud copy is getting full', 'note', { detail: 'Everything is still saved on this phone.' });
+    showToast('Your cloud copy is getting full', 'note', { detail: `Everything is still saved on ${THIS_PHONE}.` });
   }
   const hash = calculatePayloadHash(payload);
   if (hash && lastPushed && lastPushed.uid === uid && lastPushed.hash === hash) {
@@ -5908,7 +5914,7 @@ function saveCustomLinks(links) {
 // one big file used to stop sync for everything. fileId is worked out from
 // the file itself, so the device that has the file finds it again even
 // after another device renames the placeholder.
-const VAULT_FULL_MESSAGE = 'Not saved: Clarity Desk’s storage on this phone is full. Remove a file from the vault or add this as a link.';
+const VAULT_FULL_MESSAGE = `Not saved: Clarity Desk’s storage on ${THIS_PHONE} is full. Remove a file from the vault or add this as a link.`;
 
 function vaultFileTooBigMessage(bytes) {
   const max = vaultFileMaxBytes();
@@ -5994,7 +6000,7 @@ function saveLinksFittingStorage(links) {
 // It stays on this device: the cloud gets the same placeholder as before.
 // If IndexedDB can't be used, files stay data: URLs with the 1 MB limit.
 const VAULT_BACKUP_FILE_CAP = 30 * 1024 * 1024;
-const VAULT_NO_ROOM_MESSAGE = 'Not saved: there is no room left on this phone for this file. Remove a file from the vault or add it as a link.';
+const VAULT_NO_ROOM_MESSAGE = `Not saved: there is no room left on ${THIS_PHONE} for this file. Remove a file from the vault or add it as a link.`;
 const VAULT_MISSING_MESSAGE = 'This file is missing on this device. Add it again or restore it from a backup.';
 let vaultIdbOk = null;       // null = not known yet, then true / false
 let _vaultIdb = null;        // Promise of the open database (or null)
@@ -17956,7 +17962,7 @@ let _whatsAppLoad = null;
 
 function whatsAppDeps() {
   return {
-    TASK_TITLE_MAX, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks,
+    TASK_TITLE_MAX, THIS_PHONE, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks,
     formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks,
     loadWaParser, maybeOfferClosedAppReminders, navigate, renderPage,
     saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state,
@@ -18149,7 +18155,7 @@ let _vaultUiLoad = null;
 
 function vaultDeps() {
   return {
-    VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX,
+    THIS_PHONE, VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX,
     VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm, dismissToast, formatBytes,
     getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile,
     isVaultPlaceholder, jsArg_cd, loadCustomLinks, renderLinks, reportFormErrors, saveCustomLinks,
@@ -18522,7 +18528,7 @@ function renderSettings() {
     <h3 class="st-sub">College portal link</h3>
     <div class="card" style="padding:20px;margin-bottom:20px">
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:14px">
-        Opens from the More menu.
+        ${ON_COMPUTER ? 'Opens from College portal in the sidebar.' : 'Opens from the More menu.'}
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -18863,7 +18869,7 @@ function renderSettings() {
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
             ${currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
           </div>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || 'On this phone only')}</span></div>
+          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></div>
           <div id="settings-cloud-size" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</div>
           ${(() => { const u = !signinHold && loadSyncUndo(); return u ? `<div style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:8px">The sync on ${escHtml_cd(syncUndoWhen(u.at))} replaced or removed items here. <button type="button" class="btn btn-sm btn-secondary" onclick="showSyncUndoReview()" style="margin-left:4px">Review &amp; undo</button></div>` : ''; })()}
         </div>
@@ -19198,7 +19204,7 @@ window.submitFeedback = async function() {
     const saved = queueFeedback(entry);
     if (!saved) {
       setBusy(false);
-      showToast('Couldn’t save your report on this phone', 'fail', { key: 'fail:report', detail: 'Your message is still in the box. Copy it and send it later.' });
+      showToast(`Couldn’t save your report on ${THIS_PHONE}`, 'fail', { key: 'fail:report', detail: 'Your message is still in the box. Copy it and send it later.' });
       return false;
     }
     close();
@@ -19676,7 +19682,7 @@ function exportData() {
       downloadBackupFile(data);
     }).catch(() => showToast('Couldn’t make the backup file', 'fail', {
       key: 'fail:backup',
-      detail: 'Nothing changed on this phone.',
+      detail: `Nothing changed on ${THIS_PHONE}.`,
       action: { label: 'Retry', fn: () => retryToast('fail:backup', () => { exportData(); return true; }) },
     }));
     // In-app dialog: the native confirm() is auto-cancelled in installed apps,
@@ -19749,7 +19755,7 @@ function maybeShowBackupNudge() {
     lastBackup: day(KEY_LAST_BACKUP), lastNudge: day(KEY_BACKUP_NUDGE)
   })) return;
   safeSetStorage(KEY_BACKUP_NUDGE, today);
-  showToast('Everything here is saved only on this phone.', 'note', {
+  showToast(`Everything here is saved only on ${THIS_PHONE}.`, 'note', {
     key: 'backup-nudge',
     action: { label: 'Back up now', fn: () => { exportData(); return true; } }
   });
@@ -19822,7 +19828,7 @@ function importData(event) {
       dismissSyncUndo();
       syncToCloud();
       if (vaultDropped.length) {
-        showToast(`Restored. ${vaultDropped.length} vault file${vaultDropped.length !== 1 ? 's were' : ' was'} too big for this phone’s storage; ${vaultDropped.length !== 1 ? 'they’re' : 'it’s'} still in your backup file.`, 'info');
+        showToast(`Restored. ${vaultDropped.length} vault file${vaultDropped.length !== 1 ? 's were' : ' was'} too big for ${THIS_PHONE}’s storage; ${vaultDropped.length !== 1 ? 'they’re' : 'it’s'} still in your backup file.`, 'info');
       } else {
         showToast('Your desk is restored from the backup', 'done', { where: true });
       }
@@ -20031,7 +20037,7 @@ let _assistantLoad = null;
 // because app.js reassigns it (sign-in, restore, profile edits).
 function clarityAssistantDeps() {
   return {
-    DAY_SHORT, SUBJECT_ALIASES, allTasks, attV2ProjectionText,
+    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
     calculateSmartAttendanceGuidance, currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
@@ -20111,6 +20117,8 @@ function openAssistant() {
   const btn     = document.getElementById('assistant-toggle-btn');
   if (!panel) return;
 
+  const subtitle = panel.querySelector('.cd-assistant-subtitle');
+  if (subtitle) subtitle.textContent = `Looks up your classes, tasks and attendance on ${THIS_PHONE}`;
   panel.classList.add('open');
   panel.setAttribute('aria-hidden', 'false');
   overlay?.classList.add('open');
@@ -20522,6 +20530,9 @@ function init() {
     return;
   }
   try { trackAppOpen(); } catch (e) { console.warn('[Usage] skipped:', e); }
+  // index.html starts the save badge at "On this phone only", and a signed-out student may never
+  // change sync status: on a computer, draw it once so it says "this computer".
+  if (ON_COMPUTER && document.getElementById('sync-text')?.textContent === 'On this phone only') updateSyncUI();
 
   // Always open at the top of the page (a reload or PWA relaunch used to
   // restore a stale mid-page scroll offset).
@@ -20658,7 +20669,7 @@ function init() {
     flushUsageQueue();
   });
   window.addEventListener('offline', () => {
-    showToast('You’re offline', 'note', { key: 'note:online', detail: 'Changes stay on this phone until you’re back' });
+    showToast('You’re offline', 'note', { key: 'note:online', detail: `Changes stay on ${THIS_PHONE} until you’re back` });
     updateSyncUI('offline');
   });
 

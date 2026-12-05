@@ -15,7 +15,7 @@
 
 export function createClarityAssistant(deps) {
   const {
-    DAY_SHORT, SUBJECT_ALIASES, allTasks, attV2ProjectionText,
+    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
     calculateSmartAttendanceGuidance, currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
@@ -1600,7 +1600,7 @@ export function createClarityAssistant(deps) {
     }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.ex);
     const picks = scored.length ? scored : ['What do I have today?', 'How is my attendance?', 'What tasks are urgent?', 'Plan my week'];
     const buttons = picks.map(ex => `<button class="btn btn-sm btn-secondary" onclick="sendAssistantMessage(${jsArg_cd(ex)})" style="font-size:var(--text-sm);padding:4px 10px">${escHtml(ex)}</button>`).join('');
-    return `${scored.length ? 'Did you mean:' : "Quick check only looks up your classes, tasks and attendance on this phone. Try:"}
+    return `${scored.length ? 'Did you mean:' : `Quick check only looks up your classes, tasks and attendance on ${THIS_PHONE}. Try:`}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${buttons}</div>`;
   }
 

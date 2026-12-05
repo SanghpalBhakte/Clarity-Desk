@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { thisPhone } from './helpers/this-phone';
 import { SAMPLE_DESK } from './sample-desk.mjs';
 
 // #455: the small visible bugs from the phone review, on a phone with the
@@ -138,7 +139,7 @@ test('More sheet lists Settings once and a quiet Sync line', async ({ page }) =>
   await expect(sheet).not.toContainText('Profile and settings');
   await expect(sheet).not.toContainText('Appearance');
   await expect(sheet.locator('#sync-status-btn')).toBeVisible();
-  await expect(sheet.locator('#sync-status-btn')).toHaveText(/Sync\s*·?\s*On this phone only/);
+  await expect(sheet.locator('#sync-status-btn')).toHaveText(new RegExp(`Sync\\s*·?\\s*On ${await thisPhone(page)} only`));
   await sheet.locator('[data-nav="settings"]').click();
   await expect(page.locator('#page-settings')).toBeVisible();
 });
