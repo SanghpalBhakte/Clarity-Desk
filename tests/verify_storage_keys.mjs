@@ -119,7 +119,7 @@ check('only backed-up rows have a sign-in place',
   const app = loadApp(['applyDeskFromCloud', 'deskCloudCopy']);
   app.eval('state.customTasks = []');
   const full = { profile: { name: 'Riya' }, customTasks: [], customTimetable: { 1: [] }, timetableChoice: 'custom', customLinks: [], assignmentStatuses: { a: 'done' },
-    attendance: { '2026-11-09': {} }, attendanceBaseline: { DS: { present: 1, absent: 0 } }, attendanceLive: { DS: { present: 1 } }, syllabus: [], theme: 'midnight-ink',
+    attendance: { '2026-11-09': {} }, attendanceBaseline: { DS: { present: 1, absent: 0 } }, attendanceLive: { DS: { present: 1 } }, markSubjects: { '2026-11-09': { DS_1000: { name: 'DS' } } }, syllabus: [], theme: 'midnight-ink',
     accent: 'rose', notificationPrefs: { on: true }, noticeChannels: { whatsappTitle: 'P' }, attTarget: 70, aims: { kind: 'line', line: 70 },
     holiday: { on: true, since: '2026-12-20', until: '2027-01-04', changedAt: 1 }, tombstones: [{ id: 'gone', deletedAt: Date.now() }] };
   full.customTasks = [{ id: 't1', title: 'Read', subject: 'DS', type: 'task', updatedAt: Date.now() }];
@@ -141,7 +141,7 @@ check('only backed-up rows have a sign-in place',
   check('changing the theme or palette leaves the change check unchanged',
     [['theme', 'midnight-ink'], ['theme', 'paper-slate'], ['accent', 'rose']].filter(([f, v]) => changed(f, v)).map(([f, v]) => `${f} = ${v} changes it`));
   const samples = { profile: { name: 'Riya' }, customTasks: [{ id: 't1', title: 'Read', subject: 'DS', type: 'task' }], customTimetable: { 1: [] }, timetableChoice: 'custom',
-    customLinks: [{ subject: 'DS', code: 'DS', resources: [] }], assignmentStatuses: { a: 'done' }, attendance: { d: {} }, attendanceBaseline: { DS: {} }, attendanceLive: { DS: {} },
+    customLinks: [{ subject: 'DS', code: 'DS', resources: [] }], assignmentStatuses: { a: 'done' }, attendance: { d: {} }, attendanceBaseline: { DS: {} }, attendanceLive: { DS: {} }, markSubjects: { d: { k: { name: 'DS' } } },
     syllabus: [{ subjectName: 'DS', topics: [] }], notificationPrefs: { on: true }, noticeChannels: { x: 1 }, attTarget: 70, aims: { kind: 'count', count: 3 },
     holiday: { on: true }, tombstones: [{ id: 'x', deletedAt: 1 }] };
   check('a change to any other synced, stored dataset counts as new',

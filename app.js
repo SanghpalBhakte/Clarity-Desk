@@ -14,6 +14,7 @@ const KEY_CUSTOM_LINKS     = 'cos_custom_links';
 const KEY_ATTENDANCE          = 'cos_attendance';
 const KEY_ATTENDANCE_BASELINE = 'cos_attendance_baseline';
 const KEY_ATTENDANCE_LIVE     = 'cos_attendance_live';
+const KEY_MARK_SUBJECTS       = 'cos_mark_subjects';
 // Attendance v2 (per-session records + ERP snapshots). Not written yet.
 const KEY_ATTENDANCE_V2       = 'cos_attendance_v2';
 // Local-only (never synced): which attendance math this device shows.
@@ -8749,6 +8750,52 @@ function attendanceKeyFor(c) {
   return `${c.code || c.subject}_${c.time}${c.cid ? `i${c.cid}` : ''}`.replace(/[^a-zA-Z0-9_]/g, '');
 }
 
+// The subject each mark was made for (#542), beside the marks themselves:
+// { date: { markKey: { name, code, type } } }. Subject counts use it first,
+// so a Replace leaves the old subject its dated history and the new one
+// starts at nothing. Marks made before it have no entry and are counted as
+// before. Entries are only ever added: one whose mark was cleared is never
+// read, since counting walks the marks.
+function loadMarkSubjects() {
+  const v = safeGetStorage(KEY_MARK_SUBJECTS, {});
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+
+function markSubjectFor(dateStr, key, all = loadMarkSubjects()) {
+  const s = all[dateStr] && all[dateStr][key];
+  return s && typeof s === 'object' && typeof s.name === 'string' && s.name.trim() ? s : null;
+}
+
+// entries: [{ key, subject, code, type }] (a timetable class works as is,
+// with key = attendanceKeyFor(class)).
+function rememberMarkSubjects(dateStr, entries) {
+  const list = entries.filter(e => e && e.key && e.subject);
+  if (!list.length) return;
+  const all = loadMarkSubjects();
+  const day = { ...(all[dateStr] || {}) };
+  list.forEach(e => { day[e.key] = { name: e.subject, code: e.code || '', type: e.type || 'lecture' }; });
+  all[dateStr] = day;
+  safeSetStorage(KEY_MARK_SUBJECTS, all);
+}
+
+// Another device's entries plus this one's (this one wins a clash).
+function mergeMarkSubjects(local, incoming) {
+  const out = {};
+  [incoming, local].forEach(src => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    Object.keys(src).forEach(d => {
+      if (src[d] && typeof src[d] === 'object') out[d] = { ...(out[d] || {}), ...src[d] };
+    });
+  });
+  return out;
+}
+
+// The timetable classes behind these mark keys on that date.
+function classesForMarkKeys(dateStr, keys) {
+  const day = (loadTimetable() || {})[new Date(`${dateStr}T00:00:00`).getDay()] || [];
+  return keys.map(k => { const c = day.find(x => attendanceKeyFor(x) === k); return c ? { ...c, key: k } : null; });
+}
+
 function newClassId() {
   return (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6)).replace(/[^a-z0-9]/g, '');
 }
@@ -11473,6 +11520,7 @@ window.setAttendance = function(dateStr, classKey, status) {
     showToast('Attendance mark cleared', 'note', { where: true });
   } else {
     data[dateStr][classKey] = status;
+    rememberMarkSubjects(dateStr, classesForMarkKeys(dateStr, [classKey]));
     haptic();
     const logged = status === 'attended' ? 'Present' : (ATT_STATUS_LABEL[status] || 'Absent');
     const type = status === 'attended' ? 'success' : 'info';
@@ -11523,6 +11571,7 @@ window.markEndedPresent = function(dateStr) {
   const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   if (!data[dateStr]) data[dateStr] = {};
   keys.forEach(k => { data[dateStr][k] = 'attended'; });
+  rememberMarkSubjects(dateStr, classesForMarkKeys(dateStr, keys));
   safeSetStorage(KEY_ATTENDANCE, data);
   haptic();
   maybeCelebrateAttendanceTarget(wasOnTarget);
@@ -11688,6 +11737,23 @@ function renderWeeklyAttendanceTracker() {
       </div>
     </div>
   `;
+
+  // A class marked this week and since replaced (#542) still counts here,
+  // under the subject it was marked for, as it does on Subjects.
+  const markSubjects = loadMarkSubjects();
+  weekDays.forEach(d => {
+    const dateStr = localDateKey(d);
+    const onTimetable = new Set((ttData[d.getDay()] || []).filter(isTeachingClass).map(c => attendanceKeyFor(c)));
+    Object.entries(attendanceData[dateStr] || {}).forEach(([key, status]) => {
+      const ms = onTimetable.has(key) ? null : markSubjectFor(dateStr, key, markSubjects);
+      if (!ms) return;
+      const subjKey = `${ms.name} ${ms.type === 'lab' ? '(Lab)' : ''}`;
+      subjectStats[subjKey] = subjectStats[subjKey] || { total: 0, attended: 0 };
+      if (status !== 'cancelled') subjectStats[subjKey].total++;
+      if (status === 'attended' || status === 'od_accepted') { totalAttended++; subjectStats[subjKey].attended++; }
+      else if (status === 'skipped' || status === 'od_pending' || status === 'od_rejected') totalSkipped++;
+    });
+  });
 
   if (!hasAnyClassesInWeek) {
     return `
@@ -13462,6 +13528,7 @@ function getSubjectList(options = {}) {
   const { includeTimetable = true } = options;
   const map = new Map();
   const liveTT = loadTimetable();
+  let fromMarksOnly = false;
 
   const getOrCreateSubject = (rawName, rawCode, classType, teacher = '', room = '', color = 'var(--accent)') => {
     if (!rawName || typeof rawName !== 'string') return null;
@@ -13481,7 +13548,8 @@ function getSubjectList(options = {}) {
     const key = getCanonicalSubjectKey(canonicalName);
     if (!key) return null;
 
-    if (!map.has(key)) {
+    const created = !map.has(key);
+    if (created) {
       map.set(key, {
         name: canonicalName,
         code: canonicalCode,
@@ -13493,6 +13561,8 @@ function getSubjectList(options = {}) {
       });
     }
     const item = map.get(key);
+    // Kept only while stored marks are its sole source (see 3b).
+    if (fromMarksOnly && created) item.fromMarks = true; else if (!fromMarksOnly) delete item.fromMarks;
     if (!item.teacher && teacher) item.teacher = teacher;
     if (!item.room && room) item.room = room;
     if (!item.code && canonicalCode) item.code = canonicalCode;
@@ -13547,6 +13617,20 @@ function getSubjectList(options = {}) {
       getOrCreateSubject(l.subject, l.code || l.subject, 'lecture', '', '', l.color);
     }
   });
+
+  // 3b. Subjects that marks were made for (#542): a replaced class keeps
+  // its card while it has marks. One that only exists because of them
+  // (fromMarks) counts its stored marks only, never old ones by its code.
+  fromMarksOnly = true;
+  const markSubjects = loadMarkSubjects();
+  const marksByDate = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  Object.keys(markSubjects).forEach(d => {
+    Object.keys(markSubjects[d] || {}).forEach(k => {
+      const ms = marksByDate[d] && marksByDate[d][k] ? markSubjectFor(d, k, markSubjects) : null;
+      if (ms) getOrCreateSubject(ms.name, ms.code, ms.type);
+    });
+  });
+  fromMarksOnly = false;
 
   // 4. Collect from Attendance Baselines (KEY_ATTENDANCE_BASELINE)
   const baselines = loadAttendanceBaselines();
@@ -13828,9 +13912,21 @@ function getSubjectAttendanceV1(subjItem) {
   const targetName = (subjItem.name || '').toLowerCase().replace(/[^a-zA-Z0-9]/g, '');
   const targetKey  = getCanonicalSubjectKey(subjItem.name);
 
-  Object.values(attendanceData).forEach(dayObj => {
+  // A mark that names its subject (#542) counts for that subject only.
+  const markSubjects = loadMarkSubjects();
+  const ownKey = getCanonicalSubjectKey(subjItem.name || '');
+  Object.entries(attendanceData).forEach(([dateStr, dayObj]) => {
     if (dayObj && typeof dayObj === 'object') {
       Object.entries(dayObj).forEach(([key, status]) => {
+        const ms = markSubjectFor(dateStr, key, markSubjects);
+        if (ms) {
+          if (ownKey && getCanonicalSubjectKey(ms.name) === ownKey) {
+            if (status === 'attended') dailyAttended++;
+            else if (status === 'skipped') dailySkipped++;
+          }
+          return;
+        }
+        if (subjItem.fromMarks) return;
         const cleanKey = key.toLowerCase().replace(/[^a-zA-Z0-9_]/g, '');
         const keyPrefix = cleanKey.split('_')[0];
         const matchesCode = targetCode && cleanKey.startsWith(targetCode + '_');
@@ -14221,6 +14317,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
   const attendance = isObj(v1.attendance) ? v1.attendance : {};
   const baselines = isObj(v1.baselines) ? v1.baselines : {};
   const live = isObj(v1.live) ? v1.live : {};
+  const markSubjects = isObj(v1.markSubjects) ? v1.markSubjects : {};
   const targetPct = opts.targetPct || getAttendanceTarget();
 
   const subjects = {};
@@ -14229,15 +14326,18 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
     const a = attV2CleanKey(alias);
     if (a) (aliasToIds[a] = aliasToIds[a] || new Set()).add(id);
   };
-  const ensureSubject = (rawName, code, type) => {
+  // fromMarks: a subject named only by stored marks (#542) is not given its
+  // code as an alias, so old marks with that code are matched as before.
+  const ensureSubject = (rawName, code, type, fromMarks = false) => {
     const ident = attV2SubjectIdentity(rawName, code, type);
     if (!ident) return null;
+    if (fromMarks && subjects[ident.id]) return subjects[ident.id];
     if (!subjects[ident.id]) subjects[ident.id] = { id: ident.id, name: ident.name, code: '', kind: ident.kind, parentId: null, aliases: [] };
     const s = subjects[ident.id];
     const cleanCode = String(code || '').trim();
     if (!s.code && cleanCode) s.code = cleanCode;
     addAlias(rawName, s.id);
-    addAlias(code, s.id);
+    if (!fromMarks) addAlias(code, s.id);
     addAlias(ident.name, s.id);
     return s;
   };
@@ -14254,6 +14354,16 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
       addAlias(k.slice(0, k.lastIndexOf('_')), s.id);
       (slotByDay[day] = slotByDay[day] || {})[k] = s.id;
       (slotAny[k] = slotAny[k] || new Set()).add(s.id);
+    });
+  });
+
+  // 1b. The subject a mark was made for (#542) is a subject even when its
+  // class has left the timetable (a Replace), so its history stays its own.
+  Object.keys(markSubjects).forEach(date => {
+    const day = isObj(attendance[date]) ? attendance[date] : {};
+    Object.keys(isObj(markSubjects[date]) ? markSubjects[date] : {}).forEach(key => {
+      const ms = key in day ? markSubjectFor(date, key, markSubjects) : null;
+      if (ms) ensureSubject(ms.name, ms.code, ms.type, true);
     });
   });
 
@@ -14300,6 +14410,9 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
   };
   const knownList = Object.values(subjects).map(s => ({ name: s.name, code: s.code }));
   const resolveMark = (date, key) => {
+    const ms = markSubjectFor(date, key, markSubjects);
+    const own = ms && attV2SubjectIdentity(ms.name, ms.code, ms.type);
+    if (own && subjects[own.id]) return own.id;
     const wd = String(new Date(`${date}T00:00:00`).getDay());
     if (slotByDay[wd] && slotByDay[wd][key]) return slotByDay[wd][key];
     if (slotAny[key] && slotAny[key].size === 1) return [...slotAny[key]][0];
@@ -14481,7 +14594,7 @@ let attV2Cache = { sig: null, value: null };
 function getAttendanceV2Derived() {
   let sig;
   try {
-    sig = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE, KEY_ATT_TARGET]
+    sig = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE, KEY_ATT_TARGET]
       // eslint-disable-next-line no-restricted-syntax -- cache key is the raw stored text
       .map(k => localStorage.getItem(k) || '').join('\u0001');
   } catch (e) { sig = null; }
@@ -14489,7 +14602,8 @@ function getAttendanceV2Derived() {
   const value = buildAttendanceV2FromV1({
     attendance: safeGetStorage(KEY_ATTENDANCE, {}) || {},
     baselines: loadAttendanceBaselines(),
-    live: loadLiveAttendanceActions()
+    live: loadLiveAttendanceActions(),
+    markSubjects: loadMarkSubjects()
   }, loadTimetable(), { now: 'derived', targetPct: getAttendanceTarget() });
   attV2Cache = { sig, value };
   return value;
@@ -14711,6 +14825,7 @@ function addExtraClassMark(dateStr, subjectName, time, status) {
   if (data[dateStr] && data[dateStr][key]) return { ok: false, reason: 'There is already an extra class at that time.' };
   if (!data[dateStr]) data[dateStr] = {};
   data[dateStr][key] = status;
+  rememberMarkSubjects(dateStr, [{ key, subject: subjectName }]);
   safeSetStorage(KEY_ATTENDANCE, data);
   syncToCloud();
   return { ok: true, key };
@@ -19711,6 +19826,12 @@ const DESK_DATASETS = [
       // mistaken for one deleted here.
       rememberSyncedAttendance();
     } },
+  // Older backups and devices have none: those marks are counted as before.
+  // Entries are only ever added, so the cloud copy is merged, never replaced.
+  { key: KEY_MARK_SUBJECTS, backup: 'markSubjects', at: { restore: 22, cloud: 20, apply: 17, signin: 20 }, check: 'attS', isData: (v) => isNonEmptyMap(v), read: () => loadMarkSubjects(),
+    restore: (v) => { if (v && typeof v === 'object') safeSetStorage(KEY_MARK_SUBJECTS, mergeMarkSubjects(loadMarkSubjects(), v)); },
+    cloud: 'markSubjects', whole: true,
+    apply: (v) => { if (v && typeof v === 'object') safeSetStorage(KEY_MARK_SUBJECTS, mergeMarkSubjects(loadMarkSubjects(), v)); } },
   { key: KEY_HIDDEN_SUBJECTS, backup: 'hiddenSubjects', at: { restore: 9 }, read: () => safeGetStorage(KEY_HIDDEN_SUBJECTS, []),
     restore: (v) => { if (Array.isArray(v)) safeSetStorage(KEY_HIDDEN_SUBJECTS, v); } },
   { key: KEY_SYLLABUS, backup: 'syllabus', at: { restore: 11, cloud: 10, apply: 5, signin: 11 }, check: 'syl', checkValue: (v) => (Array.isArray(v) && v.length ? v : null), read: () => loadSyllabus(),

@@ -27,6 +27,7 @@ export const SAMPLE_DESK = {
   cos_attendance: J({ '2026-11-09': { DS_1000: 'attended', DSL_1330: 'skipped' }, '2026-11-10': { DS_1000: 'attended' } }),
   cos_attendance_baseline: J({ DS: { subjectName: 'Data Structures', present: 18, absent: 4 }, OS: { subjectName: 'Operating Systems', present: 12, absent: 6 } }),
   cos_attendance_live: J({ DS: { present: 2 }, OS: { present: 1 } }),
+  cos_mark_subjects: J({ '2026-11-10': { DS_1000: { name: 'Data Structures', code: 'DS', type: 'lecture' } } }),
   cos_custom_links: J([
     { subject: 'Data Structures', code: 'DS', color: '#394B63', resources: [
       { label: 'Course page', url: 'https://example.edu/ds', icon: 'link' },
