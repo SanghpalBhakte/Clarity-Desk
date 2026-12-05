@@ -7,9 +7,9 @@
 //                                       skipped with its reason, the rest carry on, a summary ends it
 //   npm run merge-pr -- 448 --dry-run   same checks, merges nothing
 //
-// The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft, not
-// Dependabot's, CI (`test`) green on the latest commit, no merge conflict, no unresolved
-// review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits
+// The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft (it waits
+// up to 30 minutes for `gh pr ready`), not Dependabot's, CI (`test`) green on the latest
+// commit, no merge conflict, no unresolved review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits
 // for CI to register and finish (gh's own --watch quits early), stops at the first broken
 // rule and says which one. A branch behind main is updated (GitHub's "Update branch", a merge
 // commit) and CI is awaited on that new commit, up to 3 times. Never force-pushes or resets.
@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 const WAIT_FOR_CHECKS_MS = 3 * 60 * 1000;   // CI can take a minute to show up after a push
 const WAIT_FOR_GREEN_MS = 20 * 60 * 1000;
+const WAIT_FOR_READY_MS = 30 * 60 * 1000;   // a draft PR: its review is still running
 const POLL_MS = 20 * 1000;
 const MERGEABLE_POLL_MS = 5 * 1000;          // GitHub needs a moment to work out mergeability
 const WAIT_FOR_MERGEABLE_MS = 30 * 1000;
@@ -43,7 +44,12 @@ export function decide(snap) {
   const wait = (reason, ms = POLL_MS) => ({ action: 'wait', reason, ms });
 
   if (pr.state !== 'OPEN') return stop(`it is ${pr.state}`);
-  if (pr.isDraft) return stop('it is a draft');
+  // Claude opens PRs as drafts and runs `gh pr ready` once the review fixes are pushed (#527
+  // merged mid-review). Pushes are expected meanwhile: mergeOne() follows the head until then.
+  if (pr.isDraft) {
+    if ((snap.draftWaitedMs || 0) > WAIT_FOR_READY_MS) return stop('still a draft after 30 minutes: run `gh pr ready` once its review is done, then merge-pr again');
+    return wait('it is a draft: waiting for `gh pr ready` (review still running)');
+  }
   if (!pr.headRefName.startsWith('claude/')) return stop(`branch "${pr.headRefName}" is not a claude/* branch`);
   if (/dependabot/i.test(pr.author?.login || '')) return stop('Dependabot PRs are never merged here');
   if (pr.baseRefName !== 'main') return stop(`it targets ${pr.baseRefName}, not main`);
@@ -150,9 +156,19 @@ async function mergeOne(PR, { DRY, owner, name }) {
     let updates = 0;
     let d;
     let unknownSince = null;
+    let draftSince = null;
     for (;;) {
       unknownSince = snap.mergeable === 'UNKNOWN' ? (unknownSince ?? Date.now()) : null;
       snap.mergeableWaitedMs = unknownSince ? Date.now() - unknownSince : 0;
+      draftSince = snap.pr.isDraft ? (draftSince ?? Date.now()) : null;
+      snap.draftWaitedMs = draftSince ? Date.now() - draftSince : 0;
+      if (snap.pr.isDraft) {
+        if (DRY) stop('it is a draft; a real run would wait for `gh pr ready`');
+        // Review fixes land while it is a draft: pin whatever head it has once it is ready, and
+        // give that commit's CI its full wait.
+        pinnedOid = null;
+        started = Date.now();
+      }
       snap.updates = updates;
       d = decide(snap);
       if (d.action === 'update') {
@@ -181,6 +197,7 @@ async function mergeOne(PR, { DRY, owner, name }) {
       say(`… ${d.reason}`);
       await sleep(d.ms);
       snap = snapshot(pinnedOid, Date.now() - started);
+      pinnedOid = snap.pinnedOid;
     }
     if (d.action === 'stop') stop(d.reason);
     say(`✓ ${d.reason} (${snap.checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')}; ${snap.mergeStateStatus})`);
