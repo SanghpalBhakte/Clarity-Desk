@@ -59,18 +59,21 @@ All the students who share one timetable: one branch, year and division.
 _Avoid_: batch, section
 
 **ERP scan**
-A photo of the college's official attendance figures. It is the official number as it stood on the day it was taken.
+A photo of the college's official attendance figures. It carries **Figures up to**.
 _Avoid_: baseline, ERP snapshot, screenshot
+
+**Figures up to**
+The last day an **ERP scan** or **Portal counts** include, set on review (yesterday for a scan, today for Portal counts). Classes **Marked** after that day count on top; classes before it, and classes on it that had started when the figures were saved, are already in the figures.
 
 **Read on this phone / Read online**
 How a photo (an **ERP scan**, a timetable or a syllabus) is read, chosen before the first one and changeable in Settings. Read on this phone never sends the photo anywhere; Read online sends it to Clarity Desk's reader online, which is more accurate. Typing the numbers instead is **Portal counts**.
 _Avoid_: local scan, OCR mode
 
 **Portal counts**
-Official attendance figures the student types in from the college portal. Like an **ERP scan**, they are the official number as it stood on the day they were typed.
+Official attendance figures the student types in from the college portal. Like an **ERP scan**, they carry **Figures up to**.
 
 **Your count**
-The student's attendance as Clarity Desk shows it: the newest **ERP scan** or **Portal counts**, plus every class they have **Marked** since.
+The student's attendance as Clarity Desk shows it: the newest **ERP scan** or **Portal counts**, plus every class they have **Marked** after its **Figures up to** day.
 _Avoid_: tracked attendance, app percentage
 
 **Weekly Review**
