@@ -136,8 +136,10 @@ check('Theme, accent and the server timestamp alone do not rebuild the page', ()
 check('Every screen stores a class mark under the same key', () => {
   const k1 = app.attendanceKeyFor({ code: 'DS', subject: 'Data Structures', time: '10:00' });
   const k2 = app.attendanceKeyFor({ subject: 'Open Elective 2', time: '12:45' });
-  const dup = (appSrc.match(/`\$\{c\.code \|\| c\.subject\}_\$\{c\.time\}`/g) || []).length;
-  if (k1 !== 'DS_1000' || k2 !== 'OpenElective2_1245') return `keys ${k1} / ${k2}`;
+  // A class with an id (#537) adds "i<cid>" after the same start.
+  const k3 = app.attendanceKeyFor({ code: 'DS', subject: 'Data Structures', time: '10:00', cid: 'ab12' });
+  const dup = (appSrc.match(/`\$\{c\.code \|\| c\.subject\}_\$\{c\.time\}/g) || []).length;
+  if (k1 !== 'DS_1000' || k2 !== 'OpenElective2_1245' || k3 !== 'DS_1000iab12') return `keys ${k1} / ${k2} / ${k3}`;
   return dup === 1 ? true : `${dup} copies of the key formula (should be 1, in attendanceKeyFor)`;
 });
 
