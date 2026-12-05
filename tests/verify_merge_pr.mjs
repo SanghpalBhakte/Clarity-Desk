@@ -1,6 +1,6 @@
 // merge-pr decisions (scripts/merge-when-ready.mjs): given what GitHub says about a PR, does it
 // wait, merge, or stop and say why? Fake snapshots only: nothing here calls gh or touches git.
-import { decide, afterUpdate, bucketOf } from '../scripts/merge-when-ready.mjs';
+import { decide, afterUpdate, bucketOf, runBatch } from '../scripts/merge-when-ready.mjs';
 
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
@@ -84,6 +84,40 @@ const buckets = [
   [{ status: 'completed', conclusion: 'stale' }, 'fail'],
 ];
 for (const [run, want] of buckets) check(`check run ${run.status}/${run.conclusion} -> ${want}`, bucketOf(run) === want, `got ${bucketOf(run)}`);
+
+// Batches: PRs go one after another in the order given; a PR that cannot merge is skipped with
+// its reason and the rest carry on; exit 0 only when every PR merged.
+const fakeMergeOne = (outcomes) => {
+  const calls = [];
+  const fn = async (pr) => { calls.push(pr); return outcomes[pr]; };
+  return { fn, calls };
+};
+{
+  const f = fakeMergeOne({
+    515: { merged: true, reason: 'CI green on aaa1111' },
+    516: { merged: false, reason: 'CI failed: test' },
+    517: { merged: true, reason: 'CI green on bbb2222' },
+  });
+  const r = await runBatch(['515', '516', '517'], f.fn);
+  check('batch runs in the order given', f.calls.join(',') === '515,516,517', f.calls.join(','));
+  check('red PR in the middle does not stop the rest', r.results.map((x) => `${x.pr}:${x.merged}`).join(',') === '515:true,516:false,517:true', JSON.stringify(r.results));
+  check('skipped PR keeps its reason', r.results[1].reason === 'CI failed: test', JSON.stringify(r.results[1]));
+  check('anything skipped -> exit 1', r.exitCode === 1, `got ${r.exitCode}`);
+}
+{
+  const f = fakeMergeOne({ 1: { merged: true, reason: 'ok' }, 2: { merged: true, reason: 'ok' } });
+  const r = await runBatch(['1', '2'], f.fn);
+  check('all merged -> exit 0', r.exitCode === 0, `got ${r.exitCode}`);
+}
+{
+  const f = fakeMergeOne({ 7: { merged: true, reason: 'ok' } });
+  const r = await runBatch(['7', '7'], f.fn);
+  check('a PR named twice runs once', f.calls.join(',') === '7' && r.results.length === 1, f.calls.join(','));
+}
+{
+  const r = await runBatch(['9'], async () => { throw new Error('gh exploded'); });
+  check('a crash in one PR is a skip with its message, not a crash of the batch', r.results[0].merged === false && /gh exploded/.test(r.results[0].reason) && r.exitCode === 1, JSON.stringify(r));
+}
 
 if (fails) process.exit(1);
 console.log('merge-pr decision checks passed.');
