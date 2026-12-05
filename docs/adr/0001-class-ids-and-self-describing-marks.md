@@ -34,4 +34,11 @@ A full migration would have to rewrite existing marks in `cos_attendance`.
 - Classes saved before ids keep sharing a mark in the cases where they did before: two codeless classes at one time, or an old class replaced through Edit instead of delete-and-add. Only classes added from now on are separate.
 - Changing a class's code or start time with Edit still changes its key, as before (the id does not hide that).
 - Re-scanning an unchanged timetable keeps its marks. A slot whose subject or code changed starts unmarked.
-- #542 builds on this so a mark can name its subject itself.
+- #542 builds on this so a mark can name its subject itself (below).
+
+## Addendum (#542): marks name their subject
+
+Each new mark also records its subject in `cos_mark_subjects` (`{ date: { markKey: { name, code, type } } }`), beside `cos_attendance` instead of inside it.
+- **Why beside the marks:** putting it in the mark value (`'attended'` becoming an object) would change every reader. It would also make an older app version on another device miscount the marks after a sync.
+- **Additive only:** entries are only added. One whose mark was cleared is never read, because counting walks the marks. The cloud copy is merged with this device's, never replaced.
+- **Old marks:** marks with no entry are counted as before. A subject that exists only through stored marks (its class was replaced) counts only those marks. It doesn't claim old marks by its code, so old totals do not move.
