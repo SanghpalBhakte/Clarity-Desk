@@ -363,7 +363,7 @@ await (async () => {
   seed(); const app = makeApp();
   app.AIService.extractStructuredFromImage = async () => JSON.parse(JSON.stringify(scanFixture));
   window.showSyllabusPasteModal('DBMS');
-  await app.runSyllabusScan('AAAA', 'image/jpeg');
+  await app.runSyllabusScan('AAAA', 'image/jpeg', 'online');
   const body = domStub('syl-paste-body').innerHTML;
   check('Scan → preview shows 7 topics with the "check each row" note', () =>
     body.includes('7 topics to add') && body.includes('Read by AI from your file') ? true : body.slice(0, 300));
@@ -378,7 +378,7 @@ await (async () => {
   seed(); const app = makeApp();
   app.AIService.extractStructuredFromImage = async () => { throw new Error('All configured vision providers failed.'); };
   window.showSyllabusPasteModal('DBMS');
-  await app.runSyllabusScan('AAAA', 'application/pdf');
+  await app.runSyllabusScan('AAAA', 'application/pdf', 'online');
   const body = domStub('syl-paste-body').innerHTML;
   check('Scan failure: friendly message, paste offered, nothing saved', () =>
     body.includes('read topics from that PDF') && body.includes('Paste instead') && !store.cos_syllabus ? true : body.slice(0, 300));
@@ -389,7 +389,7 @@ await (async () => {
   let resolveScan;
   app.AIService.extractStructuredFromImage = () => new Promise(r => { resolveScan = r; });
   window.showSyllabusPasteModal('DBMS');
-  const pending = app.runSyllabusScan('AAAA', 'image/png');
+  const pending = app.runSyllabusScan('AAAA', 'image/png', 'online');
   window.closeSyllabusPasteModal();
   domStub('syl-paste-body').innerHTML = 'closed';
   resolveScan(JSON.parse(JSON.stringify(scanFixture)));
@@ -398,20 +398,25 @@ await (async () => {
     domStub('syl-paste-body').innerHTML === 'closed' && !store.cos_syllabus ? true : 'late answer was used');
 })();
 
-check('Scan: file checks (type, 8 MB limit, offline)', () => {
+check('Scan: file checks (type, 8 MB limit, PDF only online, offline)', () => {
   seed(); const app = makeApp();
-  const ok = app.syllabusScanFileProblem({ type: 'image/jpeg', size: 2e6, name: 'a.jpg' });
-  const pdf = app.syllabusScanFileProblem({ type: 'application/pdf', size: 3e6, name: 'syllabus.pdf' });
-  const doc = app.syllabusScanFileProblem({ type: 'application/msword', size: 1e5, name: 'a.doc' });
-  const big = app.syllabusScanFileProblem({ type: 'image/png', size: 9 * 1048576, name: 'b.png' });
+  const ok = app.syllabusScanFileProblem({ type: 'image/jpeg', size: 2e6, name: 'a.jpg' }, 'online');
+  const okDevice = app.syllabusScanFileProblem({ type: 'image/jpeg', size: 2e6, name: 'a.jpg' }, 'device');
+  const pdf = app.syllabusScanFileProblem({ type: 'application/pdf', size: 3e6, name: 'syllabus.pdf' }, 'online');
+  const pdfDevice = app.syllabusScanFileProblem({ type: 'application/pdf', size: 3e6, name: 'syllabus.pdf' }, 'device');
+  const doc = app.syllabusScanFileProblem({ type: 'application/msword', size: 1e5, name: 'a.doc' }, 'online');
+  const big = app.syllabusScanFileProblem({ type: 'image/png', size: 9 * 1048576, name: 'b.png' }, 'online');
   const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
-  const off = app.syllabusScanFileProblem({ type: 'image/png', size: 1e5, name: 'c.png' });
+  const offPhoto = app.syllabusScanFileProblem({ type: 'image/png', size: 1e5, name: 'c.png' }, 'online');
+  const offPdf = app.syllabusScanFileProblem({ type: 'application/pdf', size: 1e5, name: 'c.pdf' }, 'online');
   if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;
-  if (ok || pdf) return `valid file refused: ${ok || pdf}`;
+  if (ok || okDevice || pdf) return `valid file refused: ${ok || okDevice || pdf}`;
   if (!doc.includes('photo, a screenshot or a PDF')) return doc;
   if (!big.includes('8 MB')) return big;
-  return off.includes('internet') ? true : off;
+  if (!pdfDevice.includes('works with photos only')) return pdfDevice;
+  if (offPhoto) return `an offline photo should be read on the phone, not refused: ${offPhoto}`;
+  return offPdf.includes('internet') ? true : offPdf;
 });
 
 console.log('==================================================================');

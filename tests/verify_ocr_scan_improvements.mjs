@@ -434,11 +434,12 @@ check('11. A scan-legend-only abbreviation resolves end-to-end via reconstructTi
 // A scan that finds no classes must not blame only the photo: the AI that
 // helps read photos may have been busy or out of free scans (its error is
 // swallowed and the phone's own read is used). Offline says so plainly.
-check('"no classes found" message mentions a busy AI, and says offline when offline', () => {
+check('"no classes found" message mentions a busy AI, says offline when offline, and blames neither when read on the phone', () => {
   const fnSrc = (appSrc.match(/function scanFoundNothingMessage\(isRetry\) \{[\s\S]*?\n\}\n/) || [])[0];
   if (!fnSrc) return 'scanFoundNothingMessage not found in app.js';
-  const run = (onLine, isRetry) => new Function('navigator', `${fnSrc}; return scanFoundNothingMessage(${isRetry});`)({ onLine });
-  const first = run(true, false), retry = run(true, true), offline = run(false, false);
+  const run = (onLine, isRetry, mode = 'online') => new Function('navigator', 'photoReading', 'THIS_PHONE', `${fnSrc}; return scanFoundNothingMessage(${isRetry});`)({ onLine }, () => mode, 'this phone');
+  const first = run(true, false), retry = run(true, true), offline = run(false, false), device = run(true, false, 'device');
+  if (!/^Reading on this phone found no classes/.test(device) || /busy|offline/.test(device)) return `read on this phone: ${device}`;
   if (!/AI .*busy/.test(first) || !/photo/.test(first)) return `first scan: ${first}`;
   if (!/^Still no classes found/.test(retry) || !/AI .*busy/.test(retry)) return `retry: ${retry}`;
   if (!/offline/.test(offline) || /busy/.test(offline)) return `offline: ${offline}`;
