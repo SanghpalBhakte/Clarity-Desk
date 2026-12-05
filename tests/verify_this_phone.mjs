@@ -29,6 +29,7 @@ for (const f of ['app.js', 'vault-ui.js', 'whatsapp-import.js', 'desk-assistant.
       if (at < 0) return false;
       const code = line.trimStart();
       if (code.startsWith('//') || code.startsWith('*') || code.startsWith('const THIS_PHONE')) return false;
+      if (line.includes("=== 'On this phone only'")) return false;   // init(): spots index.html's starting badge text
       const comment = line.indexOf('//');
       return comment < 0 || comment > at;
     });

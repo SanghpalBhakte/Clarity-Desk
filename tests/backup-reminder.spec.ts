@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { thisPhone } from './helpers/this-phone';
 
 // The "Back up now" reminder (#436): one toast on Today for a student who is
 // not signed in and has real data; the button makes a Backup; not again.
@@ -19,7 +20,7 @@ const seed = ({ signedIn, attChoiceMade }: { signedIn: boolean; attChoiceMade: b
 test('shows once on Today, "Back up now" downloads a Backup, and it does not come back', async ({ page }) => {
   await page.addInitScript(seed, { signedIn: false, attChoiceMade: true });
   await page.goto('/');
-  const toast = page.locator('.toast-line1', { hasText: 'Everything here is saved only on this phone.' });
+  const toast = page.locator('.toast-line1', { hasText: `Everything here is saved only on ${await thisPhone(page)}.` });
   await expect(toast).toBeVisible({ timeout: 10_000 });
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up now' }).click();
@@ -38,7 +39,7 @@ test('waits while another window is open (here the one-time attendance window)',
   await page.goto('/');
   await expect(page.locator('#att-v2-preview-backdrop')).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(6500);
-  expect(await page.locator('.toast-line1', { hasText: 'Everything here is saved only on this phone.' }).count()).toBe(0);
+  expect(await page.locator('.toast-line1', { hasText: `Everything here is saved only on ${await thisPhone(page)}.` }).count()).toBe(0);
   expect(await page.evaluate(() => localStorage.getItem('cos_backup_nudge'))).toBeNull();
 });
 
@@ -50,6 +51,6 @@ test('no reminder for a student who was signed in, before sign-in has loaded', a
   await page.addInitScript(seed, { signedIn: true, attChoiceMade: true });
   await page.goto('/');
   await page.waitForTimeout(6500);
-  expect(await page.locator('.toast-line1', { hasText: 'Everything here is saved only on this phone.' }).count()).toBe(0);
+  expect(await page.locator('.toast-line1', { hasText: `Everything here is saved only on ${await thisPhone(page)}.` }).count()).toBe(0);
   expect(await page.evaluate(() => localStorage.getItem('cos_backup_nudge'))).toBeNull();
 });

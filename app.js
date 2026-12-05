@@ -20530,6 +20530,9 @@ function init() {
     return;
   }
   try { trackAppOpen(); } catch (e) { console.warn('[Usage] skipped:', e); }
+  // index.html starts the save badge at "On this phone only", and a signed-out student may never
+  // change sync status: on a computer, draw it once so it says "this computer".
+  if (ON_COMPUTER && document.getElementById('sync-text')?.textContent === 'On this phone only') updateSyncUI();
 
   // Always open at the top of the page (a reload or PWA relaunch used to
   // restore a stale mid-page scroll offset).

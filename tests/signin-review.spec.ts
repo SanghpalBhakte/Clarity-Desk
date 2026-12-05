@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { thisPhone } from './helpers/this-phone';
 
 // ==================================================================
 // Clarity Desk: FIRST SIGN-IN REVIEW (functional, no screenshots)
@@ -58,7 +59,7 @@ test('first sign-in review: 3 choices + Decide later, fits 360px, keyboard reach
   await expect(buttons).toHaveCount(4);
   await expect(buttons.nth(0)).toContainText('Keep both');
   await expect(buttons.nth(1)).toContainText("account's copy");
-  await expect(buttons.nth(2)).toContainText("this phone's copy");
+  await expect(buttons.nth(2)).toContainText(`${await thisPhone(page)}'s copy`);
   await expect(buttons.nth(3)).toContainText('Decide later');
 
   // Fits a 360px screen: no sideways page scroll, the dialog inside the viewport.
@@ -81,7 +82,8 @@ test('first sign-in review: 3 choices + Decide later, fits 360px, keyboard reach
     reached.add(await page.evaluate(() => (document.activeElement as HTMLElement)?.textContent?.trim().slice(0, 12) || ''));
     await page.keyboard.press('Tab');
   }
-  expect([...reached].filter((t) => /Keep both|Use my acco|Use this pho|Decide later/.test(t)).length).toBe(4);
+  const useHere = `Use ${await thisPhone(page)}`.slice(0, 12);   // "Use this pho" / "Use this com"
+  expect([...reached].filter((t) => ['Keep both', 'Use my acco', useHere, 'Decide later'].some((s) => t.startsWith(s))).length).toBe(4);
 
   // Enter on Keep both applies the merge and closes the review.
   await buttons.nth(0).focus();
