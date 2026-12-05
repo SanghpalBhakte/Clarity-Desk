@@ -170,6 +170,85 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u394",
+    date: "2026-12-05",
+    title: "Ticking a task that is more than two weeks late no longer deletes it at once, so Undo works",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Done tasks are tidied away 14 days after the day you marked them done, not 14 days after their due date.",
+    points: [
+      "Before, marking an old Late task done removed it straight away, Undo said it was removed, and the Weekly Review could not count it."
+    ]
+  },
+  {
+    id: "u393",
+    date: "2026-12-05",
+    title: "Settings tabs fade at the edge on phones, and the 75% marker on a subject ring shows only while you are below it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a phone the Settings tabs scroll sideways; the tab cut off at the edge now fades out instead of looking clipped, and the last tab still shows in full when you scroll to the end.",
+    points: [
+      "In a subject's page, the small marker for your attendance line was easy to mistake for a scratch on a full ring, so it now shows only while you are below your line."
+    ]
+  },
+  {
+    id: "u392",
+    date: "2026-12-05",
+    title: "Typing \"CN quiz tomorrow\" in Tasks now fills the title as \"CN quiz\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The date you type still goes into Due Date, and the form still opens so you can check it before saving.",
+    points: [
+      "Words like \"tomorrow\", \"on 13 Nov\" or \"by Friday\" no longer stay in the title."
+    ]
+  },
+  {
+    id: "u391",
+    date: "2026-12-05",
+    title: "On a laptop, the Install card waits for Today instead of covering the Tasks and Subjects panel",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a laptop, the Install card waits for Today instead of covering the Tasks and Subjects panel",
+    points: [
+
+    ]
+  },
+  {
+    id: "u390",
+    date: "2026-12-05",
+    title: "Tidier forms and fewer overlaps: short placeholders, one-line attendance labels, toasts above the Add Task button",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Tidier forms and fewer overlaps: short placeholders, one-line attendance labels, toasts above the Add Task button",
+    points: [
+      "Placeholders in Settings, Add class and Quick check are short enough to show in full on a phone.",
+      "In the attendance counts form, \"Leave\" and \"Not entered\" fit on one line like Present and Absent; \"optional\" moves into the box.",
+      "On a laptop, toasts sit above the Add Task button instead of on it.",
+      "The \"Danger zone\" tab in Settings is red in every Theme.",
+      "The red dot on the open Tasks tab no longer touches the word \"Tasks\"."
+    ]
+  },
+  {
+    id: "u389",
+    date: "2026-12-05",
+    title: "Weekly Review counts what you finished this week, and two deadlines in one message both show up",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Weekly Review counts what you finished this week, and two deadlines in one message both show up",
+    points: [
+      "The Weekly Review counts a task on the day you mark it Done, not on its due date, and shows this week next to your overall attendance.",
+      "A class you already marked shows your mark, not \"Can I skip this?\".",
+      "A pasted message with two dated sentences gives two deadlines, each with its own type.",
+      "The class and task sheets have a close button; the sidebar icons have names for screen readers; an empty \"Add deadline\" on the welcome screen says what to type."
+    ]
+  },
+  {
     id: "u388",
     date: "2026-12-03",
     title: "Clearing your timetable now sticks on every device, and you can hide the old subjects too",
