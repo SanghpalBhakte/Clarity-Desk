@@ -5,15 +5,18 @@ import { test, expect, Page } from '@playwright/test';
 // fold that says how many of each and what is next.
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const at = (offset: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d; };
+// One fixed day for the test and the page, so a run across midnight agrees on "today".
+const NOW = new Date('2026-09-24T10:00:00');
+const at = (offset: number) => { const d = new Date(NOW); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d; };
 const dayKey = (offset: number) => { const d = at(offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const shortDate = (offset: number) => { const d = at(offset); return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear()}`; };
+const shortDate = (offset: number) => { const d = at(offset); return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === NOW.getFullYear() ? '' : ' ' + d.getFullYear()}`; };
 
 let n = 0;
 const task = (o: Record<string, unknown>) => ({ id: `c-${++n}`, subject: 'Data Structures', code: 'DS', title: 'Task', taskType: 'assignment', priority: 'medium', status: 'pending', ...o });
 const DEMP = 'Digital Electronics and Microprocessors';
 
 async function open(page: Page, tasks: unknown[]) {
+  await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => {
     if (sessionStorage.getItem('__seeded')) return;
     sessionStorage.setItem('__seeded', '1');

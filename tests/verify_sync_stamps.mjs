@@ -47,7 +47,7 @@ const code = appSrc
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `)
   .replace(/function showUndoToast\(msg, onUndo([^)]*)\) \{/, 'function showUndoToast(msg, onUndo$1) { globalThis.__undo = onUndo;');
-const app = new Function(`${code}\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, setTaskDone, renderReview, todayStr, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
+const app = new Function(`${code}\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, setTaskDone, pruneDoneTasks, renderReview, todayStr, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
 app.state.currentPage = 'none';
 
 let total = 0, passed = 0; const errors = [];
@@ -241,6 +241,17 @@ check('doneOn: set when a task is marked Done, cleared when it goes back, kept b
   app.setTaskDone(t, false);
   const back = t.status === 'pending' && !('doneOn' in t);
   return done && kept && badDay && onPending && back ? true : JSON.stringify({ done, kept, badDay, onPending, back });
+});
+
+check('pruneDoneTasks: an old Late task ticked today stays; done 15+ days ago, or old with no done day, goes', () => {
+  const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return app.localDateKey(d); };
+  const old = { ...task('p1'), dueDate: ago(30), status: 'pending' };
+  app.setTaskDone(old, true);
+  const doneLongAgo = { ...task('p2'), dueDate: ago(30), status: 'submitted', doneOn: ago(15) };
+  const noDoneDay = { ...task('p3'), dueDate: ago(30), status: 'submitted' };
+  const recentNoDay = { ...task('p4'), dueDate: ago(3), status: 'submitted' };
+  const kept = app.pruneDoneTasks([old, doneLongAgo, noDoneDay, recentNoDay]).map(t => t.id);
+  return JSON.stringify(kept) === JSON.stringify(['p1', 'p4']) ? true : JSON.stringify(kept);
 });
 
 check('Weekly Review counts a task Done today even when it is due next month', () => {
