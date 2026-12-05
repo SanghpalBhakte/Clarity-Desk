@@ -2143,17 +2143,32 @@ a.card:hover,
 .ttp-wide, .ttp-note, .ttp-remove { grid-column: 1 / -1; }
 .ttp-note { margin: 0; flex-basis: 100%; font-size: 0.875rem; line-height: 1.4; color: var(--text-muted); }
 .ttp-remove { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--red); cursor: pointer; }
-@media (max-width: 640px) {
-  /* Fits above the keyboard (keepSheetAboveKeyboard); Cancel / Confirm stay pinned to the sheet's bottom. */
-  #tt-preview-backdrop { padding: 8px; }
-  #tt-preview-backdrop .modal { max-height: 100%; padding: 20px; }
-  #tt-preview-backdrop .ttp-actions {
-    position: sticky; bottom: -20px; z-index: 1;
-    margin-bottom: -20px; padding: 12px 0 20px;
-    background: var(--modal-bg, var(--color-surface));
-  }
-  #tt-preview-backdrop .ttp-actions button { min-height: 44px; }
+/* The sheet: the list stays readable (≤640 wide); the table gets the room it needs. */
+.modal.ttp-sheet-list  { max-width: 640px; }
+.modal.ttp-sheet-table { max-width: 1180px; }
+/* Fits above the keyboard (keepSheetAboveKeyboard); Cancel / Confirm stay pinned to the sheet's bottom. */
+#tt-preview-backdrop .ttp-sheet-list { max-height: 100%; padding: 20px; }
+#tt-preview-backdrop .ttp-sheet-list .ttp-actions {
+  position: sticky; bottom: -20px; z-index: 1;
+  margin-bottom: -20px; padding: 12px 0 20px;
+  background: var(--modal-bg, var(--color-surface));
 }
+#tt-preview-backdrop .ttp-sheet-list .ttp-actions button { min-height: 44px; }
+@media (max-width: 640px) { #tt-preview-backdrop { padding: 8px; } }
+
+/* Scan review table (1280 px and wider): fixed columns sized to their content;
+   the subject takes the rest, and every control fills its cell. */
+.ttp-sheet-table .preview-table { table-layout: fixed; }
+.ttp-sheet-table .preview-table th, .ttp-sheet-table .preview-table td { padding: 8px 6px; vertical-align: middle; }
+.ttp-c-day { width: 84px; } .ttp-c-time { width: 108px; } .ttp-c-type { width: 104px; }
+.ttp-c-batch { width: 64px; } .ttp-c-code { width: 84px; } .ttp-c-room { width: 108px; }
+.ttp-c-fac { width: 132px; } .ttp-c-status { width: 100px; } .ttp-c-del { width: 44px; }
+.ttp-sheet-table .preview-table .form-input, .ttp-sheet-table .preview-table .form-select { width: 100%; min-width: 0; padding: 4px 8px; font-size: var(--text-sm); }
+.ttp-sheet-table .preview-table .form-select { padding-right: 26px; background-position: right 8px center; }
+.ttp-t-time { display: flex; flex-direction: column; gap: 4px; }
+.ttp-t-time .form-input { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.ttp-t-subj { display: flex; flex-direction: column; gap: 4px; }
+.ttp-t-hint { font-size: var(--text-xs); color: var(--text-muted); }
 
 .type-lecture    { background: var(--surface-2); color: var(--text-secondary); }
 .type-lab        { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
