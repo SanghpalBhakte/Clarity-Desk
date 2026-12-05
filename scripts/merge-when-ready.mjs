@@ -8,8 +8,8 @@
 //   npm run merge-pr -- 448 --dry-run   same checks, merges nothing
 //
 // The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft (it waits
-// up to 30 minutes for `gh pr ready`), not Dependabot's, CI (`test`) green on the latest commit, no merge conflict, no unresolved
-// review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits
+// up to 30 minutes for `gh pr ready`), not Dependabot's, CI (`test`) green on the latest
+// commit, no merge conflict, no unresolved review thread, and the branch has main's latest commit (Tests runs on PRs only). It waits
 // for CI to register and finish (gh's own --watch quits early), stops at the first broken
 // rule and says which one. A branch behind main is updated (GitHub's "Update branch", a merge
 // commit) and CI is awaited on that new commit, up to 3 times. Never force-pushes or resets.
