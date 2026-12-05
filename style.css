@@ -2115,6 +2115,46 @@ a.card:hover,
   color: var(--text-muted);
 }
 
+/* Scan review on a phone (#539): classes grouped by day, two lines each;
+   tapping a class opens its fields in place (app.js previewPhoneRowHtml). */
+.ttp-batch { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; font-size: 0.875rem; font-weight: 600; }
+.ttp-batch .form-select { width: 100%; max-width: none; min-height: 44px; font-size: 1rem; }
+.ttp-list { margin-bottom: 16px; }
+.ttp-day { margin: 20px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 0.875rem; font-weight: 700; color: var(--text-secondary); }
+.ttp-day:first-child { margin-top: 0; }
+.ttp-row { border-bottom: 1px solid var(--border); }
+.ttp-row.is-check { box-shadow: inset 3px 0 0 var(--yellow); }
+.ttp-sum { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 4px 8px 12px; list-style: none; cursor: pointer; }
+.ttp-sum::-webkit-details-marker { display: none; }
+.ttp-sum::after { content: ''; flex: 0 0 auto; width: 8px; height: 8px; margin: 0 4px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(45deg); }
+.ttp-row[open] > .ttp-sum::after { transform: rotate(-135deg); }
+.ttp-time { flex: 0 0 4.25rem; display: flex; flex-direction: column; font-size: 0.875rem; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.ttp-end { color: var(--text-muted); }
+.ttp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ttp-subj, .ttp-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ttp-subj { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
+.ttp-subj.is-missing { color: var(--yellow); }
+.ttp-meta { font-size: 0.875rem; color: var(--text-muted); }
+.ttp-ok { color: var(--green); font-weight: 600; }
+.ttp-warn { color: var(--yellow); font-weight: 600; }
+.ttp-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; padding: 4px 4px 16px 12px; }
+.ttp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 0.875rem; color: var(--text-secondary); }
+.ttp-field .form-input, .ttp-field .form-select { width: 100%; min-height: 44px; font-size: 1rem; }
+.ttp-wide, .ttp-note, .ttp-remove { grid-column: 1 / -1; }
+.ttp-note { margin: 0; flex-basis: 100%; font-size: 0.875rem; line-height: 1.4; color: var(--text-muted); }
+.ttp-remove { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--red); cursor: pointer; }
+@media (max-width: 640px) {
+  /* Fits above the keyboard (keepSheetAboveKeyboard); Cancel / Confirm stay pinned to the sheet's bottom. */
+  #tt-preview-backdrop { padding: 8px; }
+  #tt-preview-backdrop .modal { max-height: 100%; padding: 20px; }
+  #tt-preview-backdrop .ttp-actions {
+    position: sticky; bottom: -20px; z-index: 1;
+    margin-bottom: -20px; padding: 12px 0 20px;
+    background: var(--modal-bg, var(--color-surface));
+  }
+  #tt-preview-backdrop .ttp-actions button { min-height: 44px; }
+}
+
 .type-lecture    { background: var(--surface-2); color: var(--text-secondary); }
 .type-lab        { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
 .type-project    { background: color-mix(in srgb, var(--brand-secondary) 12%, transparent); color: var(--brand-secondary); }

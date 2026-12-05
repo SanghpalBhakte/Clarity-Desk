@@ -26,6 +26,11 @@
 //   --scale <n>         phone pixel ratio (default 2); 1 halves the image size.
 //   --widths 1280,1920  laptop widths to shoot instead of 1440; files end in
 //                       -desktop-<width>.png.
+//   --phones 320,360    phone widths to shoot instead of 390; files end in
+//                       -mobile-<width>.png.
+//   --screen scan-review  the timetable scan review sheet (#539) over a sample
+//                       scan: long names, two lab batches, a blank and a "not a
+//                       subject" row. Checks measure the sheet, not the page under it.
 //   Direct runs are cached in test-results/ui-council-cache/<hash>/, keyed on
 //   index.html, app.js, style.css, data.js, this script, the screen and the
 //   options (--crop, --desk, --scale, --widths).
@@ -72,6 +77,18 @@ const BUSY_TASKS = [
   { id: 'u-7', title: 'OS worksheet', subject: 'Operating Systems', code: 'OS', taskType: 'assignment', dueDate: '2026-02-08', priority: 'medium', status: 'submitted' },
 ];
 
+// A sample timetable scan for the review sheet, with what trips a phone up.
+const SCAN_SCHEDULE = [
+  { day: 'Mon', time: '09:00', end: '10:00', subject: 'Probability, Statistics and Queuing Theory', code: 'PSQT', room: '304', teacher: 'Prof. Kulkarni', type: 'lecture' },
+  { day: 'Mon', time: '10:00', end: '11:00', subject: 'Database Management Systems', code: 'DBMS', room: '210', teacher: 'Dr. Patil', type: 'lecture', subjectInferred: true },
+  { day: 'Mon', time: '11:15', end: '13:15', subject: 'Data Structures Lab', code: 'DSL', room: 'Lab 2', teacher: 'Prof. Joshi', type: 'lab', batches: ['A1'] },
+  { day: 'Mon', time: '11:15', end: '13:15', subject: 'Computer Networks Lab', code: 'CNL', room: 'Lab 3', teacher: 'Prof. Rao', type: 'lab', batches: ['A2'] },
+  { day: 'Mon', time: '14:00', end: '15:00', subject: '', type: 'lecture', isUncertain: true },
+  { day: 'Tue', time: '09:00', end: '10:00', subject: 'Room 304', type: 'lecture' },
+  { day: 'Tue', time: '10:00', end: '11:00', subject: 'Operating Systems', code: 'OS', room: '305', teacher: 'Dr. Deshmukh', type: 'lecture' },
+  { day: 'Wed', time: '09:00', end: '10:00', subject: 'Computer Networks', code: 'CN', room: '304', teacher: 'Prof. Rao', type: 'lecture' },
+];
+
 const SCREENS = {
   tasks: { page: 'assignments', states: { busy: BUSY_TASKS, empty: [] } },
   today: { page: 'dashboard', states: { busy: BUSY_TASKS, empty: [] } },
@@ -80,13 +97,14 @@ const SCREENS = {
   settings: { page: 'settings', states: { busy: BUSY_TASKS } },
   // navigateTo('summary') draws the Briefing inside #page-resources; #page-summary stays empty.
   briefing: { page: 'summary', root: 'resources', states: { busy: BUSY_TASKS } },
+  'scan-review': { page: 'timetable', rootId: 'tt-preview-backdrop', scan: SCAN_SCHEDULE, states: { busy: BUSY_TASKS } },
 };
 
 // Self-contained on purpose: it is also serialised into mcp-job.js, so it
 // may only use its arguments (no imports, no outer variables).
 async function runShots(browser, cfg) {
-  function measure({ pageId, isMobile }) {
-    const root = document.getElementById(`page-${pageId}`) || document.body;
+  function measure({ rootId, isMobile }) {
+    const root = document.getElementById(rootId) || document.body;
     const lum = ([r, g, b]) => {
       const c = [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
       return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -186,7 +204,7 @@ async function runShots(browser, cfg) {
     for (const theme of cfg.themes) {
       for (const [size, vp] of Object.entries(cfg.sizes)) {
         // The empty state is checked once; it rarely differs by theme/size.
-        if (state === 'empty' && (theme !== 'paper-slate' || size !== 'mobile')) continue;
+        if (state === 'empty' && (theme !== 'paper-slate' || size !== Object.keys(cfg.sizes)[0])) continue;
         const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale, reducedMotion: 'reduce' });
         const page = await context.newPage();
         await page.clock.setFixedTime(new Date(cfg.now));
@@ -204,15 +222,20 @@ async function runShots(browser, cfg) {
         await page.goto(cfg.base + '/', { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => typeof window.navigateTo === 'function');
         await page.evaluate((p) => window.navigateTo(p), cfg.page);
+        if (cfg.scan) {
+          await page.evaluate((s) => window.showTimetablePreviewModal(s), cfg.scan);
+          // A real scan takes longer than a milestone card stays up; don't shoot one over the sheet.
+          await page.addStyleTag({ content: '.celebrate-card { display: none !important; }' });
+        }
         await page.waitForTimeout(600);
         const name = `${state}-${theme}-${size}`;
-        checks[name] = await page.evaluate(measure, { pageId: cfg.root || cfg.page, isMobile: size === 'mobile' });
+        checks[name] = await page.evaluate(measure, { rootId: cfg.rootId || `page-${cfg.root || cfg.page}`, isMobile: size.startsWith('mobile') });
         if (cfg.crop) {
           // Some elements only exist at one size (a laptop sheet, a phone bar): skip the sizes without it.
           const el = page.locator(cfg.crop).first();
           if (!(await el.isVisible())) { console.log(`--crop ${cfg.crop}: not shown at ${size}, skipped`); await context.close(); continue; }
           await el.screenshot({ path: `${cfg.out}/${name}.png` });
-        } else if (size === 'mobile') {
+        } else if (size.startsWith('mobile')) {
           // A full-page capture draws the fixed nav and sticky add bar at
           // their scroll-0 spots over a taller page, which looks broken when
           // it isn't. Phone shots are what a student sees instead: the
@@ -263,7 +286,13 @@ async function main() {
     const { desktop, ...rest } = sizes;
     sizes = { ...rest, ...Object.fromEntries(widths.map((w) => [`desktop-${w}`, { ...desktop, width: w }])) };
   }
-  const cfg = { base: BASE, out: OUT, page: screen.page, root: screen.root || null, states: messy ? { [args.desk]: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK, ...DESKS[args.desk] } : null, crop: typeof args.crop === 'string' ? args.crop : null };
+  if (args.phones) {
+    const phones = String(args.phones).split(',').map(Number);
+    if (phones.some((w) => !Number.isInteger(w) || w < 280)) throw new Error(`Bad --phones "${args.phones}". Example: --phones 320,360,390`);
+    const { mobile, ...rest } = sizes;
+    sizes = { ...Object.fromEntries(phones.map((w) => [`mobile-${w}`, { ...mobile, width: w }])), ...rest };
+  }
+  const cfg = { base: BASE, out: OUT, page: screen.page, root: screen.root || null, rootId: screen.rootId || null, scan: screen.scan || null, states: messy ? { [args.desk]: [] } : screen.states, themes: THEMES, sizes, now: messy ? MESSY_AT : FIXED_NOW, profile: PROFILE, desk: messy ? { ...MESSY_FLAGS, ...MESSY_DESK, ...DESKS[args.desk] } : null, crop: typeof args.crop === 'string' ? args.crop : null };
 
   if (args.mcp) {
     const job = path.join(OUT, 'mcp-job.js');
