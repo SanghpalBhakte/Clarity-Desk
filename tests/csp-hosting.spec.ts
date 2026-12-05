@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, devices, Page } from '@playwright/test';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -141,4 +141,26 @@ test('the enforcing policy blocks nothing a student uses, and app files still co
   await page.waitForTimeout(1000);
   expect(await violations(), 'the security policy blocked something').toEqual([]);
   expect(siteHits, 'core app files loaded from the site fallback instead of jsDelivr').toEqual([]);
+});
+
+// On a phone, Firebase checks for a returning Google sign-in at startup and
+// loads https://apis.google.com/js/api.js for it; a laptop does not, so the
+// test above (laptop in test:pwa-smoke) never saw that request.
+test('on a phone, the startup sign-in check is not blocked', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'allow' });
+  const page = await ctx.newPage();
+  const violations = await watchPolicy(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+    localStorage.setItem('cos_cloud_signed_in', 'true');
+  });
+  const gapi = page.waitForRequest((r) => r.url().startsWith('https://apis.google.com/js/api.js'), { timeout: 30_000 });
+  await page.goto(`${base}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => !!(window as any).firebase?.apps?.length, null, { timeout: 30_000 });
+  await gapi;
+  await page.waitForTimeout(2000);
+  expect(await violations(), 'the security policy blocked something').toEqual([]);
+  await ctx.close();
 });
