@@ -1,6 +1,6 @@
 // merge-pr decisions (scripts/merge-when-ready.mjs): given what GitHub says about a PR, does it
 // wait, merge, or stop and say why? Fake snapshots only: nothing here calls gh or touches git.
-import { decide } from '../scripts/merge-when-ready.mjs';
+import { decide, afterUpdate } from '../scripts/merge-when-ready.mjs';
 
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
@@ -43,7 +43,12 @@ expect('not a claude/* branch -> stop', with_({ pr: { headRefName: 'feature/x' }
 expect('Dependabot author -> stop', with_({ pr: { author: { login: 'app/dependabot' } } }), 'stop', /Dependabot/);
 expect('base is not main -> stop', with_({ pr: { baseRefName: 'dev' } }), 'stop', /targets dev/);
 expect('already merged -> stop', with_({ pr: { state: 'MERGED' } }), 'stop', /it is MERGED/);
-expect('behind main -> stop, with commands you can paste', with_({ behind: 3 }), 'stop', /3 commit\(s\) behind main\. Run: gh pr update-branch 448, then npm run merge-pr -- 448 again/);
+// Behind main: merge-pr brings the branch up to date itself, a few times at most.
+expect('behind main -> update the branch', with_({ behind: 3 }), 'update', /3 commit\(s\) behind main/);
+expect('behind main while CI runs -> update (no point waiting for stale CI)', with_({ behind: 1, checks: [{ name: 'test', bucket: 'pending' }] }), 'update');
+expect('behind main with red CI -> update (the red may be main\'s fault)', with_({ behind: 1, checks: [{ name: 'test', bucket: 'fail' }] }), 'update');
+expect('still behind after 3 updates -> stop', with_({ behind: 1, updates: 3 }), 'stop', /3 times/);
+expect('broken rule beats updating: draft and behind -> stop', with_({ behind: 2, pr: { isDraft: true } }), 'stop', /draft/);
 expect('mergeability unknown for 30 s -> stop', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', mergeableWaitedMs: 30 * 1000 + 1 }), 'stop', /mergeable is UNKNOWN/);
 expect('mergeability budget is its own, not the CI wait', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', waitedMs: 19 * 60 * 1000, mergeableWaitedMs: 0 }), 'wait');
 expect('behind unknown -> stop', with_({ behind: undefined }), 'stop', /could not tell/);
@@ -51,6 +56,15 @@ expect('behind unknown -> stop', with_({ behind: undefined }), 'stop', /could no
 // Green checks must belong to the commit merge-pr started with.
 expect('head moved during the wait -> stop, never merge', with_({ pr: { headRefOid: 'bbb222' } }), 'stop', /new commit while CI ran/);
 expect('rules are checked before waiting: red beats pending', with_({ checks: [{ name: 'test', bucket: 'pending' }, { name: 'lint', bucket: 'fail' }] }), 'stop', /CI failed: lint/);
+
+// After its own update, merge-pr pins the new head only if that head is its update: a merge
+// commit on top of the commit it had pinned. Anything else is someone else's untested push.
+const pinOk = afterUpdate({ pinnedOid: 'aaa111', head: { oid: 'ccc333', parents: ['aaa111', 'mmm999'] } });
+check('own update -> pin the new head', pinOk.pin === 'ccc333', JSON.stringify(pinOk));
+const pinOther = afterUpdate({ pinnedOid: 'aaa111', head: { oid: 'ddd444', parents: ['ccc333'] } });
+check('someone pushed on top -> stop', !pinOther.pin && /untested commit/.test(pinOther.stop || ''), JSON.stringify(pinOther));
+const pinSame = afterUpdate({ pinnedOid: 'aaa111', head: { oid: 'aaa111', parents: ['zzz000'] } });
+check('head did not move yet -> no pin, no stop (look again)', !pinSame.pin && !pinSame.stop, JSON.stringify(pinSame));
 
 if (fails) process.exit(1);
 console.log('merge-pr decision checks passed.');
