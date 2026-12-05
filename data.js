@@ -170,6 +170,126 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u404",
+    date: "2026-12-05",
+    title: "Signing in with Google on a phone keeps working under the new security policy",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Signing in with Google on a phone keeps working under the new security policy",
+    points: [
+
+    ]
+  },
+  {
+    id: "u403",
+    date: "2026-12-05",
+    title: "After you replace a class, the old subject keeps the classes you marked for it, and the new subject starts at nothing",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Each mark now also remembers which subject it was for, so Subjects, the Subject Hub and the Weekly Review count it for that subject even after the timetable changes.",
+    points: [
+      "Marks you made before count exactly as they did."
+    ]
+  },
+  {
+    id: "u402",
+    date: "2026-12-05",
+    title: "A class that replaces another in the same time slot starts unmarked, and two classes at the same time keep their own marks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Each class you add gets its own id, kept when you edit it, so a mark stays with that class.",
+    points: [
+      "Marks you made before stay exactly as they were. Re-scanning an unchanged timetable keeps today's marks."
+    ]
+  },
+  {
+    id: "u401",
+    date: "2026-12-05",
+    title: "Timetable and syllabus photos follow your photo choice: read on this phone sends nothing online, and you still get a preview to check",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Your first timetable or syllabus photo asks how it should be read (same choice as the attendance photo, kept on this device).",
+    points: [
+      "Read on this phone never sends the photo or the text read from it; syllabus photos are now read on the phone too. A PDF syllabus needs Read online."
+    ]
+  },
+  {
+    id: "u400",
+    date: "2026-12-05",
+    title: "A class that ends before it starts can no longer be saved, and the timetable save message counts classes, not breaks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Add class, Edit class and the timetable scan preview show an inline error for an end time at or before the start time.",
+    points: [
+      "The scan preview and its save message say \"4 classes and 2 breaks\" instead of counting breaks as classes, and no longer claim \"All rows read clearly\". Log files are kept out of the published site."
+    ]
+  },
+  {
+    id: "u399",
+    date: "2026-12-05",
+    title: "Before your first attendance photo scan, you choose how it is read: on this phone (nothing is sent), online (more accurate, the photo is sent), or type the numbers yourself",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The choice is remembered on this device and can be changed in Settings → About → Privacy.",
+    points: [
+      "Offline, an online choice reads the photo on the phone and says so."
+    ]
+  },
+  {
+    id: "u398",
+    date: "2026-12-05",
+    title: "The attendance photo picker now says your photo is sent online to read the numbers, and asks for a screenshot instead of a PDF",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The attendance photo picker now says your photo is sent online to read the numbers, and asks for a screenshot instead of a PDF",
+    points: [
+
+    ]
+  },
+  {
+    id: "u397",
+    date: "2026-12-05",
+    title: "The site's security policy is now switched on: the browser refuses scripts and styles from unknown sites and framing by other sites",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Closes #498",
+    points: [
+
+    ]
+  },
+  {
+    id: "u396",
+    date: "2026-12-05",
+    title: "On a laptop the save badge says \"this computer\" from the start",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a laptop the save badge says \"this computer\" from the start",
+    points: [
+
+    ]
+  },
+  {
+    id: "u395",
+    date: "2026-12-05",
+    title: "Laptop: Daily Briefing in the sidebar, and the app says \"this computer\" instead of \"this phone\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Laptop: Daily Briefing in the sidebar, and the app says \"this computer\" instead of \"this phone\"",
+    points: [
+
+    ]
+  },
+  {
     id: "u394",
     date: "2026-12-05",
     title: "Ticking a task that is more than two weeks late no longer deletes it at once, so Undo works",
