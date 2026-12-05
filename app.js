@@ -11530,6 +11530,12 @@ window.setAttendance = function(dateStr, classKey, status) {
       let msg = `Marked ${logged}`;
       if (streak >= 3) msg += ` · ${streak} in a row`;
       const cls = (loadTimetable()[new Date(`${dateStr}T00:00:00`).getDay()] || []).find(c => attendanceKeyFor(c) === classKey);
+      // Already inside the ERP scan: say so, since the totals won't move.
+      const inScan = marksAlreadyInScan(dateStr, [classKey]);
+      if (inScan) {
+        showUndoToast(`${cls ? `${cls.code || cls.subject} · ` : ''}${logged}`, undo, type, { detail: alreadyInScanText(inScan), where: true, key: `done:att:${dateStr}:${classKey}` });
+        return;
+      }
       const standing = cls ? standingForClass(cls) : '';
       // With counts: "DS · 100% · on target" (short enough for a phone; the live row keeps the full line).
       const short = standing.replace(/ to reach \d+%$/, '');
@@ -11562,6 +11568,34 @@ function endedUnmarkedClassKeys(dateStr) {
     .filter((k, i, all) => !todayAtt[k] && all.indexOf(k) === i);
 }
 
+// Read after a mark is saved: how many of these classes the subject's ERP
+// scan or Portal counts already include (its "Figures up to" day or, for an
+// older one, its save time), so the toast can say why the totals did not
+// move. v2 only: the v1 math adds every mark. Display only.
+function marksAlreadyInScan(dateStr, keys) {
+  if (!isAttendanceV2Active()) return null;
+  const d = getAttendanceV2Derived();
+  let covered = 0, upTo = null;
+  keys.forEach(k => {
+    const s = d.store.sessions[`${dateStr}_${k}`];
+    if (!s || s.status === 'cancelled') return;
+    const snap = attV2ActiveSnapshot(d.store.snapshots[s.subjectId] || []);
+    if (!attV2SnapshotCovers(snap, s)) return;
+    covered++;
+    if (snap.upTo && (!upTo || snap.upTo > upTo)) upTo = snap.upTo;
+  });
+  return covered ? { covered, upTo } : null;
+}
+
+// The toast's second line (line 1 is cut short on a phone): "Already
+// counted in your ERP scan (up to 16 Oct)", or "1 already counted …" when
+// only some of `total` marks are.
+function alreadyInScanText(hit, total = hit.covered) {
+  const day = hit.upTo ? new Date(`${hit.upTo}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+  // Non-breaking spaces keep "(up to 16 Oct)" on one line.
+  return `${hit.covered < total ? `${hit.covered} already` : 'Already'} counted in your ERP scan${day ? ` (up to ${day})`.replace(/(?!^) /g, ' ') : ''}`;
+}
+
 // One tap for the usual day: every ended, unmarked class becomes Present.
 // Undo puts all of them back to unmarked.
 window.markEndedPresent = function(dateStr) {
@@ -11576,7 +11610,9 @@ window.markEndedPresent = function(dateStr) {
   haptic();
   maybeCelebrateAttendanceTarget(wasOnTarget);
   syncToCloud();
-  showUndoToast(`${keys.length} classes marked Present`, () => {
+  const n = keys.length;
+  const inScan = marksAlreadyInScan(dateStr, keys);
+  showUndoToast(`${n} class${n !== 1 ? 'es' : ''} marked Present`, () => {
     const d = safeGetStorage(KEY_ATTENDANCE, {}) || {};
     keys.forEach(k => { if (d[dateStr]) delete d[dateStr][k]; });
     if (d[dateStr] && !Object.keys(d[dateStr]).length) delete d[dateStr];
@@ -11584,7 +11620,7 @@ window.markEndedPresent = function(dateStr) {
     safeSetStorage(KEY_ATTENDANCE, d);
     syncToCloud();
     rerenderAttendancePages();
-  }, 'success');
+  }, 'success', inScan ? { detail: alreadyInScanText(inScan, n) } : {});
   rerenderAttendancePages();
 };
 
@@ -13737,6 +13773,52 @@ function saveAttendanceBaselines(baselines) {
   syncToCloud();
 }
 
+// "Figures up to": the last day an ERP scan's or Portal counts' numbers
+// include, kept on each baseline as figuresUpTo ('YYYY-MM-DD'). Marks for
+// classes after that day count on top. Baselines saved before it existed
+// have none and keep the save-time rule (attV2SnapshotCovers).
+function isFiguresUpTo(v) {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00`));
+}
+
+function figuresUpToDefault(kind) {
+  const d = new Date();
+  if (kind === 'scan') d.setDate(d.getDate() - 1);   // an ERP screenshot usually shows up to yesterday
+  return localDateKey(d);
+}
+
+// The review field (ERP scan review and the Portal counts form share it).
+function figuresUpToFieldHTML(id, value) {
+  return `<div class="form-group figures-up-to" style="margin-bottom:14px">
+      <label class="form-label" for="${id}">Figures up to</label>
+      <input type="date" class="form-input" id="${id}" value="${value}" max="${todayStr()}" required aria-describedby="${id}-hint" style="max-width:220px">
+      <div id="${id}-hint" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:5px;line-height:1.4">The last day these numbers include. Classes you mark after it are added on top.</div>
+    </div>`;
+}
+
+// 'lab' when every timetable class of the picked subject is a lab, else
+// null. The picker names a lab-only subject without "Lab" ("Computer
+// Networks"), so a scan saved under that name alone was filed as a theory
+// subject apart from the lab's own marks; classType keeps them together.
+// Read when a scan or Portal counts are saved; older baselines have none.
+function baselineClassTypeFor(name, code) {
+  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const list = getSubjectList();
+  const card = list.find(s => s.name === name) || (code ? list.find(s => clean(s.code) === clean(code)) : null);
+  const slots = card && Array.isArray(card.slots) ? card.slots : [];
+  return slots.length && slots.every(sl => attV2IsLab(sl.rawSubject, String(sl.type || '').toLowerCase())) ? 'lab' : null;
+}
+
+// The field's date, or null (blank, malformed or in the future) after
+// showing the error on the field.
+function readFiguresUpTo(id) {
+  const el = document.getElementById(id);
+  const v = el ? el.value : '';
+  if (isFiguresUpTo(v) && v <= todayStr()) return v;
+  reportFormErrors([{ input: el, msg: v ? 'Pick today or an earlier day' : 'Pick the last day these numbers include' }]);
+  return null;
+}
+
 // Days since the newest ERP scan (photo or typed counts), for the "Last ERP
 // scan: N days ago" line on Subjects. Null unless it is 14+ days old AND a
 // class was marked on a later date, so a break or exam weeks never nag.
@@ -14263,6 +14345,15 @@ function attV2SessionStartMs(s) {
   return new Date(`${s.date}T${s.slot || '00:00'}:00`).getTime();
 }
 
+// Whether a dated session is already inside a baseline's figures: on or
+// before its "Figures up to" day, or, for a baseline saved before that
+// date existed, a class that started before the moment it was saved.
+function attV2SnapshotCovers(snap, s) {
+  if (!snap) return false;
+  if (snap.upTo) return s.date <= snap.upTo;
+  return !!snap.asOf && attV2SessionStartMs(s) <= Date.parse(snap.asOf);
+}
+
 // The baseline in force: the latest one with a save date, else the first.
 function attV2ActiveSnapshot(snaps = []) {
   const dated = snaps.filter(s => s && s.asOf).sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
@@ -14283,12 +14374,11 @@ function attendanceV1FromBackup(data = {}) {
 // sessions after it, plus undated +1 taps.
 function computeAttendanceV2SubjectTotals(store, subjectId, targetPct = getAttendanceTarget()) {
   const active = attV2ActiveSnapshot((store.snapshots && store.snapshots[subjectId]) || []);
-  const asOfMs = active && active.asOf ? Date.parse(active.asOf) : null;
   const counted = [];
   let covered = 0;
   Object.values(store.sessions || {}).forEach(s => {
     if (!s || s.subjectId !== subjectId || s.deleted) return;
-    if (asOfMs !== null && attV2SessionStartMs(s) <= asOfMs) covered++;
+    if (attV2SnapshotCovers(active, s)) covered++;
     else counted.push(s);
   });
   const t = tallyAttendanceSessions(counted);
@@ -14383,6 +14473,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
     (snapshots[s.id] = snapshots[s.id] || []).push({
       key,
       asOf: Number.isFinite(at) ? new Date(at).toISOString() : null,
+      upTo: isFiguresUpTo(b.figuresUpTo) ? b.figuresUpTo : null,
       present, absent, leave,
       notEntered: attV2Int(b.notEntered),
       held: present + absent + leave,
@@ -14658,8 +14749,7 @@ function attV2ResultFor(derived, id, subjItem, withLab = true) {
   const snap = attV2ActiveSnapshot(derived.store.snapshots[id] || []);
   const adj = derived.store.adjustments[id];
   const leave = (snap ? snap.leave : 0) + (adj ? attV2Int(adj.leave) : 0);
-  const asOfMs = snap && snap.asOf ? Date.parse(snap.asOf) : null;
-  const counted = Object.values(derived.store.sessions).filter(s => s.subjectId === id && !(asOfMs !== null && attV2SessionStartMs(s) <= asOfMs));
+  const counted = Object.values(derived.store.sessions).filter(s => s.subjectId === id && !attV2SnapshotCovers(snap, s));
   const daily = tallyAttendanceSessions(counted);
   const p = computeErpPercent(r.attended, r.held, target);
   const g = computeNowGuidance(r.attended, r.held, target);
@@ -15198,6 +15288,8 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
           <input type="number" id="ab-total-sessions" min="0" class="form-input" value="${baseline.hasBaseline && baseline.totalSessions ? baseline.totalSessions : ''}" placeholder="e.g. 60" oninput="updateBaselinePreview()">
         </div>
 
+        ${figuresUpToFieldHTML('ab-figures-up-to', figuresUpToDefault('portal'))}
+
         <div id="ab-preview-card" style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:16px"></div>
 
         <div class="baseline-actions" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -15368,6 +15460,7 @@ function scannerDeps() {
   return {
     AIService, chooseSyllabusScanFile: () => window.chooseSyllabusScanFile(),
     clearUndatedTapsCoveredBy, confirmScanPhotoQuality, findSyllabusEntry,
+    baselineClassTypeFor, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
     getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
@@ -15529,6 +15622,8 @@ function saveSubjectBaselineFromModal() {
   const leave = Math.max(0, parseInt(document.getElementById('ab-leave')?.value) || 0);
   const notEntered = Math.max(0, parseInt(document.getElementById('ab-not-entered')?.value) || 0);
   const totalSessions = Math.max(0, parseInt(document.getElementById('ab-total-sessions')?.value) || 0);
+  const figuresUpTo = readFiguresUpTo('ab-figures-up-to');
+  if (!figuresUpTo) return;
 
   const countedForPct = present + absent + leave;   // Not Entered left out, as on the ERP
   const pct = countedForPct > 0 ? ((present / countedForPct) * 100).toFixed(1) : '0.0';
@@ -15544,8 +15639,11 @@ function saveSubjectBaselineFromModal() {
     leave,
     notEntered,
     totalSessions,
+    figuresUpTo,
     updatedAt: new Date().toISOString()
   };
+  const classType = baselineClassTypeFor(subjName, subjCode);
+  if (classType) baselines[storageKey].classType = classType;
 
   saveAttendanceBaselines(baselines);
   document.getElementById('baseline-modal-backdrop')?.remove();
@@ -15899,8 +15997,13 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
         totalSessions: oldVal.totalSessions || 0,
         updatedAt: new Date().toISOString()
       };
+      if (oldVal.classType) newBaselines[targetKey].classType = oldVal.classType;
     }
 
+    // Keeps "Figures up to" (the later day when two merge into one).
+    if (isFiguresUpTo(oldVal.figuresUpTo) && !(newBaselines[targetKey].figuresUpTo >= oldVal.figuresUpTo)) {
+      newBaselines[targetKey].figuresUpTo = oldVal.figuresUpTo;
+    }
     newBaselines[targetKey].present += (parseInt(oldVal.present) || 0);
     newBaselines[targetKey].absent += (parseInt(oldVal.absent) || 0);
     newBaselines[targetKey].leave += (parseInt(oldVal.leave) || 0);

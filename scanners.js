@@ -15,8 +15,9 @@
 
 export function createScanners(deps) {
   const {
-    AIService, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
-    confirmScanPhotoQuality, findSyllabusEntry, getAttendanceTarget, getSubjectList, getTesseractWorker,
+    AIService, baselineClassTypeFor, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
+    confirmScanPhotoQuality, figuresUpToDefault, figuresUpToFieldHTML, findSyllabusEntry,
+    getAttendanceTarget, readFiguresUpTo, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
     normalizeSubjectIdentity, parseSyllabusLine, photoReading, reencodeDataUrl,
     renderPage, renderSyllabusPreviewStep, saveAttendanceBaselines,
@@ -1301,6 +1302,8 @@ function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offline
         </div>
       ` : ''}
 
+      ${figuresUpToFieldHTML('ab-review-figures-up-to', figuresUpToDefault('scan'))}
+
       <div id="ab-review-rows-container" class="attendance-review-list">
         ${renderReviewRowsHTML(rows, subjects)}
       </div>
@@ -1487,6 +1490,9 @@ function saveAllReviewedBaselines() {
     return;
   }
 
+  const figuresUpTo = readFiguresUpTo('ab-review-figures-up-to');
+  if (!figuresUpTo) return;
+
   const baselines = loadAttendanceBaselines();
   let savedCount = 0;
   const savedRows = [];
@@ -1512,8 +1518,11 @@ function saveAllReviewedBaselines() {
       leave,
       notEntered,
       totalSessions,
+      figuresUpTo,
       updatedAt: new Date().toISOString()
     };
+    const classType = baselineClassTypeFor(subjName, subjCode);
+    if (classType) baselines[storageKey].classType = classType;
     savedRows.push({ name: subjName, code: subjCode });
     savedCount++;
   });

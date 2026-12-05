@@ -100,5 +100,6 @@
   "tests/verify_this_phone.mjs",
   "tests/verify_timetable_small_fixes.mjs",
   "tests/verify_class_ids.mjs",
-  "tests/verify_mark_subjects.mjs"
+  "tests/verify_mark_subjects.mjs",
+  "tests/verify_attendance_figures_up_to.mjs"
 ]
