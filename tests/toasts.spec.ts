@@ -1087,13 +1087,6 @@ test.describe('review fixes', () => {
     await expect(shown(page).locator('.toast-line1')).toHaveText('Report sent');
   });
 
-  test('switching attendance to the ERP way does not claim it synced', async ({ page }) => {
-    await openApp(page);
-    await page.evaluate(() => (window as any).setAttendanceMathMode(true));
-    expect(await visibleLine1(page)).toBe('Attendance now matches your ERP');
-    expect(await shown(page).locator('.toast-line2').count()).toBe(0);
-  });
-
   test('a change made while an older push is on its way is not shown as synced', async ({ page }) => {
     await openSignedIn(page);
     await quickAdd(page, 'Lab report due tomorrow');

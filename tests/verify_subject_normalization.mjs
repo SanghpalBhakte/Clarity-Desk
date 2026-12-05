@@ -67,6 +67,7 @@ const sandboxCode = `
     getSubjectAttendance,
     loadTimetable,
     safeSetStorage,
+    getAttendanceV2Derived,
     KEY_CUSTOM_TIMETABLE,
     KEY_ATTENDANCE,
     normalizeSubjectIdentity,
@@ -180,6 +181,9 @@ check('4. Timetable slots for the same course combine into a single Subject Hub'
   return true;
 });
 
+// Labs have their own % as on the ERP (#558: one maths), so the lab
+// slot's mark counts for "Web Development Lab", the theory one for
+// "Web Development", and neither is left unmatched.
 check('5. Attendance tracking matches both canonical names and specific timetable slot keys', () => {
   const subjects = mod.getSubjectList();
   const webDev = subjects.find(s => s.name === 'Web Development');
@@ -194,10 +198,11 @@ check('5. Attendance tracking matches both canonical names and specific timetabl
   mod.safeSetStorage(mod.KEY_ATTENDANCE, dailyLogs);
 
   const att = mod.getSubjectAttendance(webDev);
-  if (att.dailyAttended !== 2) {
-    return `Expected 2 daily attended classes counted, got ${att.dailyAttended}`;
-  }
-  return true;
+  const r = mod.getAttendanceV2Derived().report;
+  const lab = Object.values(r.subjects).find(s => s.name === 'Web Development Lab');
+  if (att.dailyAttended !== 1) return `Expected the theory class counted for Web Development, got ${att.dailyAttended}`;
+  if (!lab || lab.attended !== 1) return `Expected the lab class counted for Web Development Lab, got ${JSON.stringify(lab)}`;
+  return r.counts.unmatchedMarks === 0 ? true : `${r.counts.unmatchedMarks} marks left unmatched`;
 });
 
 // ── STAGE 1: PARSER RELIABILITY (bounded fuzzy matching + BATCH_PATTERN) ──

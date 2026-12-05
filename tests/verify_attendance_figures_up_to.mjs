@@ -190,10 +190,10 @@ check('Same, up to today: the lab mark is inside the scan and the toast can say 
   return overall() === '7/10' && hit && hit.covered === 1 ? true : `${overall()} ${JSON.stringify(hit)}`;
 });
 
-check('v1 math is unchanged by the date (it adds every mark)', () => {
+check('A phone that kept the old numbers before #558 follows the same date rule', () => {
   seed({ baselines: erpA('2026-10-14'), marks: todayBoth, mode: 'v1' });
   const got = `${tally('Discrete Mathematics')} ${tally('Computer Networks Laboratory')}`;
-  return got === '19/25 8/11' ? true : got;
+  return got === '18/24 7/10' ? true : got;
 });
 
 check('Toast: marks inside the figures are named, with the day', () => {
@@ -215,9 +215,10 @@ check('Toast: an old scan that covers a mark says so without a day', () => {
   return hit && app.alreadyInScanText(hit) === 'Already in your ERP figures' ? true : JSON.stringify(hit);
 });
 
-check('Toast: v1 never says it (every mark counts there)', () => {
+check('Toast: says it on a phone that kept the old numbers before #558 too', () => {
   seed({ baselines: erpA('2026-10-14'), marks: todayBoth, mode: 'v1' });
-  return app.marksAlreadyInScan('2026-10-14', [K101]) === null ? true : 'said covered on v1';
+  const hit = app.marksAlreadyInScan('2026-10-14', [K101]);
+  return hit && hit.covered === 1 ? true : JSON.stringify(hit);
 });
 
 check('Backup and the cloud copy keep the date; restoring them gives the same numbers', () => {
