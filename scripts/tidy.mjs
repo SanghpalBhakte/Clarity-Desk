@@ -21,10 +21,17 @@ import { fileURLToPath } from 'node:url';
 
 // tips: { branch: tip commit }. reachable: branches whose tip origin/main can reach.
 // mainLine: origin/main's first-parent commits. Returns the branches that count as merged.
-export function mergedBranches({ tips, reachable, mainLine }) {
+// reachableFromHead (optional): branches this folder's HEAD contains. git branch -d refuses the
+// rest, so the plan leaves them for a run from an up-to-date main.
+export function mergedBranches({ tips, reachable, mainLine, reachableFromHead }) {
   const line = new Set(mainLine);
-  return reachable.filter((b) => b !== 'main' && !line.has(tips[b]));
+  return reachable.filter((b) => b !== 'main' && !line.has(tips[b]) && (!reachableFromHead || reachableFromHead.includes(b)));
 }
+
+// Ignored files a command rebuilds. git worktree remove deletes ignored files without asking, so
+// a worktree holding any other ignored file (.env.local, practice kits, Claude outputs/) is kept.
+const REBUILDABLE = [/^node_modules\//, /^test-results\//, /^playwright-report\//, /^\.firebase\//, /^\.wrangler\//, /^\.tempmediaStorage\//, /(^|\/)\.DS_Store$/, /\.log$/];
+const precious = (ignored = []) => ignored.filter((f) => !REBUILDABLE.some((re) => re.test(f)));
 
 // here: this command's worktree. worktrees: [{ path, branch (null when detached), dirty, missing }].
 // branches: local branch names. merged: the names that count as merged (see above).
@@ -37,12 +44,14 @@ export function plan({ here, worktrees, branches, merged }) {
   for (const w of worktrees) {
     if (w.missing) continue;   // git worktree prune clears these
     const keep = (why) => keepWorktrees.push({ path: w.path, branch: w.branch, why });
-    if (w.branch === 'main') keep('main\'s folder');
+    const kept = precious(w.ignored);
+    if (w.isMain || w.branch === 'main') keep('main\'s folder');
     else if (w.path === here) keep('this session runs here');
     else if (!w.branch) keep('detached HEAD: cannot tell whose work it is');
     else if (!w.branch.startsWith('claude/')) keep(`${w.branch} is not a claude/* branch`);
     else if (!isMerged(w.branch)) keep(`${w.branch} is not merged`);
     else if (w.dirty) keep('unsaved changes');
+    else if (kept.length) keep(`ignored files git would delete: ${kept.slice(0, 3).join(', ')}${kept.length > 3 ? ` and ${kept.length - 3} more` : ''}`);
     else removeWorktrees.push({ path: w.path, branch: w.branch });
   }
   const stillOut = new Set(keepWorktrees.map((w) => w.branch).filter(Boolean));
@@ -59,19 +68,26 @@ function main() {
   if (!f.ok) { console.error(`✗ git fetch --prune origin failed: ${f.err.split('\n')[0]}`); process.exit(1); }
 
   const here = git('rev-parse', '--show-toplevel').out;
-  const worktrees = git('worktree', 'list', '--porcelain').out.split('\n\n').filter(Boolean).map((block) => {
+  // git lists the main worktree first.
+  const worktrees = git('worktree', 'list', '--porcelain').out.split('\n\n').filter(Boolean).map((block, i) => {
     const path = /^worktree (.*)$/m.exec(block)[1];
     const branch = /^branch refs\/heads\/(.*)$/m.exec(block)?.[1] || null;
     const missing = /^prunable/m.test(block) || !fs.existsSync(path);
     // Can't read its status: count it as dirty, so it is kept.
-    const st = missing ? { ok: true, out: '' } : git('-C', path, 'status', '--porcelain');
-    return { path, branch, missing, dirty: !st.ok || !!st.out };
+    const st = missing ? { ok: true, out: '' } : git('-C', path, 'status', '--porcelain', '--ignored');
+    const entries = lines(st.out);
+    return {
+      path, branch, missing, isMain: i === 0,
+      dirty: !st.ok || entries.some((l) => !l.startsWith('!! ')),
+      ignored: entries.filter((l) => l.startsWith('!! ')).map((l) => l.slice(3).replace(/^"|"$/g, '')),
+    };
   });
   const tips = Object.fromEntries(lines(git('for-each-ref', 'refs/heads', '--format=%(refname:short) %(objectname)').out).map((l) => l.split(' ')));
   const branches = Object.keys(tips);
   const merged = mergedBranches({
     tips,
     reachable: lines(git('branch', '--merged', 'origin/main', '--format=%(refname:short)').out),
+    reachableFromHead: lines(git('branch', '--merged', 'HEAD', '--format=%(refname:short)').out),
     mainLine: lines(git('rev-list', '--first-parent', 'origin/main').out),
   });
 

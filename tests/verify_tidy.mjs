@@ -58,6 +58,26 @@ check('every worktree is either removed or kept, with a reason', JSON.stringify(
 const none = plan(facts({ merged: [] }));
 check('nothing merged -> nothing removed or deleted', !none.removeWorktrees.length && !none.deleteBranches.length, JSON.stringify(none));
 
+// Review fixes for #530.
+{
+  // git worktree remove deletes ignored files silently: keep a worktree holding any that are not
+  // rebuilt by a command (node_modules, test output).
+  const q = plan(facts({ worktrees: [
+    wt(MAIN, 'main'),
+    wt(`${MAIN}/.claude/worktrees/now`, 'claude/now'),
+    wt(`${MAIN}/.claude/worktrees/env`, 'claude/done', { ignored: ['node_modules/', '.env.local', 'test-results/'] }),
+    wt(`${MAIN}/.claude/worktrees/deps`, 'claude/outside', { ignored: ['node_modules/', 'test-results/', 'playwright-report/', '.DS_Store', 'shots/.DS_Store', 'npm-debug.log'] }),
+  ] }));
+  const env = q.keepWorktrees.find((w) => w.path === `${MAIN}/.claude/worktrees/env`);
+  check('ignored files git would delete (.env.local) -> kept, names them', /ignored/.test(env?.why || '') && /\.env\.local/.test(env?.why || ''), JSON.stringify(env));
+  check('only rebuildable ignored files (node_modules, test output) -> still removed', q.removeWorktrees.some((w) => w.path === `${MAIN}/.claude/worktrees/deps`), JSON.stringify(q));
+  check('branch of a worktree kept for ignored files -> kept', !q.deleteBranches.includes('claude/done'), JSON.stringify(q.deleteBranches));
+
+  // The main folder is protected by being the main worktree, whatever branch it is on.
+  const r = plan(facts({ worktrees: [wt(MAIN, 'claude/done', { isMain: true }), wt(`${MAIN}/.claude/worktrees/now`, 'claude/now')] }));
+  check('main folder on a merged claude/* branch -> kept', !!r.keepWorktrees.find((w) => w.path === MAIN) && !r.removeWorktrees.length, JSON.stringify(r));
+}
+
 // What counts as merged: reachable from origin/main, but not on main's own first-parent line.
 const m = mergedBranches({
   tips: { 'claude/pr-done': 'side1', 'claude/fresh': 'main3', 'claude/fresh-old': 'main1', 'claude/open': 'own9', main: 'main3' },
@@ -68,6 +88,14 @@ check('a PR branch merged in as a side branch counts as merged', m.includes('cla
 check('a branch fresh from main (no commits of its own) is not merged', !m.includes('claude/fresh') && !m.includes('claude/fresh-old'), JSON.stringify(m));
 check('a branch main cannot reach is not merged', !m.includes('claude/open'), JSON.stringify(m));
 check('main itself is not "merged"', !m.includes('main'), JSON.stringify(m));
+// git branch -d refuses a branch this folder's HEAD does not contain: the plan must not promise it.
+const mh = mergedBranches({
+  tips: { 'claude/a': 'side1', 'claude/b': 'side2' },
+  reachable: ['claude/a', 'claude/b'],
+  reachableFromHead: ['claude/a'],
+  mainLine: ['main3'],
+});
+check('merged into origin/main but not into this folder\'s HEAD -> left for later', mh.includes('claude/a') && !mh.includes('claude/b'), JSON.stringify(mh));
 
 if (fails) process.exit(1);
 console.log('tidy plan checks passed.');
