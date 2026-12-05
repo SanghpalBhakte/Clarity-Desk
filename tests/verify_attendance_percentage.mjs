@@ -79,9 +79,11 @@ check('Course %: Not Entered is left out (6 present, 1 absent, 1 not entered = 8
   seed({ CS201: { subjectName: DS.name, subjectCode: DS.code, present: 6, absent: 1, leave: 0, notEntered: 1 } });
   const att = makeApp().getSubjectAttendance(DS);
   if (att.exactPct !== 85.71) return `exactPct ${att.exactPct}, expected 85.71`;
-  if (att.pct !== 86) return `pct ${att.pct}, expected 86`;
+  if (att.pct !== 85.71) return `pct ${att.pct}, expected 85.71 (2 decimals, as on the ERP)`;
   if (att.total !== 7) return `total ${att.total}, expected 7 (counted for %)`;
-  return att.held === 8 ? true : `held ${att.held}, expected 8 (every session held)`;
+  // The ERP's Absent column already holds Not Entered (verify_attendance_v2_math.mjs:
+  // "Total Count = Present + Absent"), so held is 6 + 1 = 7, not 8.
+  return att.held === 7 ? true : `held ${att.held}, expected 7 (Present + Absent, as the ERP's Total Count)`;
 });
 
 check('Course %: leave still counts as a missed session (6 P, 1 A, 1 L = 75%)', () => {
@@ -90,14 +92,19 @@ check('Course %: leave still counts as a missed session (6 P, 1 A, 1 L = 75%)', 
   return att.exactPct === 75 && att.total === 8 ? true : `exactPct ${att.exactPct}, total ${att.total}`;
 });
 
-check('Overall % follows the ERP totals row: present / every session held, Not Entered included', () => {
+// The ERP's totals row is the sum of its subject rows (a real ERP table
+// with a Not Entered session sums to 151 / 218 = 69.27, see
+// verify_attendance_v2_math.mjs), so Not Entered stays out of the overall
+// too. The pre-#558 maths added it here (9 / 12 = 75%), out of step with
+// its own subject rows.
+check('Overall % follows the ERP totals row: the subject rows summed, Not Entered left out', () => {
   seed({
     CS201: { subjectName: DS.name, subjectCode: DS.code, present: 6, absent: 1, leave: 0, notEntered: 1 },
     CS202: { subjectName: OS.name, subjectCode: OS.code, present: 3, absent: 1, leave: 0, notEntered: 0 }
   });
   const o = makeApp().getOverallAttendance();
-  // 9 / 12 = 75% (not 9 / 11 = 81.82%)
-  return o.attended === 9 && o.total === 12 && o.exactPct === 75 ? true : `${o.attended}/${o.total} = ${o.exactPct}%`;
+  // 9 / 11 = 81.82% (6 of 7 + 3 of 4)
+  return o.attended === 9 && o.total === 11 && o.exactPct === 81.82 ? true : `${o.attended}/${o.total} = ${o.exactPct}%`;
 });
 
 check('Scan review row shows the ERP course % (85.7%), not 6/8', () => {

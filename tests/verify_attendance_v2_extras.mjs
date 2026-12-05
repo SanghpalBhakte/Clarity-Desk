@@ -149,13 +149,13 @@ check('Monthly check, on track: 17/18 = 94.44% (can miss 4)', () => {
   return m && m.isSafe && m.text === "On track for October's check: 94.44% (you can miss 4)" ? true : JSON.stringify(m);
 });
 
-check('Cloud summary carries the overall % on the new math, nothing on the old', () => {
+check('Cloud summary carries the overall % on every phone, including one that kept the old numbers before #558', () => {
   seed({ baselines: erpBaselines() });
   const s = app.buildAttendanceCloudSummary();
   seed({ baselines: erpBaselines(), mode: 'v1' });
   const old = app.buildAttendanceCloudSummary();
-  return s && s.pct === '69.27' && s.isSafe === false && s.attended === 151 && s.held === 218 && s.target === 75 && old === null
-    ? true : `${JSON.stringify(s)} / v1 ${JSON.stringify(old)}`;
+  return s && s.pct === '69.27' && s.isSafe === false && s.attended === 151 && s.held === 218 && s.target === 75 && JSON.stringify(old) === JSON.stringify(s)
+    ? true : `${JSON.stringify(s)} / old-state phone ${JSON.stringify(old)}`;
 });
 
 console.log('\n========================================');

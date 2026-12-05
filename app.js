@@ -7781,27 +7781,11 @@ function checkScheduledNotifications() {
 
   // 4. Low-Attendance Warning Alert
   if (prefs.attendanceAlerts !== 'off' && !onHoliday) {
-    const attendanceData = safeGetStorage(KEY_ATTENDANCE, {}) || {};
-    let totalAttended = 0;
-    let totalSkipped = 0;
-    Object.values(attendanceData).forEach(dayObj => {
-      if (dayObj && typeof dayObj === 'object') {
-        Object.values(dayObj).forEach(st => {
-          if (st === 'attended') totalAttended++;
-          else if (st === 'skipped') totalSkipped++;
-        });
-      }
-    });
-    const totalMarked = totalAttended + totalSkipped;
-    let pct = totalMarked > 0 ? Math.round((totalAttended / totalMarked) * 100) : null;
-    let below = pct !== null && pct < getAttendanceTarget();
-    // v2: the same overall % the app shows (baselines and labs included,
+    // The same overall % the app shows (baselines and labs included,
     // exact comparison), not the daily marks alone.
-    if (isAttendanceV2Active()) {
-      const o = getOverallAttendanceV2();
-      pct = o.pctLabel;
-      below = o.isSafe === false;
-    }
+    const o = getOverallAttendanceV2();
+    const pct = o.pctLabel;
+    const below = o.isSafe === false;
 
     if (below) {
       const attKey = `att_warning_${today}`;
@@ -11362,59 +11346,19 @@ function renderReview() {
 // ── Weekly Attendance Helper Functions ───────────────────────
 function calculateSmartAttendanceGuidance(totalAttended, totalSkipped, targetPct = getAttendanceTarget()) {
   const totalMarked = totalAttended + totalSkipped;
-  if (totalMarked > 0 && isAttendanceV2Active()) return calculateSmartAttendanceGuidanceV2(totalAttended, totalSkipped, targetPct);
-  if (totalMarked === 0) {
-    return {
-      totalAttended: 0,
-      totalSkipped: 0,
-      totalMarked: 0,
-      pct: null,
-      isSafe: true,
-      statusZone: 'Neutral',
-      classesToAttend: 0,
-      safeSkips: 0,
-      message: 'No classes marked yet. Tap Present or Absent on today\'s classes to start tracking.',
-      badgeLabel: 'Getting Started',
-      badgeColor: 'var(--accent)'
-    };
-  }
-
-  const pct = Math.round((totalAttended / totalMarked) * 100);
-  const targetFraction = targetPct / 100;
-  const isSafe = pct >= targetPct;
-
-  let classesToAttend = 0;
-  let safeSkips = 0;
-  let message;
-
-  if (!isSafe) {
-    // Formula: ceil((targetFraction * T - A) / (1 - targetFraction))
-    classesToAttend = Math.max(1, Math.ceil((targetFraction * totalMarked - totalAttended) / (1 - targetFraction)));
-    message = classesToAttend > 60
-      ? `You are in the <strong>Risk Zone</strong> (${pct}%). Reaching ${targetPct}% would take <strong>${classesToAttend}</strong> classes in a row, so attend every class from now on and check your counts in Subjects for duplicates.`
-      : `You are in the <strong>Risk Zone</strong> (${pct}%). Attend the next <strong>${classesToAttend} class${classesToAttend !== 1 ? 'es' : ''}</strong> continuously to reach the ${targetPct}% target.`;
-  } else {
-    // Formula: floor((A - targetFraction * T) / targetFraction)
-    safeSkips = Math.max(0, Math.floor((totalAttended - targetFraction * totalMarked) / targetFraction));
-    if (safeSkips > 0) {
-      message = `You are in the <strong>Safe Zone</strong> (${pct}%). You can safely skip up to <strong>${safeSkips} class${safeSkips !== 1 ? 'es' : ''}</strong> without dropping below ${targetPct}%.`;
-    } else {
-      message = `You are on target at <strong>${pct}%</strong>. Attend your next class to build a safe skip buffer!`;
-    }
-  }
-
+  if (totalMarked > 0) return calculateSmartAttendanceGuidanceV2(totalAttended, totalSkipped, targetPct);
   return {
-    totalAttended,
-    totalSkipped,
-    totalMarked,
-    pct,
-    isSafe,
-    statusZone: isSafe ? 'Safe Zone' : 'Risk Zone',
-    classesToAttend,
-    safeSkips,
-    message,
-    badgeLabel: isSafe ? 'Safe Zone ✅' : 'Risk Zone ⚠️',
-    badgeColor: isSafe ? 'var(--green)' : 'var(--red)'
+    totalAttended: 0,
+    totalSkipped: 0,
+    totalMarked: 0,
+    pct: null,
+    isSafe: true,
+    statusZone: 'Neutral',
+    classesToAttend: 0,
+    safeSkips: 0,
+    message: 'No classes marked yet. Tap Present or Absent on today\'s classes to start tracking.',
+    badgeLabel: 'Getting Started',
+    badgeColor: 'var(--accent)'
   };
 }
 
@@ -11571,9 +11515,8 @@ function endedUnmarkedClassKeys(dateStr) {
 // Read after a mark is saved: how many of these classes the subject's ERP
 // scan or Portal counts already include (its "Figures up to" day or, for an
 // older one, its save time), so the toast can say why the totals did not
-// move. v2 only: the v1 math adds every mark. Display only.
+// move. Display only.
 function marksAlreadyInScan(dateStr, keys) {
-  if (!isAttendanceV2Active()) return null;
   const d = getAttendanceV2Derived();
   let covered = 0, upTo = null;
   keys.forEach(k => {
@@ -12513,7 +12456,7 @@ function renderDashboard(opts) {
   const attendancePct = overallAtt.pct;
   const attendancePctLabel = overallAtt.pctLabel ?? attendancePct;
   const attTarget = getAttendanceTarget();
-  const monthCheck = isAttendanceV2Active() ? attV2MonthlyCheck(overallAtt, attTarget) : null;
+  const monthCheck = attV2MonthlyCheck(overallAtt, attTarget);
   // v2 decides from the exact fraction (a 2-decimal value can round up to the target).
   const isAttendanceAtRisk = overallAtt.pctLabel
     ? overallAtt.isSafe === false
@@ -14652,15 +14595,15 @@ function saveAttendanceV2(store) {
   safeSetStorage(KEY_ATTENDANCE_V2, store);
 }
 
-// ── Attendance v2: the screens switch over (step 3a) ─────────────
+// ── Attendance v2: the only maths (#558) ─────────────────────────
 // The v2 numbers are derived from the v1 stores on every read (cached on
 // their raw stored text), so saving, sync, backup and devices still on
-// the old version are all unchanged. Which math the screens use is this
-// device's choice, kept in KEY_ATT_V2_STATE (local, never synced):
-// { mode: 'v2' | 'v1', decidedAt }. No entry yet: a student with
-// attendance data stays on v1 and is shown the preview; one with no data
-// starts on v2. getSubjectAttendance / getOverallAttendance keep their
-// return shape, so every screen that calls them follows automatically.
+// an older version are all unchanged. Every device uses v2; the v1 maths
+// (getSubjectAttendanceV1 / getOverallAttendanceV1) is kept only for the
+// "old → new" lines of the one-time switch notice. KEY_ATT_V2_STATE
+// (local, never synced) records that this device has had the notice:
+// { mode: 'v2', decidedAt }. 'v1' (a student who kept the old numbers
+// before #558) or no entry means it hasn't yet.
 function loadAttV2State() {
   const s = safeGetStorage(KEY_ATT_V2_STATE, null);
   return s && typeof s === 'object' && (s.mode === 'v2' || s.mode === 'v1') ? s : null;
@@ -14675,12 +14618,6 @@ function hasV1AttendanceData() {
   return nonEmpty(safeGetStorage(KEY_ATTENDANCE, null))
     || nonEmpty(safeGetStorage(KEY_ATTENDANCE_BASELINE, null))
     || nonEmpty(safeGetStorage(KEY_ATTENDANCE_LIVE, null));
-}
-
-function isAttendanceV2Active() {
-  const st = loadAttV2State();
-  if (st) return st.mode === 'v2';
-  return !hasV1AttendanceData();
 }
 
 let attV2Cache = { sig: null, value: null };
@@ -14835,7 +14772,6 @@ function attV2MonthlyCheck(overall, target = getAttendanceTarget()) {
 // then falls back to counting daily marks. Never read back by the app.
 function buildAttendanceCloudSummary() {
   try {
-    if (!isAttendanceV2Active()) return null;
     const o = getOverallAttendanceV2();
     if (!o.total) return null;
     return { pct: o.pctLabel, isSafe: o.isSafe, attended: o.attended, held: o.total, target: getAttendanceTarget(), updatedAt: new Date().toISOString() };
@@ -14872,17 +14808,16 @@ function getOverallAttendanceV2() {
 }
 
 function getSubjectAttendance(subjItem) {
-  return isAttendanceV2Active() ? getSubjectAttendanceV2(subjItem) : getSubjectAttendanceV1(subjItem);
+  return getSubjectAttendanceV2(subjItem);
 }
 
 function getOverallAttendance() {
-  return isAttendanceV2Active() ? getOverallAttendanceV2() : getOverallAttendanceV1();
+  return getOverallAttendanceV2();
 }
 
 // A fresh ERP scan already counts the +1 taps made before it, so it
-// replaces them (v2 only; on v1 nothing changes).
+// replaces them.
 function clearUndatedTapsCoveredBy(rows = []) {
-  if (!isAttendanceV2Active()) return 0;
   const live = loadLiveAttendanceActions();
   const ids = new Set(), aliases = new Set();
   rows.forEach(({ name, code }) => {
@@ -15049,7 +14984,6 @@ window.saveExtraClassFromModal = function(subjectName) {
 
 // Settings: old marks that need a subject.
 function attUnmatchedMarksHTML() {
-  if (!isAttendanceV2Active()) return '';
   const marks = listUnmatchedAttendanceMarks();
   const canUndo = loadReassignLog().length > 0;
   if (!marks.length && !canUndo) return '';
@@ -15129,10 +15063,10 @@ function buildAttendanceV2PreviewData() {
   };
 }
 
+// Once per device: a student whose numbers were on the v1 maths sees
+// what changed. Saved before it shows, so it never comes back.
 function checkAttendanceV2Preview() {
-  if (loadAttV2State()) return;
-  // No attendance yet: start on v2 and keep it, so the first mark saved
-  // later doesn't flip this student back to v1.
+  if (loadAttV2State()?.mode === 'v2') return;
   if (!hasV1AttendanceData()) { saveAttV2State('v2'); return; }
   let data;
   try { data = buildAttendanceV2PreviewData(); } catch (e) { console.warn('[Attendance] v2 preview skipped:', e); return; }
@@ -15141,11 +15075,11 @@ function checkAttendanceV2Preview() {
     saveAttV2State('v2');
     return;
   }
+  saveAttV2State('v2');
   setTimeout(() => showAttendanceV2Preview(data), 900);
 }
 
 window.showAttendanceV2Preview = function(data) {
-  if (!data || !Array.isArray(data.rows)) data = buildAttendanceV2PreviewData();
   document.getElementById('att-v2-preview-backdrop')?.remove();
   const fmt = (v) => v === null || v === undefined ? '—' : `${Number(v).toFixed(2)}%`;
   const rowsHTML = data.changed.map(r => `
@@ -15163,25 +15097,16 @@ window.showAttendanceV2Preview = function(data) {
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="att-v2-preview-title" onclick="event.stopPropagation()" style="max-width:560px;padding:22px">
       <h2 class="modal-title" id="att-v2-preview-title" style="margin:0 0 6px">Attendance now matches your ERP</h2>
       <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
-        Percentages are now worked out exactly the way the college ERP does: 2 decimals, labs counted separately, and nothing counted twice. Your saved marks are not changed.
+        Percentages are now worked out exactly the way the college ERP does: 2 decimals, labs counted separately, and nothing counted twice. Your saved marks are not changed. Here is what moved:
       </div>
       <div style="font-weight:600;margin-bottom:4px">Overall: ${fmt(data.overall.oldPct)} → <strong>${data.overall.newLabel !== null ? data.overall.newLabel + '%' : '—'}</strong></div>
       ${rowsHTML ? `<ul style="list-style:none;margin:0 0 10px;padding:0;max-height:45vh;overflow:auto">${rowsHTML}</ul>` : ''}
-      ${data.unmatchedMarks ? `<div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px">${data.unmatchedMarks} old mark${data.unmatchedMarks !== 1 ? 's' : ''} couldn't be matched to a subject. ${data.unmatchedMarks !== 1 ? 'They are' : 'It is'} kept, and you'll be able to assign ${data.unmatchedMarks !== 1 ? 'them' : 'it'} soon.</div>` : ''}
-      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">
-        <button type="button" class="btn-secondary" onclick="setAttendanceMathMode(false)">Keep old numbers for now</button>
-        <button type="button" class="btn-primary" onclick="setAttendanceMathMode(true)">Looks right</button>
+      ${data.unmatchedMarks ? `<div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px">${data.unmatchedMarks} old mark${data.unmatchedMarks !== 1 ? 's' : ''} couldn't be matched to a subject. ${data.unmatchedMarks !== 1 ? 'They are' : 'It is'} kept: assign ${data.unmatchedMarks !== 1 ? 'them' : 'it'} in Settings → Attendance.</div>` : ''}
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn-primary" onclick="document.getElementById('att-v2-preview-backdrop')?.remove()">Got it</button>
       </div>
-      <div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:10px">You can switch any time in Settings → Attendance.</div>
     </div>`;
   document.body.appendChild(backdrop);
-};
-
-window.setAttendanceMathMode = function(useV2) {
-  saveAttV2State(useV2 ? 'v2' : 'v1');
-  document.getElementById('att-v2-preview-backdrop')?.remove();
-  showToast(useV2 ? 'Attendance now matches your ERP' : 'Keeping the old attendance numbers', useV2 ? 'done' : 'note');
-  renderPage(state.currentPage);
 };
 
 function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
@@ -17181,11 +17106,11 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           <div class="hub-links">
             <button type="button" onclick="logSubjectAttendanceAction(${subjArg}, 'leave')">Leave +1</button>
             <button type="button" onclick="showBaselineModal(${subjArg})">${att.hasBaseline ? 'Edit counts from portal' : 'Counts from portal'}</button>
-            ${isAttendanceV2Active() ? `<button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>` : ''}
+            <button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>
             ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${subjArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
           </div>
           ${att.hasBaseline ? `<div class="hub-note">Portal: ${att.baseline.present} / ${att.baseline.totalCount - att.baseline.notEntered}${att.baseline.notEntered ? ` · ${att.baseline.notEntered} not entered` : ''}${(att.dailyAttended > 0 || att.dailySkipped > 0 || att.liveAdj.present > 0 || att.liveAdj.missed > 0) ? ` · since then +${att.dailyAttended + att.liveAdj.present} attended, +${att.dailySkipped + att.liveAdj.missed} missed` : ''}</div>` : ''}
-          ${isAttendanceV2Active() ? attOdWaitingHTML(att) : ''}
+          ${attOdWaitingHTML(att)}
         </section>
 
         <section class="hub-section" aria-label="This week">
@@ -19029,11 +18954,6 @@ function renderSettings() {
       <button class="btn-secondary" onclick="showBaselineModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:7px 14px">
         ${icons.chartLine()} Enter starting counts →
       </button>
-      <label style="display:flex;align-items:flex-start;gap:8px;margin-top:16px;font-size:var(--text-base);color:var(--text-primary);cursor:pointer">
-        <input type="checkbox" id="s-att-v2" ${isAttendanceV2Active() ? 'checked' : ''} onchange="setAttendanceMathMode(this.checked)" style="margin-top:3px">
-        <span>Calculate exactly like the college ERP<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">2 decimals, labs counted separately, nothing counted twice. Your saved marks stay the same either way.</span></span>
-      </label>
-      ${hasV1AttendanceData() ? `<button type="button" class="btn-secondary" onclick="showAttendanceV2Preview()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">See what changes</button>` : ''}
       ${attUnmatchedMarksHTML()}
     </div>
 

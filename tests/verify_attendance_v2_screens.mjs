@@ -56,7 +56,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `);
-const app = new Function(`${code}\n return { state, getSubjectList, getSubjectAttendance, getSubjectAttendanceV1, getOverallAttendance, getOverallAttendanceV1, isAttendanceV2Active, calculateSmartAttendanceGuidance, renderWeeklyAttendanceTracker, checkScheduledNotifications, buildAttendanceV2PreviewData, checkAttendanceV2Preview, clearUpcomingAttendanceForNewSchedule, clearUndatedTapsCoveredBy };`)();
+const app = new Function(`${code}\n return { state, getSubjectList, getSubjectAttendance, getSubjectAttendanceV1, getOverallAttendance, getOverallAttendanceV1, getSubjectAttendanceV2, getOverallAttendanceV2, calculateSmartAttendanceGuidance, renderWeeklyAttendanceTracker, checkScheduledNotifications, buildAttendanceV2PreviewData, checkAttendanceV2Preview, clearUpcomingAttendanceForNewSchedule, clearUndatedTapsCoveredBy };`)();
 globalThis.showToast = () => {};
 app.state.currentPage = 'none';
 
@@ -99,18 +99,25 @@ console.log('=================================================================='
 console.log('🖥️  SCREENS USE ERP-EXACT ATTENDANCE (step 3a)');
 console.log('==================================================================');
 
-check('No choice yet: a student with attendance data stays on the old numbers', () => {
+// #558: one maths on every phone. The screens read v2 whatever the
+// device's saved state says; the v1 maths is only the preview's "old" side.
+const onV2 = (s) => JSON.stringify(app.getSubjectAttendance(s)) === JSON.stringify(app.getSubjectAttendanceV2(s))
+  && JSON.stringify(app.getOverallAttendance()) === JSON.stringify(app.getOverallAttendanceV2());
+check('No choice yet: a student with attendance data already gets the ERP-exact numbers', () => {
   seed({ baselines: { DS: { subjectName: 'Data Structures', subjectCode: 'DS', present: 149, absent: 51 } } });
-  const s = card('Data Structures');
-  return app.isAttendanceV2Active() === false
-    && JSON.stringify(app.getSubjectAttendance(s)) === JSON.stringify(app.getSubjectAttendanceV1(s)) ? true : 'not on v1';
+  return onV2(card('Data Structures')) ? true : 'not on v2';
+});
+
+check('A phone that kept the old numbers before #558 gets the ERP-exact numbers too', () => {
+  seed({ baselines: erpBaselines(), mode: 'v1' });
+  return onV2(card('Data Structures')) ? true : 'still on v1';
 });
 
 check('Start-up with no attendance data: the new math is chosen and kept after the first mark', () => {
   seed({});
   app.checkAttendanceV2Preview();
   store.cos_attendance = JSON.stringify({ '2026-10-12': { DS_1000: 'attended' } });
-  return app.isAttendanceV2Active() === true && JSON.parse(store.cos_att_v2_state).mode === 'v2' ? true : 'not kept on v2';
+  return JSON.parse(store.cos_att_v2_state).mode === 'v2' ? true : 'not saved as v2';
 });
 
 check('Subject cards keep the old return shape (every old field is still there)', () => {
@@ -189,26 +196,26 @@ check('Preview lists what changes and why (marks before the scan not counted twi
     ? true : JSON.stringify(p.changed);
 });
 
-check('Start-up with data: the preview is shown and nothing is chosen until the student picks', () => {
+check('Start-up with data: the preview is shown once (remembered before it shows)', () => {
   seed({ baselines: erpBaselines() });
-  appended.length = 0;
   app.checkAttendanceV2Preview();
-  return store.cos_att_v2_state === undefined && app.isAttendanceV2Active() === false ? true : `state ${store.cos_att_v2_state}`;
+  const first = store.cos_att_v2_state && JSON.parse(store.cos_att_v2_state);
+  return first && first.mode === 'v2' ? true : `state ${store.cos_att_v2_state}`;
+});
+
+check('A phone that kept the old numbers sees the preview once, then never again', () => {
+  seed({ baselines: erpBaselines(), mode: 'v1' });
+  app.checkAttendanceV2Preview();
+  const after = JSON.parse(store.cos_att_v2_state);
+  const stamp = after.decidedAt;
+  app.checkAttendanceV2Preview();
+  return after.mode === 'v2' && JSON.parse(store.cos_att_v2_state).decidedAt === stamp ? true : store.cos_att_v2_state;
 });
 
 check('Start-up with data but nothing would change: switches quietly', () => {
   seed({ baselines: { DS: { subjectName: 'Data Structures', subjectCode: 'DS', present: 20, absent: 5, updatedAt: '2026-10-01T10:00:00.000Z' } } });
   app.checkAttendanceV2Preview();
-  return app.isAttendanceV2Active() === true ? true : 'did not switch';
-});
-
-check('"Keep old numbers" gives back exactly the old results', () => {
-  seed({ baselines: erpBaselines() });
-  window.setAttendanceMathMode(false);
-  const s = card('Data Structures');
-  const same = JSON.stringify(app.getSubjectAttendance(s)) === JSON.stringify(app.getSubjectAttendanceV1(s))
-    && JSON.stringify(app.getOverallAttendance()) === JSON.stringify(app.getOverallAttendanceV1());
-  return same && JSON.parse(store.cos_att_v2_state).mode === 'v1' ? true : 'v1 numbers differ';
+  return JSON.parse(store.cos_att_v2_state || '{}').mode === 'v2' ? true : 'did not switch';
 });
 
 check('Re-saving the timetable keeps marks already taken today (only later dates are cleared)', () => {
@@ -219,7 +226,7 @@ check('Re-saving the timetable keeps marks already taken today (only later dates
   return a['2026-10-14'] && a['2026-10-14'].DS_1000 === 'attended' && !a['2026-10-21'] ? true : JSON.stringify(a);
 });
 
-check('A new scan replaces the +1 taps it covers (theory only, on the new math only)', () => {
+check('A new scan replaces the +1 taps it covers (theory only, on every phone)', () => {
   seed({ live: { DS: { present: 2 }, OS: { present: 1 } }, mode: 'v2' });
   const n1 = app.clearUndatedTapsCoveredBy([{ name: 'Data Structures', code: 'X104' }]);
   const after = JSON.parse(store.cos_attendance_live);
@@ -227,8 +234,8 @@ check('A new scan replaces the +1 taps it covers (theory only, on the new math o
   const nLab = app.clearUndatedTapsCoveredBy([{ name: 'Data Structures Lab', code: 'X105' }]);
   seed({ live: { DS: { present: 2 } }, mode: 'v1' });
   const nOld = app.clearUndatedTapsCoveredBy([{ name: 'Data Structures', code: 'X104' }]);
-  return n1 === 1 && !after.DS && after.OS && nLab === 0 && nOld === 0
-    ? true : `cleared ${n1} (left ${JSON.stringify(after)}), lab ${nLab}, v1 ${nOld}`;
+  return n1 === 1 && !after.DS && after.OS && nLab === 0 && nOld === 1
+    ? true : `cleared ${n1} (left ${JSON.stringify(after)}), lab ${nLab}, old-state phone ${nOld}`;
 });
 
 console.log('\n========================================');

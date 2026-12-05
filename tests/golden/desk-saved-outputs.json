@@ -527,7 +527,14 @@
         "DS": 80
       }
     },
-    "attSummary": null,
+    "attSummary": {
+      "pct": "76.09",
+      "isSafe": true,
+      "attended": 35,
+      "held": 46,
+      "target": 75,
+      "updatedAt": "2026-11-10T04:30:00.000Z"
+    },
     "holiday": {
       "on": true,
       "since": "2026-12-20",

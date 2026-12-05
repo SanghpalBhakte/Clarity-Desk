@@ -59,7 +59,7 @@ async function reload(page: Page) {
 }
 
 for (const maths of ['v2', 'v1']) {
-  test(`${maths} maths: Optics marked Present, then replaced by Economics: Optics keeps the class, Economics has none, overall counts it once`, async ({ page }) => {
+  test(`${maths === 'v1' ? 'phone that kept the old numbers (#558)' : 'v2 maths'}: Optics marked Present, then replaced by Economics: Optics keeps the class, Economics has none, overall counts it once`, async ({ page }) => {
     await open(page, maths === 'v1' ? { cos_att_v2_state: JSON.stringify({ mode: 'v1', decidedAt: '2026-09-01T00:00:00Z' }) } : {});
     await addClass(page, 'Optics', 'QA101');
     await go(page, 'timetable');

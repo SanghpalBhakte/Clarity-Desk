@@ -41,7 +41,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `);
-const app = new Function(`${code}\n return { getSubjectList, getSubjectAttendance, buildAttendanceV2FromV1, mergeV1MarksIntoV2, attendanceV1FromBackup };`)();
+const app = new Function(`${code}\n return { getSubjectList, getSubjectAttendance, getSubjectAttendanceV1, buildAttendanceV2FromV1, mergeV1MarksIntoV2, attendanceV1FromBackup };`)();
 
 const NOW = '2026-10-15T00:00:00.000Z';
 const OPTS = { now: NOW, targetPct: 75 };
@@ -124,7 +124,7 @@ check('Double counting removed: marks made before the ERP scan are history, not 
     .forEach((d, i) => { att[d] = { DS_1000: i < 4 ? 'attended' : 'skipped' }; });
   const v1 = { attendance: att, baselines: { DS: { subjectName: 'Data Structures', subjectCode: 'DS', present: 20, absent: 8, updatedAt: '2026-10-14T12:30:00.000Z' } } };
   seedV1(v1, timetable);
-  const old = app.getSubjectAttendance(app.getSubjectList()[0]);
+  const old = app.getSubjectAttendanceV1(app.getSubjectList()[0]);
   const r = convert(v1, timetable).report.subjects.datastructures;
   return old.present === 24 && old.total === 34 && r.attended === 20 && r.held === 28 && r.percent.display === '71.43' && r.coveredByBaseline === 6
     ? true : `old ${old.present}/${old.total}, new ${r.attended}/${r.held} ${r.percent.display}, covered ${r.coveredByBaseline}`;
@@ -188,7 +188,7 @@ check('A baseline with no save date keeps the old behaviour: marks still add on 
     baselines: { DS: { subjectName: 'Data Structures', subjectCode: 'DS', present: 20, absent: 8 } }
   };
   seedV1(v1, timetable);
-  const old = app.getSubjectAttendance(app.getSubjectList()[0]);
+  const old = app.getSubjectAttendanceV1(app.getSubjectList()[0]);
   const r = convert(v1, timetable).report.subjects.datastructures;
   return r.legacyBaseline && r.attended === old.present && r.held === old.total && r.attended === 21 && r.held === 30
     ? true : `legacy ${r.legacyBaseline}, new ${r.attended}/${r.held}, old ${old.present}/${old.total}`;
@@ -212,7 +212,7 @@ check('+1 taps keep the same totals and are flagged as undated', () => {
     live: { DS: { present: 1, missed: 0, leave: 0 } }
   };
   seedV1(v1, timetable);
-  const old = app.getSubjectAttendance(app.getSubjectList()[0]);
+  const old = app.getSubjectAttendanceV1(app.getSubjectList()[0]);
   const r = convert(v1, timetable).report.subjects.datastructures;
   return r.attended === old.present && r.held === old.total && r.undatedTaps && r.undatedTaps.present === 1
     ? true : `new ${r.attended}/${r.held}, old ${old.present}/${old.total}, taps ${JSON.stringify(r.undatedTaps)}`;
