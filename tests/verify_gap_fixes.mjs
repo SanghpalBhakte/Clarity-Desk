@@ -83,7 +83,7 @@ check('Unit 4: First-run setup checklist presents 3-step sequence for new users 
 check('Unit 5: Topbar displays visible storage status badge indicating local saving and offline status', () => {
   if (!htmlSrc.includes('class="storage-status-badge"')) return 'storage-status-badge missing in index.html';
   if (!htmlSrc.includes('On this phone only')) return 'Default "On this phone only" text missing';
-  if (!jsSrc.includes('On this phone only') || !jsSrc.includes('Offline · saved here')) return 'Storage status state copy missing in app.js';
+  if (!jsSrc.includes('On ${THIS_PHONE} only') || !jsSrc.includes('Offline · saved here')) return 'Storage status state copy missing in app.js';
   if (!cssSrc.includes('.storage-status-badge {')) return 'CSS styling missing in style.css';
   return true;
 });
