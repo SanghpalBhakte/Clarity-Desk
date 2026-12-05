@@ -4,6 +4,11 @@ name: Tests
 # main: npm run merge-pr only merges a branch that already has main's latest commit, so main gets
 # exactly what this tested. A PR that changes only tooling runs lint + npm test; everything else
 # runs the full suite (scripts/ci-scope.mjs, spec docs/superpowers/specs/2026-11-29-cheaper-ci.md).
+#
+# Three jobs run side by side (about 5 minutes instead of 11.5 in one job); the `test` job at the
+# bottom is green only when all three are, and is the check merge-pr reads. Playwright stays at
+# one worker inside each job: the suites share one local server. tests/verify_ci_jobs.mjs checks
+# this shape.
 
 on:
   pull_request:
@@ -18,7 +23,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  # Lint, npm test and the short browser suites.
+  quick:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,19 +49,8 @@ jobs:
 
       - run: npm test
 
-      # GitHub's runners sometimes cannot reach Ubuntu's apt mirrors, which failed
-      # whole runs for reasons that have nothing to do with the code. Retry, then
-      # fall back to the browser alone (the runner image already carries its libraries).
-      - name: Install Chromium
+      - uses: ./.github/actions/install-chromium
         if: steps.scope.outputs.full != 'false'
-        run: |
-          for attempt in 1 2; do
-            timeout 150 npx playwright install --with-deps chromium && exit 0
-            echo "Install attempt $attempt failed or hung; retrying"
-            sleep 15
-          done
-          echo "apt is unreachable: installing the browser without system packages"
-          npx playwright install chromium
 
       - run: npm run test:photo-check
         if: steps.scope.outputs.full != 'false'
@@ -66,16 +61,82 @@ jobs:
       - run: npm run test:onboarding
         if: steps.scope.outputs.full != 'false'
 
-      # Sign-in startup and offline sync in a real browser (fake Firebase, no network).
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-quick
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Sign-in startup and offline sync in a real browser (fake Firebase, no network).
+  sync-flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - id: scope
+        run: node scripts/ci-scope.mjs
+
+      - run: npm ci
+        if: steps.scope.outputs.full != 'false'
+
+      - uses: ./.github/actions/install-chromium
+        if: steps.scope.outputs.full != 'false'
+
       - run: npm run test:sync-flows
         if: steps.scope.outputs.full != 'false'
 
-      # Faint text, missing labels, spoken names that differ from the button text.
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-sync-flows
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Faint text, missing labels, spoken names that differ from the button text; then screenshots,
+  # which compare against the *-linux.png files (refresh them with the "Refresh Linux screenshots"
+  # workflow after a deliberate UI change).
+  a11y-visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - id: scope
+        run: node scripts/ci-scope.mjs
+
+      - run: npm ci
+        if: steps.scope.outputs.full != 'false'
+
+      - uses: ./.github/actions/install-chromium
+        if: steps.scope.outputs.full != 'false'
+
       - run: npm run test:a11y
         if: steps.scope.outputs.full != 'false'
 
-      # Screenshots compare against the *-linux.png files; refresh them with
-      # the "Refresh Linux screenshots" workflow after a deliberate UI change.
       - run: npm run test:visual
         if: steps.scope.outputs.full != 'false'
 
@@ -83,9 +144,24 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-a11y-visual
           path: |
             playwright-report/
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The one check merge-pr and the PR page read: green only when every job above succeeded.
+  # always(): a failed or cancelled job makes this red instead of skipped.
+  test:
+    if: always()
+    needs: [quick, sync-flows, a11y-visual]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "quick, sync-flows, a11y-visual: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || exit 1
+          done

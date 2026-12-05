@@ -1,0 +1,59 @@
+// Tests workflow shape (.github/workflows/test.yml, #519): three jobs run in parallel and a gate
+// job named `test` is green only when all of them are. merge-pr and the PR page read `test`, so
+// a job that drops out of the gate, a suite that drops out of every job, or a browser step that
+// loses its tooling-only skip would go unnoticed without this check. No YAML library: the
+// workflow keeps jobs at two spaces and steps at six, which this reads line by line.
+import fs from 'fs';
+
+let fails = 0;
+const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
+
+const yml = fs.readFileSync('.github/workflows/test.yml', 'utf8');
+const body = yml.slice(yml.indexOf('\njobs:\n') + 7);
+// Each job: its key and its block of lines.
+const jobs = {};
+let current = null;
+for (const line of body.split('\n')) {
+  const m = /^ {2}([\w-]+):\s*$/.exec(line);
+  if (m) { current = m[1]; jobs[current] = []; continue; }
+  if (current) jobs[current].push(line);
+}
+const text = (job) => (jobs[job] || []).join('\n');
+// Each step of a job: its lines from one "      - " to the next.
+const steps = (job) => text(job).split(/\n(?= {6}- )/).filter((s) => /^ {6}- /m.test(s));
+
+const SUITES = ['quick', 'sync-flows', 'a11y-visual'];
+check('the three suite jobs exist', SUITES.every((j) => jobs[j]), `jobs: ${Object.keys(jobs).join(', ')}`);
+check('the gate job is called test', !!jobs.test, `jobs: ${Object.keys(jobs).join(', ')}`);
+
+const gate = text('test');
+const needs = /needs:\s*\[([^\]]*)\]/.exec(gate)?.[1].split(',').map((s) => s.trim()).sort() || [];
+check('test needs every suite job', JSON.stringify(needs) === JSON.stringify([...SUITES].sort()), `needs: ${needs.join(', ')}`);
+check('test runs even when a suite fails (so it can go red, not skipped)', /if:\s*always\(\)/.test(gate), 'missing if: always()');
+check('test fails unless every suite succeeded', /needs\.\*\.result/.test(gate) && /exit 1/.test(gate), 'gate step must read needs.*.result and exit 1');
+
+// Every suite runs in exactly one job.
+const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:sync-flows', 'npm run test:a11y', 'npm run test:visual'];
+for (const r of RUNS) {
+  const where = SUITES.filter((j) => new RegExp(`run: ${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(text(j)));
+  check(`"${r}" runs in exactly one job`, where.length === 1, `found in: ${where.join(', ') || 'none'}`);
+}
+
+// Tooling-only PRs skip the browser: every browser step keeps the scope condition, and every
+// job with browser steps works out the scope itself.
+const BROWSER = /install-chromium|test:(photo-check|pwa-smoke|onboarding|sync-flows|a11y|visual)/;
+for (const j of SUITES) {
+  const browserSteps = steps(j).filter((s) => BROWSER.test(s));
+  if (!browserSteps.length) continue;
+  check(`${j}: works out the scope`, /run: node scripts\/ci-scope\.mjs/.test(text(j)) && /id: scope/.test(text(j)), 'missing the ci-scope step');
+  const unguarded = browserSteps.filter((s) => !/if: steps\.scope\.outputs\.full != 'false'/.test(s));
+  check(`${j}: every browser step skips on a tooling-only PR`, !unguarded.length, `unguarded: ${unguarded.map((s) => s.trim().split('\n')[0]).join(' | ')}`);
+}
+
+// Failure reports: one per job, each under its own name.
+const names = SUITES.map((j) => /name: (playwright-report[\w-]*)/.exec(text(j))?.[1]).filter(Boolean);
+check('every suite job uploads its report on failure', names.length === SUITES.length, `found: ${names.join(', ')}`);
+check('report names are all different', new Set(names).size === names.length, `found: ${names.join(', ')}`);
+
+if (fails) process.exit(1);
+console.log('CI job shape checks passed.');
