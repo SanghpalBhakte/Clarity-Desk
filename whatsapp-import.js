@@ -15,7 +15,7 @@
 
 export function createWhatsAppImport(deps) {
   const {
-    TASK_TITLE_MAX, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks, formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks, loadWaParser, maybeOfferClosedAppReminders, navigate, renderPage, saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state, trackUsage, updateNavBadges, vaultIconForUrl, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls
+    TASK_TITLE_MAX, THIS_PHONE, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks, formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks, loadWaParser, maybeOfferClosedAppReminders, navigate, renderPage, saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state, trackUsage, updateNavBadges, vaultIconForUrl, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls
   } = deps;
 
   // ── Import from WhatsApp ──────────────────────────────────────
@@ -128,7 +128,7 @@ export function createWhatsAppImport(deps) {
     const body = document.getElementById('wa-body');
     if (!body) return;
     body.innerHTML = `
-      <p class="wa-lead">Paste the text, or pick a class group chat file. The chat is read on this phone and never uploaded. Only the deadlines you add are kept, each with its message, and they sync like your other tasks.</p>
+      <p class="wa-lead">Paste the text, or pick a class group chat file. The chat is read on ${THIS_PHONE} and never uploaded. Only the deadlines you add are kept, each with its message, and they sync like your other tasks.</p>
       <input type="file" id="wa-file" accept=".txt,.zip,text/plain,application/zip" hidden onchange="waFilePicked(this)">
       <button type="button" class="btn-primary wa-choose" data-testid="wa-choose" onclick="document.getElementById('wa-file').click()">Choose chat file</button>
       <div class="form-group wa-paste-group">

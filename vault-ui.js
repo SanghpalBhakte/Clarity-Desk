@@ -16,7 +16,7 @@
 
 export function createVaultUi(deps) {
   const {
-    VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm,
+    THIS_PHONE, VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm,
     dismissToast, formatBytes, getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile, isVaultPlaceholder, jsArg_cd,
     loadCustomLinks, renderLinks, reportFormErrors, saveCustomLinks, showToast, showUndoToast, vaultBytesId, vaultDeleteUnusedBlob, vaultEsc, vaultFileId,
     vaultFileMaxBytes, vaultFileTooBigMessage, vaultIconForUrl, vaultIdbEntry, vaultIdbMissing, vaultPlaceholderFetchable, vaultPlaceholderHere,
@@ -608,7 +608,7 @@ export function createVaultUi(deps) {
     const notes = [];
     if (vb.skipped.length) notes.push(`Too big or unreadable, not added: ${vb.skipped.map(vaultEsc).join(', ')}. Add big notes as a Drive link instead.`);
     if (vb.over) notes.push(`Only the first ${VAULT_BULK_MAX_ROWS} items fit in one go. Add these, then add the rest.`);
-    if (need > free * 0.9) notes.push(`These files may not fit in this phone’s storage (about ${formatBytes(Math.round(free * 0.75))} left). Untick some, or add them as Drive links.`);
+    if (need > free * 0.9) notes.push(`These files may not fit in ${THIS_PHONE}’s storage (about ${formatBytes(Math.round(free * 0.75))} left). Untick some, or add them as Drive links.`);
     box.innerHTML = `${notes.map(n => `<p class="vault-bulk-note">${n}</p>`).join('')}${rows ? `<div class="vault-bulk-list">${rows}</div>` : ''}`;
     vbUpdateButton();
   }
