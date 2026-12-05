@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
 
-// Phone timetable scan review (#539): on a phone the review is a list grouped
-// by day; tapping a class opens its fields in place. Nothing sideways-scrolls,
-// and editing then confirming saves the same timetable as the laptop table.
+// Timetable scan review (#539): below 1280 px (phones, tablets, small or zoomed
+// laptops) the review is a list grouped by day; tapping a class opens its fields
+// in place. From 1280 px it is a table. In both, nothing sideways-scrolls, no
+// field cuts its text off, and editing then confirming saves the same timetable.
 
 test.use({ timezoneId: 'Asia/Kolkata' });
 
@@ -113,7 +114,7 @@ test('Keyboard open (short screen): the open field and Confirm are both in view'
   expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems')).toBe(true);
 });
 
-test('200% zoom on a laptop uses the phone list, and editing then confirming works', async ({ page }) => {
+test('200% zoom on a laptop uses the list, and editing then confirming works', async ({ page }) => {
   // 1280 px at 200% zoom leaves 640 CSS px.
   const review = await openReview(page, { width: 640, height: 450 });
   await expect(review.locator('table')).toHaveCount(0);
@@ -125,8 +126,47 @@ test('200% zoom on a laptop uses the phone list, and editing then confirming wor
   expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems')).toBe(true);
 });
 
-test('Laptop keeps the table', async ({ page }) => {
-  const review = await openReview(page, { width: 1280, height: 800 });
-  await expect(review.locator('table.preview-table tbody tr')).toHaveCount(4);
-  await expect(review.locator('details.ttp-row')).toHaveCount(0);
+// Text that doesn't fit its field: inputs by scroll width, selects by the chosen option's width.
+const clippedFields = (page: Page) => page.evaluate(() => {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  return [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#tt-preview-backdrop input, #tt-preview-backdrop select')]
+    .filter((el) => {
+      if (!el.checkVisibility()) return false;
+      if (el instanceof HTMLSelectElement) {
+        const cs = getComputedStyle(el);
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        return ctx.measureText(el.options[el.selectedIndex].text).width > el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 0.5;
+      }
+      return el.scrollWidth > el.clientWidth + 1;
+    })
+    .map((el) => `${el.getAttribute('aria-label') || el.id}: ${el.value}`);
+});
+
+for (const width of [700, 1024, 1279]) {
+  test(`At ${width} px (tablet, small or zoomed laptop) the list is used and nothing is cut off`, async ({ page }) => {
+    const review = await openReview(page, { width, height: 800 });
+    await expect(review.locator('table')).toHaveCount(0);
+    await expect(review.locator('details.ttp-row')).toHaveCount(4);
+    expect(await review.evaluate((el) => { const m = el.querySelector('.modal')!; return m.scrollWidth - m.clientWidth; })).toBe(0);
+    expect(await clippedFields(page)).toEqual([]);
+  });
+}
+
+for (const width of [1280, 1440, 1920]) {
+  test(`At ${width} px the table fits: no sideways scrolling and no field cuts its text off`, async ({ page }) => {
+    const review = await openReview(page, { width, height: 900 });
+    await expect(review.locator('table.preview-table tbody tr')).toHaveCount(4);
+    await expect(review.locator('details.ttp-row')).toHaveCount(0);
+    expect(await review.evaluate((el) => { const box = el.querySelector('.preview-table')!.parentElement!; return box.scrollWidth - box.clientWidth; })).toBe(0);
+    expect(await clippedFields(page)).toEqual([]);
+  });
+}
+
+test('Laptop table: editing a row and confirming saves it', async ({ page }) => {
+  const review = await openReview(page, { width: 1366, height: 900 });
+  await review.locator('#preview-subject-2').fill('Operating Systems');
+  await review.locator('#preview-subject-2').dispatchEvent('change');
+  await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await expect(review).toBeHidden();
+  expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems' && c.time === '14:00')).toBe(true);
 });

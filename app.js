@@ -3585,9 +3585,11 @@ function showTimetablePreviewModal(schedule) {
   keepSheetAboveKeyboard(backdrop);
 }
 
-// Phone layout of the scan review (#539): classes grouped by day, one
-// two-line row each; tapping a row opens its fields in place. Same rows,
-// same edit/remove/add handlers as the laptop table: only the layout differs.
+// List layout of the scan review (#539), below 1280 px (phones, tablets, small
+// or zoomed laptops): classes grouped by day, one two-line row each; tapping a
+// row opens its fields in place. A ten-column editable table only fits from
+// 1280 px. Same rows, same edit/remove/add handlers as the table: only the
+// layout differs.
 // Which rows are open is kept per row object, so it survives redraws and
 // removals; a row the student hasn't touched starts open when it needs a check.
 const previewRowOpen = new WeakMap();
@@ -3595,8 +3597,8 @@ const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tut
 const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
 
-function previewUsesPhoneLayout() {
-  return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+function previewUsesListLayout() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 1279px)').matches);
 }
 
 function previewRowSummaryHtml(item) {
@@ -3662,7 +3664,7 @@ window.setPreviewRowOpen = function(idx, open) {
   if (pendingExtractedSchedule[idx]) previewRowOpen.set(pendingExtractedSchedule[idx], open);
 };
 
-// The save check points at a field; on a phone that field may sit in a closed row.
+// The save check points at a field; in the list that field may sit in a closed row.
 function revealPreviewField(el) {
   const row = el && el.closest && el.closest('details');
   if (row) row.open = true;
@@ -3682,15 +3684,15 @@ function renderTimetablePreviewModalContent(backdrop) {
   const uncertainCount = visibleSchedule.filter(({ item }) => item.isUncertain || !item.subject).length;
   const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
 
-  const phone = previewUsesPhoneLayout();
-  const phoneListHtml = phone ? PREVIEW_DAYS.concat(visibleSchedule.map(({ item }) => item.day).filter(d => !PREVIEW_DAYS.includes(d)))
+  const list = previewUsesListLayout();
+  const listHtml = list ? PREVIEW_DAYS.concat(visibleSchedule.map(({ item }) => item.day).filter(d => !PREVIEW_DAYS.includes(d)))
     .filter((d, i, all) => all.indexOf(d) === i)
     .map(d => {
       const rows = visibleSchedule.filter(({ item }) => item.day === d);
       return rows.length ? `<h3 class="ttp-day">${PREVIEW_DAY_NAMES[d] || escHtml_cd(d)}</h3>${rows.map(({ item, originalIdx }) => previewPhoneRowHtml(item, originalIdx)).join('')}` : '';
     }).join('') : '';
 
-  const rowsHtml = phone ? '' : visibleSchedule.map(({ item, originalIdx }) => {
+  const rowsHtml = list ? '' : visibleSchedule.map(({ item, originalIdx }) => {
     const isRowUncertain = item.isUncertain || !item.subject;
     const batchLabel = (item.batches && item.batches.length > 0)
       ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${item.batches.join(', ')}</span>`
@@ -3699,25 +3701,24 @@ function renderTimetablePreviewModalContent(backdrop) {
     return `
     <tr class="${isRowUncertain ? 'preview-row-uncertain' : ''}" id="preview-row-${originalIdx}">
       <td>
-        <select class="form-select" style="padding:4px 6px;font-size:var(--text-sm)" onchange="updatePreviewEntry(${originalIdx}, 'day', this.value)">
+        <select class="form-select" aria-label="Day" onchange="updatePreviewEntry(${originalIdx}, 'day', this.value)">
           ${['Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<option value="${d}" ${item.day===d?'selected':''}>${d}</option>`).join('')}
         </select>
       </td>
       <td>
-        <div style="display:flex;align-items:center;gap:3px">
-          <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" style="padding:4px 4px;font-size:var(--text-sm);width:64px;font-family:var(--font-mono)" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
-          <span style="color:var(--text-muted)">-</span>
-          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" style="padding:4px 4px;font-size:var(--text-sm);width:64px;font-family:var(--font-mono)" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
+        <div class="ttp-t-time">
+          <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
+          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
         </div>
       </td>
       <td>
-        <div style="display:flex;align-items:center;gap:4px">
-          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${originalIdx}" style="padding:4px 6px;font-size:var(--text-sm);width:100%" value="${(item.subject || '').replace(/"/g, '&quot;')}" placeholder="Subject name *" onchange="updatePreviewEntry(${originalIdx}, 'subject', this.value)">
-          ${item.subjectInferred ? '<span title="Resolved from this scan\'s legend/OCR-correction, not read directly off the grid. Please double-check it." style="font-size:var(--text-xs);color:var(--text-muted);white-space:nowrap">✨ inferred</span>' : ''}
+        <div class="ttp-t-subj">
+          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${originalIdx}" aria-label="Subject name" value="${(item.subject || '').replace(/"/g, '&quot;')}" placeholder="Subject name *" onchange="updatePreviewEntry(${originalIdx}, 'subject', this.value)">
+          ${item.subjectInferred ? '<span title="Resolved from this scan\'s legend/OCR-correction, not read directly off the grid. Please double-check it." class="ttp-t-hint">✨ Worked out from the key: check it</span>' : ''}
         </div>
       </td>
       <td>
-        <select class="form-select" style="padding:4px 6px;font-size:var(--text-sm);width:82px" onchange="updatePreviewEntry(${originalIdx}, 'type', this.value)">
+        <select class="form-select" aria-label="Type" onchange="updatePreviewEntry(${originalIdx}, 'type', this.value)">
           <option value="lecture" ${item.type==='lecture'?'selected':''}>Lecture</option>
           <option value="lab" ${item.type==='lab'?'selected':''}>Lab</option>
           <option value="tutorial" ${item.type==='tutorial'?'selected':''}>Tutorial</option>
@@ -3729,13 +3730,13 @@ function renderTimetablePreviewModalContent(backdrop) {
         ${batchLabel}
       </td>
       <td>
-        <input type="text" class="form-input" style="padding:4px 6px;font-size:var(--text-sm);width:68px" value="${(item.code || '').replace(/"/g, '&quot;')}" placeholder="Code" onchange="updatePreviewEntry(${originalIdx}, 'code', this.value)">
+        <input type="text" class="form-input" aria-label="Code" value="${(item.code || '').replace(/"/g, '&quot;')}" placeholder="Code" onchange="updatePreviewEntry(${originalIdx}, 'code', this.value)">
       </td>
       <td>
-        <input type="text" class="form-input" style="padding:4px 6px;font-size:var(--text-sm);width:68px" value="${(item.room || '').replace(/"/g, '&quot;')}" placeholder="Room" onchange="updatePreviewEntry(${originalIdx}, 'room', this.value)">
+        <input type="text" class="form-input" aria-label="Room" value="${(item.room || '').replace(/"/g, '&quot;')}" placeholder="Room" onchange="updatePreviewEntry(${originalIdx}, 'room', this.value)">
       </td>
       <td>
-        <input type="text" class="form-input" style="padding:4px 6px;font-size:var(--text-sm);width:85px" value="${(item.teacher || '').replace(/"/g, '&quot;')}" placeholder="Faculty" onchange="updatePreviewEntry(${originalIdx}, 'teacher', this.value)">
+        <input type="text" class="form-input" aria-label="Faculty" value="${(item.teacher || '').replace(/"/g, '&quot;')}" placeholder="Faculty" onchange="updatePreviewEntry(${originalIdx}, 'teacher', this.value)">
       </td>
       <td style="text-align:center">
         ${item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : isRowUncertain ? '<span class="uncertain-badge" title="Please review or edit missing details">⚠️ Review</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>'}
@@ -3747,7 +3748,7 @@ function renderTimetablePreviewModalContent(backdrop) {
   }).join('');
 
   backdrop.innerHTML = `
-    <div class="modal" onclick="event.stopPropagation()" style="max-width:860px;width:95%">
+    <div class="modal ${list ? 'ttp-sheet-list' : 'ttp-sheet-table'}" onclick="event.stopPropagation()">
       <div class="modal-header">
         <div>
           <h2 class="modal-title">Extracted Timetable Preview</h2>
@@ -3778,7 +3779,7 @@ function renderTimetablePreviewModalContent(backdrop) {
       ` : ''}
 
       <!-- Batch Filter & Normalization Controls -->
-      ${phone ? `
+      ${list ? `
       <div class="ttp-batch">
         <label for="tt-preview-batch-select">Your lab batch</label>
         <select class="form-select" id="tt-preview-batch-select" onchange="onTimetablePreviewBatchChange(this.value)">
@@ -3789,7 +3790,7 @@ function renderTimetablePreviewModalContent(backdrop) {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-2);padding:10px 14px;border-radius:var(--radius-sm);margin-bottom:14px;flex-wrap:wrap">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span style="font-size:var(--text-base);font-weight:600;color:var(--text-primary)">Your Practical Batch / Section:</span>
-          <select class="form-select" id="tt-preview-batch-select" style="padding:4px 8px;font-size:var(--text-base);max-width:160px" onchange="onTimetablePreviewBatchChange(this.value)">
+          <select class="form-select" id="tt-preview-batch-select" style="font-size:var(--text-base);width:auto" onchange="onTimetablePreviewBatchChange(this.value)">
             ${previewBatchOptionsHtml(batchList)}
           </select>
         </div>
@@ -3802,26 +3803,26 @@ function renderTimetablePreviewModalContent(backdrop) {
         </div>` : ''}
       </div>`}
 
-      ${autoOffCount > 0 && !phone ? `
+      ${autoOffCount > 0 && !list ? `
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px;line-height:1.4">
         ${autoOffCount} ${autoOffCount !== 1 ? 'rows look' : 'row looks'} like a room, teacher, batch or free period, so ${autoOffCount !== 1 ? 'they are' : 'it is'} marked <strong style="color:var(--text-primary)">Not a subject</strong>. If one is a real credited subject, set its Type to Lecture.
       </div>` : ''}
 
-      ${phone ? `<div class="ttp-list">${phoneListHtml || `<p class="ttp-note">No classes for batch ${escHtml_cd(selectedTimetablePreviewBatch)}. Pick another batch or add a class.</p>`}</div>` : `
-      <div style="overflow-x:auto;max-height:380px;margin-bottom:16px;border:1px solid var(--border);border-radius:var(--radius-sm)">
+      ${list ? `<div class="ttp-list">${listHtml || `<p class="ttp-note">No classes for batch ${escHtml_cd(selectedTimetablePreviewBatch)}. Pick another batch or add a class.</p>`}</div>` : `
+      <div style="overflow-x:auto;max-height:min(480px, 55vh);margin-bottom:16px;border:1px solid var(--border);border-radius:var(--radius-sm)">
         <table class="preview-table">
           <thead>
             <tr>
-              <th style="width:75px">Day</th>
-              <th style="width:125px">Time</th>
+              <th class="ttp-c-day">Day</th>
+              <th class="ttp-c-time">Time</th>
               <th>Subject Name *</th>
-              <th style="width:85px">Type</th>
-              <th style="width:70px;text-align:center">Batch</th>
-              <th style="width:70px">Code</th>
-              <th style="width:70px">Room</th>
-              <th style="width:90px">Faculty</th>
-              <th style="width:75px;text-align:center">Status</th>
-              <th style="width:36px"></th>
+              <th class="ttp-c-type">Type</th>
+              <th class="ttp-c-batch" style="text-align:center">Batch</th>
+              <th class="ttp-c-code">Code</th>
+              <th class="ttp-c-room">Room</th>
+              <th class="ttp-c-fac">Faculty</th>
+              <th class="ttp-c-status" style="text-align:center">Status</th>
+              <th class="ttp-c-del"><span class="sr-only">Remove</span></th>
             </tr>
           </thead>
           <tbody>
@@ -3889,12 +3890,12 @@ window.updatePreviewEntry = function(idx, key, val) {
       pendingExtractedSchedule[idx].autoOff = false;
       const backdrop = document.getElementById('tt-preview-backdrop');
       if (backdrop) renderTimetablePreviewModalContent(backdrop);
-    } else if (key === 'day' && previewUsesPhoneLayout()) {
-      // On a phone the row moves under its new day.
+    } else if (key === 'day' && previewUsesListLayout()) {
+      // In the list the row moves under its new day.
       const backdrop = document.getElementById('tt-preview-backdrop');
       if (backdrop) renderTimetablePreviewModalContent(backdrop);
     } else {
-      // On a phone, the row's two lines follow what was just typed.
+      // In the list, the row's two lines follow what was just typed.
       const sum = document.querySelector(`#preview-row-${idx} > .ttp-sum`);
       if (sum) sum.innerHTML = previewRowSummaryHtml(pendingExtractedSchedule[idx]);
       document.getElementById(`preview-row-${idx}`)?.classList.toggle('is-check', !!(pendingExtractedSchedule[idx].isUncertain || !pendingExtractedSchedule[idx].subject));
@@ -3923,7 +3924,7 @@ window.addPreviewEntry = function() {
   });
   const backdrop = document.getElementById('tt-preview-backdrop');
   if (backdrop) renderTimetablePreviewModalContent(backdrop);
-  // On a phone the new row opens at the end of its day: bring it into view.
+  // In the list the new row opens at the end of its day: bring it into view.
   document.querySelector(`details#preview-row-${pendingExtractedSchedule.length - 1}`)?.scrollIntoView({ block: 'nearest' });
 };
 
