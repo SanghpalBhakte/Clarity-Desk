@@ -15,7 +15,7 @@
 
 export function createScanners(deps) {
   const {
-    AIService, baselineClassTypeFor, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
+    AIService, appConfirm, baselineClassTypeFor, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
     confirmScanPhotoQuality, figuresUpToDefault, figuresUpToFieldHTML, findSyllabusEntry,
     getAttendanceTarget, readFiguresUpTo, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
@@ -305,7 +305,7 @@ async function handleAttendancePhotoUpload(event) {
         return;
       }
 
-      showAttendanceScanReviewModal(flagAttendanceRowsThatWentBack(extractedRows, loadAttendanceBaselines()), { readMode, offlineFallback });
+      showAttendanceScanReviewModal(extractedRows, { readMode, offlineFallback });
     } catch (err) {
       deps._isOcrBusy = false;
       console.error('[AttendancePhotoScan] Scan error:', err);
@@ -1253,20 +1253,21 @@ function flagAttendanceScanRows(rows, raw = []) {
   return rows;
 }
 
-// Counts only go up during a term: a subject whose present count or
-// classes held (present + absent + leave + not entered) is lower than what
-// was last saved was almost certainly misread, so it's marked for review.
-// When most subjects went down it's a new term (counts reset), not a
-// misread, and nothing is flagged. Flags only; never changes a number.
-function flagAttendanceRowsThatWentBack(rows, baselines = {}) {
-  const held = r => (+r.present || 0) + (+r.absent || 0) + (+r.leave || 0) + (+r.notEntered || 0);
-  const back = rows.map(r => {
-    const prev = baselines[String(r.code || r.subject || '').trim()];
-    return !!prev && typeof prev === 'object' && ((+r.present || 0) < (+prev.present || 0) || held(r) < held(prev));
-  });
-  const compared = rows.filter(r => baselines[String(r.code || r.subject || '').trim()]).length;
-  if (back.filter(Boolean).length * 2 > compared) return rows;
-  return rows.map((r, i) => back[i] ? { ...r, isUncertain: true, wentBack: true } : r);
+// #541: how a reviewed row compares with the figures saved for that
+// subject. Counts only go up during a term, so fewer present or fewer held
+// (present + absent + leave + not entered), or an earlier "Figures up to"
+// day, means the scan looks older; it is never saved without asking.
+// The same counts are 'same' whatever the date: the ERP has recorded
+// nothing new, so the saved record (and the marks after it) stay as they
+// are. A new term is never guessed from falling counts.
+function compareWithSaved(next, prev) {
+  if (!prev || typeof prev !== 'object') return 'newer';
+  const n = (k) => Math.max(0, parseInt(next[k]) || 0), p = (k) => Math.max(0, parseInt(prev[k]) || 0);
+  const keys = ['present', 'absent', 'leave', 'notEntered'];
+  if (keys.every(k => n(k) === p(k))) return 'same';
+  const held = (f) => keys.reduce((t, k) => t + f(k), 0);
+  const earlier = !!prev.figuresUpTo && !!next.figuresUpTo && next.figuresUpTo < prev.figuresUpTo;
+  return earlier || n('present') < p('present') || held(n) < held(p) ? 'older' : 'newer';
 }
 
 function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offlineFallback = false } = {}) {
@@ -1479,6 +1480,9 @@ function keepPlannedSessions(scanned, previous) {
   return old > 0 ? old : 0;
 }
 
+// The reviewed rows waiting for the "looks older" step (#541).
+let pendingScanSave = null;
+
 function saveAllReviewedBaselines() {
   const container = document.getElementById('ab-review-rows-container');
   if (!container) return;
@@ -1494,8 +1498,7 @@ function saveAllReviewedBaselines() {
   if (!figuresUpTo) return;
 
   const baselines = loadAttendanceBaselines();
-  let savedCount = 0;
-  const savedRows = [];
+  const entries = [];
 
   rows.forEach(row => {
     const subjVal = row.querySelector('.review-subject-select')?.value || '';
@@ -1509,29 +1512,112 @@ function saveAllReviewedBaselines() {
     const scannedTotal = Math.max(0, parseInt(row.querySelector('.review-total-sessions')?.value) || 0);
 
     const storageKey = (subjCode || subjName).trim();
-    const totalSessions = keepPlannedSessions(scannedTotal, baselines[storageKey]);
-    baselines[storageKey] = {
+    const record = {
       subjectCode: subjCode || '',
       subjectName: subjName || '',
       present,
       absent,
       leave,
       notEntered,
-      totalSessions,
-      figuresUpTo,
-      updatedAt: new Date().toISOString()
+      totalSessions: keepPlannedSessions(scannedTotal, baselines[storageKey]),
+      figuresUpTo
     };
     const classType = baselineClassTypeFor(subjName, subjCode);
-    if (classType) baselines[storageKey].classType = classType;
-    savedRows.push({ name: subjName, code: subjCode });
-    savedCount++;
+    if (classType) record.classType = classType;
+    entries.push({ storageKey, record, name: subjName, code: subjCode, kind: compareWithSaved(record, baselines[storageKey]) });
   });
 
-  saveAttendanceBaselines(baselines);
-  clearUndatedTapsCoveredBy(savedRows);
+  const older = entries.filter(e => e.kind === 'older');
+  if (older.length) {
+    pendingScanSave = entries;
+    showOlderScanStep(older, baselines);
+    return;
+  }
+  commitReviewedBaselines(entries, new Set());
+}
+
+// Writes every 'newer' row and the 'older' rows in `useOlder` (storage
+// keys); 'same' rows and the other older ones keep what is saved.
+function commitReviewedBaselines(entries, useOlder) {
+  const baselines = loadAttendanceBaselines();
+  const savedRows = [];
+  let kept = 0;
+  const now = new Date().toISOString();
+  entries.forEach(e => {
+    if (e.kind === 'same' || (e.kind === 'older' && !useOlder.has(e.storageKey))) { kept++; return; }
+    baselines[e.storageKey] = { ...e.record, updatedAt: now };
+    savedRows.push({ name: e.name, code: e.code });
+  });
+  pendingScanSave = null;
+  document.getElementById('ab-older-scan-backdrop')?.remove();
   document.getElementById('ab-review-modal-backdrop')?.remove();
-  showToast(`Attendance baseline saved for ${savedCount} subject${savedCount!==1?'s':''} ✓`, 'success');
+  if (savedRows.length) {
+    saveAttendanceBaselines(baselines);
+    clearUndatedTapsCoveredBy(savedRows);
+  }
+  const n = savedRows.length;
+  showToast(n ? `Attendance saved for ${n} subject${n !== 1 ? 's' : ''} ✓` : 'Nothing new in this scan', n ? 'success' : 'note',
+    kept ? { detail: `Kept your saved numbers for ${kept} subject${kept !== 1 ? 's' : ''}` } : {});
   renderPage(state.currentPage);
+}
+
+const scanDay = (ymd) => ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+const scanFigures = (b) => {
+  const p = Math.max(0, parseInt(b.present) || 0);
+  const held = p + Math.max(0, parseInt(b.absent) || 0) + Math.max(0, parseInt(b.leave) || 0);
+  const when = b.figuresUpTo ? `up to ${scanDay(b.figuresUpTo)}` : (b.updatedAt ? `saved ${scanDay(String(b.updatedAt).slice(0, 10))}` : '');
+  return `${p} of ${held}${when ? ` · ${when}` : ''}`;
+};
+
+// Saved and new side by side for each subject that looks older. Saved is
+// kept unless "Use this" is ticked; "This is a new term" replaces them all.
+function showOlderScanStep(older, baselines) {
+  document.getElementById('ab-older-scan-backdrop')?.remove();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'ab-older-scan-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ab-older-title" onclick="event.stopPropagation()" style="max-width:560px;padding:22px">
+      <h2 class="modal-title" id="ab-older-title" style="margin:0 0 6px">${older.length === 1 ? 'One subject looks' : `${older.length} subjects look`} older than what you saved</h2>
+      <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:10px;line-height:1.5">Usually an older screenshot. Your saved numbers stay unless you pick this scan’s.</div>
+      <ul class="older-scan-list" style="list-style:none;margin:0 0 12px;padding:0;max-height:50vh;overflow:auto">
+        ${older.map((e, i) => `
+          <li style="padding:10px 0;border-bottom:1px solid var(--border)">
+            <div style="font-weight:600;margin-bottom:4px">${sylEsc(e.name || e.code)}</div>
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:var(--text-sm);color:var(--text-secondary)">
+              <span>Saved</span><span class="older-saved">${sylEsc(scanFigures(baselines[e.storageKey] || {}))}</span>
+              <span>This scan</span><span class="older-new">${sylEsc(scanFigures(e.record))}</span>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:var(--text-sm);cursor:pointer">
+              <input type="checkbox" class="older-use" data-key="${sylEsc(e.storageKey)}" id="older-use-${i}"> Use this
+            </label>
+          </li>`).join('')}
+      </ul>
+      <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn-secondary" onclick="replaceAllFromScan()" style="font-size:var(--text-sm)">This is a new term — replace all</button>
+        <div style="display:flex;gap:10px;margin-left:auto">
+          <button type="button" class="btn-secondary" onclick="document.getElementById('ab-older-scan-backdrop')?.remove()">Back</button>
+          <button type="button" class="btn-primary" onclick="saveOlderScanChoices()">Save</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(backdrop);
+}
+
+function saveOlderScanChoices() {
+  if (!pendingScanSave) return;
+  const use = new Set([...document.querySelectorAll('#ab-older-scan-backdrop .older-use:checked')].map(el => el.dataset.key));
+  commitReviewedBaselines(pendingScanSave, use);
+}
+
+// A new term: every subject in this scan takes this scan's numbers, after
+// a confirm. Subjects not in the scan are left as they are.
+function replaceAllFromScan() {
+  if (!pendingScanSave) return;
+  const entries = pendingScanSave;
+  const n = entries.filter(e => e.kind !== 'same').length;
+  appConfirm(`Replace the saved numbers for ${n === 1 ? 'the subject' : `all ${n} subjects`} in this scan with this scan’s? Use this when a new term has started. Subjects not in this scan stay as they are.`,
+    'Replace all', () => commitReviewedBaselines(entries, new Set(entries.map(e => e.storageKey))));
 }
 
 function showAttendanceScanErrorModal(message) {
@@ -1747,7 +1833,7 @@ function renderSyllabusScanError(message) {
     updateAttendanceScanLoadingProgress, hideAttendanceScanLoadingModal,
     cancelAttendancePhotoScan, preprocessAttendanceImageForOCR,
     handleAttendancePhotoUpload, extractAttendanceRowsFromOCR,
-    extractAttendanceRowsViaVision, extractNumericZoneTokens, flagAttendanceRowsThatWentBack,
+    extractAttendanceRowsViaVision, extractNumericZoneTokens, compareWithSaved,
     reconstructAttendanceTableFromGrid, extractColumnIntervalsFromHeader,
     parseColumnNumberToken, solveAttendanceCounts, cleanSubjectString,
     parseRowWithIntervals, parseRowUsingMathematicalSolver,
@@ -1755,6 +1841,7 @@ function renderSyllabusScanError(message) {
     flagAttendanceScanRows, showAttendanceScanReviewModal,
     renderReviewRowsHTML, onReviewRowInputChange, deleteReviewRow,
     addScanReviewRow, keepPlannedSessions, saveAllReviewedBaselines,
+    saveOlderScanChoices, replaceAllFromScan,
     showAttendanceScanErrorModal, SYL_SCAN_MAX_BYTES, SYL_SCAN_PROMPT,
     topicsFromSyllabusScan, syllabusScanFileProblem, shrinkSyllabusImage,
     handleSyllabusScanFile, runSyllabusScan, renderSyllabusScanLoading,
