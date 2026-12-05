@@ -222,7 +222,8 @@ test.describe('Clarity Desk PWA Smoke Suite', () => {
     // (and saves them), so the next open uses the new copy.
     const fresh: string[] = [];
     context.on('requestfinished', (req) => {
-      if (req.serviceWorker() && new URL(req.url()).pathname === '/app.js') fresh.push(req.url());
+      // By file name at any address: the site's own copy locally, jsDelivr's on the live site (#498).
+      if (req.serviceWorker() && new URL(req.url()).pathname.endsWith('/app.js')) fresh.push(req.url());
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator(ASK_DESK_BTN).first()).toBeVisible();
