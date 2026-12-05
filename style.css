@@ -7624,6 +7624,11 @@ body.holiday-mode .holiday-banner {
   border-bottom: 1px solid var(--color-rule, var(--border));
 }
 #page-settings .st-nav::-webkit-scrollbar { display: none; }
+/* Phones: the tabs scroll sideways; the cut-off tab at the edge fades out
+   so it reads as "more this way", not as a clipped word. */
+@media (max-width: 1023px) {
+  #page-settings .st-nav { padding-right: 40px; mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); }
+}
 #page-settings .st-nav-btn {
   flex-shrink: 0;
   display: inline-flex;
