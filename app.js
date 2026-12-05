@@ -15387,7 +15387,7 @@ function scannerDeps() {
   return {
     AIService, chooseSyllabusScanFile: () => window.chooseSyllabusScanFile(),
     clearUndatedTapsCoveredBy, confirmScanPhotoQuality, findSyllabusEntry,
-    baselineClassTypeFor, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
+    appConfirm, baselineClassTypeFor, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
     getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
@@ -20691,6 +20691,8 @@ window.onReviewRowInputChange      = (...a) => callScanner('onReviewRowInputChan
 window.deleteReviewRow             = (...a) => callScanner('deleteReviewRow', a);
 window.addScanReviewRow            = (...a) => callScanner('addScanReviewRow', a);
 window.saveAllReviewedBaselines    = (...a) => callScanner('saveAllReviewedBaselines', a);
+window.saveOlderScanChoices        = (...a) => callScanner('saveOlderScanChoices', a);
+window.replaceAllFromScan          = (...a) => callScanner('replaceAllFromScan', a);
 window.showAttendanceScanReviewModal = (...a) => callScanner('showAttendanceScanReviewModal', a);
 
 // Timetable Image Upload & Preview Modal

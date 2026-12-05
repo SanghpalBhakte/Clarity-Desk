@@ -59,7 +59,7 @@ codeToRun = withScanners(codeToRun);
 const sandboxCode = `
   ${codeToRun}
 
-  return { reconstructAttendanceTableFromGrid, matchScannedRowToSubjects, flagAttendanceScanRows, extractAttendanceRowsViaVision, flagAttendanceRowsThatWentBack, AIService };
+  return { reconstructAttendanceTableFromGrid, matchScannedRowToSubjects, flagAttendanceScanRows, extractAttendanceRowsViaVision, compareWithSaved, AIService };
 `;
 
 function createSandbox() {
@@ -370,21 +370,30 @@ const saved = {
   CSE23PCC304: { present: 15, absent: 9, leave: 2, notEntered: 0 },
   CSE23PCC305: { present: 10, absent: 2, leave: 0, notEntered: 0 }
 };
-check('A subject whose present count or classes held went down since the last save is flagged', () => {
-  const rows = [
-    { subject: 'Operating Systems', code: 'CSE23PCC301', present: 24, absent: 4, leave: 1, notEntered: 0 },
-    { subject: 'Computer Networks', code: 'CSE23PCC304', present: 12, absent: 14, leave: 2, notEntered: 0 },
-    { subject: 'Compilers', code: 'CSE23PCC305', present: 11, absent: 2, leave: 0, notEntered: 0 },
-    { subject: 'New Elective', code: 'CSE23OE399', present: 1, absent: 0, leave: 0, notEntered: 0 }
-  ];
-  const out = rowMod.flagAttendanceRowsThatWentBack(rows, saved).map(r => !!r.isUncertain).join(',');
-  return out === 'false,true,false,false' ? true : `expected false,true,false,false, got ${out}`;
+// #541: a reviewed row compared with the saved figures. Older-looking rows
+// are asked about on Save; a new term is never guessed from falling counts.
+const cmp = (row, prev) => rowMod.compareWithSaved(row, prev);
+check('Fewer present or fewer held than saved looks older; more is newer; nothing saved is newer', () => {
+  const out = [
+    cmp({ present: 24, absent: 4, leave: 1, notEntered: 0 }, saved.CSE23PCC301),   // more present, more held
+    cmp({ present: 12, absent: 14, leave: 2, notEntered: 0 }, saved.CSE23PCC304),  // fewer present
+    cmp({ present: 10, absent: 1, leave: 0, notEntered: 0 }, saved.CSE23PCC305),   // same present, fewer held
+    cmp({ present: 1, absent: 0, leave: 0, notEntered: 0 }, undefined)
+  ].join(',');
+  return out === 'newer,older,older,newer' ? true : out;
 });
-check('When most subjects went down (a new term), nothing is flagged; no saved counts, nothing is flagged', () => {
-  const reset = Object.keys(saved).map(code => ({ subject: code, code, present: 1, absent: 0, leave: 0, notEntered: 0 }));
-  const a = rowMod.flagAttendanceRowsThatWentBack(reset, saved).some(r => r.isUncertain);
-  const b = rowMod.flagAttendanceRowsThatWentBack(reset, {}).some(r => r.isUncertain);
-  return !a && !b ? true : `flagged: new term ${a}, nothing saved ${b}`;
+check('An earlier Figures up to day looks older even with higher counts', () => {
+  const r = cmp({ present: 30, absent: 9, leave: 2, notEntered: 0, figuresUpTo: '2026-10-10' }, { ...saved.CSE23PCC304, figuresUpTo: '2026-10-15' });
+  return r === 'older' ? true : r;
+});
+check('The same counts are the same, whatever the date (the saved record and later marks stay)', () => {
+  const later = cmp({ ...saved.CSE23PCC304, figuresUpTo: '2026-10-20' }, { ...saved.CSE23PCC304, figuresUpTo: '2026-10-15' });
+  const undated = cmp({ ...saved.CSE23PCC304, figuresUpTo: '2026-10-20' }, saved.CSE23PCC304);
+  return later === 'same' && undated === 'same' ? true : `${later} / ${undated}`;
+});
+check('Every subject going down is still asked about, never treated as a new term by itself', () => {
+  const reset = Object.keys(saved).map(code => cmp({ present: 1, absent: 0, leave: 0, notEntered: 0 }, saved[code]));
+  return reset.every(k => k === 'older') ? true : reset.join(',');
 });
 
 console.log('\n========================================');
