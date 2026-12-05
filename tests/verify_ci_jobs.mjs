@@ -8,7 +8,8 @@ import fs from 'fs';
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
 
-const yml = fs.readFileSync('.github/workflows/test.yml', 'utf8');
+// Comment lines are dropped first: a commented-out step must never satisfy a check.
+const yml = fs.readFileSync('.github/workflows/test.yml', 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 const body = yml.slice(yml.indexOf('\njobs:\n') + 7);
 // Each job: its key and its block of lines.
 const jobs = {};
@@ -30,7 +31,7 @@ const gate = text('test');
 const needs = /needs:\s*\[([^\]]*)\]/.exec(gate)?.[1].split(',').map((s) => s.trim()).sort() || [];
 check('test needs every suite job', JSON.stringify(needs) === JSON.stringify([...SUITES].sort()), `needs: ${needs.join(', ')}`);
 check('test runs even when a suite fails (so it can go red, not skipped)', /if:\s*always\(\)/.test(gate), 'missing if: always()');
-check('test fails unless every suite succeeded', /needs\.\*\.result/.test(gate) && /exit 1/.test(gate), 'gate step must read needs.*.result and exit 1');
+check('test fails unless every suite succeeded', /needs\.\*\.result/.test(gate) && /\[ "\$r" = success \] \|\| exit 1/.test(gate), 'gate step must read needs.*.result and exit 1 on any non-success');
 
 // Every suite runs in exactly one job.
 const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:sync-flows', 'npm run test:a11y', 'npm run test:visual'];
@@ -45,6 +46,8 @@ const BROWSER = /install-chromium|test:(photo-check|pwa-smoke|onboarding|sync-fl
 for (const j of SUITES) {
   const browserSteps = steps(j).filter((s) => BROWSER.test(s));
   if (!browserSteps.length) continue;
+  // ci-scope reads the PR's files from HEAD^1..HEAD: it needs the merge commit's first parent.
+  check(`${j}: checks out depth 2 for ci-scope`, /fetch-depth: 2/.test(text(j)), 'missing fetch-depth: 2');
   check(`${j}: works out the scope`, /run: node scripts\/ci-scope\.mjs/.test(text(j)) && /id: scope/.test(text(j)), 'missing the ci-scope step');
   const unguarded = browserSteps.filter((s) => !/if: steps\.scope\.outputs\.full != 'false'/.test(s));
   check(`${j}: every browser step skips on a tooling-only PR`, !unguarded.length, `unguarded: ${unguarded.map((s) => s.trim().split('\n')[0]).join(' | ')}`);
