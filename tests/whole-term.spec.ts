@@ -38,7 +38,7 @@ const erp = (subject: string, code: string, present: number, absent: number) =>
 
 type Totals = Record<string, [number, number]>;   // subject -> [attended, held]
 
-const seed = (desk: Record<string, string>) => (d: Record<string, string>) => {
+const seed = (d: Record<string, string>) => {
   if (sessionStorage.getItem('__seeded')) return;
   sessionStorage.setItem('__seeded', '1');
   for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v);
@@ -183,7 +183,7 @@ async function secondDevice(browser: Browser, viewport: { width: number; height:
   const page = await context.newPage();
   await page.clock.install({ time: now });
   await fakeCloud(page, cloud);
-  await page.addInitScript(seed({}), {
+  await page.addInitScript(seed, {
     cos_onboarding_dismissed: 'true',
     cos_onboarding_done: '1',
     cos_notified_history: J({ onb_tt_day: '2026-10-01' }),
@@ -206,7 +206,7 @@ for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['laptop
 
       // ── 1. Timetable saved, ERP scan up to Sunday, a week of marks ──
       await page.clock.install({ time: IST('2026-10-12', '08:00') });
-      await page.addInitScript(seed({}), DESK);
+      await page.addInitScript(seed, DESK);
       await page.goto('/');
       await ready(page);
       await scan(page, [erp(DM, 'CD101', 20, 6), erp(CN, 'CD102', 12, 4), erp(AS, 'CD103', 8, 2)], '2026-10-11');
@@ -325,7 +325,7 @@ test.describe('known gaps', () => {
 
   async function open(page: Page) {
     await page.clock.install({ time: IST('2026-10-27', '08:00') });
-    await page.addInitScript(seed({}), DESK);
+    await page.addInitScript(seed, DESK);
     await page.goto('/');
     await ready(page);
     await scan(page, [erp(DM, 'CD101', 20, 6), erp(CN, 'CD102', 12, 4), erp(AS, 'CD103', 8, 2)], '2026-10-25');
