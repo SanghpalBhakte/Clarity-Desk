@@ -16147,6 +16147,32 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     });
   });
 
+  // 3b. The subject each mark was made for (#542) follows its class into
+  // the subject it joined, so a merged class's marks count there (#565).
+  // Lab stays lab and theory stays theory; a subject that survives nowhere
+  // (a replaced class) keeps its entries, so its history stays its own.
+  const isLabType = t => /lab/i.test(String(t || ''));
+  const survivorByRaw = new Map();
+  mergedSubjects.forEach((raws, name) => {
+    const s = survivingList.find(x => x.name === name);
+    if (s) raws.forEach(r => survivorByRaw.set(`${isLabType(s.type)}|${String(r).trim().toLowerCase()}`, s));
+  });
+  const newMarkSubjects = {};
+  Object.entries(loadMarkSubjects()).forEach(([dateStr, day]) => {
+    if (!day || typeof day !== 'object') return;
+    newMarkSubjects[dateStr] = {};
+    Object.entries(day).forEach(([key, ms]) => {
+      const name = ms && typeof ms.name === 'string' ? ms.name.trim() : '';
+      const lab = isLabType(ms && ms.type);
+      const sameKind = survivingList.filter(s => isLabType(s.type) === lab);
+      const s = name && (sameKind.find(x => x.name.toLowerCase() === name.toLowerCase()) ||
+        survivorByRaw.get(`${lab}|${name.toLowerCase()}`) || findDeclutterSurvivor(name, sameKind));
+      newMarkSubjects[dateStr][key] = s && (s.name !== ms.name || (s.code || '') !== (ms.code || ''))
+        ? { ...ms, name: s.name, code: s.code || '' }
+        : ms;
+    });
+  });
+
   // 4. Tasks and links: remap onto surviving subjects; delete the ones
   // filed under a garbled or non-timetable subject. Only the student's own
   // tasks -- synced assignments are never touched.
@@ -16191,6 +16217,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     newBaselines,
     newAimSubjects,
     newDailyAttendance,
+    newMarkSubjects,
     survivingSubjects: survivingList,
     archivedSlots,
     mergedSubjects: Array.from(mergedSubjects.entries()).map(([k, v]) => ({ canonicalName: k, rawSources: Array.from(v) })),
@@ -16365,6 +16392,7 @@ function executeDeclutterPlan(plan, userBatch) {
     baselines: loadAttendanceBaselines(),
     liveAttendance: loadLiveAttendanceActions(),
     dailyAttendance: safeGetStorage(KEY_ATTENDANCE, {}) || {},
+    markSubjects: loadMarkSubjects(),
     tasks: Array.isArray(state.customTasks) ? state.customTasks : safeGetStorage(KEY_CUSTOM_TASKS, []),
     links: loadCustomLinks(),
     hiddenSubjects: safeGetStorage(KEY_HIDDEN_SUBJECTS, []) || [],
@@ -16384,6 +16412,7 @@ function executeDeclutterPlan(plan, userBatch) {
   if (plan.newDailyAttendance) {
     safeSetStorage(KEY_ATTENDANCE, plan.newDailyAttendance);
   }
+  if (plan.newMarkSubjects) safeSetStorage(KEY_MARK_SUBJECTS, plan.newMarkSubjects);
 
   // 5-6. Tasks and links (remapped; garbled/non-timetable ones removed)
   state.customTasks = persistCustomTasks(plan.newTasks);
@@ -16481,6 +16510,8 @@ function confirmExecuteRestore() {
     if (backup.baselines) safeSetStorage(KEY_ATTENDANCE_BASELINE, backup.baselines);
     if (backup.liveAttendance) safeSetStorage(KEY_ATTENDANCE_LIVE, backup.liveAttendance);
     if (backup.dailyAttendance) safeSetStorage(KEY_ATTENDANCE, backup.dailyAttendance);
+    // Older cleanup backups have none: the current entries stay.
+    if (backup.markSubjects) safeSetStorage(KEY_MARK_SUBJECTS, backup.markSubjects);
     if (backup.tasks) {
       state.customTasks = persistCustomTasks(backup.tasks);
     }
