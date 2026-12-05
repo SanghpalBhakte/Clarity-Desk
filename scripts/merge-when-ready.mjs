@@ -3,6 +3,8 @@
 //
 //   npm run merge-pr -- 448             wait for CI, check the rules, merge, pull main
 //                                       (on another branch: main moves forward, you stay put)
+//   npm run merge-pr -- 448 449 450     the same for each PR in turn; one that cannot merge is
+//                                       skipped with its reason, the rest carry on, a summary ends it
 //   npm run merge-pr -- 448 --dry-run   same checks, merges nothing
 //
 // The rules are the ones in CLAUDE.md (Git safety): a `claude/*` branch, not a draft, not
@@ -13,7 +15,8 @@
 // commit) and CI is awaited on that new commit, up to 3 times. Never force-pushes or resets.
 //
 // decide() holds every rule: it reads one snapshot of the PR and says wait, update, merge or stop.
-// The loop at the bottom only gathers snapshots and acts. Tested by tests/verify_merge_pr.mjs.
+// mergeOne() only gathers snapshots and acts; runBatch() runs the PRs in turn. decide(),
+// afterUpdate(), bucketOf() and runBatch() are tested by tests/verify_merge_pr.mjs.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -101,89 +104,105 @@ export function afterUpdate({ pinnedOid, head }) {
   return { stop: 'the branch got an untested commit that merge-pr did not make: run merge-pr again for its checks' };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const DRY = args.includes('--dry-run');
-  const PR = args.find((a) => /^\d+$/.test(a));
-  if (!PR) { console.error('Usage: npm run merge-pr -- <pr-number> [--dry-run]'); process.exit(2); }
-
-  const run = (cmd, argv) => spawnSync(cmd, argv, { encoding: 'utf8' });
-  const gh = (...argv) => { const r = run('gh', argv); return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() }; };
-  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-  const stop = (why) => { console.error(`✗ Not merging #${PR}: ${why}`); process.exit(1); };
-  const ghJson = (...argv) => { const r = gh(...argv); if (!r.ok) stop(`gh ${argv.slice(0, 2).join(' ')} failed: ${r.err.split('\n')[0]}`); return JSON.parse(r.out); };
-
-  const { nameWithOwner } = ghJson('repo', 'view', '--json', 'nameWithOwner');
-  const [owner, name] = nameWithOwner.split('/');
-
-  // One look at everything decide() needs.
-  const snapshot = (pinnedOid, waitedMs) => {
-    const pr = ghJson('pr', 'view', PR, '--json', 'number,state,isDraft,headRefName,headRefOid,baseRefName,author,mergeable,mergeStateStatus');
-    const snap = { pr, pinnedOid: pinnedOid || pr.headRefOid, waitedMs, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus };
-    if (pr.state !== 'OPEN') return snap;   // decide() stops before needing the rest (a merged branch may be gone)
-    snap.behind = ghJson('api', `repos/${owner}/${name}/compare/main...${encodeURIComponent(pr.headRefName)}`).behind_by;
-    // The pinned commit's own check runs (latest run per name), never whatever the PR shows now.
-    snap.checks = ghJson('api', `repos/${owner}/${name}/commits/${snap.pinnedOid}/check-runs?per_page=100`)
-      .check_runs.map((r) => ({ name: r.name, bucket: bucketOf(r) }));
-    snap.unresolvedThreads = ghJson('api', 'graphql', '-f', `query={repository(owner:"${owner}",name:"${name}"){pullRequest(number:${PR}){reviewThreads(first:100){nodes{isResolved}}}}}`)
-      .data.repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved).length;
-    return snap;
-  };
-
-  let started = Date.now();
-  let snap = snapshot(null, 0);
-  let pinnedOid = snap.pinnedOid;
-  let updates = 0;
-  let d;
-  let unknownSince = null;
-  for (;;) {
-    unknownSince = snap.mergeable === 'UNKNOWN' ? (unknownSince ?? Date.now()) : null;
-    snap.mergeableWaitedMs = unknownSince ? Date.now() - unknownSince : 0;
-    snap.updates = updates;
-    d = decide(snap);
-    if (d.action === 'update') {
-      if (DRY) stop(`${d.reason.split(':')[0]}; a real run would update it and wait for CI`);
-      console.log(`… ${d.reason}`);
-      const u = gh('pr', 'update-branch', PR);
-      if (!u.ok) stop(`gh pr update-branch failed: ${u.err.split('\n')[0]}`);
-      updates++;
-      // GitHub takes a moment to move the head; pin it only once it is our merge commit.
-      for (let i = 0; ; i++) {
-        const { headRefOid } = ghJson('pr', 'view', PR, '--json', 'headRefOid');
-        const { parents } = ghJson('api', `repos/${owner}/${name}/commits/${headRefOid}`);
-        const a = afterUpdate({ pinnedOid, head: { oid: headRefOid, parents: parents.map((p) => p.sha) } });
-        if (a.stop) stop(a.stop);
-        if (a.pin) { pinnedOid = a.pin; break; }
-        if (i >= HEAD_MOVE_POLLS) stop('GitHub did not move the branch within a minute of updating it');
-        await sleep(MERGEABLE_POLL_MS);
-      }
-      console.log(`… updated to ${pinnedOid.slice(0, 7)}; waiting for its CI`);
-      started = Date.now();
-      unknownSince = null;   // the new commit gets its own 30 s for mergeability
-      snap = snapshot(pinnedOid, 0);
-      continue;
-    }
-    if (d.action !== 'wait') break;
-    console.log(`… ${d.reason}`);
-    await sleep(d.ms);
-    snap = snapshot(pinnedOid, Date.now() - started);
+// Batches: each PR in the order given, one at a time, so each next PR is updated onto the main the
+// previous merge made. mergeOne(pr) resolves { merged, reason }; a PR that cannot merge (or whose
+// run throws) is skipped with its reason and the rest carry on. exitCode is 0 only if all merged.
+export async function runBatch(prs, mergeOne) {
+  const results = [];
+  for (const pr of [...new Set(prs)]) {
+    let r;
+    try { r = await mergeOne(pr); } catch (e) { r = { merged: false, reason: e.message }; }
+    results.push({ pr, ...r });
   }
-  if (d.action === 'stop') stop(d.reason);
-  console.log(`✓ ${d.reason} (${snap.checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')}; ${snap.mergeStateStatus})`);
+  return { results, exitCode: results.every((r) => r.merged) ? 0 : 1 };
+}
 
-  if (DRY) { console.log(`Dry run: #${PR} is ready to merge. Nothing was changed.`); process.exit(0); }
+const run = (cmd, argv) => spawnSync(cmd, argv, { encoding: 'utf8' });
+const sh = (cmd, argv) => { const r = run(cmd, argv); return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() }; };
+const gh = (...argv) => sh('gh', argv);
+const git = (...argv) => sh('git', argv);
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+class Stop extends Error {}
+const stop = (why) => { throw new Stop(why); };
+const ghJson = (...argv) => { const r = gh(...argv); if (!r.ok) stop(`gh ${argv.slice(0, 2).join(' ')} failed: ${r.err.split('\n')[0]}`); return JSON.parse(r.out); };
 
-  // --match-head-commit: GitHub refuses the merge if the branch moved past the commit CI passed.
-  const merged = gh('pr', 'merge', PR, '--merge', '--match-head-commit', pinnedOid);
-  if (!merged.ok) stop(`gh pr merge failed: ${merged.err}`);
-  console.log(`✓ Merged #${PR}`);
+// One PR: wait, update and merge as decide() says. Resolves { merged, reason, headRefName }.
+async function mergeOne(PR, { DRY, owner, name }) {
+  const say = (line) => console.log(`#${PR} ${line}`);
+  try {
+    // One look at everything decide() needs.
+    const snapshot = (pinnedOid, waitedMs) => {
+      const pr = ghJson('pr', 'view', PR, '--json', 'number,state,isDraft,headRefName,headRefOid,baseRefName,author,mergeable,mergeStateStatus');
+      const snap = { pr, pinnedOid: pinnedOid || pr.headRefOid, waitedMs, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus };
+      if (pr.state !== 'OPEN') return snap;   // decide() stops before needing the rest (a merged branch may be gone)
+      snap.behind = ghJson('api', `repos/${owner}/${name}/compare/main...${encodeURIComponent(pr.headRefName)}`).behind_by;
+      // The pinned commit's own check runs (latest run per name), never whatever the PR shows now.
+      snap.checks = ghJson('api', `repos/${owner}/${name}/commits/${snap.pinnedOid}/check-runs?per_page=100`)
+        .check_runs.map((r) => ({ name: r.name, bucket: bucketOf(r) }));
+      snap.unresolvedThreads = ghJson('api', 'graphql', '-f', `query={repository(owner:"${owner}",name:"${name}"){pullRequest(number:${PR}){reviewThreads(first:100){nodes{isResolved}}}}}`)
+        .data.repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved).length;
+      return snap;
+    };
 
-  // Bring the folder level with origin/main (CLAUDE.md: report status, branch and remotes before pulling).
-  const git = (...argv) => { const r = run('git', argv); return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() }; };
+    let started = Date.now();
+    let snap = snapshot(null, 0);
+    let pinnedOid = snap.pinnedOid;
+    let updates = 0;
+    let d;
+    let unknownSince = null;
+    for (;;) {
+      unknownSince = snap.mergeable === 'UNKNOWN' ? (unknownSince ?? Date.now()) : null;
+      snap.mergeableWaitedMs = unknownSince ? Date.now() - unknownSince : 0;
+      snap.updates = updates;
+      d = decide(snap);
+      if (d.action === 'update') {
+        if (DRY) stop(`${d.reason.split(':')[0]}; a real run would update it and wait for CI`);
+        say(`… ${d.reason}`);
+        const u = gh('pr', 'update-branch', PR);
+        if (!u.ok) stop(`gh pr update-branch failed: ${u.err.split('\n')[0]}`);
+        updates++;
+        // GitHub takes a moment to move the head; pin it only once it is our merge commit.
+        for (let i = 0; ; i++) {
+          const { headRefOid } = ghJson('pr', 'view', PR, '--json', 'headRefOid');
+          const { parents } = ghJson('api', `repos/${owner}/${name}/commits/${headRefOid}`);
+          const a = afterUpdate({ pinnedOid, head: { oid: headRefOid, parents: parents.map((p) => p.sha) } });
+          if (a.stop) stop(a.stop);
+          if (a.pin) { pinnedOid = a.pin; break; }
+          if (i >= HEAD_MOVE_POLLS) stop('GitHub did not move the branch within a minute of updating it');
+          await sleep(MERGEABLE_POLL_MS);
+        }
+        say(`… updated to ${pinnedOid.slice(0, 7)}; waiting for its CI`);
+        started = Date.now();
+        unknownSince = null;   // the new commit gets its own 30 s for mergeability
+        snap = snapshot(pinnedOid, 0);
+        continue;
+      }
+      if (d.action !== 'wait') break;
+      say(`… ${d.reason}`);
+      await sleep(d.ms);
+      snap = snapshot(pinnedOid, Date.now() - started);
+    }
+    if (d.action === 'stop') stop(d.reason);
+    say(`✓ ${d.reason} (${snap.checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')}; ${snap.mergeStateStatus})`);
+    if (DRY) return { merged: true, reason: 'ready to merge (dry run: nothing was changed)', headRefName: snap.pr.headRefName };
+
+    // --match-head-commit: GitHub refuses the merge if the branch moved past the commit CI passed.
+    const merged = gh('pr', 'merge', PR, '--merge', '--match-head-commit', pinnedOid);
+    if (!merged.ok) stop(`gh pr merge failed: ${merged.err}`);
+    say('✓ Merged');
+    return { merged: true, reason: `merged at ${pinnedOid.slice(0, 7)}`, headRefName: snap.pr.headRefName };
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    console.error(`✗ Not merging #${PR}: ${e.message}`);
+    return { merged: false, reason: e.message };
+  }
+}
+
+// Bring the folder level with origin/main after merging (CLAUDE.md: report status, branch and
+// remotes before pulling). mergedBranches: the branches just merged. Returns true when it worked.
+function syncMain(mergedBranches) {
   console.log(`git status: ${git('status', '-sb').out.split('\n')[0]}`);
   console.log(`remote: ${git('remote', 'get-url', 'origin').out}`);
-  // Already working on another branch (the merged one is not checked out): move main forward
-  // without a checkout, so that branch and its unsaved edits stay as they are.
   const current = git('branch', '--show-current').out;
   // In a worktree, main is usually checked out in the project folder, and git will not move a
   // branch that is checked out elsewhere. Update origin/main and say where to pull.
@@ -192,28 +211,50 @@ async function main() {
   const here = git('rev-parse', '--show-toplevel').out;
   if (current !== 'main' && mainAt && here && fs.existsSync(mainAt) && fs.realpathSync(mainAt) !== fs.realpathSync(here)) {
     const r = git('fetch', 'origin', 'main');
-    if (!r.ok) { console.error(`✗ git fetch origin main failed: ${r.err}`); process.exit(1); }
+    if (!r.ok) { console.error(`✗ git fetch origin main failed: ${r.err}`); return false; }
     console.log(`✓ origin/main at ${git('rev-parse', '--short', 'origin/main').out}. main is checked out in ${mainAt}: run git pull --ff-only there`);
-    process.exit(0);
+    return true;
   }
-  if (current && current !== 'main' && current !== snap.pr.headRefName) {
+  // Already working on another branch (no merged one is checked out): move main forward
+  // without a checkout, so that branch and its unsaved edits stay as they are.
+  if (current && current !== 'main' && !mergedBranches.includes(current)) {
     const r = git('fetch', 'origin', 'main:main');
-    if (!r.ok) { console.error(`✗ git fetch origin main:main failed: ${r.err}`); process.exit(1); }
+    if (!r.ok) { console.error(`✗ git fetch origin main:main failed: ${r.err}`); return false; }
     const head = git('rev-parse', 'main').out;
     const ok = head === git('rev-parse', 'origin/main').out;
     console.log(ok ? `✓ main = origin/main at ${head.slice(0, 7)}; you stay on ${current}` : `✗ main is at ${head.slice(0, 7)}, not origin/main`);
-    process.exit(ok ? 0 : 1);
+    return ok;
   }
-  if (git('status', '--porcelain').out) { console.error('✗ Working tree has changes, so main was not pulled. Merge is done.'); process.exit(1); }
+  if (git('status', '--porcelain').out) { console.error('✗ Working tree has changes, so main was not pulled. Merge is done.'); return false; }
   for (const step of [['switch', 'main'], ['pull', '--ff-only']]) {
     const r = git(...step);
-    if (!r.ok) { console.error(`✗ git ${step.join(' ')} failed: ${r.err}`); process.exit(1); }
+    if (!r.ok) { console.error(`✗ git ${step.join(' ')} failed: ${r.err}`); return false; }
   }
   const head = git('rev-parse', 'HEAD').out;
   const origin = git('rev-parse', 'origin/main').out;
   const clean = !git('status', '--porcelain').out;
   console.log(head === origin && clean ? `✓ main = origin/main at ${head.slice(0, 7)}, tree clean` : `✗ main is at ${head.slice(0, 7)}, origin/main at ${origin.slice(0, 7)}, clean: ${clean}`);
-  process.exit(head === origin && clean ? 0 : 1);
+  return head === origin && clean;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const DRY = args.includes('--dry-run');
+  const prs = args.filter((a) => /^\d+$/.test(a));
+  if (!prs.length) { console.error('Usage: npm run merge-pr -- <pr-number> [<pr-number> ...] [--dry-run]'); process.exit(2); }
+
+  let repo;
+  try { repo = ghJson('repo', 'view', '--json', 'nameWithOwner'); } catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+  const [owner, name] = repo.nameWithOwner.split('/');
+
+  const { results, exitCode } = await runBatch(prs, (pr) => mergeOne(pr, { DRY, owner, name }));
+  if (prs.length > 1) {
+    console.log('\nSummary:');
+    for (const r of results) console.log(`  ${r.merged ? '✓' : '✗'} #${r.pr}: ${r.reason}`);
+  }
+  const mergedBranches = results.filter((r) => r.merged).map((r) => r.headRefName);
+  const synced = DRY || !mergedBranches.length || syncMain(mergedBranches);
+  process.exit(exitCode || (synced ? 0 : 1));
 }
 
 // realpath: a symlinked folder must not turn `npm run merge-pr` into a silent no-op.
