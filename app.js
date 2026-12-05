@@ -15047,7 +15047,7 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
             Upload your attendance screenshot and we’ll fill this in for you.
           </div>
           <div style="font-size:var(--text-sm);color:var(--text-secondary);max-width:380px;margin:0 auto 16px auto;line-height:1.4">
-            Supports portal screenshots, PDF exports, and camera photos from MGM JUNO ERP, ERP portals, or Excel sheets.
+            Works with portal screenshots and camera photos from MGM JUNO ERP, ERP portals, or Excel sheets. Using a PDF? Take a screenshot of it first.
           </div>
           <button type="button" class="btn-primary" style="font-size:var(--text-base);padding:8px 18px;display:inline-flex;align-items:center;gap:6px">
             ${icons.plus()} Choose Photo / Screenshot
@@ -15055,7 +15055,7 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
         </div>
 
         <div style="margin-top:16px;background:var(--surface-2);border-radius:8px;padding:10px 14px;font-size:var(--text-sm);color:var(--text-muted);display:flex;align-items:center;gap:8px">
-          <span>Photos are scanned locally in your browser. You can review and adjust every subject count before saving.</span>
+          <span>Your photo is sent to Clarity Desk’s reader online to read the numbers. You can review and adjust every subject count before saving.</span>
         </div>
       </div>
     </div>
