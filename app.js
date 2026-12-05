@@ -3599,7 +3599,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         <div style="display:flex;align-items:center;gap:3px">
           <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" style="padding:4px 4px;font-size:var(--text-sm);width:64px;font-family:var(--font-mono)" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
           <span style="color:var(--text-muted)">-</span>
-          <input type="text" class="form-input" style="padding:4px 4px;font-size:var(--text-sm);width:64px;font-family:var(--font-mono)" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
+          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" style="padding:4px 4px;font-size:var(--text-sm);width:64px;font-family:var(--font-mono)" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
         </div>
       </td>
       <td>
@@ -3644,7 +3644,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         <div>
           <h2 class="modal-title">Extracted Timetable Preview</h2>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${visibleSchedule.length} class${visibleSchedule.length !== 1 ? 'es' : ''} shown ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} ${pendingExtractionNeedsReview ? '· <span style="color:var(--yellow);font-weight:600">Check every row</span>' : uncertainCount > 0 ? `· <span style="color:var(--yellow);font-weight:600">${uncertainCount} ${uncertainCount !== 1 ? 'rows need' : 'row needs'} a check</span>` : '· <span style="color:var(--green);font-weight:600">All rows read clearly</span>'}
+            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} ${pendingExtractionNeedsReview ? '· <span style="color:var(--yellow);font-weight:600">Check every row</span>' : uncertainCount > 0 ? `· <span style="color:var(--yellow);font-weight:600">${uncertainCount} ${uncertainCount !== 1 ? 'rows need' : 'row needs'} a check</span>` : '· Nothing flagged. Check the times and breaks against your photo.'}
           </div>
         </div>
         <button class="modal-close" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
@@ -3837,6 +3837,13 @@ window.confirmSaveExtractedTimetable = function() {
       else showToast(msg, 'fail');
       return;
     }
+    if (classTimesBackwards(item.time || '10:00', item.end || '11:00')) {
+      const msg = `${day}, ${formatDisplayTime(item.time)}: the end time must be after the start time.`;
+      const endEl = document.getElementById(`preview-end-${idx}`);
+      if (endEl) reportFormErrors([{ input: endEl, msg, isValid: (v) => !classTimesBackwards(item.time || '10:00', v), anchor: subjEl || endEl }]);
+      else showToast(msg, 'fail');
+      return;
+    }
   }
 
   const hadClasses = hasAnyTimetable();
@@ -3886,7 +3893,7 @@ window.confirmSaveExtractedTimetable = function() {
   const subjectSync = syncSubjectsAfterTimetableSave(newTT);
 
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${toSave.length} classes${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', { where: true, key: 'done:timetable' });
+  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', { where: true, key: 'done:timetable' });
   renderPage(state.currentPage);
   if (subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
   if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
@@ -10416,6 +10423,20 @@ function isTeachingClass(c) {
   return !isBreakEntry(c);
 }
 
+// A class that ends at or before it starts (15:00–14:00, 10:00–10:00).
+// Times the parser can't read are left to the other checks.
+function classTimesBackwards(start, end) {
+  const n = normalizeTimetableTime(`${start} - ${end}`);
+  return n.isValid && timeToMinutes(n.end) <= timeToMinutes(n.time);
+}
+
+// "4 classes", or "4 classes and 2 breaks": breaks and free periods are not classes.
+function classCountLabel(items) {
+  const breaks = (items || []).filter(isBreakEntry).length;
+  const n = (items || []).length - breaks;
+  return `${n} class${n !== 1 ? 'es' : ''}${breaks ? ` and ${breaks} break${breaks !== 1 ? 's' : ''}` : ''}`;
+}
+
 function getEmptyTimetable() {
   return { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
 }
@@ -14046,7 +14067,7 @@ function computeSemesterProjection(attended, held, plannedTotal, targetPct = get
 // Monthly defaulter check: the overall % (every subject together) up to
 // the end of `monthKey` ('YYYY-MM'), plus that month's classes alone.
 // sessionsBySubject: { [subjectId]: [{ date, status, count? }] }
-// eslint-disable-next-line no-unused-vars -- attendance v2, not live yet
+// eslint-disable-next-line no-unused-vars -- only tests call it (the monthly check on screen uses attV2MonthlyCheck)
 function computeMonthlyAttendance(sessionsBySubject = {}, monthKey, targetPct = getAttendanceTarget()) {
   const upTo = [], within = [];
   Object.values(sessionsBySubject || {}).forEach(list => {
@@ -14128,7 +14149,7 @@ function attV2ActiveSnapshot(snaps = []) {
 }
 
 // Reads the v1 stores out of an exported backup file (exportData shape).
-// eslint-disable-next-line no-unused-vars -- attendance v2, not live yet
+// eslint-disable-next-line no-unused-vars -- for the v2 store (cos_attendance_v2), which nothing uses yet; tests call it
 function attendanceV1FromBackup(data = {}) {
   return {
     attendance: data.attendance || {},
@@ -14364,7 +14385,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
 // Decision 3: a device still on the old version keeps writing v1 marks.
 // Adds any v1 mark whose session id the v2 store does not have yet; never
 // changes or removes an existing session. Pure: returns a new store.
-// eslint-disable-next-line no-unused-vars -- attendance v2, not live yet
+// eslint-disable-next-line no-unused-vars -- for the v2 store (cos_attendance_v2), which nothing uses yet; tests call it
 function mergeV1MarksIntoV2(store, v1 = {}, timetable = {}) {
   const next = JSON.parse(JSON.stringify(store || {}));
   next.sessions = next.sessions || {};
@@ -14389,13 +14410,13 @@ function mergeV1MarksIntoV2(store, v1 = {}, timetable = {}) {
 }
 
 // Storage helpers for step 3. Nothing calls them yet.
-// eslint-disable-next-line no-unused-vars -- attendance v2, not live yet
+// eslint-disable-next-line no-unused-vars -- the v2 store (cos_attendance_v2) is reserved; nothing reads it yet
 function loadAttendanceV2() {
   const s = safeGetStorage(KEY_ATTENDANCE_V2, null);
   return s && typeof s === 'object' && s.schemaVersion === 2 ? s : null;
 }
 
-// eslint-disable-next-line no-unused-vars -- attendance v2, not live yet
+// eslint-disable-next-line no-unused-vars -- the v2 store (cos_attendance_v2) is reserved; nothing writes it yet
 function saveAttendanceV2(store) {
   safeSetStorage(KEY_ATTENDANCE_V2, store);
 }
@@ -17056,6 +17077,11 @@ function saveTimetableEntry(oldDay, idx) {
     if (!code) code = 'SUB';
     if (!room) room = '—';
     if (!teacher) teacher = '—';
+  }
+  const endEl = document.getElementById('tte-end');
+  if (classTimesBackwards(time, end)) {
+    reportFormErrors([{ input: endEl, msg: 'End time must be after the start time.', isValid: (v) => !classTimesBackwards(document.getElementById('tte-time')?.value || '', v) }]);
+    return;
   }
 
   const hadClasses = hasAnyTimetable();

@@ -97,5 +97,6 @@
   "tests/verify_shots_colours.mjs",
   "tests/verify_bash_guard.mjs",
   "tests/verify_erp_scan_nudge.mjs",
-  "tests/verify_this_phone.mjs"
+  "tests/verify_this_phone.mjs",
+  "tests/verify_timetable_small_fixes.mjs"
 ]
