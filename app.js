@@ -15041,7 +15041,9 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
       <div id="ab-scan-section" style="${initialTab==='scan'?'display:block':'display:none'}">
         <input type="file" id="ab-scan-file-input" accept="image/*" style="display:none" onchange="handleAttendancePhotoUpload(event)">
         
-        <div class="attendance-scan-zone" onclick="document.getElementById('ab-scan-file-input')?.click()">
+        <div id="ab-photo-choice" ${photoReading() ? 'hidden' : ''}>${photoChoiceHTML()}</div>
+
+        <div class="attendance-scan-zone" id="ab-scan-zone" onclick="document.getElementById('ab-scan-file-input')?.click()" ${photoReading() ? '' : 'hidden'}>
           <div class="scan-zone-icon">${icons.camera()}</div>
           <div style="font-weight:700;font-size:var(--text-md);color:var(--text-primary);margin-bottom:4px">
             Upload your attendance screenshot and we’ll fill this in for you.
@@ -15054,8 +15056,9 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
           </button>
         </div>
 
-        <div style="margin-top:16px;background:var(--surface-2);border-radius:8px;padding:10px 14px;font-size:var(--text-sm);color:var(--text-muted);display:flex;align-items:center;gap:8px">
-          <span>Your photo is sent to Clarity Desk’s reader online to read the numbers. You can review and adjust every subject count before saving.</span>
+        <div id="ab-photo-note" class="photo-note" ${photoReading() ? '' : 'hidden'}>
+          <span>${photoReadingNote()} You can review and adjust every subject count before saving.</span>
+          <button type="button" class="photo-note-change" onclick="showPhotoChoice()">Change</button>
         </div>
       </div>
     </div>
@@ -15092,6 +15095,57 @@ function switchBaselineModalTab(tab) {
 // scanning works offline as before. The file picker stays here so it
 // still opens straight from the tap (phones block pickers opened later).
 
+// How photos are read, asked before the first photo and kept on this device
+// (a new device asks again): 'device' reads them on this phone and sends
+// nothing; 'online' sends them to Clarity Desk's reader online. Unset = ask.
+const PHOTO_READING_KEY = 'cos_photo_reading';
+const PHOTO_READ_ONLINE_COPY = 'Your photo is sent to Clarity Desk’s reader online, which uses Google Gemini, Groq, Cloudflare or OpenRouter to read it.';
+const PHOTO_READ_DEVICE_COPY = `Your photo stays on ${THIS_PHONE}. It is read here, less accurately, so check each number.`;
+
+function photoReading() {
+  const v = safeGetStorage(PHOTO_READING_KEY, '');
+  return v === 'device' || v === 'online' ? v : null;
+}
+
+function setPhotoReading(v) {
+  safeSetStorage(PHOTO_READING_KEY, v === 'online' ? 'online' : 'device');
+}
+
+function photoReadingNote() {
+  return photoReading() === 'online' ? PHOTO_READ_ONLINE_COPY : PHOTO_READ_DEVICE_COPY;
+}
+
+function photoChoiceHTML() {
+  const opt = (v, title, sub) => `<button type="button" class="photo-choice-opt" onclick="pickPhotoReading('${v}')"><b>${title}</b><small>${sub}</small></button>`;
+  return `<div class="photo-choice" role="group" aria-labelledby="ab-photo-choice-h">
+    <div id="ab-photo-choice-h" class="photo-choice-h">How should your photo be read?</div>
+    ${opt('device', `Read on ${THIS_PHONE}`, PHOTO_READ_DEVICE_COPY)}
+    ${opt('online', 'Read online', `More accurate. ${PHOTO_READ_ONLINE_COPY}`)}
+    ${opt('manual', 'Type the numbers', 'Copy your counts from the college portal yourself.')}
+    <div class="photo-choice-foot">You can change this in Settings → About → Privacy.</div>
+  </div>`;
+}
+
+// The choice is a tap, so the photo picker can still open straight from it.
+function pickPhotoReading(v) {
+  if (v === 'manual') { switchBaselineModalTab('manual'); return; }
+  setPhotoReading(v);
+  const note = document.getElementById('ab-photo-note');
+  if (note) note.querySelector('span').textContent = `${photoReadingNote()} You can review and adjust every subject count before saving.`;
+  for (const [id, show] of [['ab-photo-choice', false], ['ab-scan-zone', true], ['ab-photo-note', true]]) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !show;
+  }
+  document.getElementById('ab-scan-file-input')?.click();
+}
+
+function showPhotoChoice() {
+  for (const [id, show] of [['ab-photo-choice', true], ['ab-scan-zone', false], ['ab-photo-note', false]]) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !show;
+  }
+}
+
 function triggerAttendancePhotoScan() {
   const input = document.createElement('input');
   input.type = 'file';
@@ -15112,9 +15166,9 @@ function scannerDeps() {
     clearUndatedTapsCoveredBy, confirmScanPhotoQuality, findSyllabusEntry,
     getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
-    normalizeSubjectIdentity, reencodeDataUrl,
+    normalizeSubjectIdentity, photoReading, reencodeDataUrl,
     renderPage, saveAttendanceBaselines,
-    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc,
+    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE,
     triggerAttendancePhotoScan,
     get _isOcrBusy() { return _isOcrBusy; },
     set _isOcrBusy(v) { _isOcrBusy = v; },
@@ -18935,7 +18989,12 @@ function renderSettings() {
     <div style="margin-bottom:20px">
       <div class="st-row"><div><div class="st-row-title">On your device</div><div class="st-row-sub">Your timetable, attendance, tasks and Vault files are stored in this browser and work offline. Nothing is sold, and there are no ads.</div></div></div>
       <div class="st-row"><div><div class="st-row-title">If you sign in</div><div class="st-row-sub">Signing in is optional. It copies your desk to your own private cloud space so your devices match. Only you can read it.</div></div></div>
-      <div class="st-row"><div><div class="st-row-title">When you scan</div><div class="st-row-sub">A photo or pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.</div></div></div>
+      <div class="st-row"><div><label class="st-row-title" for="s-photo-reading">Reading photos</label><div class="st-row-sub"><span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first ERP scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.</div>
+        <select class="form-input" id="s-photo-reading" style="max-width:260px;margin-top:8px">
+          ${photoReading() ? '' : '<option value="" selected>Ask on my first scan</option>'}
+          <option value="device"${photoReading() === 'device' ? ' selected' : ''}>Read on ${THIS_PHONE}</option>
+          <option value="online"${photoReading() === 'online' ? ' selected' : ''}>Read online</option>
+        </select></div></div>
       <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits and steps like "scanned a timetable", with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
     </div>
 
@@ -19005,7 +19064,7 @@ function paintTodayPreview(el) {
 const SETTINGS_AUTOSAVE_IDS = new Set(['s-name', 's-roll', 's-college', 's-branch', 's-year', 's-batch',
   's-exam-label', 's-exam-date', 's-self-study', 's-att-target', 's-aim-kind', 's-aim-count', 's-aim-goal', 's-aim-times', 's-aim-by', 's-aim-scope', 'nc-wa-title', 'nc-wa-url',
   'np-task-upcoming', 'np-task-overdue', 'np-class-reminders', 'np-mark-reminder', 'np-attendance-alerts',
-  'np-summary-time', 'np-ongoing-nudges', 'np-nudge-time']);
+  'np-summary-time', 'np-ongoing-nudges', 'np-nudge-time', 's-photo-reading']);
 let settingsTypingTimer = null;
 let settingsPendingSave = null;
 function settingsAutoSave(e) {
@@ -19303,6 +19362,14 @@ async function flushFeedbackQueue() {
 }
 
 function saveSettings(opts = {}) {
+  // Settings → About → Privacy: how photos are read (kept on this device only).
+  const photoSel = document.getElementById('s-photo-reading');
+  if (photoSel && (photoSel.value === 'device' || photoSel.value === 'online') && photoSel.value !== photoReading()) {
+    setPhotoReading(photoSel.value);
+    photoSel.querySelector('option[value=""]')?.remove();
+    const sub = document.getElementById('s-photo-reading-sub');
+    if (sub) sub.textContent = photoReadingNote();
+  }
   const nameToSave = (document.getElementById('s-name')?.value || '').trim();
   const rawCollege = (document.getElementById('s-college')?.value || '').trim();
   const rawBranch  = (document.getElementById('s-branch')?.value || '').trim();
@@ -20359,6 +20426,8 @@ window.saveNoticeChannelsFromSettings = saveNoticeChannelsFromSettings;
 // Attendance Baseline & Live Actions
 window.showBaselineModal           = showBaselineModal;
 window.switchBaselineModalTab      = switchBaselineModalTab;
+window.pickPhotoReading            = pickPhotoReading;
+window.showPhotoChoice             = showPhotoChoice;
 window.triggerAttendancePhotoScan  = triggerAttendancePhotoScan;
 window.handleAttendancePhotoUpload = (...a) => callScanner('handleAttendancePhotoUpload', a);
 window.cancelAttendancePhotoScan   = (...a) => callScanner('cancelAttendancePhotoScan', a);

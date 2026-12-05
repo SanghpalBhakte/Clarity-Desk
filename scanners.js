@@ -18,9 +18,9 @@ export function createScanners(deps) {
     AIService, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
     confirmScanPhotoQuality, findSyllabusEntry, getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
-    normalizeSubjectIdentity, parseSyllabusLine, reencodeDataUrl,
+    normalizeSubjectIdentity, parseSyllabusLine, photoReading, reencodeDataUrl,
     renderPage, renderSyllabusPreviewStep, saveAttendanceBaselines,
-    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc,
+    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE = 'this phone',
     triggerAttendancePhotoScan
   } = deps;
 
@@ -245,6 +245,11 @@ async function handleAttendancePhotoUpload(event) {
   deps._isOcrBusy = true;
   _isAttendanceScanCanceled = false;
   const currentScanId = ++_currentAttendanceScanId;
+  // Read online only when the student chose it and the phone is online;
+  // otherwise the photo is read here and never leaves the phone.
+  const chosen = (typeof photoReading === 'function' && photoReading()) || 'device';
+  const offlineFallback = chosen === 'online' && typeof navigator !== 'undefined' && navigator.onLine === false;
+  const readMode = offlineFallback ? 'device' : chosen;
 
   showAttendanceScanLoadingModal('Scanning attendance…');
 
@@ -286,7 +291,7 @@ async function handleAttendancePhotoUpload(event) {
 
       updateAttendanceScanLoadingMessage('Reconstructing table columns and mapping attendance counts…');
       const visionDataUrl = await reencodeDataUrl(preprocessedDataUrl, mimeType, 0.92);
-      const extractedRows = await extractAttendanceRowsFromOCR(ocrResult?.data, visionDataUrl.split(',')[1], mimeType);
+      const extractedRows = await extractAttendanceRowsFromOCR(ocrResult?.data, visionDataUrl.split(',')[1], mimeType, readMode);
 
       deps._isOcrBusy = false;
       hideAttendanceScanLoadingModal();
@@ -299,7 +304,7 @@ async function handleAttendancePhotoUpload(event) {
         return;
       }
 
-      showAttendanceScanReviewModal(flagAttendanceRowsThatWentBack(extractedRows, loadAttendanceBaselines()));
+      showAttendanceScanReviewModal(flagAttendanceRowsThatWentBack(extractedRows, loadAttendanceBaselines()), { readMode, offlineFallback });
     } catch (err) {
       deps._isOcrBusy = false;
       console.error('[AttendancePhotoScan] Scan error:', err);
@@ -312,7 +317,9 @@ async function handleAttendancePhotoUpload(event) {
   reader.readAsDataURL(file);
 }
 
-async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType) {
+// readMode 'device' never sends the photo: it goes straight to the on-phone
+// readers below.
+async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType, readMode = 'online') {
   const existingSubjects = getSubjectList();
   const rawOcrText = typeof ocrData === 'string' ? ocrData : (ocrData?.text || '');
 
@@ -330,7 +337,7 @@ async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType) {
   const hasGeminiKey = AIService.hasProvider('gemini');
   const hasOpenRouterKey = AIService.hasProvider('openrouter');
 
-  if (hasGroqKey || hasGeminiKey || hasOpenRouterKey) {
+  if (readMode === 'online' && (hasGroqKey || hasGeminiKey || hasOpenRouterKey)) {
     const visionRows = await extractAttendanceRowsViaVision(base64Data, mimeType, rawOcrText, existingSubjects);
     if (visionRows) return visionRows;
   }
@@ -1261,7 +1268,7 @@ function flagAttendanceRowsThatWentBack(rows, baselines = {}) {
   return rows.map((r, i) => back[i] ? { ...r, isUncertain: true, wentBack: true } : r);
 }
 
-function showAttendanceScanReviewModal(rows = []) {
+function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offlineFallback = false } = {}) {
   const existingBackdrop = document.getElementById('ab-review-modal-backdrop');
   if (existingBackdrop) existingBackdrop.remove();
 
@@ -1280,6 +1287,12 @@ function showAttendanceScanReviewModal(rows = []) {
         </div>
         <button class="modal-close" onclick="document.getElementById('ab-review-modal-backdrop')?.remove()">${icons.x()}</button>
       </div>
+
+      ${readMode === 'device' ? `
+        <div class="scan-read-note" style="background:var(--surface-2);border-left:3px solid var(--yellow);border-radius:6px;padding:9px 12px;margin-bottom:14px;font-size:var(--text-sm);color:var(--text-secondary)">
+          ${offlineFallback ? `You’re offline, so this photo was read on ${THIS_PHONE} instead of online. ` : `Read on ${THIS_PHONE}. `}Check each number against your photo before saving.
+        </div>
+      ` : ''}
 
       ${hasUncertain ? `
         <div style="background:var(--surface-2);border-left:3px solid var(--yellow);border-radius:6px;padding:9px 12px;margin-bottom:14px;font-size:var(--text-sm);color:var(--text-secondary);display:flex;align-items:center;gap:8px">
