@@ -116,7 +116,7 @@ const fakeMergeOne = (outcomes) => {
 }
 {
   const r = await runBatch(['9'], async () => { throw new Error('gh exploded'); });
-  check('a crash in one PR is a skip with its message, not a crash of the batch', r.results[0].merged === false && /gh exploded/.test(r.results[0].reason) && r.exitCode === 1, JSON.stringify(r));
+  check('a crash in one PR is a skip marked as a crash, not a crash of the batch', r.results[0].merged === false && /^crashed: gh exploded/.test(r.results[0].reason) && r.exitCode === 1, JSON.stringify(r));
 }
 
 if (fails) process.exit(1);

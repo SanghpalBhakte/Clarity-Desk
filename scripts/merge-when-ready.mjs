@@ -107,11 +107,11 @@ export function afterUpdate({ pinnedOid, head }) {
 // Batches: each PR in the order given, one at a time, so each next PR is updated onto the main the
 // previous merge made. mergeOne(pr) resolves { merged, reason }; a PR that cannot merge (or whose
 // run throws) is skipped with its reason and the rest carry on. exitCode is 0 only if all merged.
-export async function runBatch(prs, mergeOne) {
+export async function runBatch(prs, merge) {
   const results = [];
   for (const pr of [...new Set(prs)]) {
     let r;
-    try { r = await mergeOne(pr); } catch (e) { r = { merged: false, reason: e.message }; }
+    try { r = await merge(pr); } catch (e) { r = { merged: false, reason: `crashed: ${e.message}` }; }
     results.push({ pr, ...r });
   }
   return { results, exitCode: results.every((r) => r.merged) ? 0 : 1 };
@@ -184,7 +184,7 @@ async function mergeOne(PR, { DRY, owner, name }) {
     }
     if (d.action === 'stop') stop(d.reason);
     say(`✓ ${d.reason} (${snap.checks.map((c) => `${c.name}: ${c.bucket}`).join(', ')}; ${snap.mergeStateStatus})`);
-    if (DRY) return { merged: true, reason: 'ready to merge (dry run: nothing was changed)', headRefName: snap.pr.headRefName };
+    if (DRY) { say('Dry run: ready to merge. Nothing was changed.'); return { merged: true, reason: 'ready to merge', headRefName: snap.pr.headRefName }; }
 
     // --match-head-commit: GitHub refuses the merge if the branch moved past the commit CI passed.
     const merged = gh('pr', 'merge', PR, '--merge', '--match-head-commit', pinnedOid);
@@ -247,10 +247,12 @@ async function main() {
   try { repo = ghJson('repo', 'view', '--json', 'nameWithOwner'); } catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
   const [owner, name] = repo.nameWithOwner.split('/');
 
-  const { results, exitCode } = await runBatch(prs, (pr) => mergeOne(pr, { DRY, owner, name }));
+  // A crash (not a broken rule) still shows its stack, then counts as a skip.
+  const merge = (pr) => mergeOne(pr, { DRY, owner, name }).catch((e) => { console.error(`✗ #${pr} crashed:`, e); throw e; });
+  const { results, exitCode } = await runBatch(prs, merge);
   if (prs.length > 1) {
-    console.log('\nSummary:');
-    for (const r of results) console.log(`  ${r.merged ? '✓' : '✗'} #${r.pr}: ${r.reason}`);
+    console.log(DRY ? '\nSummary (dry run, nothing merged):' : '\nSummary:');
+    for (const r of results) console.log(`  ${r.merged ? (DRY ? '○ ready' : '✓ merged') : '✗ skipped'} #${r.pr}: ${r.reason}`);
   }
   const mergedBranches = results.filter((r) => r.merged).map((r) => r.headRefName);
   const synced = DRY || !mergedBranches.length || syncMain(mergedBranches);
