@@ -137,9 +137,21 @@ check('Up to an earlier day (Fri 9 Oct): Monday and today count, Friday is insid
   return tally('Discrete Mathematics') === '19/26' ? true : tally('Discrete Mathematics');
 });
 
-check('A class on the Figures-up-to day itself is inside, whatever its time', () => {
-  seed({ baselines: { CD101: base('Discrete Mathematics', 'CD101', 18, 6, '2026-10-14', '2026-10-14T02:00:00.000Z') }, marks: { '2026-10-14': { [K101]: 'attended' } } });
-  return tally('Discrete Mathematics') === '18/24' ? true : tally('Discrete Mathematics');
+check('Portal counts typed at 9 am up to today: classes later that day count on top -> 19/25, 8/11, 27/36', () => {
+  seed({ baselines: erpA('2026-10-14', '2026-10-14T03:30:00.000Z'), marks: todayBoth });
+  const got = `${tally('Discrete Mathematics')} ${tally('Computer Networks Laboratory')} ${overall()}`;
+  return got === '19/25 8/11 27/36' ? true : got;
+});
+
+check('Typed at 10:30 am up to today: the 10 am class is inside, the 11 am lab counts on top', () => {
+  seed({ baselines: erpA('2026-10-14', '2026-10-14T05:00:00.000Z'), marks: todayBoth });
+  const got = `${tally('Discrete Mathematics')} ${tally('Computer Networks Laboratory')} ${overall()}`;
+  return got === '18/24 8/11 26/35' ? true : got;
+});
+
+check('Up to an earlier day, saved days later: every class on that day is inside, whatever its time', () => {
+  seed({ baselines: { CD101: base('Discrete Mathematics', 'CD101', 18, 6, '2026-10-12') }, marks: { '2026-10-12': { [K101]: 'attended' }, '2026-10-14': { [K101]: 'attended' } } });
+  return tally('Discrete Mathematics') === '19/25' ? true : tally('Discrete Mathematics');
 });
 
 check('Old scan (no date) saved 3 pm: today\'s 10 am class stays inside it, as before', () => {
@@ -187,8 +199,8 @@ check('v1 math is unchanged by the date (it adds every mark)', () => {
 check('Toast: marks inside the figures are named, with the day', () => {
   seed({ baselines: erpA('2026-10-14'), marks: todayBoth });
   const hit = app.marksAlreadyInScan('2026-10-14', [K101, K102]);
-  return hit && hit.covered === 2 && plain(app.alreadyInScanText(hit)) === 'Already counted in your ERP scan (up to 14 Oct)'
-    && plain(app.alreadyInScanText({ covered: 1, upTo: '2026-10-14' }, 2)) === '1 already counted in your ERP scan (up to 14 Oct)'
+  return hit && hit.covered === 2 && plain(app.alreadyInScanText(hit)) === 'Already in your ERP figures (up to 14 Oct)'
+    && plain(app.alreadyInScanText({ covered: 1, upTo: '2026-10-14' }, 2)) === '1 already in your ERP figures (up to 14 Oct)'
     ? true : JSON.stringify(hit);
 });
 
@@ -200,7 +212,7 @@ check('Toast: nothing to say when the marks count on top', () => {
 check('Toast: an old scan that covers a mark says so without a day', () => {
   seed({ baselines: erpA(null), marks: todayBoth });
   const hit = app.marksAlreadyInScan('2026-10-14', [K101]);
-  return hit && app.alreadyInScanText(hit) === 'Already counted in your ERP scan' ? true : JSON.stringify(hit);
+  return hit && app.alreadyInScanText(hit) === 'Already in your ERP figures' ? true : JSON.stringify(hit);
 });
 
 check('Toast: v1 never says it (every mark counts there)', () => {

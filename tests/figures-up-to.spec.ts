@@ -95,7 +95,7 @@ test('0/0 scan up to yesterday + Present today shows 1/1 after reload', async ({
   await saveScan(page, [{ subject: 'Applied Statistics', code: 'CD103', present: 0, absent: 0, leave: 0, notEntered: 0, totalSessions: 0 }], '2026-10-15');
   await page.evaluate((d) => (window as any).setAttendance(d, 'CD103_0900', 'attended'), FRI);
   await expect(page.locator('.toast-line1')).toContainText('Present');
-  await expect(page.locator('.toast')).not.toContainText('counted in your ERP scan');
+  await expect(page.locator('.toast')).not.toContainText('in your ERP figures');
   await expectTally(page, 'Applied Statistics', '1 of 1 attended');
 });
 
@@ -104,7 +104,7 @@ test('ERP A up to yesterday + Mark all 2 ended classes Present: 19/25, 8/11, ove
   await saveScan(page, ERP_A, '2026-10-15');
   await page.evaluate((d) => (window as any).markEndedPresent(d), FRI);
   await expect(page.locator('.toast-line1')).toHaveText('2 classes marked Present');
-  await expect(page.locator('.toast')).not.toContainText('already counted');
+  await expect(page.locator('.toast')).not.toContainText('in your ERP figures');
   await expectTally(page, 'Discrete Mathematics', '19 of 25 attended');
   await expectTally(page, 'Computer Networks', '8 of 11 attended');
   await expectOverall(page, '75% overall');   // 27/36 = 75.00%
@@ -115,7 +115,7 @@ test('ERP A up to today: the marks are already in the figures, totals stay, and 
   await saveScan(page, ERP_A, FRI);
   await page.evaluate((d) => (window as any).markEndedPresent(d), FRI);
   await expect(page.locator('.toast-line1')).toHaveText('2 classes marked Present');
-  await expect(page.locator('.toast-line2')).toHaveText('Already counted in your ERP scan (up to 16 Oct)');
+  await expect(page.locator('.toast-line2')).toHaveText('Already in your ERP figures (up to 16 Oct)');
   await expectTally(page, 'Discrete Mathematics', '18 of 24 attended');
   await expectTally(page, 'Computer Networks', '7 of 10 attended');
   await expectOverall(page, '73% overall');   // 25/34 = 73.53%
@@ -129,7 +129,7 @@ test('A scan saved before this change keeps its numbers (save-time rule)', async
     localStorage.setItem('cos_attendance_baseline', JSON.stringify({ CD101: b('Discrete Mathematics', 'CD101', 18, 6), CD102: b('Computer Networks Laboratory', 'CD102', 7, 3) }));
   });
   await page.evaluate((d) => (window as any).markEndedPresent(d), FRI);
-  await expect(page.locator('.toast-line2')).toHaveText('Already counted in your ERP scan');
+  await expect(page.locator('.toast-line2')).toHaveText('Already in your ERP figures');
   await expectTally(page, 'Discrete Mathematics', '18 of 24 attended');
   await expectTally(page, 'Computer Networks', '7 of 10 attended');
 });

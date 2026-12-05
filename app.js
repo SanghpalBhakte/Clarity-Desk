@@ -11587,13 +11587,13 @@ function marksAlreadyInScan(dateStr, keys) {
   return covered ? { covered, upTo } : null;
 }
 
-// The toast's second line (line 1 is cut short on a phone): "Already
-// counted in your ERP scan (up to 16 Oct)", or "1 already counted …" when
-// only some of `total` marks are.
+// The toast's second line (line 1 is cut short on a phone): "Already in
+// your ERP figures (up to 16 Oct)", or "1 already in …" when only some of
+// `total` marks are. "ERP figures" covers an ERP scan and Portal counts.
 function alreadyInScanText(hit, total = hit.covered) {
   const day = hit.upTo ? new Date(`${hit.upTo}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
   // Non-breaking spaces keep "(up to 16 Oct)" on one line.
-  return `${hit.covered < total ? `${hit.covered} already` : 'Already'} counted in your ERP scan${day ? ` (up to ${day})`.replace(/(?!^) /g, ' ') : ''}`;
+  return `${hit.covered < total ? `${hit.covered} already` : 'Already'} in your ERP figures${day ? ` (up to ${day})`.replace(/(?!^) /g, ' ') : ''}`;
 }
 
 // One tap for the usual day: every ended, unmarked class becomes Present.
@@ -14345,13 +14345,15 @@ function attV2SessionStartMs(s) {
   return new Date(`${s.date}T${s.slot || '00:00'}:00`).getTime();
 }
 
-// Whether a dated session is already inside a baseline's figures: on or
-// before its "Figures up to" day, or, for a baseline saved before that
-// date existed, a class that started before the moment it was saved.
+// Whether a dated session is already inside a baseline's figures: before
+// its "Figures up to" day, or on that day and started before the figures
+// were saved (numbers typed at 9 am can't include the 2 pm class). A
+// baseline saved before that date existed keeps the save-time rule alone.
 function attV2SnapshotCovers(snap, s) {
   if (!snap) return false;
-  if (snap.upTo) return s.date <= snap.upTo;
-  return !!snap.asOf && attV2SessionStartMs(s) <= Date.parse(snap.asOf);
+  const startedBeforeSave = !!snap.asOf && attV2SessionStartMs(s) <= Date.parse(snap.asOf);
+  if (snap.upTo) return s.date < snap.upTo || (s.date === snap.upTo && startedBeforeSave);
+  return startedBeforeSave;
 }
 
 // The baseline in force: the latest one with a save date, else the first.

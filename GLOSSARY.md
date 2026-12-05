@@ -63,7 +63,7 @@ A photo of the college's official attendance figures. It carries **Figures up to
 _Avoid_: baseline, ERP snapshot, screenshot
 
 **Figures up to**
-The last day an **ERP scan** or **Portal counts** include, set on review (yesterday for a scan, today for Portal counts). Classes **Marked** after that day count on top; classes on or before it are already in the figures.
+The last day an **ERP scan** or **Portal counts** include, set on review (yesterday for a scan, today for Portal counts). Classes **Marked** after that day count on top; classes before it, and classes on it that had started when the figures were saved, are already in the figures.
 
 **Read on this phone / Read online**
 How a photo (an **ERP scan**, a timetable or a syllabus) is read, chosen before the first one and changeable in Settings. Read on this phone never sends the photo anywhere; Read online sends it to Clarity Desk's reader online, which is more accurate. Typing the numbers instead is **Portal counts**.
