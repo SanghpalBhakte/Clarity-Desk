@@ -977,6 +977,21 @@ function reportFormErrors(errors) {
   }
   return true;
 }
+// A phone keyboard shrinks only the visible part of the page, so a fixed
+// sheet runs under it. Fit the sheet's backdrop to what is visible; a sheet
+// whose buttons are pinned to its bottom (CSS) keeps them in view.
+function keepSheetAboveKeyboard(backdrop) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const fit = () => {
+    if (!backdrop.isConnected) { vv.removeEventListener('resize', fit); return; }
+    backdrop.style.top = vv.offsetTop + 'px';
+    backdrop.style.height = vv.height + 'px';
+  };
+  vv.addEventListener('resize', fit);
+  fit();
+}
+
 window.fieldError = fieldError;
 window.clearFieldError = clearFieldError;
 window.reportFormErrors = reportFormErrors;
@@ -3567,6 +3582,90 @@ function showTimetablePreviewModal(schedule) {
 
   renderTimetablePreviewModalContent(backdrop);
   document.body.appendChild(backdrop);
+  keepSheetAboveKeyboard(backdrop);
+}
+
+// Phone layout of the scan review (#539): classes grouped by day, one
+// two-line row each; tapping a row opens its fields in place. Same rows,
+// same edit/remove/add handlers as the laptop table: only the layout differs.
+// Which rows are open is kept per row object, so it survives redraws and
+// removals; a row the student hasn't touched starts open when it needs a check.
+const previewRowOpen = new WeakMap();
+const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
+const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+
+function previewUsesPhoneLayout() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+}
+
+function previewRowSummaryHtml(item) {
+  const isRowUncertain = item.isUncertain || !item.subject;
+  const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
+  const status = item.type === 'off' && item.subject ? '<span>Not a subject</span>'
+    : isRowUncertain ? '<span class="ttp-warn">Check</span>'
+    : item.subjectInferred ? '<span class="ttp-warn">Name guessed</span>'
+    : '<span class="ttp-ok">Ready</span>';
+  const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
+  return `
+      <span class="ttp-time"><span>${formatDisplayTime(item.time || '10:00')}</span><span class="ttp-end">${formatDisplayTime(item.end || '11:00')}</span></span>
+      <span class="ttp-main">
+        <span class="ttp-subj${item.subject ? '' : ' is-missing'}">${item.subject ? escHtml_cd(item.subject) : 'Subject missing'}</span>
+        <span class="ttp-meta">${status} · ${meta}</span>
+      </span>`;
+}
+
+function previewPhoneRowHtml(item, idx) {
+  const isRowUncertain = item.isUncertain || !item.subject;
+  const open = previewRowOpen.has(item) ? previewRowOpen.get(item) : isRowUncertain;
+  const val = (v) => (v || '').replace(/"/g, '&quot;');
+  return `
+    <details class="ttp-row${isRowUncertain ? ' is-check' : ''}" id="preview-row-${idx}"${open ? ' open' : ''} ontoggle="setPreviewRowOpen(${idx}, this.open)">
+      <summary class="ttp-sum">${previewRowSummaryHtml(item)}</summary>
+      <div class="ttp-edit">
+        <label class="ttp-field ttp-wide">Subject
+          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${idx}" value="${val(item.subject)}" placeholder="Subject name" onchange="updatePreviewEntry(${idx}, 'subject', this.value)">
+        </label>
+        ${item.subjectInferred ? '<p class="ttp-note">Worked out from the key on your photo, not read off the grid. Check the name.</p>' : ''}
+        <label class="ttp-field">Starts
+          <input type="text" class="form-input" id="preview-time-${idx}" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${idx}, 'time', this.value)">
+        </label>
+        <label class="ttp-field">Ends
+          <input type="text" class="form-input" id="preview-end-${idx}" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${idx}, 'end', this.value)">
+        </label>
+        <label class="ttp-field">Day
+          <select class="form-select" onchange="updatePreviewEntry(${idx}, 'day', this.value)">
+            ${PREVIEW_DAYS.map(d => `<option value="${d}" ${item.day === d ? 'selected' : ''}>${PREVIEW_DAY_NAMES[d]}</option>`).join('')}
+          </select>
+        </label>
+        <label class="ttp-field">Type
+          <select class="form-select" onchange="updatePreviewEntry(${idx}, 'type', this.value)">
+            ${PREVIEW_TYPES.map(([v, l]) => `<option value="${v}" ${item.type === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </label>
+        <label class="ttp-field">Code
+          <input type="text" class="form-input" value="${val(item.code)}" placeholder="Code" onchange="updatePreviewEntry(${idx}, 'code', this.value)">
+        </label>
+        <label class="ttp-field">Room
+          <input type="text" class="form-input" value="${val(item.room)}" placeholder="Room" onchange="updatePreviewEntry(${idx}, 'room', this.value)">
+        </label>
+        <label class="ttp-field ttp-wide">Faculty
+          <input type="text" class="form-input" value="${val(item.teacher)}" placeholder="Faculty" onchange="updatePreviewEntry(${idx}, 'teacher', this.value)">
+        </label>
+        ${item.type === 'off' && item.subject ? '<p class="ttp-note">Saved as a free slot, not a subject. If it is a real subject, set Type to Lecture.</p>' : ''}
+        <button type="button" class="ttp-remove" onclick="removePreviewEntry(${idx})">Remove this class</button>
+      </div>
+    </details>`;
+}
+
+window.setPreviewRowOpen = function(idx, open) {
+  if (pendingExtractedSchedule[idx]) previewRowOpen.set(pendingExtractedSchedule[idx], open);
+};
+
+// The save check points at a field; on a phone that field may sit in a closed row.
+function revealPreviewField(el) {
+  const row = el && el.closest && el.closest('details');
+  if (row) row.open = true;
 }
 
 function renderTimetablePreviewModalContent(backdrop) {
@@ -3583,7 +3682,15 @@ function renderTimetablePreviewModalContent(backdrop) {
   const uncertainCount = visibleSchedule.filter(({ item }) => item.isUncertain || !item.subject).length;
   const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
 
-  const rowsHtml = visibleSchedule.map(({ item, originalIdx }) => {
+  const phone = previewUsesPhoneLayout();
+  const phoneListHtml = phone ? PREVIEW_DAYS.concat(visibleSchedule.map(({ item }) => item.day).filter(d => !PREVIEW_DAYS.includes(d)))
+    .filter((d, i, all) => all.indexOf(d) === i)
+    .map(d => {
+      const rows = visibleSchedule.filter(({ item }) => item.day === d);
+      return rows.length ? `<h3 class="ttp-day">${PREVIEW_DAY_NAMES[d] || escHtml_cd(d)}</h3>${rows.map(({ item, originalIdx }) => previewPhoneRowHtml(item, originalIdx)).join('')}` : '';
+    }).join('') : '';
+
+  const rowsHtml = phone ? '' : visibleSchedule.map(({ item, originalIdx }) => {
     const isRowUncertain = item.isUncertain || !item.subject;
     const batchLabel = (item.batches && item.batches.length > 0)
       ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${item.batches.join(', ')}</span>`
@@ -3671,20 +3778,19 @@ function renderTimetablePreviewModalContent(backdrop) {
       ` : ''}
 
       <!-- Batch Filter & Normalization Controls -->
+      ${phone ? `
+      <div class="ttp-batch">
+        <label for="tt-preview-batch-select">Your lab batch</label>
+        <select class="form-select" id="tt-preview-batch-select" onchange="onTimetablePreviewBatchChange(this.value)">
+          ${previewBatchOptionsHtml(batchList)}
+        </select>
+        ${batchList.length && selectedTimetablePreviewBatch === 'all' ? `<p class="ttp-note">We found lab groups ${batchList.map(escHtml_cd).join(', ')}. Pick yours so you only see your own labs.</p>` : ''}
+      </div>` : `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-2);padding:10px 14px;border-radius:var(--radius-sm);margin-bottom:14px;flex-wrap:wrap">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span style="font-size:var(--text-base);font-weight:600;color:var(--text-primary)">Your Practical Batch / Section:</span>
           <select class="form-select" id="tt-preview-batch-select" style="padding:4px 8px;font-size:var(--text-base);max-width:160px" onchange="onTimetablePreviewBatchChange(this.value)">
-            <option value="all" ${selectedTimetablePreviewBatch === 'all' ? 'selected' : ''}>All Batches (No Filter)</option>
-            ${batchList.map(b => `<option value="${b}" ${selectedTimetablePreviewBatch === b ? 'selected' : ''}>Batch ${b}</option>`).join('')}
-            ${!batchList.includes('A1') ? '<option value="A1"' + (selectedTimetablePreviewBatch === 'A1' ? ' selected' : '') + '>Batch A1</option>' : ''}
-            ${!batchList.includes('A2') ? '<option value="A2"' + (selectedTimetablePreviewBatch === 'A2' ? ' selected' : '') + '>Batch A2</option>' : ''}
-            ${!batchList.includes('B1') ? '<option value="B1"' + (selectedTimetablePreviewBatch === 'B1' ? ' selected' : '') + '>Batch B1</option>' : ''}
-            ${!batchList.includes('B2') ? '<option value="B2"' + (selectedTimetablePreviewBatch === 'B2' ? ' selected' : '') + '>Batch B2</option>' : ''}
-            ${!batchList.includes('C1') ? '<option value="C1"' + (selectedTimetablePreviewBatch === 'C1' ? ' selected' : '') + '>Batch C1</option>' : ''}
-            ${!batchList.includes('C2') ? '<option value="C2"' + (selectedTimetablePreviewBatch === 'C2' ? ' selected' : '') + '>Batch C2</option>' : ''}
-            ${!batchList.includes('D1') ? '<option value="D1"' + (selectedTimetablePreviewBatch === 'D1' ? ' selected' : '') + '>Batch D1</option>' : ''}
-            ${!batchList.includes('D2') ? '<option value="D2"' + (selectedTimetablePreviewBatch === 'D2' ? ' selected' : '') + '>Batch D2</option>' : ''}
+            ${previewBatchOptionsHtml(batchList)}
           </select>
         </div>
         <div style="font-size:var(--text-sm);color:var(--text-muted)">
@@ -3694,13 +3800,14 @@ function renderTimetablePreviewModalContent(backdrop) {
         <div style="flex-basis:100%;font-size:var(--text-sm);font-weight:600;color:var(--accent)">
           We found lab groups ${batchList.map(escHtml_cd).join(', ')}. Pick yours so you only see your own labs.
         </div>` : ''}
-      </div>
+      </div>`}
 
-      ${autoOffCount > 0 ? `
+      ${autoOffCount > 0 && !phone ? `
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px;line-height:1.4">
         ${autoOffCount} ${autoOffCount !== 1 ? 'rows look' : 'row looks'} like a room, teacher, batch or free period, so ${autoOffCount !== 1 ? 'they are' : 'it is'} marked <strong style="color:var(--text-primary)">Not a subject</strong>. If one is a real credited subject, set its Type to Lecture.
       </div>` : ''}
 
+      ${phone ? `<div class="ttp-list">${phoneListHtml || `<p class="ttp-note">No classes for batch ${escHtml_cd(selectedTimetablePreviewBatch)}. Pick another batch or add a class.</p>`}</div>` : `
       <div style="overflow-x:auto;max-height:380px;margin-bottom:16px;border:1px solid var(--border);border-radius:var(--radius-sm)">
         <table class="preview-table">
           <thead>
@@ -3727,9 +3834,9 @@ function renderTimetablePreviewModalContent(backdrop) {
             `}
           </tbody>
         </table>
-      </div>
+      </div>`}
 
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <div class="ttp-actions" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <button class="btn-secondary" onclick="addPreviewEntry()" style="font-size:var(--text-sm);display:flex;align-items:center;gap:5px">
           ${icons.plus()} Add Class Row
         </button>
@@ -3741,6 +3848,13 @@ function renderTimetablePreviewModalContent(backdrop) {
       </div>
     </div>
   `;
+}
+
+function previewBatchOptionsHtml(batchList) {
+  const opt = (b) => `<option value="${b}" ${selectedTimetablePreviewBatch === b ? 'selected' : ''}>Batch ${b}</option>`;
+  return `<option value="all" ${selectedTimetablePreviewBatch === 'all' ? 'selected' : ''}>All Batches (No Filter)</option>`
+    + batchList.map(opt).join('')
+    + ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2'].filter(b => !batchList.includes(b)).map(opt).join('');
 }
 
 window.onTimetablePreviewBatchChange = function(val) {
@@ -3775,6 +3889,15 @@ window.updatePreviewEntry = function(idx, key, val) {
       pendingExtractedSchedule[idx].autoOff = false;
       const backdrop = document.getElementById('tt-preview-backdrop');
       if (backdrop) renderTimetablePreviewModalContent(backdrop);
+    } else if (key === 'day' && previewUsesPhoneLayout()) {
+      // On a phone the row moves under its new day.
+      const backdrop = document.getElementById('tt-preview-backdrop');
+      if (backdrop) renderTimetablePreviewModalContent(backdrop);
+    } else {
+      // On a phone, the row's two lines follow what was just typed.
+      const sum = document.querySelector(`#preview-row-${idx} > .ttp-sum`);
+      if (sum) sum.innerHTML = previewRowSummaryHtml(pendingExtractedSchedule[idx]);
+      document.getElementById(`preview-row-${idx}`)?.classList.toggle('is-check', !!(pendingExtractedSchedule[idx].isUncertain || !pendingExtractedSchedule[idx].subject));
     }
   }
 };
@@ -3800,6 +3923,8 @@ window.addPreviewEntry = function() {
   });
   const backdrop = document.getElementById('tt-preview-backdrop');
   if (backdrop) renderTimetablePreviewModalContent(backdrop);
+  // On a phone the new row opens at the end of its day: bring it into view.
+  document.querySelector(`details#preview-row-${pendingExtractedSchedule.length - 1}`)?.scrollIntoView({ block: 'nearest' });
 };
 
 window.confirmSaveExtractedTimetable = function() {
@@ -3824,6 +3949,7 @@ window.confirmSaveExtractedTimetable = function() {
     const subjEl = document.getElementById(`preview-subject-${idx}`);
     if (!subj && item.type !== 'off') {
       const msg = `${day}, ${formatDisplayTime(item.time)}: add the subject name.`;
+      revealPreviewField(subjEl);
       if (subjEl) reportFormErrors([{ input: subjEl, msg }]); else showToast(msg, 'fail');
       return;
     }
@@ -3834,6 +3960,7 @@ window.confirmSaveExtractedTimetable = function() {
       const msg = `${day} row, start time: write it like 9:30 AM.`;
       const timeEl = document.getElementById(`preview-time-${idx}`);
       // The note sits under the row's wide subject cell; the time cell is narrow.
+      revealPreviewField(timeEl);
       if (timeEl) reportFormErrors([{ input: timeEl, msg, isValid: (v) => normalizeTimetableTime(`${v} - ${item.end || '11:00'}`).isValid, anchor: subjEl || timeEl }]);
       else showToast(msg, 'fail');
       return;
@@ -3841,6 +3968,7 @@ window.confirmSaveExtractedTimetable = function() {
     if (classTimesBackwards(item.time || '10:00', item.end || '11:00')) {
       const msg = `${day}, ${formatDisplayTime(item.time)}: the end time must be after the start time.`;
       const endEl = document.getElementById(`preview-end-${idx}`);
+      revealPreviewField(endEl);
       if (endEl) reportFormErrors([{ input: endEl, msg, isValid: (v) => !classTimesBackwards(item.time || '10:00', v), anchor: subjEl || endEl }]);
       else showToast(msg, 'fail');
       return;
@@ -16607,7 +16735,7 @@ function syllabusDeps() {
     KEY_HIDDEN_SUBJECTS, SYL_IMPORTANCE, SYL_MAX_TITLE, SYL_MAX_TOPICS,
     SYL_STATUS_NEXT, appConfirm, findSyllabusEntry, getCanonicalSubjectKey,
     getCanonicalSubjectName, getSubjectList, icons, isLikelyGarbledSubjectName,
-    loadSyllabus, renderPage, reportFormErrors, safeGetStorage, safeSetStorage,
+    keepSheetAboveKeyboard, loadSyllabus, renderPage, reportFormErrors, safeGetStorage, safeSetStorage,
     sanitizeSyllabusTopic, saveSyllabus, showCelebration, showToast, state,
     sylEsc, sylNewId, sylValidDate, syllabusStats, THIS_PHONE, todayStr, visibleSyllabusEntries
   };

@@ -71,6 +71,8 @@ test('Scan preview: a row ending before it starts is refused inline and nothing 
   const before = await savedTimetable(page);
   await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), FIXTURE);
   const preview = page.locator('#tt-preview-backdrop');
+  // On a phone the row's fields open with a tap (#539).
+  await preview.locator('#preview-row-0 > summary').click();
   const end = preview.locator('#preview-end-0');
   await end.fill('8:00 AM');
   await end.dispatchEvent('change');
