@@ -31,7 +31,9 @@ const OPTIONAL = new Set();
 const hostingRaw = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8')).hosting;
 const hostings = Array.isArray(hostingRaw) ? hostingRaw : [hostingRaw];
 const hosting = hostings[0];
-const ignore = ['**/firebase-debug.log', '**/firebase-debug.*.log', '.firebase/*', ...hosting.ignore];
+// Only the real config counts: debug.log and firebase-debug.log are kept out by
+// its own **/*.log, not by anything added here.
+const ignore = hosting.ignore;
 
 // Matcher for the glob shapes firebase.json uses (same results as the
 // `glob` package firebase-tools calls, checked when this test was written).
@@ -101,7 +103,8 @@ scenario('Every runtime file is published', () => {
 });
 scenario('.git, internal notes, test kits and tests are never published', () => {
   // firebase-config.local.js may hold AI keys; it must never deploy again.
-  const leaks = ['firebase-config.local.js', '.git/config', 'PROJECT_MEMORY.md', 'CLAUDE.md', 'timetable-test-kit/README.md', 'timetable-test-kit.zip', 'tests/verify_master.mjs', 'ai-proxy/.dev.vars', 'playwright-report/index.html']
+  const leaks = ['firebase-config.local.js', '.git/config', 'PROJECT_MEMORY.md', 'CLAUDE.md', 'timetable-test-kit/README.md', 'timetable-test-kit.zip', 'tests/verify_master.mjs', 'ai-proxy/.dev.vars', 'playwright-report/index.html',
+    'debug.log', 'firebase-debug.log', 'firebase-debug.1.log', '.firebase/hosting..cache']
     .filter(p => !matchers.some(match => match(p)));
   return leaks.length === 0 ? true : `these would be public: ${leaks.join(', ')}`;
 });
