@@ -40,7 +40,10 @@ expect('red CI -> stop', with_({ checks: [{ name: 'test', bucket: 'fail' }] }), 
 expect('cancelled CI -> stop', with_({ checks: [{ name: 'test', bucket: 'cancel' }] }), 'stop', /CI failed/);
 expect('"test" skipped -> stop', with_({ checks: [{ name: 'test', bucket: 'skipping' }] }), 'stop', /"test" check did not pass/);
 expect('conflict -> stop', with_({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }), 'stop', /mergeable is CONFLICTING/);
-expect('draft -> stop', with_({ pr: { isDraft: true } }), 'stop', /draft/);
+// Drafts: Claude's PRs stay drafts until their review fixes are pushed (#527 merged mid-review).
+expect('draft -> wait for gh pr ready', with_({ pr: { isDraft: true } }), 'wait', /draft/);
+expect('draft with a new head commit -> wait, not stop (review fixes land while it is a draft)', with_({ pr: { isDraft: true, headRefOid: 'bbb222' } }), 'wait', /draft/);
+expect('still a draft after 30 minutes -> stop', with_({ pr: { isDraft: true }, draftWaitedMs: 30 * 60 * 1000 + 1 }), 'stop', /still a draft/);
 expect('unresolved review thread -> stop', with_({ unresolvedThreads: 2 }), 'stop', /2 review thread/);
 expect('not a claude/* branch -> stop', with_({ pr: { headRefName: 'feature/x' } }), 'stop', /not a claude\/\* branch/);
 expect('Dependabot author -> stop', with_({ pr: { author: { login: 'app/dependabot' } } }), 'stop', /Dependabot/);
@@ -51,7 +54,8 @@ expect('behind main -> update the branch', with_({ behind: 3 }), 'update', /3 co
 expect('behind main while CI runs -> update (no point waiting for stale CI)', with_({ behind: 1, checks: [{ name: 'test', bucket: 'pending' }] }), 'update');
 expect('behind main with red CI -> update (the red may be main\'s fault)', with_({ behind: 1, checks: [{ name: 'test', bucket: 'fail' }] }), 'update');
 expect('still behind after 3 updates -> stop', with_({ behind: 1, updates: 3 }), 'stop', /3 times/);
-expect('broken rule beats updating: draft and behind -> stop', with_({ behind: 2, pr: { isDraft: true } }), 'stop', /draft/);
+expect('broken rule beats updating: Dependabot and behind -> stop', with_({ behind: 2, pr: { author: { login: 'app/dependabot' } } }), 'stop', /Dependabot/);
+expect('a draft is never updated: draft and behind -> wait', with_({ behind: 2, pr: { isDraft: true } }), 'wait', /draft/);
 expect('mergeability unknown for 30 s -> stop', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', mergeableWaitedMs: 30 * 1000 + 1 }), 'stop', /mergeable is UNKNOWN/);
 expect('mergeability budget is its own, not the CI wait', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', waitedMs: 19 * 60 * 1000, mergeableWaitedMs: 0 }), 'wait');
 expect('behind unknown -> stop', with_({ behind: undefined }), 'stop', /could not tell/);

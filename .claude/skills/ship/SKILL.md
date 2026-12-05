@@ -7,7 +7,8 @@ description: Use when the user says "ship" (or asks what is waiting to ship): ru
 
 Merged PRs wait on `main`; nothing goes live until this runs. One ship sends several PRs out as one version.
 
-1. See what is waiting: `npm run ship:check`. "Recent" or "unshipped" changes (e.g. for a review) means everything since the last ship.
+1. See what is waiting: `npm run ship:check`. "Recent" or "unshipped" changes (e.g. for a review) means everything since the last ship. If it says "No user-facing commits", report "nothing to ship" and stop.
+   Ship runs from the main folder, not a `.claude/worktrees/` session: from a worktree, stop and ask the owner to run it there.
 2. Remove stray untracked files first: the script runs `git add -A`.
 3. Run `npm run ship` (`scripts/ship.mjs`). It:
    - bumps the cache version if app files changed;
