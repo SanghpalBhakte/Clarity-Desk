@@ -1606,13 +1606,15 @@ function topicsFromSyllabusScan(rows, existingTitles = []) {
   return { topics, duplicates };
 }
 
-// Why a file can't be scanned, or '' when it can.
-function syllabusScanFileProblem(file) {
+// Why a file can't be scanned, or '' when it can. Only Read online reads
+// PDFs; a photo offline is read on the phone instead (handleSyllabusScanFile).
+function syllabusScanFileProblem(file, readMode = 'device') {
   if (!file) return 'No file chosen.';
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   if (!isPdf && !String(file.type || '').startsWith('image/')) return 'Choose a photo, a screenshot or a PDF of the syllabus.';
   if (file.size > SYL_SCAN_MAX_BYTES) return `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is 8 MB: crop the photo, or save just the syllabus pages as a PDF.`;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Scanning needs an internet connection. You can paste the topics instead, which works offline.';
+  if (isPdf && readMode !== 'online') return `Reading on ${THIS_PHONE} works with photos only. Take a screenshot of the syllabus page, or paste the topics.`;
+  if (isPdf && typeof navigator !== 'undefined' && navigator.onLine === false) return 'Reading a PDF needs an internet connection. Take a screenshot of the syllabus page, or paste the topics, which works offline.';
   return '';
 }
 
@@ -1635,7 +1637,9 @@ async function shrinkSyllabusImage(dataUrl, maxSide = 2200) {
 
 async function handleSyllabusScanFile(file) {
   if (!deps.sylPasteDraft) return;
-  const problem = syllabusScanFileProblem(file);
+  // Same choice as the ERP scan: Read online only when chosen and online.
+  const chosen = (typeof photoReading === 'function' && photoReading()) || 'device';
+  const problem = syllabusScanFileProblem(file, chosen);
   if (problem) { renderSyllabusScanError(problem); return; }
   renderSyllabusScanLoading('Reading the file…');
   let dataUrl;
@@ -1655,20 +1659,30 @@ async function handleSyllabusScanFile(file) {
     dataUrl = await shrinkSyllabusImage(dataUrl);
   }
   const mimeType = isPdf ? 'application/pdf' : (String(dataUrl).split(';')[0].split(':')[1] || 'image/jpeg');
-  await runSyllabusScan(String(dataUrl).split(',')[1] || '', mimeType);
+  const offline = chosen === 'online' && typeof navigator !== 'undefined' && navigator.onLine === false;
+  await runSyllabusScan(String(dataUrl).split(',')[1] || '', mimeType, offline ? 'device' : chosen, offline);
 }
 
-async function runSyllabusScan(base64Data, mimeType) {
+// readMode 'online' sends the file to the online reader; anything else reads
+// a photo on the phone (Tesseract) and turns its lines into topics.
+async function runSyllabusScan(base64Data, mimeType, readMode = 'device', offlineFallback = false) {
   if (!deps.sylPasteDraft) return;
   const draft = deps.sylPasteDraft;
-  renderSyllabusScanLoading('Reading your syllabus with AI…');
+  const online = readMode === 'online';
+  renderSyllabusScanLoading(online ? 'Reading your syllabus with AI…' : `Reading your syllabus on ${THIS_PHONE}…`);
   let rows = null;
   try {
-    const res = await AIService.extractStructuredFromImage(base64Data, mimeType, SYL_SCAN_PROMPT,
-      name => renderSyllabusScanLoading(`Reading your syllabus with AI (${name})…`));
-    rows = res && res.schedule;
+    if (online) {
+      const res = await AIService.extractStructuredFromImage(base64Data, mimeType, SYL_SCAN_PROMPT,
+        name => renderSyllabusScanLoading(`Reading your syllabus with AI (${name})…`));
+      rows = res && res.schedule;
+    } else if (mimeType !== 'application/pdf') {
+      const worker = await getTesseractWorker();
+      const ocr = await worker.recognize(`data:${mimeType};base64,${base64Data}`);
+      rows = String(ocr?.data?.text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    }
   } catch (err) {
-    console.warn('[SyllabusScan] AI read failed:', err && err.message);
+    console.warn(`[SyllabusScan] ${online ? 'AI' : 'On-device'} read failed:`, err && err.message);
   }
   if (deps.sylPasteDraft !== draft) return;   // closed or reopened while waiting
   if (!Array.isArray(rows) || !rows.length) {
@@ -1688,7 +1702,7 @@ async function runSyllabusScan(base64Data, mimeType) {
   draft.topics = topics.slice(0, Math.max(0, room));
   draft.duplicates = duplicates;
   draft.overflow = Math.max(0, topics.length - room);
-  draft.scanned = true;
+  draft.scanned = online ? true : (offlineFallback ? 'offline' : 'device');
   draft.text = draft.topics.map(t => `${t.title}${t.marks ? ` - ${t.marks} marks` : ''}${t.importance === 3 ? ' (High)' : t.importance === 1 ? ' (Low)' : ''}`).join('\n');
   renderSyllabusPreviewStep();
 }

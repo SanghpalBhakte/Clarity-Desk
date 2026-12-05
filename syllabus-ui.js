@@ -17,7 +17,7 @@
 
 export function createSyllabusUi(deps) {
   const {
-    KEY_HIDDEN_SUBJECTS, SYL_IMPORTANCE, SYL_MAX_TITLE, SYL_MAX_TOPICS, SYL_STATUS_NEXT, appConfirm, findSyllabusEntry, getCanonicalSubjectKey, getCanonicalSubjectName, getSubjectList, icons, isLikelyGarbledSubjectName, loadSyllabus, renderPage, reportFormErrors, safeGetStorage, safeSetStorage, sanitizeSyllabusTopic, saveSyllabus, showCelebration, showToast, state, sylEsc, sylNewId, sylValidDate, syllabusStats, todayStr, visibleSyllabusEntries
+    KEY_HIDDEN_SUBJECTS, SYL_IMPORTANCE, SYL_MAX_TITLE, SYL_MAX_TOPICS, SYL_STATUS_NEXT, appConfirm, findSyllabusEntry, getCanonicalSubjectKey, getCanonicalSubjectName, getSubjectList, icons, isLikelyGarbledSubjectName, loadSyllabus, renderPage, reportFormErrors, safeGetStorage, safeSetStorage, sanitizeSyllabusTopic, saveSyllabus, showCelebration, showToast, state, sylEsc, sylNewId, sylValidDate, syllabusStats, THIS_PHONE = 'this phone', todayStr, visibleSyllabusEntries
   } = deps;
 
   // ── Paste → topics ────────────────────────────────────────────
@@ -351,7 +351,7 @@ export function createSyllabusUi(deps) {
     body.innerHTML = `
       <div class="syl-preview-head">
         <strong>${d.topics.length} topic${d.topics.length !== 1 ? 's' : ''} to add</strong>${notes ? ` <span class="syl-hint">${notes}</span>` : ''}
-        ${d.scanned ? `<div class="syl-hint syl-scan-note">Read by AI from your file. It can misread or miss a topic, so check each row against the syllabus.</div>` : ''}
+        ${d.scanned ? `<div class="syl-hint syl-scan-note">${d.scanned === 'offline' ? `You’re offline, so this photo was read on ${THIS_PHONE} instead of online.` : d.scanned === 'device' ? `Read on ${THIS_PHONE} from your photo.` : 'Read by AI from your file.'} It can misread or miss a topic, so check each row against the syllabus.</div>` : ''}
         <div class="syl-hint">Nothing is saved yet. Fix a name, set importance or marks, or remove a row.</div>
       </div>
       <div class="syl-preview-list">

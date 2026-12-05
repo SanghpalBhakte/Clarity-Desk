@@ -59,7 +59,7 @@ A photo of the college's official attendance figures. It is the official number 
 _Avoid_: baseline, ERP snapshot, screenshot
 
 **Read on this phone / Read online**
-How a photo (an **ERP scan**, for now) is read, chosen before the first one and changeable in Settings. Read on this phone never sends the photo anywhere; Read online sends it to Clarity Desk's reader online, which is more accurate. Typing the numbers instead is **Portal counts**.
+How a photo (an **ERP scan**, a timetable or a syllabus) is read, chosen before the first one and changeable in Settings. Read on this phone never sends the photo anywhere; Read online sends it to Clarity Desk's reader online, which is more accurate. Typing the numbers instead is **Portal counts**.
 _Avoid_: local scan, OCR mode
 
 **Portal counts**

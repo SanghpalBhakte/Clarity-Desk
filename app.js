@@ -3309,11 +3309,12 @@ function loadTimetableOcr() {
 
 // Same name and promise as before for the upload and Retry callers. If the
 // file can't be fetched, the error screen says so and Retry tries again.
-async function extractTimetableFromImage(base64Data, mimeType) {
+// readMode defaults to the student's photo choice (only 'online' sends anything).
+async function extractTimetableFromImage(base64Data, mimeType, readMode = photoReading() === 'online' ? 'online' : 'device') {
   let ocr;
   try { ocr = await loadTimetableOcr(); }
   catch { throw new Error('The timetable reader could not load. Check your connection and try again.'); }
-  return ocr.extractTimetableFromImage(base64Data, mimeType);
+  return ocr.extractTimetableFromImage(base64Data, mimeType, readMode);
 }
 
 function triggerTimetableImport() {
@@ -3321,6 +3322,13 @@ function triggerTimetableImport() {
 }
 
 function selectTimetableFile() {
+  askPhotoReadingThen(openTimetablePicker, {
+    title: 'Type it in', sub: 'Add your classes one by one.',
+    run: () => showTimetableEntryModal(state.ttDay, null)
+  });
+}
+
+function openTimetablePicker() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
@@ -3411,6 +3419,9 @@ function handleTimetableImageUpload(event) {
 // falls back to the phone alone and never sees the AI's error). Don't blame
 // only the photo. Offline is the one case known for sure.
 function scanFoundNothingMessage(isRetry) {
+  if (photoReading() !== 'online') {
+    return `Reading on ${THIS_PHONE} found no classes in this photo. A straight-on photo in good light, with the whole grid in frame, helps. You can also switch to Read online in Settings → About → Privacy, or type it in.`;
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'You’re offline, so your phone read this photo on its own and found no classes. Try again when you’re online, or type it in.';
   }
@@ -3649,7 +3660,9 @@ function renderTimetablePreviewModalContent(backdrop) {
       <div style="display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb, var(--yellow) 12%, var(--surface-2));border:1px solid var(--yellow);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px">
         <span style="font-size:var(--text-md);line-height:1">⚠️</span>
         <div style="font-size:var(--text-sm);line-height:1.4">
-          ${pendingExtractionNeedsReview === 'backup-ai'
+          ${pendingExtractionNeedsReview === 'device'
+            ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed on ${THIS_PHONE}, and reading it here makes more mistakes. Check every row before saving.`
+            : pendingExtractionNeedsReview === 'backup-ai'
             ? `<strong>Read by a backup AI.</strong> The main AI was busy, and the backup makes more mistakes on timetables. Check every row before saving, or cancel and scan again in a few minutes.`
             : `<strong>Unverified scan.</strong> The AI that double-checks photos couldn't be reached, so your phone read this one alone and it may have mistakes. Check every row before saving, or cancel and scan again in a few minutes.`}
         </div>
@@ -15121,7 +15134,7 @@ function switchBaselineModalTab(tab) {
 // nothing; 'online' sends them to Clarity Desk's reader online. Unset = ask.
 const PHOTO_READING_KEY = 'cos_photo_reading';
 const PHOTO_READ_ONLINE_COPY = 'Your photo is sent to Clarity Desk’s reader online, which uses Google Gemini, Groq, Cloudflare or OpenRouter to read it.';
-const PHOTO_READ_DEVICE_COPY = `Your photo stays on ${THIS_PHONE}. It is read here, less accurately, so check each number.`;
+const PHOTO_READ_DEVICE_COPY = `Your photo stays on ${THIS_PHONE}. It is read here, less accurately, so check what it reads.`;
 
 function photoReading() {
   const v = safeGetStorage(PHOTO_READING_KEY, '');
@@ -15136,15 +15149,45 @@ function photoReadingNote() {
   return photoReading() === 'online' ? PHOTO_READ_ONLINE_COPY : PHOTO_READ_DEVICE_COPY;
 }
 
-function photoChoiceHTML() {
-  const opt = (v, title, sub) => `<button type="button" class="photo-choice-opt" onclick="pickPhotoReading('${v}')"><b>${title}</b><small>${sub}</small></button>`;
-  return `<div class="photo-choice" role="group" aria-labelledby="ab-photo-choice-h">
-    <div id="ab-photo-choice-h" class="photo-choice-h">How should your photo be read?</div>
+// The ERP scan shows it inside its scan tab (pickPhotoReading); timetable and
+// syllabus photos show it as a sheet before their picker (askPhotoReadingThen).
+function photoChoiceHTML(fn = 'pickPhotoReading', manualTitle = 'Type the numbers', manualSub = 'Copy your counts from the college portal yourself.', headId = 'ab-photo-choice-h') {
+  const opt = (v, title, sub) => `<button type="button" class="photo-choice-opt" onclick="${fn}('${v}')"><b>${title}</b><small>${sub}</small></button>`;
+  return `<div class="photo-choice" role="group" aria-labelledby="${headId}">
+    <div id="${headId}" class="photo-choice-h">How should your photo be read?</div>
     ${opt('device', `Read on ${THIS_PHONE}`, PHOTO_READ_DEVICE_COPY)}
     ${opt('online', 'Read online', `More accurate. ${PHOTO_READ_ONLINE_COPY}`)}
-    ${opt('manual', 'Type the numbers', 'Copy your counts from the college portal yourself.')}
+    ${opt('manual', manualTitle, manualSub)}
     <div class="photo-choice-foot">You can change this in Settings → About → Privacy.</div>
   </div>`;
+}
+
+// Before a timetable or syllabus photo picker: asks once if no choice was
+// made yet, then opens the picker from that tap. manual = { title, sub, run }.
+let _photoChoiceThen = null;
+function askPhotoReadingThen(openPicker, manual) {
+  if (photoReading()) { openPicker(); return; }
+  _photoChoiceThen = { openPicker, manual };
+  document.getElementById('photo-choice-backdrop')?.remove();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'photo-choice-backdrop';
+  backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="photo-choice-sheet-h" onclick="event.stopPropagation()" style="max-width:440px;padding:22px 20px">
+    <div style="display:flex;justify-content:flex-end"><button class="modal-close" onclick="document.getElementById('photo-choice-backdrop')?.remove()" aria-label="Close">${icons.x()}</button></div>
+    ${photoChoiceHTML('pickPhotoReadingThen', manual.title, manual.sub, 'photo-choice-sheet-h')}
+  </div>`;
+  wireBackdropClickClose(backdrop, false);
+  document.body.appendChild(backdrop);
+}
+
+function pickPhotoReadingThen(v) {
+  const next = _photoChoiceThen;
+  _photoChoiceThen = null;
+  document.getElementById('photo-choice-backdrop')?.remove();
+  if (!next) return;
+  if (v === 'manual') { next.manual.run(); return; }
+  setPhotoReading(v);
+  next.openPicker();
 }
 
 // The choice is a tap, so the photo picker can still open straight from it.
@@ -16365,13 +16408,20 @@ function visibleSyllabusEntries(list = loadSyllabus()) {
 // Reading the file and asking the AI live in scanners.js (see
 // loadScanners). The picker stays here so it opens straight from the tap.
 window.chooseSyllabusScanFile = function() {
+  askPhotoReadingThen(openSyllabusPicker, {
+    title: 'Type or paste the topics', sub: 'One topic on each line, in the box below.',
+    run: () => document.getElementById('syl-paste-text')?.focus()
+  });
+};
+
+function openSyllabusPicker() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*,application/pdf';
   input.onchange = (e) => callScanner('handleSyllabusScanFile', [e.target.files?.[0]]);
   loadScanners().catch(() => {});
   input.click();
-};
+}
 
 
 // ── Syllabus tracker screens (syllabus-ui.js, lazy) ────────────
@@ -16389,7 +16439,7 @@ function syllabusDeps() {
     getCanonicalSubjectName, getSubjectList, icons, isLikelyGarbledSubjectName,
     loadSyllabus, renderPage, reportFormErrors, safeGetStorage, safeSetStorage,
     sanitizeSyllabusTopic, saveSyllabus, showCelebration, showToast, state,
-    sylEsc, sylNewId, sylValidDate, syllabusStats, todayStr, visibleSyllabusEntries
+    sylEsc, sylNewId, sylValidDate, syllabusStats, THIS_PHONE, todayStr, visibleSyllabusEntries
   };
 }
 
@@ -19015,7 +19065,7 @@ function renderSettings() {
     <div style="margin-bottom:20px">
       <div class="st-row"><div><div class="st-row-title">On your device</div><div class="st-row-sub">Your timetable, attendance, tasks and Vault files are stored in this browser and work offline. Nothing is sold, and there are no ads.</div></div></div>
       <div class="st-row"><div><div class="st-row-title">If you sign in</div><div class="st-row-sub">Signing in is optional. It copies your desk to your own private cloud space so your devices match. Only you can read it.</div></div></div>
-      <div class="st-row"><div><label class="st-row-title" for="s-photo-reading">Reading photos</label><div class="st-row-sub"><span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first ERP scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.</div>
+      <div class="st-row"><div><label class="st-row-title" for="s-photo-reading">Reading photos</label><div class="st-row-sub"><span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first photo scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.</div>
         <select class="form-input" id="s-photo-reading" style="max-width:260px;margin-top:8px">
           ${photoReading() ? '' : '<option value="" selected>Ask on my first scan</option>'}
           <option value="device"${photoReading() === 'device' ? ' selected' : ''}>Read on ${THIS_PHONE}</option>
@@ -20453,6 +20503,7 @@ window.saveNoticeChannelsFromSettings = saveNoticeChannelsFromSettings;
 window.showBaselineModal           = showBaselineModal;
 window.switchBaselineModalTab      = switchBaselineModalTab;
 window.pickPhotoReading            = pickPhotoReading;
+window.pickPhotoReadingThen        = pickPhotoReadingThen;
 window.showPhotoChoice             = showPhotoChoice;
 window.triggerAttendancePhotoScan  = triggerAttendancePhotoScan;
 window.handleAttendancePhotoUpload = (...a) => callScanner('handleAttendancePhotoUpload', a);

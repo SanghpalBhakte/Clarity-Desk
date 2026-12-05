@@ -356,7 +356,7 @@ await check('6. Vision AI starts while the on-device retries still run, with the
     })
   };
   try {
-    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png');
+    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', 'online');
     if (recognizeCalls < 2) return `expected the Stage C retry to run, got ${recognizeCalls} recognize() calls`;
     if (stageCSawVision !== true) return 'expected the vision call to start before the Stage C retry finished';
     if (!promptSeen.includes('Rough OCR text') || !promptSeen.includes('Pashilii Roce SDJ ss')) return 'expected the first-pass OCR text in the vision prompt, as before';
@@ -394,7 +394,7 @@ await check('7. A vision failure during the on-device retries is not an unhandle
     })
   };
   try {
-    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png');
+    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', 'online');
     await new Promise(r => setTimeout(r, 20));
     if (unhandled) return `unhandled rejection: ${unhandled.message || unhandled}`;
     if (!textRepairCalled) return 'expected the text-only repair to run after the vision failure, as before';
@@ -429,7 +429,7 @@ await check('8. A first pass that is already confident sends no AI request', asy
     })
   };
   try {
-    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png');
+    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', 'online');
     if ((result.schedule || []).length < 6) return `fixture should parse to a confident 6-row result, got ${JSON.stringify((result.schedule || []).map(r => r.day + ' ' + r.subject))}`;
     if (result.needsReview) return 'expected the confident on-device result, got needsReview';
     if (visionCalls !== 0) return `expected no AI request, got ${visionCalls}`;
@@ -457,7 +457,7 @@ await check('9. A timetable read by a backup AI (not Gemini) asks the student to
       })
     };
     try {
-      const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png');
+      const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', 'online');
       if (result.confidence !== 88) return `${provider}: expected the vision answer, got confidence ${result.confidence}`;
       results.push(`${provider}=${result.needsReview}`);
     } finally {

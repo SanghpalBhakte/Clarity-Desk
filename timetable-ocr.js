@@ -1572,7 +1572,10 @@ function looksLikeJunkTimetableRow(row) {
   return false;
 }
 
-async function extractTimetableFromImage(base64Data, mimeType) {
+// readMode: only 'online' sends the photo (or the text read from it) to the
+// online reader; anything else keeps it on the phone and flags the result
+// 'device' so the preview asks for every row to be checked.
+async function extractTimetableFromImage(base64Data, mimeType, readMode = 'device') {
   const existingSubjects = getSubjectList();
 
   updateTimetableLoadingModal("Preprocessing timetable image (adaptive contrast, scaling)...");
@@ -1604,9 +1607,10 @@ async function extractTimetableFromImage(base64Data, mimeType) {
 
   // AI structured repair fallback (only if user has configured an API key
   // for at least one vision/text provider)
-  const hasGroqKey = AIService.hasProvider('groq');
-  const hasGeminiKey = AIService.hasProvider('gemini');
-  const hasOpenRouterKey = AIService.hasProvider('openrouter');
+  const readOnline = readMode === 'online';
+  const hasGroqKey = readOnline && AIService.hasProvider('groq');
+  const hasGeminiKey = readOnline && AIService.hasProvider('gemini');
+  const hasOpenRouterKey = readOnline && AIService.hasProvider('openrouter');
 
   // Legends were already parsed from this same image by the Tesseract pass
   // above (facultyLegend/subjectLegend) -- hand them to the AI as a hint
@@ -1878,7 +1882,8 @@ ${ocrResult.data.text || ''}`;
   const deterministicIsConfident = deterministicPassesConfidenceGate(deterministicResult.schedule);
 
   if (deterministicIsConfident) {
-    return { schedule: deterministicResult.schedule, confidence: Math.max(70, deterministicResult.confidence) };
+    const confident = { schedule: deterministicResult.schedule, confidence: Math.max(70, deterministicResult.confidence) };
+    return readOnline ? confident : { ...confident, needsReview: 'device' };
   }
 
   if (!hasGroqKey && !hasGeminiKey && !hasOpenRouterKey) {
@@ -1886,7 +1891,7 @@ ${ocrResult.data.text || ''}`;
     // No AI provider to cross-check against, and this result already failed
     // the confidence gate above -- flagged so the preview modal can warn
     // the user to check it row-by-row instead of presenting it as reliable.
-    return { ...deterministicResult, needsReview: true };
+    return { ...deterministicResult, needsReview: readOnline ? true : 'device' };
   }
 
   updateTimetableLoadingModal("Refining ambiguous timetable entries with AI...");
