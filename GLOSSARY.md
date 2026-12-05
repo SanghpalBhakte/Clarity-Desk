@@ -30,6 +30,10 @@ _Avoid_: break
 Record attendance for one class: Present, Absent, or another choice under More.
 _Avoid_: attend (as a verb for the action)
 
+**Edit / Replace**
+Edit changes a timetable entry and keeps its marks (a typo fix, a new room). Replace takes a slot out and puts a different entry in, by deleting and adding or by a scan that reads a different subject there; the new entry starts unmarked.
+_Avoid_: swap, change (for Replace)
+
 **Theme**
 A colour set the student picks in Settings → Look: Highlighter (the default), Old Campus, Campus Sunset or Lo-fi. Each looks clearly different, not only in its colours: its title weight and how "now" is marked differ too.
 _Avoid_: accent, palette, appearance

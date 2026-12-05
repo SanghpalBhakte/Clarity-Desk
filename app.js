@@ -3869,6 +3869,7 @@ window.confirmSaveExtractedTimetable = function() {
   Object.keys(newTT).forEach(d => {
     newTT[d].sort((a,b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   });
+  carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
   saveTimetable(newTT);
 
@@ -8738,8 +8739,32 @@ function todayStr() {
 // date. Today, the Next Up card, the timetable, the weekly review and the
 // date-key repair all read and write marks through this, so a mark made in
 // one place is the same record everywhere else.
+//
+// A class added since #537 carries a permanent id (cid), kept by Edit and
+// new on a Replace, so its key ends "i<cid>" ("QA101_1000ik3f9a2") and a
+// replacement in the same slot starts unmarked. Classes saved before that
+// have no cid and keep their old key, so old marks are never rewritten
+// (docs/adr/0001-class-ids-and-self-describing-marks.md).
 function attendanceKeyFor(c) {
-  return `${c.code || c.subject}_${c.time}`.replace(/[^a-zA-Z0-9_]/g, '');
+  return `${c.code || c.subject}_${c.time}${c.cid ? `i${c.cid}` : ''}`.replace(/[^a-zA-Z0-9_]/g, '');
+}
+
+function newClassId() {
+  return (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6)).replace(/[^a-z0-9]/g, '');
+}
+
+// A scan that saves the same class again (same day, start time, subject
+// and code) keeps that class's id, or its lack of one, so re-scanning an
+// unchanged timetable keeps today's marks. Anything else is a new class.
+function carryClassIds(newTT, oldTT) {
+  const same = (a, b) => a.time === b.time && (a.subject || '').trim() === (b.subject || '').trim() && (a.code || '').trim() === (b.code || '').trim();
+  Object.keys(newTT).forEach(d => {
+    const left = [...((oldTT && oldTT[d]) || [])];
+    newTT[d].forEach(c => {
+      const i = left.findIndex(o => o && same(o, c));
+      if (i >= 0) { if (left[i].cid) c.cid = left[i].cid; left.splice(i, 1); } else c.cid = newClassId();
+    });
+  });
 }
 
 function localDateKey(d) {
@@ -14134,7 +14159,7 @@ function attV2SubjectIdentity(rawName, code, type) {
 // "DS_1000" -> "10:00"; "X_10:00" -> "10:00"; anything else -> null
 function attV2SlotFromKey(key) {
   const tail = String(key || '').slice(String(key || '').lastIndexOf('_') + 1);
-  const m = tail.match(/^(\d{1,2}):?(\d{2})x?$/);
+  const m = tail.match(/^(\d{1,2}):?(\d{2})(?:i[a-z0-9]+)?x?$/);
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
 }
 
@@ -17090,6 +17115,8 @@ function saveTimetableEntry(oldDay, idx) {
 
   const entry = { time, end, subject, code, room, teacher, type };
   if (notes) entry.notes = notes;
+  const prev = idx !== null ? tt[oldDay]?.[idx] : null;
+  if (prev) { if (prev.cid) entry.cid = prev.cid; } else entry.cid = newClassId();
   if (isBreakEntry(entry)) entry.isBreak = true;
 
   if (idx !== null && oldDay === newDay && tt[oldDay]?.[idx]) {
