@@ -7,7 +7,7 @@ const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}$
 
 // A PR that is ready: every field as GitHub reports it for a mergeable claude/* PR.
 const ready = () => ({
-  pr: { state: 'OPEN', isDraft: false, headRefName: 'claude/x', baseRefName: 'main', author: { login: 'SanghpalBhakte' }, headRefOid: 'aaa111' },
+  pr: { number: 448, state: 'OPEN', isDraft: false, headRefName: 'claude/x', baseRefName: 'main', author: { login: 'SanghpalBhakte' }, headRefOid: 'aaa111' },
   pinnedOid: 'aaa111',
   behind: 0,
   checks: [{ name: 'test', bucket: 'pass' }],
@@ -43,7 +43,9 @@ expect('not a claude/* branch -> stop', with_({ pr: { headRefName: 'feature/x' }
 expect('Dependabot author -> stop', with_({ pr: { author: { login: 'app/dependabot' } } }), 'stop', /Dependabot/);
 expect('base is not main -> stop', with_({ pr: { baseRefName: 'dev' } }), 'stop', /targets dev/);
 expect('already merged -> stop', with_({ pr: { state: 'MERGED' } }), 'stop', /it is MERGED/);
-expect('behind main -> stop', with_({ behind: 3 }), 'stop', /3 commit\(s\) behind main/);
+expect('behind main -> stop, with commands you can paste', with_({ behind: 3 }), 'stop', /3 commit\(s\) behind main\. Run: gh pr update-branch 448, then npm run merge-pr -- 448 again/);
+expect('mergeability unknown for 30 s -> stop', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', mergeableWaitedMs: 30 * 1000 + 1 }), 'stop', /mergeable is UNKNOWN/);
+expect('mergeability budget is its own, not the CI wait', with_({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', waitedMs: 19 * 60 * 1000, mergeableWaitedMs: 0 }), 'wait');
 expect('behind unknown -> stop', with_({ behind: undefined }), 'stop', /could not tell/);
 
 // Green checks must belong to the commit merge-pr started with.

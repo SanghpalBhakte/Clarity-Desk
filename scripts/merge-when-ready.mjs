@@ -15,15 +15,18 @@
 // The loop at the bottom only gathers snapshots and acts. Tested by tests/verify_merge_pr.mjs.
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const WAIT_FOR_CHECKS_MS = 3 * 60 * 1000;   // CI can take a minute to show up after a push
 const WAIT_FOR_GREEN_MS = 20 * 60 * 1000;
 const POLL_MS = 20 * 1000;
 const MERGEABLE_POLL_MS = 5 * 1000;          // GitHub needs a moment to work out mergeability
+const WAIT_FOR_MERGEABLE_MS = 30 * 1000;
 
-// snap: { pr: {state,isDraft,headRefName,headRefOid,baseRefName,author}, pinnedOid, behind,
-//         checks: [{name,bucket}], mergeable, mergeStateStatus, unresolvedThreads, waitedMs }
+// snap: { pr: {number,state,isDraft,headRefName,headRefOid,baseRefName,author}, pinnedOid, behind,
+//         checks: [{name,bucket}], mergeable, mergeStateStatus, unresolvedThreads, waitedMs,
+//         mergeableWaitedMs (time since GitHub first said UNKNOWN) }
 // pinnedOid is the head commit merge-pr started with: CI must be green on exactly that commit.
 // Returns { action: 'wait', reason, ms } | { action: 'merge', reason } | { action: 'stop', reason }.
 export function decide(snap) {
@@ -41,7 +44,7 @@ export function decide(snap) {
   // Tests runs on PRs only, so main gets exactly what CI tested only if the branch already has
   // main's latest commit.
   if (typeof snap.behind !== 'number') return stop('could not tell whether the branch has main\'s latest commit');
-  if (snap.behind > 0) return stop(`the branch is ${snap.behind} commit(s) behind main. Run: gh pr update-branch <n>, then npm run merge-pr -- <n> again (CI reruns on the updated branch)`);
+  if (snap.behind > 0) return stop(`the branch is ${snap.behind} commit(s) behind main. Run: gh pr update-branch ${pr.number}, then npm run merge-pr -- ${pr.number} again (CI reruns on the updated branch)`);
 
   const failed = checks.filter((c) => c.bucket === 'fail' || c.bucket === 'cancel');
   if (failed.length) return stop(`CI failed: ${failed.map((c) => c.name).join(', ')}`);
@@ -58,7 +61,7 @@ export function decide(snap) {
   if (!checks.some((c) => c.name === 'test' && c.bucket === 'pass')) return stop('the "test" check did not pass');
 
   if (snap.mergeable === 'UNKNOWN') {
-    if (waitedMs > WAIT_FOR_GREEN_MS) return stop(`mergeable is UNKNOWN (${snap.mergeStateStatus})`);
+    if ((snap.mergeableWaitedMs || 0) > WAIT_FOR_MERGEABLE_MS) return stop(`mergeable is UNKNOWN (${snap.mergeStateStatus})`);
     return wait('waiting for GitHub to work out mergeability', MERGEABLE_POLL_MS);
   }
   if (snap.mergeable !== 'MERGEABLE') return stop(`mergeable is ${snap.mergeable} (${snap.mergeStateStatus})`);
@@ -83,9 +86,9 @@ async function main() {
 
   // One look at everything decide() needs.
   const snapshot = (pinnedOid, waitedMs) => {
-    const pr = ghJson('pr', 'view', PR, '--json', 'state,isDraft,headRefName,headRefOid,baseRefName,author,mergeable,mergeStateStatus');
+    const pr = ghJson('pr', 'view', PR, '--json', 'number,state,isDraft,headRefName,headRefOid,baseRefName,author,mergeable,mergeStateStatus');
     const snap = { pr, pinnedOid: pinnedOid || pr.headRefOid, waitedMs, mergeable: pr.mergeable, mergeStateStatus: pr.mergeStateStatus };
-    if (pr.state !== 'OPEN' || !pr.headRefName.startsWith('claude/')) return snap;   // decide() stops before needing the rest
+    if (pr.state !== 'OPEN') return snap;   // decide() stops before needing the rest (a merged branch may be gone)
     snap.behind = ghJson('api', `repos/${owner}/${name}/compare/main...${encodeURIComponent(pr.headRefName)}`).behind_by;
     const c = gh('pr', 'checks', PR, '--json', 'name,bucket');
     snap.checks = c.out ? JSON.parse(c.out) : [];   // "no checks reported" exits non-zero with no JSON
@@ -98,7 +101,10 @@ async function main() {
   let snap = snapshot(null, 0);
   const pinnedOid = snap.pinnedOid;
   let d;
+  let unknownSince = null;
   for (;;) {
+    unknownSince = snap.mergeable === 'UNKNOWN' ? (unknownSince ?? Date.now()) : null;
+    snap.mergeableWaitedMs = unknownSince ? Date.now() - unknownSince : 0;
     d = decide(snap);
     if (d.action !== 'wait') break;
     console.log(`… ${d.reason}`);
@@ -142,4 +148,5 @@ async function main() {
   process.exit(head === origin && clean ? 0 : 1);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+// realpath: a symlinked folder must not turn `npm run merge-pr` into a silent no-op.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) await main();
