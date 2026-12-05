@@ -2804,6 +2804,25 @@ a.card:hover,
   background: var(--accent-dim);
 }
 
+/* How a photo is read: asked once before the first photo (Settings → Privacy changes it). */
+.attendance-scan-zone[hidden], .photo-note[hidden], #ab-photo-choice[hidden] { display: none; }
+.photo-choice-h { font-weight: 700; font-size: var(--text-md); color: var(--text-primary); margin-bottom: 6px; }
+.photo-choice-opt {
+  display: block; width: 100%; min-height: 56px; padding: 12px 2px;
+  border: 0; border-top: 1px solid var(--border); background: none;
+  font: inherit; text-align: left; color: var(--text-primary); cursor: pointer;
+}
+.photo-choice-opt b { display: block; font-size: var(--text-base); }
+.photo-choice-opt small { display: block; margin-top: 2px; font-size: var(--text-sm); line-height: 1.4; color: var(--text-muted); }
+.photo-choice-opt:hover b { color: var(--accent); }
+.photo-choice-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.photo-choice-foot { border-top: 1px solid var(--border); padding-top: 10px; font-size: var(--text-sm); color: var(--text-muted); }
+.photo-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding: 10px 14px;
+  border-radius: 8px; background: var(--surface-2); font-size: var(--text-sm); color: var(--text-muted);
+}
+.photo-note-change { min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
+
 .attendance-review-dialog {
   max-width: 680px;
   width: 94vw;

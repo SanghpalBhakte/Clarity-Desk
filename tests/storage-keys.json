@@ -34,6 +34,9 @@
     "cos_cloud_signed_in": {
       "why": "per-device; index.html reads it at startup"
     },
+    "cos_photo_reading": {
+      "why": "device privacy choice: whether this device's photos are read on the phone or sent online; a new device asks again"
+    },
     "cos_subject_delete_silent": {
       "why": "device preference for a warning"
     },
