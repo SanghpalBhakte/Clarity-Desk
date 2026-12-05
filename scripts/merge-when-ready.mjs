@@ -222,14 +222,22 @@ function syncMain(mergedBranches) {
   console.log(`remote: ${git('remote', 'get-url', 'origin').out}`);
   const current = git('branch', '--show-current').out;
   // In a worktree, main is usually checked out in the project folder, and git will not move a
-  // branch that is checked out elsewhere. Update origin/main and say where to pull.
+  // branch that is checked out elsewhere. Fast-forward that folder too, unless it has unsaved
+  // changes (then say so and leave it).
   const mainAt = git('worktree', 'list', '--porcelain').out.split('\n\n')
     .find((w) => /^branch refs\/heads\/main$/m.test(w))?.split('\n')[0].replace(/^worktree /, '');
   const here = git('rev-parse', '--show-toplevel').out;
   if (current !== 'main' && mainAt && here && fs.existsSync(mainAt) && fs.realpathSync(mainAt) !== fs.realpathSync(here)) {
     const r = git('fetch', 'origin', 'main');
     if (!r.ok) { console.error(`✗ git fetch origin main failed: ${r.err}`); return false; }
-    console.log(`✓ origin/main at ${git('rev-parse', '--short', 'origin/main').out}. main is checked out in ${mainAt}: run git pull --ff-only there`);
+    const origin = git('rev-parse', '--short', 'origin/main').out;
+    if (git('-C', mainAt, 'status', '--porcelain').out) {
+      console.log(`✓ origin/main at ${origin}. ${mainAt} has unsaved changes, so it was left as it is: run git pull --ff-only there`);
+      return true;
+    }
+    const ff = git('-C', mainAt, 'merge', '--ff-only', '-q', 'origin/main');
+    if (!ff.ok) { console.error(`✗ Could not fast-forward ${mainAt}: ${ff.err}`); return false; }
+    console.log(`✓ ${mainAt} is on main = origin/main at ${origin}`);
     return true;
   }
   // Already working on another branch (no merged one is checked out): move main forward
