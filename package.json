@@ -49,11 +49,11 @@
   },
   "homepage": "https://github.com/SanghpalBhakte/Clarity-Desk#readme",
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.1",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
+    "@playwright/test": "^1.65.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "jszip": "3.10.2"
   }
 }
