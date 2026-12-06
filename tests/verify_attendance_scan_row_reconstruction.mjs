@@ -268,7 +268,7 @@ check('Counts returned as text ("0"/"0") are still caught as an empty row', () =
 check('The printed Total Count is only a check -- it is not added to the saved row', () => {
   const row = rowMod.matchScannedRowToSubjects({ subject: 'Data Structures', code: 'AID21PCL202', present: 13, absent: 12, leave: 0, notEntered: 0, totalSessions: 60, totalCount: 25 }, []);
   const keys = Object.keys(row).sort().join(',');
-  return keys === 'absent,code,isUncertain,leave,notEntered,present,subject,totalSessions' ? true : `row shape changed: ${keys}`;
+  return keys === 'absent,code,isUncertain,leave,matched,needsPick,notEntered,present,subject,totalSessions' ? true : `row shape changed: ${keys}`;
 });
 
 check('A misread count that still adds up to the Total Count is caught by the table-wide percentage formula', () => {

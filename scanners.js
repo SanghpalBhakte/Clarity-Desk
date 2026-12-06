@@ -1127,21 +1127,28 @@ function matchScannedRowToSubjects(rawRow, existingSubjects = []) {
   const cleanTargetCode = targetCode.toLowerCase().replace(/[^a-z0-9]/g, '');
 
   let bestMatch = null;
+  let needsPick = false;
 
-  // 2. Exact code match (preserving theory vs lab distinction)
+  // 2. Exact code match (preserving theory vs lab distinction). A code can
+  // belong to two subjects (a timetable class replaced by a new course with
+  // the same code, #575): the exact name decides, and when it can't, the
+  // student picks -- counts are never put on the first one found.
   if (cleanTargetCode) {
-    for (const s of existingSubjects) {
+    const sameCode = existingSubjects.filter(s => {
       const sCode = (s.code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const sIsLab = s.type === 'lab' || /\blab\b/i.test(s.name);
-      if (sCode && cleanTargetCode === sCode && sIsLab === isLab) {
-        bestMatch = s;
-        break;
-      }
+      return sCode && cleanTargetCode === sCode && sIsLab === isLab;
+    });
+    if (sameCode.length === 1) bestMatch = sameCode[0];
+    else if (sameCode.length > 1) {
+      const byName = sameCode.filter(s => (s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '') === cleanTargetName);
+      if (byName.length === 1) bestMatch = byName[0];
+      else needsPick = true;
     }
   }
 
   // 3. Exact name match (preserving theory vs lab distinction)
-  if (!bestMatch && cleanTargetName) {
+  if (!bestMatch && !needsPick && cleanTargetName) {
     for (const s of existingSubjects) {
       const sName = (s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const sIsLab = s.type === 'lab' || /\blab\b/i.test(s.name);
@@ -1153,7 +1160,7 @@ function matchScannedRowToSubjects(rawRow, existingSubjects = []) {
   }
 
   // 4. Substring name match (longest name match first)
-  if (!bestMatch && cleanTargetName) {
+  if (!bestMatch && !needsPick && cleanTargetName) {
     const sortedSubjects = [...existingSubjects].sort((a, b) => (b.name || '').length - (a.name || '').length);
     for (const s of sortedSubjects) {
       const sName = (s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1166,7 +1173,7 @@ function matchScannedRowToSubjects(rawRow, existingSubjects = []) {
   }
 
   // 5. Word token code match
-  if (!bestMatch && rawName) {
+  if (!bestMatch && !needsPick && rawName) {
     const tokens = rawName.toUpperCase().split(/[^A-Z0-9_-]+/);
     for (const s of existingSubjects) {
       const sCodeUpper = (s.code || '').toUpperCase();
@@ -1218,7 +1225,11 @@ function matchScannedRowToSubjects(rawRow, existingSubjects = []) {
     totalSessions: Math.max(0, parseInt(rawRow.totalSessions) || 0),
     // (parsed numbers here: the AI can return "0"/"0" as text, and
     // "0" + "0" === 0 is false, so a 0/0 row slipped through unflagged)
-    isUncertain: !isSubjectValid || (present + absent === 0) || countsDisagree || pctDisagree || !!rawRow.isUncertain
+    isUncertain: needsPick || !isSubjectValid || (present + absent === 0) || countsDisagree || pctDisagree || !!rawRow.isUncertain,
+    // A saved subject was found for this row (review preselects only it).
+    matched: !!bestMatch,
+    // The code belongs to more than one subject and the name didn't decide.
+    needsPick
   };
 }
 
@@ -1341,12 +1352,18 @@ function renderReviewRowsHTML(rows, subjects) {
     const pct = total > 0 ? (((parseInt(r.present) || 0) / total) * 100).toFixed(1) : '0.0';
     const isSafe = parseFloat(pct) >= targetPct;
 
-    const subjectOptionsHTML = subjects.map(s => {
-      const isSel = (s.name.toLowerCase() === r.subject.toLowerCase() || (r.code && s.code && s.code.toLowerCase() === r.code.toLowerCase()));
-      return `<option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}" ${isSel ? 'selected' : ''}>${sylEsc(s.name)} ${s.code ? `(${sylEsc(s.code)})` : ''}</option>`;
+    // One subject is preselected: the same name, else the only subject with
+    // the code. A code two subjects share, with no name to decide, is left
+    // for the student to pick (#575); Save waits for it.
+    const sameName = subjects.find(s => s.name.toLowerCase() === String(r.subject || '').toLowerCase());
+    const sameCode = r.code ? subjects.filter(s => s.code && s.code.toLowerCase() === r.code.toLowerCase()) : [];
+    const needsPick = !!r.needsPick || (!sameName && sameCode.length > 1);
+    const selected = needsPick ? null : (sameName || sameCode[0] || null);
+    const subjectOptionsHTML = (needsPick ? `<option value="" selected>Pick a subject</option>` : '') + subjects.map(s => {
+      return `<option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}" ${s === selected ? 'selected' : ''}>${sylEsc(s.name)} ${s.code ? `(${sylEsc(s.code)})` : ''}</option>`;
     }).join('');
 
-    const isExisting = subjects.some(s => s.name.toLowerCase() === r.subject.toLowerCase() || (r.code && s.code && s.code.toLowerCase() === r.code.toLowerCase()));
+    const isExisting = needsPick || !!selected;
 
     return `
       <div class="attendance-review-row ${r.isUncertain ? 'uncertain' : ''}" id="review-row-${idx}">
@@ -1357,6 +1374,7 @@ function renderReviewRowsHTML(rows, subjects) {
               ${subjectOptionsHTML}
               ${!isExisting ? `<option value="${sylEsc(r.subject)}|||${sylEsc(r.code || '')}" selected>${sylEsc(r.subject)} ${r.code ? `(${sylEsc(r.code)})` : ''} (Detected)</option>` : ''}
             </select>
+            ${needsPick ? `<div class="review-pick-hint" style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:4px">${r.code ? `More than one subject uses ${sylEsc(r.code)}. ` : ''}Pick the one these counts belong to.</div>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <span class="type-badge" id="row-badge-${idx}" style="font-size:var(--text-xs);padding:3px 8px;background:${isSafe ? 'color-mix(in srgb, var(--status-success) 14%, transparent)' : 'color-mix(in srgb, var(--status-error) 14%, transparent)'};color:${isSafe ? 'var(--status-success)' : 'var(--status-error)'}">
@@ -1498,7 +1516,18 @@ function saveAllReviewedBaselines() {
   const figuresUpTo = readFiguresUpTo('ab-review-figures-up-to');
   if (!figuresUpTo) return;
 
+  // A row whose code two subjects share waits for the student's pick
+  // (#575): nothing is saved until every row has a subject.
+  const unpicked = [...rows].find(row => row.querySelector('.review-subject-select')?.value === '');
+  if (unpicked) {
+    unpicked.querySelector('.review-subject-select')?.focus();
+    unpicked.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    showToast('Pick a subject for each row first', 'note');
+    return;
+  }
+
   const baselines = loadAttendanceBaselines();
+  const subjects = getSubjectList();
   const entries = [];
 
   rows.forEach(row => {
@@ -1512,7 +1541,7 @@ function saveAllReviewedBaselines() {
     const notEntered = Math.max(0, parseInt(row.querySelector('.review-not-entered')?.value) || 0);
     const scannedTotal = Math.max(0, parseInt(row.querySelector('.review-total-sessions')?.value) || 0);
 
-    const storageKey = (subjCode || subjName).trim();
+    const storageKey = scanBaselineKey(subjName, subjCode, subjects, baselines);
     const record = {
       subjectCode: subjCode || '',
       subjectName: subjName || '',
@@ -1535,6 +1564,23 @@ function saveAllReviewedBaselines() {
     return;
   }
   commitReviewedBaselines(entries, new Set());
+}
+
+// Where a reviewed row's figures are saved. Normally under the course code;
+// when another subject of the same kind has that code too (#575), under the
+// subject's name, so the two never share one saved record -- unless the
+// record under the code is already this subject's own.
+function scanBaselineKey(name, code, subjects, baselines) {
+  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const isLab = (s) => s.type === 'lab' || /\blab\b/i.test(s.name || '');
+  const nameKey = String(name || '').trim();
+  const codeKey = String(code || '').trim();
+  if (!codeKey) return nameKey;
+  const self = subjects.find(s => clean(s.name) === clean(name)) || { name };
+  const shared = subjects.some(s => clean(s.name) !== clean(name) && clean(s.code) === clean(code) && isLab(s) === isLab(self));
+  if (!shared || !nameKey) return codeKey;
+  const atCode = baselines[codeKey];
+  return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
 }
 
 // Writes every 'newer' row and the 'older' rows in `useOlder` (storage
