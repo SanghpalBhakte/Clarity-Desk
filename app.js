@@ -19898,8 +19898,8 @@ function saveNoticeChannelsFromSettings() {
 //            it, and the three attendance maps before the synced base is
 //            remembered), signin (the sign-in safety copy: everything applying
 //            may write, so Undo is exact, plus the strip names, kept so older
-//            safety copies still match; hidden subjects and the lab group
-//            have no place there: applying never writes them)
+//            safety copies still match; the lab group has no place there:
+//            applying never writes it)
 // Device-only keys (bookkeeping, undo copies, per-device flags) are not rows:
 // they are listed with their reason in tests/storage-keys.json.
 // The field names and value shapes are the backup and cloud formats: never
@@ -20017,8 +20017,16 @@ const DESK_DATASETS = [
     restore: (v) => { if (v && typeof v === 'object') safeSetStorage(KEY_MARK_SUBJECTS, mergeMarkSubjects(loadMarkSubjects(), v)); },
     cloud: 'markSubjects', whole: true,
     apply: (v) => { if (v && typeof v === 'object') safeSetStorage(KEY_MARK_SUBJECTS, mergeMarkSubjects(loadMarkSubjects(), v)); } },
-  { key: KEY_HIDDEN_SUBJECTS, backup: 'hiddenSubjects', at: { restore: 9 }, read: () => safeGetStorage(KEY_HIDDEN_SUBJECTS, []),
-    restore: (v) => { if (Array.isArray(v)) safeSetStorage(KEY_HIDDEN_SUBJECTS, v); } },
+  // Synced (#566) so a subject deleted on one device stays deleted on the
+  // others. A whole field, like the timetable it changes with: a timetable
+  // save that brings a subject back takes it off this list, so a union of
+  // two devices' lists would hide it again. Only a non-empty list counts in
+  // the change check, so desks with nothing hidden keep their old check.
+  { key: KEY_HIDDEN_SUBJECTS, backup: 'hiddenSubjects', at: { restore: 9, cloud: 21, apply: 18, signin: 21 }, check: 'hid',
+    checkValue: (v) => (Array.isArray(v) && v.length ? v : undefined), read: () => safeGetStorage(KEY_HIDDEN_SUBJECTS, []),
+    restore: (v) => { if (Array.isArray(v)) safeSetStorage(KEY_HIDDEN_SUBJECTS, v); },
+    cloud: 'hiddenSubjects', whole: true,
+    apply: (v) => { if (Array.isArray(v)) safeSetStorage(KEY_HIDDEN_SUBJECTS, v.filter(k => typeof k === 'string')); } },
   { key: KEY_SYLLABUS, backup: 'syllabus', at: { restore: 11, cloud: 10, apply: 5, signin: 11 }, check: 'syl', checkValue: (v) => (Array.isArray(v) && v.length ? v : null), read: () => loadSyllabus(),
     restore: (v) => { if (Array.isArray(v)) safeSetStorage(KEY_SYLLABUS, sanitizeSyllabus(v)); },
     cloud: 'syllabus', whole: true,

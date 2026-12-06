@@ -183,10 +183,10 @@ check('the backup keeps the vault file itself; the cloud copy gets a placeholder
   const inCloud = out.cloud.customLinks[0].resources[1];
   return inBackup.startsWith('data:') && !String(inCloud.url || '').startsWith('data:') ? true : J({ inBackup, inCloud });
 });
-check('strip names, hidden subjects and lab group are backed up but not synced', () => {
+check('strip names and lab group are backed up but not synced; hidden subjects are both (#566)', () => {
   const b = out.backup, c = out.cloud;
   return b.stripLabels.DS === undefined && b.stripLabels['Data Structures'] === 'DSA' && b.userBatch === 'A2' && b.hiddenSubjects.length === 1
-    && !('stripLabels' in c) && !('userBatch' in c) && !('hiddenSubjects' in c) ? true : J({ b: [b.stripLabels, b.userBatch], c: Object.keys(c) });
+    && !('stripLabels' in c) && !('userBatch' in c) && J(c.hiddenSubjects) === J(b.hiddenSubjects) ? true : J({ b: [b.stripLabels, b.userBatch], c: Object.keys(c) });
 });
 check('the cloud copy carries an attendance summary the backup does not', () =>
   'attSummary' in out.cloud && !('attSummary' in out.backup) || Object.keys(out.cloud).join());
@@ -220,7 +220,7 @@ check('a restore puts every backed-up dataset back and says so', () => {
   const back = (k) => st[k] !== undefined;
   const keys = ['cos_profile', 'cos_custom_tasks', 'cos_tombstones', 'cos_custom_timetable', 'cos_timetable_choice', 'cos_custom_links', 'cos_assignments',
     'cos_attendance', 'cos_attendance_baseline', 'cos_attendance_live', 'cos_hidden_subjects', 'cos_syllabus', 'cos_user_batch', 'cos_att_target',
-    'cos_aims', 'cos_holiday', 'cos_strip_labels', 'cos_notif_prefs', 'cos_notice_channels', 'cos_theme', 'cos_accent'];
+    'cos_aims', 'cos_holiday', 'cos_strip_labels', 'cos_notif_prefs', 'cos_notice_channels', 'cos_theme', 'cos_accent', 'cos_hidden_subjects'];
   const missing = keys.filter(k => !back(k));
   return !missing.length && restored.toasts.join() === 'done: Your desk is restored from the backup'
     && st.cos_strip_labels === SAMPLE_DESK.cos_strip_labels && st.cos_user_batch === 'A2' && st.cos_theme === 'midnight-ink'
@@ -238,9 +238,9 @@ check('a cloud copy on a fresh phone puts back every synced dataset', () => {
   const st = applied.freshPhone.store;
   const want = ['cos_profile', 'cos_custom_tasks', 'cos_tombstones', 'cos_custom_timetable', 'cos_timetable_choice', 'cos_custom_links', 'cos_assignments',
     'cos_attendance', 'cos_attendance_baseline', 'cos_attendance_live', 'cos_syllabus', 'cos_att_target', 'cos_aims', 'cos_holiday', 'cos_notif_prefs',
-    'cos_notice_channels', 'cos_theme', 'cos_accent'];
+    'cos_notice_channels', 'cos_theme', 'cos_accent', 'cos_hidden_subjects'];
   const missing = want.filter(k => st[k] === undefined);
-  const notSynced = ['cos_strip_labels', 'cos_user_batch', 'cos_hidden_subjects'].filter(k => st[k] !== undefined);
+  const notSynced = ['cos_strip_labels', 'cos_user_batch'].filter(k => st[k] !== undefined);
   return !missing.length && !notSynced.length ? true : J({ missing, notSynced });
 });
 check('a cloud copy keeps this phone\'s theme, palette and newer holiday, and merges tasks and vault', () => {
