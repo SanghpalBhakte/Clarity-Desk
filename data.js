@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u417",
+    date: "2026-12-06",
+    title: "On the narrowest phones (320 px) the bottom bar's tabs fit too, and a too-wide label now shortens instead of pushing a tab out",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On the narrowest phones (320 px) the bottom bar's tabs fit too, and a too-wide label now shortens instead of pushing a tab out",
+    points: [
+
+    ]
+  },
+  {
+    id: "u416",
+    date: "2026-12-06",
+    title: "On narrower phones (360-389 px) the bottom bar's tabs stay inside the bar when Timetable is open",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The open tab shows its label and Timetable is the longest, so with the wider spacing the five tabs needed ~335 px in a 314 px bar: More stuck out past the bar (359 px on a Mac, 365 px on Linux, past a 360 px screen).",
+    points: [
+      "The tighter spacing already used below 360 px now applies up to 389 px. New test: every tab stays inside the bar at 320/360/375/412 px with each tab open. mobile-layout.spec.ts now runs in test:sync-flows. Fixes #573."
+    ]
+  },
+  {
     id: "u415",
     date: "2026-12-06",
     title: "The one-time 'what changed' sheet names Not Entered as the reason when that is what moved a subject",
