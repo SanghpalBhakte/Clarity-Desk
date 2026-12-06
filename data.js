@@ -170,6 +170,21 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u422",
+    date: "2026-12-07",
+    title: "A calmer, friendlier first screen, and a short tour of Today",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A calmer, friendlier first screen, and a short tour of Today",
+    points: [
+      "The welcome opens with the Clarity Desk logo drawing itself, today's day and time, and \"What's due next?\". Type a deadline and it shows the day it found before you review it.",
+      "\"Look around first\" now walks you through Today, and \"Log in\" sits at the top. Timetable has its own row, and the rest is under \"More setup options\".",
+      "On Today, the add field shows the day your task will be saved for while you type, and evenings get a soft warm corner.",
+      "Clearer examples (\"Assignment due Friday\") and wording that fits Indian colleges."
+    ]
+  },
+  {
     id: "u421",
     date: "2026-12-06",
     title: "Portal counts: typing counts for one of two subjects with the same code no longer overwrites the other",
