@@ -9029,8 +9029,9 @@ html body .bottom-nav, html body .sidebar {
   /* The open tab shows its label, so the dot moves to the pill's corner, clear of the last letter. */
   html body .bottom-nav .bottom-nav-item.active .bnav-dot { top: 4px; right: 4px; }
 
-  /* Narrow phones (320 px): the label of the active tab still has to fit beside four icons */
-  @media (max-width: 359px) {
+  /* Narrow phones (320-389 px): the label of the open tab ("Timetable" is the
+     longest) still has to fit beside four icons; the wider spacing needs ~381 px (#573) */
+  @media (max-width: 389px) {
     html body .bottom-nav .bottom-nav-item { min-width: 40px; padding: 0 9px; gap: 5px; font-size: 0.8125rem; }
   }
 
