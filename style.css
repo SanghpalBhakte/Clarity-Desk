@@ -2609,9 +2609,10 @@ a.card:hover,
 #onboarding-modal-box.ob-screen { max-width: 440px; background: transparent; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .ob-brand { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: var(--text-md); }
 .ob-brand svg { color: var(--accent); }
-.ob-close { margin: -10px -12px -10px auto; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: var(--text-muted); cursor: pointer; }
-.ob-brand .ob-close svg { color: inherit; }
-.ob-close:hover { color: var(--text-primary); }
+/* Log in waits quietly at the right; the welcome's own exits sit below the field. */
+.ob-login { margin: -10px -8px -10px auto; min-height: 44px; padding: 0 8px; border-radius: 8px; font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
+.ob-login:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 4px; }
+#onboarding-modal-box:not(:has(.ob-hero)) .ob-login { visibility: hidden; }
 .ob-step { flex: 1; display: flex; flex-direction: column; }
 .ob-step .ob-actions { margin-top: auto; }
 .ob-step .ob-actions .btn-primary, .ob-step .ob-actions .btn-secondary { min-height: 48px; font-size: var(--text-md); }
@@ -2646,9 +2647,19 @@ a.card:hover,
 .tour-skip { padding: 8px 4px; font-size: var(--text-sm); color: var(--text-muted); }
 .tour-skip:hover, .tour-skip:focus-visible { color: var(--text-secondary); }
 .tour-next { min-height: 36px; min-width: 72px; justify-content: center; }
+/* Look around first: pretend classes in the empty strip (inside the spotlight; display only). */
+.tour-ghosts { position: absolute; inset: 6px; display: flex; align-items: center; gap: 8px; padding: 0 8px; overflow: hidden; }
+.tour-ghost { flex: none; padding: 5px 10px; border-radius: 8px; background: var(--c2-acc-soft, var(--surface-2)); color: var(--text-primary); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
-  .tour-spot { transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
-  .tour-bubble { transition: left 0.25s ease, top 0.25s ease; animation: fadeIn 0.2s ease; }
+  .tour-spot { transition: left 0.45s cubic-bezier(0.65, 0, 0.35, 1), top 0.45s cubic-bezier(0.65, 0, 0.35, 1), width 0.45s cubic-bezier(0.65, 0, 0.35, 1), height 0.45s cubic-bezier(0.65, 0, 0.35, 1); }
+  .tour-bubble { transition: left 0.45s cubic-bezier(0.65, 0, 0.35, 1), top 0.45s cubic-bezier(0.65, 0, 0.35, 1); animation: fadeIn 0.2s ease; }
+  .tour-bubble.is-step > * { animation: tour-step-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) 0.12s backwards; }
+  @keyframes tour-step-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .tour-ghost { animation: tour-ghost-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .tour-ghost:nth-child(1) { animation-delay: 0.45s; }
+  .tour-ghost:nth-child(2) { animation-delay: 0.6s; }
+  .tour-ghost:nth-child(3) { animation-delay: 0.75s; }
+  @keyframes tour-ghost-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 }
 
 /* Motion: transform and opacity only (no layout work), played once on open,
@@ -2658,7 +2669,7 @@ a.card:hover,
   @keyframes ob-nudge { 0%, 60%, 100% { transform: translateX(0); } 30% { transform: translateX(5px); } }
   #onboarding-step-1 .ob-title { animation: ob-rise 0.45s ease-out 0.3s backwards; }
   #onboarding-step-1 .ob-line { animation: ob-rise 0.45s ease-out 0.42s backwards; }
-  #onboarding-step-1 .ob-actions > * { animation: ob-rise 0.45s ease-out 0.56s backwards; }
+  #onboarding-step-1 .ob-actions > * { animation: ob-rise 0.45s ease-out 0.68s backwards; }
   #onboarding-step-1 .ob-actions > :nth-child(2) { animation-delay: 0.66s; }
   .ob-arrow { display: inline-block; margin-left: 8px; animation: ob-nudge 1.8s ease-in-out 1.4s infinite; }
   .ob-actions .btn-primary:hover .ob-arrow, .ob-actions .btn-primary:focus-visible .ob-arrow { animation: none; transform: translateX(4px); transition: transform 0.2s ease; }
@@ -8029,8 +8040,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .ob-value { gap: 0; }
 .ob-hero { margin: 26px 0 12px; text-wrap: balance; font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 8vw, 44px); line-height: 1.12; letter-spacing: -0.025em; color: var(--text-primary); }
 .ob-lede { margin: 0 0 24px; max-width: 46ch; font-size: var(--text-md); line-height: 1.55; color: var(--text-secondary); text-wrap: pretty; }
-.ob-date { margin: 26px 0 0; font-size: var(--text-sm); color: var(--text-muted); }
-.ob-date + .ob-hero { margin-top: 6px; }
 .ob-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ob-add { display: flex; flex-direction: column; gap: 10px; }
 .ob-add-input { width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 16px; font-size: var(--text-md); color: var(--text-primary); background: var(--surface); border: 1px solid color-mix(in srgb, var(--text-muted) 80%, var(--surface)); border-radius: 14px; }
@@ -8084,7 +8093,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
    around and Log in still fit without scrolling. */
 @media (max-width: 767px) and (max-height: 740px) {
   .ob-screen { padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  .ob-date { margin-top: 14px; }
   .ob-hero { font-size: clamp(26px, 7vw, 30px); margin-bottom: 8px; }
   .ob-lede { margin-bottom: 14px; font-size: var(--text-base); }
   .ob-add { gap: 8px; }
@@ -8120,6 +8128,77 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .ob-ref-btn { min-height: 36px; padding: 0 4px; font-size: var(--text-sm); font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .ob-ref-btn:focus-visible, .ob-photo-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ob-ref.is-hidden .ob-photo { display: none; }
+/* Welcome (brief 2026-12-06): a visible Deadline label, the timetable row, then
+   More setup options beside the guest exit, Look around first. */
+.ob-value .ob-hero { margin-top: clamp(28px, 7vh, 72px); font-size: clamp(34px, 10vw, 52px); }
+.ob-label { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 700; color: var(--text-primary); }
+.ob-add-btn .ob-arrow { margin-left: 8px; animation: none; transition: transform 0.2s ease; }
+.ob-add-btn:hover .ob-arrow, .ob-add-btn:focus-visible .ob-arrow { transform: translateX(3px); }
+.ob-tt { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; margin-top: 16px; padding: 0 2px; border-top: 1px solid var(--border); text-align: left; font-size: var(--text-md); font-weight: 700; color: var(--text-primary); }
+.ob-tt-go { color: var(--text-muted); transition: transform 0.2s ease, color 0.2s ease; }
+.ob-tt:hover .ob-tt-go { transform: translateX(3px); color: var(--text-primary); }
+.ob-setup { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 16px; }
+.ob-setup .ob-later { flex: 1 1 auto; margin-top: 0; border-top: 0; }
+.ob-explore { min-height: 48px; padding: 0 2px; font-size: var(--text-md); font-weight: 700; color: var(--color-thread, var(--accent)); }
+.ob-explore:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ob-login:focus-visible, .ob-tt:focus-visible, .ob-explore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+@media (max-width: 767px) and (max-height: 740px) {
+  .ob-value .ob-hero { margin-top: 18px; font-size: clamp(30px, 9vw, 34px); }
+  .ob-when { margin-top: 14px; }
+  .ob-tt { min-height: 46px; margin-top: 8px; }
+}
+.ob-brand .ob-mark-svg { flex: none; display: block; }
+/* What the reader found, under the field: a date tile like Today's date column. */
+.ob-read { display: flex; align-items: center; gap: 12px; min-height: 0; margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+.ob-read.is-on { min-height: 44px; margin-top: 10px; }
+.ob-read-tile { flex: none; display: grid; justify-items: center; align-content: center; width: 44px; height: 44px; border-radius: 10px; background: var(--c2-acc-soft, var(--surface-2)); color: var(--text-primary); line-height: 1.05; }
+.ob-read-tile b { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+.ob-read-tile span { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.ob-read-text { display: grid; font-weight: 600; color: var(--text-primary); }
+.ob-read-text small { font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
+.ob-read-none { color: var(--text-muted); }
+/* The moment in the student's own time, and a desk lamp that comes on. */
+.ob-when { margin: clamp(22px, 6vh, 56px) 0 0; font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ob-when + .ob-hero { margin-top: 6px; }
+#onboarding-backdrop.ob-full::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(70vmax 55vmax at 8% -8%, color-mix(in srgb, var(--c2-acc, var(--accent)) 16%, transparent), transparent 70%); }
+:root[data-theme="midnight-ink"] #onboarding-backdrop.ob-full::before { background: radial-gradient(70vmax 55vmax at 8% -8%, color-mix(in srgb, var(--c2-acc, var(--accent)) 13%, transparent), transparent 70%); }
+#onboarding-backdrop.ob-full > .ob-screen { position: relative; }
+/* The full-screen welcome has its own entrance, not the dialogs' 12px slide-up
+   (which would also replay when .ob-enter is removed, nudging the whole screen). */
+#onboarding-backdrop.ob-full #onboarding-modal-box { animation: none; }
+/* Entrance: plays once on open (.ob-enter), transform and opacity only. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ob-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  /* The logo draws where the headline goes (0–0.5s), so the time line and
+     headline rise as it flies to the header; the field is usable throughout.
+     The header only fades: if it moved, the flying logo would land where it
+     was and the real one would jump after it (the flight measures at the start). */
+  .ob-enter .ob-brand { animation: ob-tile 0.42s ease-out backwards; }
+  .ob-enter :is(.ob-when, .ob-hero, .ob-lede, .ob-label, .ob-add, .ob-capture, .ob-soon, .ob-tt, .ob-setup, .ob-foot) { animation: ob-in 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .ob-enter .ob-when { animation-delay: 0.54s; }
+  .ob-enter .ob-hero { animation-delay: 0.6s; }
+  .ob-enter .ob-lede { animation-delay: 0.66s; }
+  .ob-enter :is(.ob-label, .ob-add) { animation-delay: 0.18s; }
+  .ob-enter .ob-capture { animation-delay: 0.24s; }
+  .ob-enter :is(.ob-soon, .ob-tt) { animation-delay: 0.3s; }
+  .ob-enter .ob-setup { animation-delay: 0.34s; }
+  .ob-enter .ob-foot { animation-delay: 0.38s; }
+  @keyframes ob-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes ob-drop { 0% { transform: scale(0); } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  @keyframes ob-flip { from { opacity: 0; transform: perspective(200px) rotateX(-80deg); } to { opacity: 1; transform: none; } }
+  @keyframes ob-lamp { from { opacity: 0; } to { opacity: 1; } }
+  /* The C sweeps round its dot, the dot lands, then the mark flies to the header (JS). */
+  .ob-fly .ob-arc { stroke-dasharray: 1; animation: ob-draw 0.44s cubic-bezier(0.65, 0, 0.35, 1) 0.04s backwards; }
+  @keyframes ob-tile { from { opacity: 0; } to { opacity: 1; } }
+  /* Large, the mark is just the C and its dot on the page; the tile comes back as it lands. */
+  .ob-fly rect { animation: ob-tile 0.4s ease-out 0.5s backwards; }
+  .ob-fly .ob-dot { transform-box: fill-box; transform-origin: center; animation: ob-drop 0.3s cubic-bezier(0.3, 0.7, 0.3, 1) 0.36s backwards; }
+  /* The tile flips in each time the found day changes. */
+  .ob-read.is-on .ob-read-tile { animation: ob-flip 0.36s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .ob-read.is-on .ob-read-text, .ob-read.is-on .ob-read-none { animation: ob-in 0.3s ease-out 0.06s backwards; }
+  /* The lamp fades on once. */
+  .ob-enter::before { animation: ob-lamp 1.2s ease-out backwards; }
+}
 
 /* Reminder presets: one row above the individual choices. */
 .np-presets { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
@@ -8188,7 +8267,7 @@ body:has(#page-timetable.active .tt-open) .fab { display: none !important; }
   :is(#page-dashboard, .today-preview).active { grid-template-columns: minmax(0, 1fr) 300px; column-gap: 40px; }
 }
 
-/* Today: quiet date line above the greeting (same voice as the welcome's .ob-date). */
+/* Today: quiet date line above the greeting (same voice as the welcome's .ob-when). */
 .desk-date { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); }
 
 /* Live class row: where this subject stands ("82% · can miss 3"), in the meta line. */
@@ -8334,7 +8413,6 @@ body:has(#page-timetable.active .tt-open) .fab { display: none !important; }
 .tk-older-bulk { margin: 10px 0 4px; }
 
 /* Register: Welcome — who it's for, a ruled field, the example in Today's date column */
-.ob-value .ob-date { font-weight: 600; letter-spacing: .01em; color: var(--text-secondary); }
 .ob-soon-note { margin-left: 8px; font-weight: 500; color: var(--text-muted); }
 .ob-soon-note::before { content: '·'; margin-right: 8px; }
 .ob-soon-row { align-items: center; }
@@ -8819,7 +8897,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   background-color: var(--bg);
   background-image: radial-gradient(120% 70% at 50% -10%, rgba(168, 190, 104, .34), rgba(168, 190, 104, 0) 62%), radial-gradient(90% 50% at 100% 100%, rgba(168, 190, 104, .16), rgba(168, 190, 104, 0) 70%);
 }
-:root[data-theme="paper-slate"][data-accent="rose"] .ob-value .ob-date { color: #4f6a1f; }
+:root[data-theme="paper-slate"][data-accent="rose"] .ob-value .ob-when { color: #4f6a1f; }
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-hero,
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-big { color: #26301b; }
 :root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .btn-primary { background: #8a2a36; border-color: #8a2a36; color: #fff; box-shadow: 0 6px 16px rgba(138, 42, 54, .22); }
@@ -9506,3 +9584,14 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 #page-settings .theme-swatch.look-mode:hover { transform: none; }
 #page-settings .theme-swatch.look-mode:focus-visible { transform: none; }
 .look-hint { margin: 10px 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+
+/* Today: the add field's date tile (space kept while there is text, so nothing
+   jumps, even when a tap elsewhere blurs the field), the laptop logo drawn once
+   a day, and a still warm corner in the evening. */
+.today-qa:has(#quick-add-input:not(:placeholder-shown)) .ob-read { min-height: 44px; margin-top: 10px; }
+:is(#page-dashboard, .today-preview).c2-lamp { background-image: radial-gradient(70vmax 45vmax at 0% 0%, color-mix(in srgb, var(--c2-acc, var(--accent)) 11%, transparent), transparent 70%); background-repeat: no-repeat; }
+:root[data-theme="midnight-ink"] :is(#page-dashboard, .today-preview).c2-lamp { background-image: radial-gradient(70vmax 45vmax at 0% 0%, color-mix(in srgb, var(--c2-acc, var(--accent)) 8%, transparent), transparent 70%); }
+@media (prefers-reduced-motion: no-preference) {
+  .cd-mark-draw .ob-arc { stroke-dasharray: 1; animation: ob-draw 0.6s cubic-bezier(0.65, 0, 0.35, 1) 0.2s backwards; }
+  .cd-mark-draw .ob-dot { transform-box: fill-box; transform-origin: center; animation: ob-drop 0.32s cubic-bezier(0.3, 0.7, 0.3, 1) 0.62s backwards; }
+}

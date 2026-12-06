@@ -30,7 +30,7 @@ test('Azuki & Matcha welcome: matcha wash, red-bean button, leaf eyebrow, green-
   await open(page);
   expect(await css(page, '#onboarding-backdrop', 'background-image')).toContain('radial-gradient');
   expect(await css(page, '.ob-add-btn', 'background-color')).toBe('rgb(138, 42, 54)');
-  expect(await css(page, '.ob-date', 'color')).toBe('rgb(79, 106, 31)');
+  expect(await css(page, '.ob-when', 'color')).toBe('rgb(79, 106, 31)');
   expect(await css(page, '.ob-hero', 'color')).toBe('rgb(38, 48, 27)');
 });
 
@@ -42,7 +42,7 @@ test('other palettes keep their welcome as it was', async ({ page }) => {
 
 test('name step: That\'s me is quiet until a name is typed, then turns red-bean', async ({ page }) => {
   await open(page);
-  await page.getByRole('group').getByText('Set up more later').click().catch(() => {});
+  await page.getByRole('group').getByText('More setup options').click().catch(() => {});
   await page.getByRole('button', { name: 'Show me around' }).click();
   const btn = page.getByRole('button', { name: "That's me" });
   await expect(btn).toBeVisible();

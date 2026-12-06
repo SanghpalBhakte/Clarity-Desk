@@ -477,7 +477,7 @@ test.describe('modes', () => {
     const many = ['a', 'b', 'c', 'd'].map((k, i) => T(k, `Task ${k}`, `2026-09-2${6 + i}`));
     const today = await open(page, '2026-09-24T22:50:00', { cos_custom_tasks: many, cos_attendance_baseline: BASE });
     await expect(page.locator('#c2-lt-title')).toHaveText('Tomorrow');
-    await expect(page.locator('#c2-lt-date')).toHaveText('Late study session, Riya?');  // the greeting takes the date's place at night
+    await expect(page.locator('#c2-lt-date')).toHaveText('Working late, Riya?');  // the greeting takes the date's place at night
     await expect(today.locator('.c2-rows .c2-row').first().locator('.c2-skipq')).toHaveText('Can I skip this?');
     await expect(today.locator('.c2-row.t')).toHaveCount(2);
     await expect(today.getByRole('button', { name: 'Mark today' })).toBeVisible();

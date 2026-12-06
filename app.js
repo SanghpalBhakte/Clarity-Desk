@@ -9065,7 +9065,7 @@ function getDynamicGreeting(firstName, opts = {}) {
       ['Long day, {n}?', 'Long day?'], ['Back at the desk, {n}.', 'Back at the desk.'], ['Hey {n}, made it through the day.', 'Hey, made it through the day.']];
   } else {
     pool = [['Good night, {n}.', 'Good night.'], ['Working late, {n}?', 'Working late?'], ['Still going, {n}?', 'Still going?'],
-      ['One more thing before bed, {n}?', 'One more thing before bed?'], ['Late study session, {n}?', 'Late study session?'], ['Night shift, {n}?', 'Night shift?']];
+      ['One more thing before bed, {n}?', 'One more thing before bed?'], ['Late study session, {n}?', 'Late study session?']];
   }
 
   const seed = new Date().getDate() + h;
@@ -11070,6 +11070,38 @@ const SUBJECT_ALIASES = {
   'OE-2': 'Open Elective 2'
 };
 
+// Today's add field reads a day from: today, tomorrow, next week, a weekday
+// (the next one, never today) or a date like "15th". Null when none is found.
+function quickAddDueDate(lowerText, now = new Date()) {
+  const dueDate = new Date(now);
+  if (lowerText.includes('today')) {
+    return dueDate;
+  } else if (lowerText.includes('tomorrow')) {
+    dueDate.setDate(dueDate.getDate() + 1);
+    return dueDate;
+  } else if (lowerText.includes('next week')) {
+    dueDate.setDate(dueDate.getDate() + 7);
+    return dueDate;
+  } else if (lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)) {
+    const days = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    const match = lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)[0];
+    const targetIdx = days.indexOf(match);
+    const currentIdx = dueDate.getDay();
+    let diff = targetIdx - currentIdx;
+    if (diff <= 0) diff += 7;
+    dueDate.setDate(dueDate.getDate() + diff);
+    return dueDate;
+  } else if (lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/)) {
+    const match = lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/);
+    const dayNum = parseInt(match[1]);
+    dueDate.setDate(dayNum);
+    if (dueDate < now) dueDate.setMonth(dueDate.getMonth() + 1);
+    return dueDate;
+  }
+
+  return null;
+}
+
 window.handleQuickAdd = function() {
   // The input lives on Today (and in the cancel fallback); pick the visible one.
   const inputEl = [...document.querySelectorAll('#quick-add-input')].find(el => el.offsetParent !== null && el.value.trim())
@@ -11121,33 +11153,9 @@ window.handleQuickAdd = function() {
     console.log("[Quick Add] Assigned general category for text:", text);
   }
 
-  const dueDate = new Date();
-  let dateFound = false;
-  
-  if (lowerText.includes('today')) {
-    dateFound = true;
-  } else if (lowerText.includes('tomorrow')) {
-    dueDate.setDate(dueDate.getDate() + 1);
-    dateFound = true;
-  } else if (lowerText.includes('next week')) {
-    dueDate.setDate(dueDate.getDate() + 7);
-    dateFound = true;
-  } else if (lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)) {
-    const days = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
-    const match = lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)[0];
-    const targetIdx = days.indexOf(match);
-    const currentIdx = dueDate.getDay();
-    let diff = targetIdx - currentIdx;
-    if (diff <= 0) diff += 7;
-    dueDate.setDate(dueDate.getDate() + diff);
-    dateFound = true;
-  } else if (lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/)) {
-    const match = lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/);
-    const dayNum = parseInt(match[1]);
-    dueDate.setDate(dayNum);
-    if (dueDate < new Date()) dueDate.setMonth(dueDate.getMonth() + 1);
-    dateFound = true;
-  }
+  const found = quickAddDueDate(lowerText);
+  const dueDate = found || new Date();
+  const dateFound = !!found;
 
   const finalizeQuickAdd = (finalDateStr) => {
     const isMission = subjectCode === 'MIS' || subjectName === 'Mission';
@@ -12076,9 +12084,36 @@ function hasExistingUserData() {
 }
 
 // Welcome: full screen, value first. Type or paste something due right away.
-// Timetable, self-study, a sample day, Show me around (name, then the tour) and
-// Log in all sit behind one quiet "Set up more later" disclosure.
-const OB_LOGO = `<img src="favicon.svg" alt="" width="24" height="24" style="border-radius:6px">`;
+// Log in sits in the header; Add my timetable is its own row; self-study, a
+// sample day and Show me around (name, then the tour) sit behind "More setup
+// options"; "Look around first" (or Escape) goes to Today.
+// The logo inline (same drawing as favicon.svg), so it can draw its C and drop its dot.
+const OB_MARK = `<svg class="ob-mark-svg" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="ob-cd-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#342D27"/><stop offset="1" stop-color="#16120F"/></linearGradient><linearGradient id="ob-cd-fg" x1="0" y1="5.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EDAD8A"/><stop offset="1" stop-color="#D2825A"/></linearGradient></defs><rect width="32" height="32" rx="7.5" fill="url(#ob-cd-bg)"/><path class="ob-arc" pathLength="1" d="M 23.36 11.75 A 8.5 8.5 0 1 0 23.36 20.25" fill="none" stroke="url(#ob-cd-fg)" stroke-width="4.8" stroke-linecap="round"/><circle class="ob-dot" cx="16" cy="16" r="3" fill="url(#ob-cd-fg)"/></svg>`;
+
+// Laptop sidebar: the logo draws its C and drops its dot on the first open of
+// the day only, never on reopening or moving between pages. The day is kept
+// on this device (cd_mark_day, not in backups). Phones show no logo on Today.
+function drawSidebarMarkOncePerDay() {
+  try {
+    const img = document.querySelector('.c2-side-brand img.logo-icon');
+    if (!img || !img.offsetParent) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const day = localDateKey(new Date());
+    if (safeGetStorage('cd_mark_day', '') === day) return;
+    safeSetStorage('cd_mark_day', day);
+    const w = img.getAttribute('width') || 26;
+    img.outerHTML = OB_MARK.replace(/ob-cd-/g, 'ob-cds-').replace('class="ob-mark-svg"', 'class="logo-icon ob-mark-svg cd-mark-draw"').replace('width="24" height="24"', `width="${w}" height="${w}"`);
+  } catch (e) { /* the logo just stays as it is */ }
+}
+
+// The moment, in the student's own time (12-hour, like the rest of the app).
+function onboardingWhenLine(d = new Date()) {
+  const h = d.getHours();
+  const wd = d.toLocaleDateString('en-GB', { weekday: 'long' });
+  const time = formatDisplayTime(`${h}:${String(d.getMinutes()).padStart(2, '0')}`);
+  const mood = h >= 21 || h < 5 ? 'late night' : h < 12 ? 'fresh start' : h < 17 ? 'between classes' : 'evening';
+  return `${wd}, ${time} · ${mood}`;
+}
 
 // First screen helper. "Coming up" shows the student's own next dated task;
 // a first-run student has none, so nothing shows (the example day sits under
@@ -12118,7 +12153,7 @@ function onboardingDateLine(d = new Date(), tail = ' \u00b7 Today') {
 window.onboardingAddDue = function() {
   const text = (document.getElementById('ob-due')?.value || '').trim();
   // Nothing typed: stay on the welcome and say so under the field.
-  if (!text) { const box = document.getElementById('ob-due'); fieldError(box, 'Type what is due first, like "Lab report due Friday".', null, box?.closest('form')); box?.focus(); return; }
+  if (!text) { const box = document.getElementById('ob-due'); fieldError(box, 'Type what is due first, like "Assignment due Friday".', null, box?.closest('form')); box?.focus(); return; }
   trackUsage('welcome_choice', 'task');
   window.dismissOnboarding();
   tkQuickAdd({ value: text });
@@ -12286,32 +12321,35 @@ window.showOnboardingModal = function() {
 
   backdrop.innerHTML = `
     <div class="ob-screen" id="onboarding-modal-box" role="dialog" aria-modal="true" aria-label="Welcome to Clarity Desk">
-      <div class="ob-brand">${OB_LOGO}<span>Clarity Desk</span><button type="button" class="ob-close" onclick="onboardingExplore()" aria-label="Close welcome" title="Look around first">${icons.x()}</button></div>
+      <div class="ob-brand">${OB_MARK}<span>Clarity Desk</span><button type="button" class="ob-login" onclick="onboardingLogin()">Log in</button></div>
       <div id="onboarding-step-1" class="ob-step ob-value">
-        <p class="ob-date">For college students · free · works offline</p>
-        <h1 class="ob-hero">Make the next thing clear.</h1>
-        <p class="ob-lede">Add one deadline, message, or photo. Clarity Desk puts it in order, so you know what to do first.</p>
+        <p class="ob-when">${onboardingWhenLine()}</p>
+        <h1 class="ob-hero">What’s due next?</h1>
+        <p class="ob-lede">Save a deadline so it’s easy to find on Today.</p>
+        <label class="ob-label" for="ob-due">Deadline</label>
         <form class="ob-add" onsubmit="event.preventDefault(); onboardingAddDue()">
-          <label class="ob-sr" for="ob-due">What is due?</label>
-          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Lab report due Friday">
-          <button type="submit" class="btn-primary ob-add-btn">Add deadline</button>
+          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Assignment due Friday" oninput="onboardingReadDue(this)">
+          <button type="submit" class="btn-primary ob-add-btn">Review deadline<span class="ob-arrow" aria-hidden="true">→</span></button>
         </form>
+        <p class="ob-read" id="ob-read" role="status" aria-live="polite"></p>
         <div class="ob-capture">
-          <button type="button" class="ob-paste" onclick="onboardingPasteMessage()">Paste a class-group message</button>
-          <button type="button" class="ob-paste" onclick="onboardingTakePhoto()">Use a photo</button>
+          <button type="button" class="ob-paste" onclick="onboardingPasteMessage()">Paste a class group message</button>
+          <button type="button" class="ob-paste" onclick="onboardingTakePhoto()">Use a photo as reference</button>
         </div>
         ${onboardingComingUpHtml()}
-        <details class="ob-later" ontoggle="if (this.open) this.scrollIntoView({ block: 'end' })">
-          <summary class="ob-later-sum">Set up more later</summary>
-          <div class="ob-later-list">
-            <button type="button" class="ob-later-btn" onclick="dismissOnboarding(); showAddTimetableChoice()">Add my timetable</button>
-            <button type="button" class="ob-later-btn" onclick="setupSelfStudy(); dismissOnboarding()">Study without a timetable</button>
-            <button type="button" class="ob-later-btn ob-sample-btn" onclick="onboardingSampleDay(this)">See an example day</button>
-            <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Show me around</button>
-            <button type="button" class="ob-later-btn" onclick="onboardingLogin()">Log in</button>
-          </div>
-        </details>
-        <p class="ob-foot">Made by a student, for students. No account needed: your desk stays on this device.${usageActive() ? '<br>We count anonymous visits (no names, no data). Turn it off in Settings.' : ''}</p>
+        <button type="button" class="ob-tt" onclick="dismissOnboarding(); showAddTimetableChoice()">Add my timetable<span class="ob-tt-go" aria-hidden="true">→</span></button>
+        <div class="ob-setup">
+          <details class="ob-later" ontoggle="if (this.open) this.scrollIntoView({ block: 'end' })">
+            <summary class="ob-later-sum">More setup options</summary>
+            <div class="ob-later-list">
+              <button type="button" class="ob-later-btn" onclick="setupSelfStudy(); dismissOnboarding()">Study without a timetable</button>
+              <button type="button" class="ob-later-btn ob-sample-btn" onclick="onboardingSampleDay(this)">See an example day</button>
+              <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Show me around</button>
+            </div>
+          </details>
+          <button type="button" class="ob-explore" onclick="onboardingExplore(true)">Look around first</button>
+        </div>
+        <p class="ob-foot">Made by a student, for students. No account needed. Your desk stays in this browser.${usageActive() ? '<br>Turn off anonymous usage counts in Settings.' : ''}</p>
       </div>
     </div>
   `;
@@ -12325,9 +12363,91 @@ window.showOnboardingModal = function() {
     window.onboardingExplore();
   };
   document.addEventListener('keydown', onEsc);
+  backdrop.classList.add('ob-enter');
+  // The entrance plays once, on open; a step redrawn later stays still.
+  setTimeout(() => backdrop.classList.remove('ob-enter'), 2400);
   document.body.appendChild(backdrop);
   setAppBehindWelcomeInert(true);
+  onboardingDrawMark(backdrop);
   trackUsage('welcome_shown');
+};
+
+// The logo draws itself large where the headline will be (the C
+// sweeps round, the dot drops in), then settles into its place in the header.
+// Transform and stroke only; reduced motion shows the header logo as it is.
+function onboardingDrawMark(backdrop) {
+  if (typeof backdrop.querySelector !== 'function') return; // no real page (the test kits)
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const logo = backdrop.querySelector('.ob-brand .ob-mark-svg');
+  const hero = backdrop.querySelector('.ob-hero');
+  if (!logo || !hero || !logo.animate) return;
+  const lr = logo.getBoundingClientRect();
+  const hr = hero.getBoundingClientRect();
+  const size = Math.min(76, hr.height * 1.35);
+  const s = size / lr.width;
+  const dx = hr.left - lr.left;
+  const dy = hr.top + (hr.height - size) / 2 - lr.top;
+  const fly = logo.cloneNode(true);
+  fly.classList.add('ob-fly');
+  Object.assign(fly.style, { position: 'fixed', left: lr.left + 'px', top: lr.top + 'px', width: lr.width + 'px', height: lr.height + 'px', transformOrigin: '0 0', zIndex: 2, pointerEvents: 'none' });
+  backdrop.appendChild(fly);
+  logo.style.opacity = '0';
+  const big = `translate(${dx}px, ${dy}px) scale(${s})`;
+  const move = fly.animate([{ transform: big }, { transform: big, offset: 0.5 }, { transform: 'none' }], { duration: 960, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' });
+  const done = () => { fly.remove(); logo.style.opacity = ''; };
+  move.onfinish = done;
+  move.oncancel = done;
+}
+
+// While the student types, the same reader the review uses says
+// which day it found, so they see it understood before they press Review.
+// Display only: nothing is saved here.
+let obReadTimer = null;
+window.onboardingReadDue = function(input) {
+  clearTimeout(obReadTimer);
+  obReadTimer = setTimeout(async () => {
+    if (!input.isConnected) return; // added or closed before the pause ended
+    const text = (input.value || '').trim();
+    let date = null;
+    if (text) {
+      try { const P = await loadWaParser(); const hit = P.findDateMatch(P.findTimes(text).masked, new Date()); date = hit ? hit.date : null; } catch (e) { date = null; }
+    }
+    renderDueRead(document.getElementById('ob-read'), text, date, 'No day in it yet. You can pick one in the review.');
+  }, 140);
+};
+
+// The found day as a date tile (like Today's date column) and a line:
+// "Due Friday 11 Dec · in 5 days". The tile flips only when the day changes.
+function renderDueRead(out, text, date, noneText) {
+  if (!out) return;
+  if (!text) { out.innerHTML = ''; out.dataset.key = ''; out.classList.remove('is-on'); return; }
+  const key = date ? localDateKey(date) : 'none';
+  if (out.dataset.key === key) return;
+  out.dataset.key = key;
+  if (!date) {
+    out.innerHTML = `<span class="ob-read-none">${escHtml_cd(noneText)}</span>`;
+  } else {
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const d0 = new Date(date); d0.setHours(0, 0, 0, 0);
+    const diff = Math.round((d0 - t0) / 86400000);
+    const when = diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : diff > 1 ? `in ${diff} days` : 'already passed';
+    const wd = date.toLocaleDateString('en-GB', { weekday: 'short' });
+    const full = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+    out.innerHTML = `<span class="ob-read-tile" aria-hidden="true"><b>${date.getDate()}</b><span>${wd}</span></span><span class="ob-read-text">Due ${escHtml_cd(full)}<small>${when}</small></span>`;
+  }
+  out.classList.remove('is-on'); void out.offsetWidth; out.classList.add('is-on');
+}
+
+// Today's add field: the same tile, read with Today's own rules
+// (quickAddDueDate), so it always shows the day Add will save.
+let todayReadTimer = null;
+window.todayReadDue = function(input) {
+  clearTimeout(todayReadTimer);
+  todayReadTimer = setTimeout(() => {
+    if (!input.isConnected) return; // added (Today redrawn) before the pause ended
+    const text = (input.value || '').trim();
+    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found. Add will ask when it’s due.');
+  }, 140);
 };
 
 // Asked only after Show me around, so it never stands between a student and
@@ -12362,15 +12482,19 @@ window.onboardingSaveName = function(skip) {
 
 // Closes the welcome, then walks the real app. The tour file is precached by
 // sw.js; if it still can't load, Today is simply showing.
-window.onboardingStartTour = async function() {
+window.onboardingStartTour = function() {
   window.dismissOnboarding();
+  runWelcomeTour('app');
+};
+
+async function runWelcomeTour(kind) {
   try {
     const T = await import('./welcome-tour.js');
-    T.startTour({ name: (loadProfile().name || '').split(' ')[0], track: trackUsage });
+    T.startTour({ name: (loadProfile().name || '').split(' ')[0], track: trackUsage, kind });
   } catch (err) {
     console.warn('[Onboarding] tour unavailable:', err);
   }
-};
+}
 
 window.dismissOnboarding = function() {
   safeSetStorage('cos_onboarding_dismissed', 'true');
@@ -12396,9 +12520,12 @@ window.replayTour = async function() {
   }
 };
 
-window.onboardingExplore = function() {
+// Look around first passes tour: closes the welcome, then a short tour of
+// Today. Escape calls this without it: a plain close, no tour.
+window.onboardingExplore = function(tour) {
   trackUsage('welcome_choice', 'explore_own');
   window.dismissOnboarding();
+  if (tour === true) runWelcomeTour('today');
 };
 
 // Log in and "Continue without account" close the welcome the same way. The
@@ -12558,6 +12685,8 @@ let dashboardSettled = false;
 function renderDashboard(opts) {
   const el       = document.getElementById('page-dashboard');
   if (!el) return;
+  // Evening and night: a still, warm corner behind Today (no layer, no motion).
+  el.classList.toggle('c2-lamp', c2Mode() !== 'day');
   // Never rebuild Today under a swipe in progress; it redraws when the finger lifts.
   if (c2Drag && c2Drag.moved) { c2RerenderPending = true; return; }
   liveProfile    = loadProfile();
@@ -13122,9 +13251,12 @@ function renderDashboard(opts) {
           </div>
 
           <!-- Inline Task Quick Add -->
+          <div class="today-qa">
           <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
-            <input type="text" id="quick-add-input" class="form-input" aria-label="Add a task" enterkeyhint="done" placeholder="+ e.g. Lab report due Friday" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleQuickAdd()}" style="font-size:var(--text-base);padding:7px 12px;height:36px;flex:1">
+            <input type="text" id="quick-add-input" class="form-input" aria-label="Add a task" enterkeyhint="done" placeholder="+ e.g. Assignment due Friday" oninput="todayReadDue(this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleQuickAdd()}" style="font-size:var(--text-base);padding:7px 12px;height:36px;flex:1">
             <button class="btn btn-sm ${setupLast && !blankDesk ? 'btn-primary' : 'btn-secondary'}" onclick="handleQuickAdd()" style="padding:6px 12px;flex-shrink:0">${setupLast && !blankDesk ? 'Add deadline' : 'Add'}</button>
+          </div>
+          <p class="ob-read" id="today-read" role="status" aria-live="polite"></p>
           </div>
         </div>
 
@@ -18109,7 +18241,7 @@ function renderAssignments() {
       ${paneHTML}
       <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
         <button type="submit" class="tk-add-plus" data-testid="add-task-button" aria-label="Add a task" title="Add a task">+</button>
-        <input name="q" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. CN quiz on 13 Nov">
+        <input name="q" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th">
         ${all.length ? `<button type="button" class="tk-add-paste" data-testid="wa-import-button" onclick="showWhatsAppImport()" aria-label="Paste a message or circular" title="Paste a message or circular">Paste</button>` : ''}
       </form>
     </div>
@@ -21114,6 +21246,8 @@ function init() {
 
   updateNavBadges();
   checkOnboarding();
+  // After the welcome's own check: a new student's first open is the welcome's logo moment.
+  setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
   checkAttendanceV2Preview();
 
   // Opened from the Android share sheet (manifest share_target -> sw.js).

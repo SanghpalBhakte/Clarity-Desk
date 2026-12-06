@@ -11,21 +11,24 @@ async function welcome(page: Page) {
   await expect(page.locator('#onboarding-backdrop')).toBeVisible();
 }
 async function pick(page: Page, file: any) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Use a photo' }).click()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Use a photo as reference' }).click()]);
   await chooser.setFiles(file);
 }
 const sheet = (page: Page) => page.locator('#photo-step-backdrop');
 
 test.describe('Photo as reference', () => {
-  test('sits beside Paste a class-group message, below the primary action, with honest copy', async ({ page }) => {
+  // Beside it on wide screens; on phones the longer labels stack it right under Paste.
+  test('sits with Paste a class group message, below the primary action, with honest copy', async ({ page }) => {
     await welcome(page);
-    const add = await page.locator('#onboarding-backdrop').getByRole('button', { name: 'Add deadline' }).boundingBox();
-    const paste = await page.getByRole('button', { name: 'Paste a class-group message' }).boundingBox();
-    const ref = await page.getByRole('button', { name: 'Use a photo' }).boundingBox();
-    expect(Math.abs(paste!.y - ref!.y)).toBeLessThan(6);
+    const add = await page.locator('#onboarding-backdrop').getByRole('button', { name: 'Review deadline' }).boundingBox();
+    const paste = await page.getByRole('button', { name: 'Paste a class group message' }).boundingBox();
+    const ref = await page.getByRole('button', { name: 'Use a photo as reference' }).boundingBox();
+    const sameRow = Math.abs(paste!.y - ref!.y) < 6;
+    const stacked = Math.abs(paste!.x - ref!.x) < 6 && ref!.y > paste!.y && ref!.y - (paste!.y + paste!.height) < 16;
+    expect(sameRow || stacked, 'photo sits beside Paste, or right under it').toBe(true);
     expect(ref!.y).toBeGreaterThan(add!.y + add!.height);
     expect(ref!.height).toBeLessThan(add!.height);
-    await expect(page.locator('.ob-lede')).toContainText('Add one deadline, message, or photo. Clarity Desk puts it in order, so you know what to do first.');
+    await expect(page.locator('.ob-lede')).toContainText('Save a deadline so it’s easy to find on Today.');
   });
 
   test('a non-image is rejected and the welcome stays', async ({ page }) => {
@@ -53,10 +56,10 @@ test.describe('Photo as reference', () => {
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toHaveCount(0);
     await expect(page.locator('#onboarding-backdrop')).toHaveJSProperty('inert', false);
-    await expect(page.getByRole('button', { name: 'Use a photo' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Use a photo as reference' })).toBeFocused();
     await pick(page, photo());
     await sheet(page).getByRole('button', { name: 'Cancel and go back' }).click();
-    await expect(page.getByRole('button', { name: 'Use a photo' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Use a photo as reference' })).toBeFocused();
     await expect(page.locator('#onboarding-backdrop')).toBeVisible();
   });
 
@@ -110,7 +113,7 @@ test.describe('Photo as reference', () => {
 
   test('Paste a message still opens the message import', async ({ page }) => {
     await welcome(page);
-    await page.getByRole('button', { name: 'Paste a class-group message' }).click();
+    await page.getByRole('button', { name: 'Paste a class group message' }).click();
     await expect(page.getByTestId('wa-import-modal')).toBeVisible();
   });
 

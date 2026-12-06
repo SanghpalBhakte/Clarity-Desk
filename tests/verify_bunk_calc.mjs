@@ -138,7 +138,8 @@ check('Welcome has no calculator (it lives on Today) and still offers Show me ar
   const html = appended.map(x => x.innerHTML || '').join('');
   const step1 = html.slice(html.indexOf('id="onboarding-step-1"'));
   const buttons = (step1.match(/<button/g) || []).length;
-  return !step1.includes('id="ob-bunk"') && step1.includes('onboardingShowName()') && step1.includes('onboardingLogin()') ? true : `buttons=${buttons}`;
+  // Log in sits in the welcome's header, above step 1.
+  return !step1.includes('id="ob-bunk"') && step1.includes('onboardingShowName()') && html.includes('onboardingLogin()') ? true : `buttons=${buttons}`;
 });
 
 check('Empty Today: one empty-desk block and no setup cards, calculator not on it (it opens from the attendance card)', () => {

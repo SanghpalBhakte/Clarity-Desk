@@ -20,10 +20,10 @@ test.describe('Welcome exits', () => {
     expect(await page.evaluate(() => localStorage.getItem('cos_custom_tasks'))).toBeNull();
   });
 
-  test('the close button is a full-size target and closes the welcome', async ({ page }) => {
+  test('Look around first is a full-size target and closes the welcome', async ({ page }) => {
     await page.goto('/');
     const welcome = page.locator('#onboarding-backdrop');
-    const close = welcome.getByRole('button', { name: 'Close welcome' });
+    const close = welcome.getByRole('button', { name: 'Look around first' });
     const box = (await close.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);

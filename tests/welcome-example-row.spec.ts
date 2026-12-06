@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// "See an example day" (under Set up more later) opens a read-only sample day over the welcome.
+// "See an example day" (under More setup options) opens a read-only sample day over the welcome.
 // Nothing is saved and the welcome stays, so closing the sample lands back on it.
 
 test.describe('Welcome example day', () => {
@@ -10,7 +10,7 @@ test.describe('Welcome example day', () => {
     await expect(welcome).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try a sample day' })).toHaveCount(0);
     await expect(welcome.getByText('Physics assignment')).toHaveCount(0);
-    await welcome.getByText('Set up more later').click();
+    await welcome.getByText('More setup options').click();
     const row = welcome.getByRole('button', { name: 'See an example day' });
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await row.click();
@@ -34,7 +34,7 @@ test.describe('Welcome example day', () => {
   test('study without one: Today stops asking for a timetable at once', async ({ page }) => {
     await page.goto('/');
     const welcome = page.locator('#onboarding-backdrop');
-    await welcome.getByText('Set up more later').click();
+    await welcome.getByText('More setup options').click();
     await welcome.getByRole('button', { name: 'Study without a timetable' }).click();
     await expect(welcome).toHaveCount(0);
     await expect(page.getByText('Set your exam countdown')).toBeVisible();
