@@ -170,6 +170,104 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u412",
+    date: "2026-12-06",
+    title: "A subject you delete stays deleted on your other devices",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Deleting a subject (or tidying away old ones) now reaches your other signed-in devices too, so it no longer comes back there as \"At risk\" and lowers your overall attendance.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u411",
+    date: "2026-12-06",
+    title: "Tidying duplicate subjects keeps the classes you already marked in the right subject",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When \"Declutter my desk\" merges a short-named copy of a subject (like \"Disc Math\") into the real one, the classes you had already marked now count in that subject instead of on a leftover card.",
+    points: [
+      "Bringing back the earlier setup puts them back as they were."
+    ]
+  },
+  {
+    id: "u410",
+    date: "2026-12-06",
+    title: "Timetable scan review fits every screen: no sideways scrolling, no cut-off times or names",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a laptop the review table scrolled sideways at every width and cut off the day, times, subject and faculty.",
+    points: [
+      "From 1280 px the sheet now widens and each column is sized to fit its content, with the subject taking the rest. Below 1280 px (tablets, small or zoomed laptops) it uses the same day-by-day list as phones. What gets read and saved is unchanged."
+    ]
+  },
+  {
+    id: "u409",
+    date: "2026-12-06",
+    title: "Check a scanned timetable on a phone: classes grouped by day, tap one to fix it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a phone the scan review was a wide table you had to scroll sideways.",
+    points: [
+      "Now each day lists its classes in two short lines (time, name, Ready or Check); tap a class to edit it with full-size fields. Rows that need a check open by themselves, and Cancel / Confirm stay in view above the keyboard. Laptops keep the table. What gets read and saved is unchanged.",
+      "Also adds a scan-review screen and --phones to ui:shots.",
+      "Closes #539"
+    ]
+  },
+  {
+    id: "u408",
+    date: "2026-12-06",
+    title: "An older ERP screenshot no longer overwrites newer numbers: subjects that look older are shown side by side with what you saved, and you choose",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "An older ERP screenshot no longer overwrites newer numbers: subjects that look older are shown side by side with what you saved, and you choose",
+    points: [
+
+    ]
+  },
+  {
+    id: "u407",
+    date: "2026-12-06",
+    title: "Every phone now works out attendance the way your college ERP does; a phone still on the old numbers shows what changed, once",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Closes #558",
+    points: [
+
+    ]
+  },
+  {
+    id: "u406",
+    date: "2026-12-05",
+    title: "Counts typed in the morning no longer hide the classes you mark later that day",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Counts typed in the morning no longer hide the classes you mark later that day",
+    points: [
+
+    ]
+  },
+  {
+    id: "u405",
+    date: "2026-12-05",
+    title: "Each ERP scan and Portal counts now say which day their numbers go up to, so classes you mark after that day add on top instead of disappearing",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Closes #536",
+    points: [
+
+    ]
+  },
+  {
     id: "u404",
     date: "2026-12-05",
     title: "Signing in with Google on a phone keeps working under the new security policy",
