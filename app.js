@@ -14550,7 +14550,8 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
       upTo: isFiguresUpTo(b.figuresUpTo) ? b.figuresUpTo : null,
       present, absent, leave,
       notEntered: attV2Int(b.notEntered),
-      held: present + absent + leave,
+      // The ERP's Total Count: Not Entered counts until the teacher marks it.
+      held: present + absent + leave + attV2Int(b.notEntered),
       planned: attV2Int(b.totalSessions) || null,
       source: 'baseline'
     });
@@ -14817,6 +14818,7 @@ function attV2ResultFor(derived, id, subjItem, withLab = true) {
   const snap = attV2ActiveSnapshot(derived.store.snapshots[id] || []);
   const adj = derived.store.adjustments[id];
   const leave = (snap ? snap.leave : 0) + (adj ? attV2Int(adj.leave) : 0);
+  const notEntered = snap ? snap.notEntered : 0;
   const counted = Object.values(derived.store.sessions).filter(s => s.subjectId === id && !attV2SnapshotCovers(snap, s));
   const daily = tallyAttendanceSessions(counted);
   const p = computeErpPercent(r.attended, r.held, target);
@@ -14829,9 +14831,9 @@ function attV2ResultFor(derived, id, subjItem, withLab = true) {
   const labId = `${id}__lab`;
   return {
     present: r.attended,
-    absent: Math.max(0, r.held - r.attended - leave),
+    absent: Math.max(0, r.held - r.attended - leave - notEntered),
     leave,
-    notEntered: snap ? snap.notEntered : 0,
+    notEntered,
     attended: r.attended,
     skipped: r.held - r.attended,
     total: r.held,
@@ -15612,8 +15614,8 @@ function updateBaselinePreview() {
 
   const targetPct = getAttendanceTarget();
   const totalCount = presentVal + absentVal + leaveVal + notEnteredVal;   // sessions held
-  const countedForPct = presentVal + absentVal + leaveVal;                // Not Entered left out, as on the ERP
-  const pct = countedForPct > 0 ? ((presentVal / countedForPct) * 100) : 0;
+  // Not Entered counts until the teacher marks it, as on the ERP.
+  const pct = totalCount > 0 ? ((presentVal / totalCount) * 100) : 0;
   const pctFormatted = pct.toFixed(2);
   const isSafe = pct >= targetPct;
 
@@ -15626,7 +15628,7 @@ function updateBaselinePreview() {
     return;
   }
 
-  const guidance = calculateSmartAttendanceGuidance(presentVal, absentVal + leaveVal, targetPct);
+  const guidance = calculateSmartAttendanceGuidance(presentVal, absentVal + leaveVal + notEnteredVal, targetPct);
 
   previewEl.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px 10px;margin-bottom:8px;flex-wrap:wrap">
@@ -15681,7 +15683,7 @@ function saveSubjectBaselineFromModal() {
   const figuresUpTo = readFiguresUpTo('ab-figures-up-to');
   if (!figuresUpTo) return;
 
-  const countedForPct = present + absent + leave;   // Not Entered left out, as on the ERP
+  const countedForPct = present + absent + leave + notEntered;   // the ERP's Total Count
   const pct = countedForPct > 0 ? ((present / countedForPct) * 100).toFixed(1) : '0.0';
 
   const baselines = loadAttendanceBaselines();
@@ -17269,7 +17271,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
             <button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>
             ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${subjArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
           </div>
-          ${att.hasBaseline ? `<div class="hub-note">Portal: ${att.baseline.present} / ${att.baseline.totalCount - att.baseline.notEntered}${att.baseline.notEntered ? ` · ${att.baseline.notEntered} not entered` : ''}${(att.dailyAttended > 0 || att.dailySkipped > 0 || att.liveAdj.present > 0 || att.liveAdj.missed > 0) ? ` · since then +${att.dailyAttended + att.liveAdj.present} attended, +${att.dailySkipped + att.liveAdj.missed} missed` : ''}</div>` : ''}
+          ${att.hasBaseline ? `<div class="hub-note">Portal: ${att.baseline.present} / ${att.baseline.totalCount}${att.baseline.notEntered ? ` · ${att.baseline.notEntered} not entered` : ''}${(att.dailyAttended > 0 || att.dailySkipped > 0 || att.liveAdj.present > 0 || att.liveAdj.missed > 0) ? ` · since then +${att.dailyAttended + att.liveAdj.present} attended, +${att.dailySkipped + att.liveAdj.missed} missed` : ''}</div>` : ''}
           ${attOdWaitingHTML(att)}
         </section>
 

@@ -1,10 +1,10 @@
 // ==================================================================
 // Clarity Desk: ATTENDANCE PERCENTAGE MATCHES THE ERP + LOCAL TASK DATES
 // ==================================================================
-// v167: the college ERP leaves "Attendance Not Entered" sessions out of a
-// course's percentage (6 present, 1 absent, 1 not entered = 6/7 = 85.71%),
-// while its totals row divides by every session held, Not Entered included.
-// The app used to show 6/8 = 75% for the course. Also, task due dates were
+// The college ERP counts "Attendance Not Entered" sessions until the teacher
+// marks them: Total Count = Present + Absent + Not Entered, and the course %
+// is Present / Total Count (6 present, 1 absent, 1 not entered = 6/8 = 75%;
+// owner, 6 Dec 2026). v167 left them out (6/7), which read high. Also, task due dates were
 // built with toISOString() (the UTC date), so between 00:00 and 05:30 in
 // India "tomorrow" came out as today. Synthetic numbers only.
 // ==================================================================
@@ -75,15 +75,20 @@ console.log('=================================================================='
 console.log('📊 ATTENDANCE % MATCHES THE ERP + LOCAL TASK DATES (Asia/Kolkata)');
 console.log('==================================================================');
 
-check('Course %: Not Entered is left out (6 present, 1 absent, 1 not entered = 85.71%)', () => {
+check('Course %: Not Entered counts until the teacher marks it (6 present, 1 absent, 1 not entered = 75%)', () => {
   seed({ CS201: { subjectName: DS.name, subjectCode: DS.code, present: 6, absent: 1, leave: 0, notEntered: 1 } });
   const att = makeApp().getSubjectAttendance(DS);
-  if (att.exactPct !== 85.71) return `exactPct ${att.exactPct}, expected 85.71`;
-  if (att.pct !== 85.71) return `pct ${att.pct}, expected 85.71 (2 decimals, as on the ERP)`;
-  if (att.total !== 7) return `total ${att.total}, expected 7 (counted for %)`;
-  // The ERP's Absent column already holds Not Entered (verify_attendance_v2_math.mjs:
-  // "Total Count = Present + Absent"), so held is 6 + 1 = 7, not 8.
-  return att.held === 7 ? true : `held ${att.held}, expected 7 (Present + Absent, as the ERP's Total Count)`;
+  if (att.exactPct !== 75) return `exactPct ${att.exactPct}, expected 75`;
+  if (att.pct !== 75) return `pct ${att.pct}, expected 75`;
+  if (att.absent !== 1 || att.notEntered !== 1) return `absent ${att.absent}, notEntered ${att.notEntered}: shown apart`;
+  // The ERP's Total Count = Present + Absent + Not Entered (owner, 6 Dec 2026).
+  return att.held === 8 ? true : `held ${att.held}, expected 8 (Present + Absent + Not Entered, as the ERP's Total Count)`;
+});
+
+check('Real ERP Subject C as scanned (19 P, 5 A, 1 NE) shows the ERP\'s 76.00', () => {
+  seed({ CS201: { subjectName: DS.name, subjectCode: DS.code, present: 19, absent: 5, leave: 0, notEntered: 1 } });
+  const att = makeApp().getSubjectAttendance(DS);
+  return att.pctLabel === '76.00' && att.held === 25 ? true : `${att.present}/${att.held} = ${att.pctLabel}`;
 });
 
 check('Course %: leave still counts as a missed session (6 P, 1 A, 1 L = 75%)', () => {
@@ -94,27 +99,25 @@ check('Course %: leave still counts as a missed session (6 P, 1 A, 1 L = 75%)', 
 
 // The ERP's totals row is the sum of its subject rows (a real ERP table
 // with a Not Entered session sums to 151 / 218 = 69.27, see
-// verify_attendance_v2_math.mjs), so Not Entered stays out of the overall
-// too. The pre-#558 maths added it here (9 / 12 = 75%), out of step with
-// its own subject rows.
-check('Overall % follows the ERP totals row: the subject rows summed, Not Entered left out', () => {
+// verify_attendance_v2_math.mjs), Not Entered included.
+check('Overall % follows the ERP totals row: the subject rows summed, Not Entered included', () => {
   seed({
     CS201: { subjectName: DS.name, subjectCode: DS.code, present: 6, absent: 1, leave: 0, notEntered: 1 },
     CS202: { subjectName: OS.name, subjectCode: OS.code, present: 3, absent: 1, leave: 0, notEntered: 0 }
   });
   const o = makeApp().getOverallAttendance();
-  // 9 / 11 = 81.82% (6 of 7 + 3 of 4)
-  return o.attended === 9 && o.total === 11 && o.exactPct === 81.82 ? true : `${o.attended}/${o.total} = ${o.exactPct}%`;
+  // 9 / 12 = 75% (6 of 8 + 3 of 4)
+  return o.attended === 9 && o.total === 12 && o.exactPct === 75 ? true : `${o.attended}/${o.total} = ${o.exactPct}%`;
 });
 
-check('Scan review row shows the ERP course % (85.7%), not 6/8', () => {
+check('Scan review row shows the ERP course % (6/8 = 75.0%), not 6/7', () => {
   seed({});
   const html = makeApp().renderReviewRowsHTML(
     [{ subject: DS.name, code: DS.code, present: 6, absent: 1, leave: 0, notEntered: 1 }],
     [{ name: DS.name, code: DS.code }]
   );
-  if (html.includes('75.0%')) return 'row still shows 75.0%';
-  return html.includes('85.7%') ? true : 'row does not show 85.7%';
+  if (html.includes('85.7%')) return 'row still shows 85.7%';
+  return html.includes('75.0%') ? true : 'row does not show 75.0%';
 });
 
 check('New task at 00:30 IST defaults to local tomorrow (30 Sep), not today', () => {

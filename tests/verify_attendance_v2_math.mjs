@@ -52,7 +52,7 @@ function check(name, fn) {
 }
 
 // ERP summary rows: [name, planned Total Sessions, Present, Total Count, ERP %]
-// (Total Count = Present + Absent; the ERP's Absent already holds Not Entered.)
+// (Total Count = Present + Absent + Not Entered: Not Entered counts until the teacher marks it.)
 const ERP_ROWS = [
   ['Subject A',       30, 17, 18, '94.44'],
   ['Subject B',       60,  6, 10, '60.00'],
@@ -82,7 +82,7 @@ const SUBJ_A = [  // Monday 12:45-14:45, one absence on 24 Aug
   '2026-08-03', '2026-08-10', '2026-08-17', '2026-08-24', '2026-08-31',
   '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05', '2026-10-12'
 ].map(date => d(date, date === '2026-08-24' ? 'absent' : 'present'));
-const SUBJ_C = [  // 25 sessions in ERP order: 19 P, 5 A, 1 Not Entered -> ERP 19 / 25, Absent column 6
+const SUBJ_C = [  // 25 sessions in ERP order: 19 P, 5 A, 1 Not Entered -> ERP 19 / 25, Absent column 5
   ...'APPPPAANPPAPPPPPPAPPPPPPP'.split('')
 ].map((c, i) => d(`2026-07-${String(i + 1).padStart(2, '0')}`, c === 'P' ? 'present' : c === 'N' ? 'notEntered' : 'absent'));
 
