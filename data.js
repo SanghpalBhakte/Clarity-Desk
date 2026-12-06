@@ -170,6 +170,54 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u421",
+    date: "2026-12-06",
+    title: "Portal counts: typing counts for one of two subjects with the same code no longer overwrites the other",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a class was replaced by a new course with the same code, Portal counts couldn't tell the two subjects apart: saving one overwrote the other's figures and Clear removed them.",
+    points: [
+      "Each subject now keeps its own, and the subject page opens Portal counts on that subject."
+    ]
+  },
+  {
+    id: "u420",
+    date: "2026-12-06",
+    title: "Attendance scans: an unclear photo read on your phone asks you to retake instead of offering Save",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When reading on your phone couldn't make out any subject or count, the review still looked routine and offered to save.",
+    points: [
+      "Now it says the photo didn't read clearly and offers Retake, Read this photo online (just this photo; your setting stays) or Enter manually. The save button now reads \"Save counts\"."
+    ]
+  },
+  {
+    id: "u419",
+    date: "2026-12-06",
+    title: "The install card no longer covers the More menu or an open window",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The \"Install Clarity Desk\" card sat on top of the More menu, so tapping Settings hit the card instead.",
+    points: [
+      "Now it steps aside while More or a window is open and comes back when it closes; once you tap \"Not now\" it stays away."
+    ]
+  },
+  {
+    id: "u418",
+    date: "2026-12-06",
+    title: "Attendance scans: a course code two subjects share no longer puts counts on the wrong one",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a class was replaced by a new course with the same code, a scanned ERP row went to whichever subject came first.",
+    points: [
+      "Now the exact name decides; if it can't, the row asks you to pick a subject before saving, and each subject keeps its own saved figures."
+    ]
+  },
+  {
     id: "u417",
     date: "2026-12-06",
     title: "On the narrowest phones (320 px) the bottom bar's tabs fit too, and a too-wide label now shortens instead of pushing a tab out",
