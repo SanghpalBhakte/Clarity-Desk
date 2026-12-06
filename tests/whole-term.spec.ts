@@ -102,7 +102,7 @@ async function mark(page: Page, subject: string, status: 'Present' | 'Absent') {
 async function scan(page: Page, rows: object[], upTo: string) {
   await page.evaluate((r) => (window as any).showAttendanceScanReviewModal(r), rows);
   await page.locator('#ab-review-figures-up-to').fill(upTo);
-  await page.getByRole('button', { name: /Save All Baselines/ }).click();
+  await page.getByRole('button', { name: /Save counts/ }).click();
 }
 
 // The class form: a new class (idx null) or an edit of one already there.

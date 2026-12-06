@@ -305,7 +305,23 @@ async function handleAttendancePhotoUpload(event) {
         return;
       }
 
-      showAttendanceScanReviewModal(extractedRows, { readMode, offlineFallback });
+      // Read on this phone and nothing came out clearly: the review offers
+      // reading this same photo online once (#576). The student's choice
+      // of how photos are read is left as it is.
+      const readOnline = readMode === 'device' ? async () => {
+        showAttendanceScanLoadingModal('Reading this photo online…');
+        let rows;
+        try {
+          rows = await extractAttendanceRowsViaVision(visionDataUrl.split(',')[1], mimeType, ocrResult?.data?.text || '', getSubjectList());
+        } catch (_) { rows = null; }
+        hideAttendanceScanLoadingModal();
+        if (!rows || !rows.length) {
+          showAttendanceScanErrorModal('We couldn’t read this photo online either. You can still enter your counts manually.');
+          return;
+        }
+        showAttendanceScanReviewModal(rows, { readMode: 'online' });
+      } : null;
+      showAttendanceScanReviewModal(extractedRows, { readMode, offlineFallback, readOnline });
     } catch (err) {
       deps._isOcrBusy = false;
       console.error('[AttendancePhotoScan] Scan error:', err);
@@ -1281,9 +1297,18 @@ function compareWithSaved(next, prev) {
   return earlier || n('present') < p('present') || held(n) < held(p) ? 'older' : 'newer';
 }
 
-function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offlineFallback = false } = {}) {
+function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offlineFallback = false, readOnline = null } = {}) {
   const existingBackdrop = document.getElementById('ab-review-modal-backdrop');
   if (existingBackdrop) existingBackdrop.remove();
+
+  // Read on this phone and every row came out unsure (a garbled name, zero
+  // counts): not offered as a routine review with Save (#576). Retake,
+  // read this one photo online, or type the numbers. A row that only needs
+  // its subject picked (a shared code, #575) was read fine.
+  if (readMode === 'device' && rows.length && rows.every(r => r.isUncertain && !r.needsPick)) {
+    showUnclearScanModal({ readOnline });
+    return;
+  }
 
   const subjects = getSubjectList();
   const hasUncertain = rows.some(r => r.isUncertain);
@@ -1329,13 +1354,40 @@ function showAttendanceScanReviewModal(rows = [], { readMode = 'online', offline
             ← Enter Manually
           </button>
           <button type="button" class="btn-primary" onclick="saveAllReviewedBaselines()" style="padding:8px 20px;font-size:var(--text-base);font-weight:600">
-            Save All Baselines ✓
+            Save counts ✓
           </button>
         </div>
       </div>
     </div>
   `;
 
+  document.body.appendChild(backdrop);
+}
+
+function showUnclearScanModal({ readOnline = null } = {}) {
+  const online = typeof readOnline === 'function' && !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'ab-review-modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal attendance-review-dialog scan-unclear" role="dialog" aria-modal="true" aria-labelledby="ab-unclear-title" onclick="event.stopPropagation()" style="max-width:480px;padding:24px 22px">
+      <div class="modal-header" style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px">
+        <h2 class="modal-title" id="ab-unclear-title" style="margin:0;font-size:clamp(var(--text-lg), 5vw, var(--text-xl));font-weight:700">This photo didn’t read clearly</h2>
+        <button class="modal-close" aria-label="Close" onclick="document.getElementById('ab-review-modal-backdrop')?.remove()">${icons.x()}</button>
+      </div>
+      <p style="margin:0 0 18px;font-size:var(--text-base);color:var(--text-secondary);line-height:1.45">Reading on ${THIS_PHONE} couldn’t make out your subjects and counts, so nothing is ready to save.</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button type="button" class="btn-primary" data-unclear="retake">Retake the photo</button>
+        ${online ? `<button type="button" class="btn-secondary" data-unclear="online">Read this photo online</button>
+        <div style="margin-top:-4px;font-size:var(--text-sm);color:var(--text-muted)">Sends only this photo to Clarity Desk’s reader online. How you read photos stays as it is.</div>` : ''}
+        <button type="button" class="btn-secondary" data-unclear="manual">Enter manually</button>
+      </div>
+    </div>
+  `;
+  const close = () => backdrop.remove();
+  backdrop.querySelector('[data-unclear="retake"]').addEventListener('click', () => { close(); triggerAttendancePhotoScan(); });
+  backdrop.querySelector('[data-unclear="manual"]').addEventListener('click', () => { close(); showBaselineModal(null, 'manual'); });
+  backdrop.querySelector('[data-unclear="online"]')?.addEventListener('click', () => { close(); readOnline(); });
   document.body.appendChild(backdrop);
 }
 

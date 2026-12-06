@@ -42,7 +42,7 @@ async function openDesk(page: Page) {
 async function scan(page: Page, rows: object[], upTo: string) {
   await page.evaluate((r) => (window as any).showAttendanceScanReviewModal(r), rows);
   await page.locator('#ab-review-figures-up-to').fill(upTo);
-  await page.getByRole('button', { name: /Save All Baselines/ }).click();
+  await page.getByRole('button', { name: /Save counts/ }).click();
 }
 
 // ERP B saved, then Discrete Mathematics marked Present today.
