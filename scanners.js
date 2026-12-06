@@ -1336,8 +1336,8 @@ function renderReviewRowsHTML(rows, subjects) {
   const targetPct = getAttendanceTarget();
 
   return rows.map((r, idx) => {
-    // Not Entered is left out of the percentage, as on the ERP.
-    const total = (parseInt(r.present) || 0) + (parseInt(r.absent) || 0) + (parseInt(r.leave) || 0);
+    // Not Entered counts until the teacher marks it, as on the ERP.
+    const total = (parseInt(r.present) || 0) + (parseInt(r.absent) || 0) + (parseInt(r.leave) || 0) + (parseInt(r.notEntered) || 0);
     const pct = total > 0 ? (((parseInt(r.present) || 0) / total) * 100).toFixed(1) : '0.0';
     const isSafe = parseFloat(pct) >= targetPct;
 
@@ -1399,7 +1399,8 @@ function onReviewRowInputChange(idx) {
   const l = Math.max(0, parseInt(document.getElementById(`row-leave-${idx}`)?.value) || 0);
 
   const targetPct = getAttendanceTarget();
-  const total = p + a + l;   // Not Entered left out of the percentage, as on the ERP
+  const ne = Math.max(0, parseInt(document.getElementById(`row-not-entered-${idx}`)?.value) || 0);
+  const total = p + a + l + ne;   // the ERP's Total Count: Not Entered counts until marked
   const pct = total > 0 ? ((p / total) * 100).toFixed(1) : '0.0';
   const isSafe = parseFloat(pct) >= targetPct;
 

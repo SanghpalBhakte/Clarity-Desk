@@ -155,7 +155,7 @@ check('ERP table: 12 subjects (labs separate, linked to theory), overall 151 / 2
   // The old app merges the two labs into their theory cards and shows 132/188 = 70.21.
   const rows = [
     ['Art of Public Speaking', 17, 1, 0], ['Business Management and Financial Accounting', 6, 4, 0],
-    ['Community Engagement', 19, 6, 1], ['Constitution of India', 14, 4, 0], ['Data Structures', 19, 13, 0],
+    ['Community Engagement', 19, 5, 1], ['Constitution of India', 14, 4, 0], ['Data Structures', 19, 13, 0],
     ['Data Structures Lab', 10, 6, 0], ['Digital Electronics and Microprocessors', 22, 9, 0],
     ['Digital Electronics and Microprocessors Lab', 9, 6, 0], ['Introduction to Business Analytics', 4, 5, 0],
     ['Personality Development', 0, 0, 0], ['Probability and Statistics', 22, 8, 0], ['Web Development Lab', 9, 5, 0]
