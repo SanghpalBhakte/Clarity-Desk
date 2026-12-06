@@ -13931,6 +13931,23 @@ function saveLiveAttendanceActions(actions) {
   syncToCloud();
 }
 
+// Where a subject's ERP scan or Portal counts figures are saved. Normally under the course code;
+// when another subject of the same kind has that code too (#575), under the
+// subject's name, so the two never share one saved record -- unless the
+// record under the code is already this subject's own.
+function baselineStorageKey(name, code, subjects, baselines) {
+  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const isLab = (s) => s.type === 'lab' || /\blab\b/i.test(s.name || '');
+  const nameKey = String(name || '').trim();
+  const codeKey = String(code || '').trim();
+  if (!codeKey) return nameKey;
+  const self = subjects.find(s => clean(s.name) === clean(name)) || { name };
+  const shared = subjects.some(s => clean(s.name) !== clean(name) && clean(s.code) === clean(code) && isLab(s) === isLab(self));
+  if (!shared || !nameKey) return codeKey;
+  const atCode = baselines[codeKey];
+  return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
+}
+
 function getSubjectBaseline(subjItem) {
   const baselines = loadAttendanceBaselines();
   if (!subjItem) {
@@ -15269,20 +15286,22 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
   const existingBackdrop = document.getElementById('baseline-modal-backdrop');
   if (existingBackdrop) existingBackdrop.remove();
 
+  // Options are told apart by name: two subjects can share a course code
+  // (#580), and a code alone then can't say which one is meant.
   let activeSubj = subjects.length > 0 ? subjects[0] : null;
   if (preselectedSubject && subjects.length > 0) {
-    const found = subjects.find(s =>
-      (s.code && s.code.toLowerCase() === preselectedSubject.toLowerCase()) ||
-      (s.name && s.name.toLowerCase() === preselectedSubject.toLowerCase())
-    );
+    const want = preselectedSubject.toLowerCase();
+    const byName = subjects.find(s => s.name && s.name.toLowerCase() === want);
+    const byCode = subjects.filter(s => s.code && s.code.toLowerCase() === want);
+    const found = byName || (byCode.length === 1 ? byCode[0] : null);
     if (found) activeSubj = found;
   }
 
   let optionsHTML = '';
   if (subjects.length > 0) {
     optionsHTML = subjects.map(s => {
-      const isSel = activeSubj && (s.code === activeSubj.code || s.name === activeSubj.name);
-      return `<option value="${escAttr_cd(s.code || s.name)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)} (${escHtml_cd(s.code || 'No Code')})</option>`;
+      const isSel = s === activeSubj;
+      return `<option value="${escAttr_cd(s.name)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)} (${escHtml_cd(s.code || 'No Code')})</option>`;
     }).join('') + `<option value="__new__">+ Add New Subject…</option>`;
   }
 
@@ -15542,7 +15561,7 @@ function scannerDeps() {
   return {
     AIService, chooseSyllabusScanFile: () => window.chooseSyllabusScanFile(),
     clearUndatedTapsCoveredBy, confirmScanPhotoQuality, findSyllabusEntry,
-    appConfirm, baselineClassTypeFor, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
+    appConfirm, baselineClassTypeFor, baselineStorageKey, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
     getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
@@ -15602,7 +15621,7 @@ function onBaselineSubjectChange(subjectKey) {
   if (newFields) newFields.style.display = 'none';
 
   const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name === subjectKey) || subjects[0];
+  const subj = subjects.find(s => s.name === subjectKey) || subjects.find(s => (s.code || s.name) === subjectKey) || subjects[0];
   if (!subj) return;
 
   const baseline = getSubjectBaseline(subj);
@@ -15685,7 +15704,7 @@ function saveSubjectBaselineFromModal() {
   if (selectEl && selectEl.value && selectEl.value !== '__new__') {
     const subjectKey = selectEl.value;
     const subjects = getSubjectList();
-    const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name === subjectKey) || { name: subjectKey, code: subjectKey };
+    const subj = subjects.find(s => s.name === subjectKey) || subjects.find(s => (s.code || s.name) === subjectKey) || { name: subjectKey, code: subjectKey };
     subjName = subj.name;
     subjCode = subj.code || '';
   } else if (customNameEl && customNameEl.value.trim()) {
@@ -15711,7 +15730,7 @@ function saveSubjectBaselineFromModal() {
   const pct = countedForPct > 0 ? ((present / countedForPct) * 100).toFixed(1) : '0.0';
 
   const baselines = loadAttendanceBaselines();
-  const storageKey = (subjCode || subjName).trim();
+  const storageKey = baselineStorageKey(subjName, subjCode, getSubjectList(), baselines);
 
   baselines[storageKey] = {
     subjectCode: subjCode,
@@ -15740,9 +15759,11 @@ function clearSubjectBaseline() {
 
   const baselines = loadAttendanceBaselines();
   const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name === subjectKey) || { name: subjectKey, code: subjectKey };
+  const subj = subjects.find(s => s.name === subjectKey) || subjects.find(s => (s.code || s.name) === subjectKey) || { name: subjectKey, code: subjectKey };
 
-  const storageKey = (subj.code || subj.name).trim();
+  // The record this subject's figures are under: never the other subject's
+  // when two share a code (#580).
+  const storageKey = baselineStorageKey(subj.name, subj.code, subjects, baselines);
   delete baselines[storageKey];
 
   saveAttendanceBaselines(baselines);
@@ -17291,7 +17312,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           <div class="hub-tally">${att.pct !== null ? `${att.attended} of ${att.total} attended` : 'Tap after each class, or mark it from Today.'}</div>
           <div class="hub-links">
             <button type="button" onclick="logSubjectAttendanceAction(${subjArg}, 'leave')">Leave +1</button>
-            <button type="button" onclick="showBaselineModal(${subjArg})">${att.hasBaseline ? 'Edit counts from portal' : 'Counts from portal'}</button>
+            <button type="button" onclick="showBaselineModal(${jsArg_cd(subj.name)})">${att.hasBaseline ? 'Edit counts from portal' : 'Counts from portal'}</button>
             <button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>
             ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${subjArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
           </div>

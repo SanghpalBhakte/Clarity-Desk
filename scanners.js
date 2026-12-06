@@ -15,7 +15,7 @@
 
 export function createScanners(deps) {
   const {
-    AIService, appConfirm, baselineClassTypeFor, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
+    AIService, appConfirm, baselineClassTypeFor, baselineStorageKey, chooseSyllabusScanFile, clearUndatedTapsCoveredBy,
     confirmScanPhotoQuality, figuresUpToDefault, figuresUpToFieldHTML, findSyllabusEntry,
     getAttendanceTarget, readFiguresUpTo, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
@@ -1541,7 +1541,7 @@ function saveAllReviewedBaselines() {
     const notEntered = Math.max(0, parseInt(row.querySelector('.review-not-entered')?.value) || 0);
     const scannedTotal = Math.max(0, parseInt(row.querySelector('.review-total-sessions')?.value) || 0);
 
-    const storageKey = scanBaselineKey(subjName, subjCode, subjects, baselines);
+    const storageKey = baselineStorageKey(subjName, subjCode, subjects, baselines);
     const record = {
       subjectCode: subjCode || '',
       subjectName: subjName || '',
@@ -1564,23 +1564,6 @@ function saveAllReviewedBaselines() {
     return;
   }
   commitReviewedBaselines(entries, new Set());
-}
-
-// Where a reviewed row's figures are saved. Normally under the course code;
-// when another subject of the same kind has that code too (#575), under the
-// subject's name, so the two never share one saved record -- unless the
-// record under the code is already this subject's own.
-function scanBaselineKey(name, code, subjects, baselines) {
-  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isLab = (s) => s.type === 'lab' || /\blab\b/i.test(s.name || '');
-  const nameKey = String(name || '').trim();
-  const codeKey = String(code || '').trim();
-  if (!codeKey) return nameKey;
-  const self = subjects.find(s => clean(s.name) === clean(name)) || { name };
-  const shared = subjects.some(s => clean(s.name) !== clean(name) && clean(s.code) === clean(code) && isLab(s) === isLab(self));
-  if (!shared || !nameKey) return codeKey;
-  const atCode = baselines[codeKey];
-  return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
 }
 
 // Writes every 'newer' row and the 'older' rows in `useOlder` (storage
