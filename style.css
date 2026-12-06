@@ -6931,6 +6931,12 @@ body.holiday-mode .holiday-banner {
   /* The install card would sit on the side panel of Tasks and Subjects; it waits for Today or another page. */
   body:has(#page-assignments.active, #page-subjects.active) #install-banner { display: none; }
 }
+/* Never over an open sheet (#577): the More sheet shares its layer, and
+   the card caught the tap meant for Settings. Hidden while More or a
+   modal is open, back when it closes (a dismissed card is gone already).
+   Welcome is left out: the in-app browser card sits above it on purpose. */
+.more-sheet-open .install-banner,
+body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility: hidden; pointer-events: none; }
 @keyframes install-banner-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
 
