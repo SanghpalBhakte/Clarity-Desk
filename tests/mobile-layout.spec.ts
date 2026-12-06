@@ -290,6 +290,7 @@ test.describe('Subject hub: one home per subject', () => {
 test.describe('Tasks: empty page quick add', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  // The date goes into Due Date, so the title keeps only "Lab record" (tkQuickAdd).
   test('typing a task opens the Add Task form with its title and date filled in', async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => (window as any).navigate('assignments'));
@@ -298,7 +299,7 @@ test.describe('Tasks: empty page quick add', () => {
     await expect(page.locator('#page-assignments [data-testid="wa-import-button"]')).toHaveCount(0);
     await box.fill('Lab record by 30 Sep');
     await box.press('Enter');
-    await expect(page.locator('#task-title')).toHaveValue('Lab record by 30 Sep');
+    await expect(page.locator('#task-title')).toHaveValue('Lab record');
     expect(await page.evaluate(() => [...document.querySelectorAll('input[type=date]')].map(i => (i as HTMLInputElement).value))).toContain('2026-09-30');
     expect((await horizontalOverflow(page)).wide).toEqual([]);
   });
