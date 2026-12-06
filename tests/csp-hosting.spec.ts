@@ -164,3 +164,23 @@ test('on a phone, the startup sign-in check is not blocked', async ({ browser })
   expect(await violations(), 'the security policy blocked something').toEqual([]);
   await ctx.close();
 });
+
+// A signed-out phone loads the Firebase SDK only when Sign in is tapped, so it goes
+// through the service worker, whose fetches follow connect-src (sw.js gets the policy too).
+test('a signed-out phone can start Google sign-in once the service worker is in charge', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'allow' });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+  });
+  await page.goto(`${base}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => typeof (window as any).loginWithGoogle === 'function', null, { timeout: 30_000 });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
+  expect(await page.evaluate(() => typeof (window as any).firebase), 'signed out, the SDK waits for the tap').toBe('undefined');
+  const popup = ctx.waitForEvent('page', { timeout: 30_000 });
+  await page.evaluate(() => (window as any).loginWithGoogle());
+  expect((await popup).url(), 'the Google sign-in window should open').toContain('/__/auth/handler');
+  await ctx.close();
+});
