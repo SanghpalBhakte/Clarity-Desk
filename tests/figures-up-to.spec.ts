@@ -45,7 +45,7 @@ async function saveScan(page: Page, rows: object[], upTo: string) {
   const field = page.locator('#ab-review-figures-up-to');
   await expect(field).toBeVisible();
   await field.fill(upTo);
-  await page.getByRole('button', { name: /Save All Baselines/ }).click();
+  await page.getByRole('button', { name: /Save counts/ }).click();
   await expect(page.locator('#ab-review-modal-backdrop')).toHaveCount(0);
 }
 
@@ -75,13 +75,13 @@ test('Review shows Figures up to: yesterday for an ERP scan, today for Portal co
   await expect(scanField).toHaveAttribute('max', FRI);
 
   await scanField.fill('');
-  await page.getByRole('button', { name: /Save All Baselines/ }).click();
+  await page.getByRole('button', { name: /Save counts/ }).click();
   await expect(page.locator('#ab-review-modal-backdrop')).toHaveCount(1);
   await expect(scanField).toHaveAttribute('aria-invalid', 'true');
   expect(await page.evaluate(() => localStorage.getItem('cos_attendance_baseline'))).toBeNull();
 
   await scanField.fill('2026-10-14');
-  await page.getByRole('button', { name: /Save All Baselines/ }).click();
+  await page.getByRole('button', { name: /Save counts/ }).click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cos_attendance_baseline') || '{}'));
   expect(saved.CD101.figuresUpTo).toBe('2026-10-14');
   expect(saved.CD102.figuresUpTo).toBe('2026-10-14');

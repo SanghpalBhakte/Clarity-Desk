@@ -49,7 +49,7 @@ async function scanOnPhone(page: Page, ocrText: string) {
 }
 
 const select = (page: Page) => page.locator('#ab-review-rows-container .review-subject-select').first();
-const save = (page: Page) => page.getByRole('button', { name: /Save All Baselines/ }).click();
+const save = (page: Page) => page.getByRole('button', { name: /Save counts/ }).click();
 const baselines = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_attendance_baseline') || '{}'));
 
 async function tally(page: Page, name: string) {
