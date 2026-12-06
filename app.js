@@ -3005,6 +3005,14 @@ function normalizeSubjectIdentity(rawText, existingSubjects = [], forceType = nu
     const cleanNoSpaces = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanCodeNoSpaces = code.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+    // A code two subjects of the same kind share (a class replaced by a new
+    // course with the same code, #575) can't say which one this is: only
+    // the name decides then, never the first subject found.
+    const sameKind = (ex) => (/\blab\b/i.test(ex.name || ex.subject || '') || ex.type === 'lab') === (classType === 'lab');
+    const codeIsShared = !!cleanCodeNoSpaces && new Set(existingSubjects
+      .filter(ex => sameKind(ex) && (ex.code || '').toLowerCase().replace(/[^a-z0-9]/g, '') === cleanCodeNoSpaces)
+      .map(ex => (ex.name || ex.subject || '').toLowerCase().replace(/[^a-z0-9]/g, ''))).size > 1;
+
     let exactMatchFound = false;
     for (const ex of existingSubjects) {
       const exName = (ex.name || ex.subject || '').trim();
@@ -3015,7 +3023,7 @@ function normalizeSubjectIdentity(rawText, existingSubjects = [], forceType = nu
       const exIsLab = /\blab\b/i.test(exName) || (ex.type === 'lab');
       if (exIsLab !== (classType === 'lab')) continue;
 
-      if (cleanCodeNoSpaces && exCodeClean && cleanCodeNoSpaces === exCodeClean) {
+      if (!codeIsShared && cleanCodeNoSpaces && exCodeClean && cleanCodeNoSpaces === exCodeClean) {
         cleanName = exName;
         code = exCode;
         exactMatchFound = true;
@@ -13934,12 +13942,23 @@ function getSubjectBaseline(subjItem) {
   const cleanCode = codeKey.toLowerCase().replace(/[^a-z0-9]/g, '');
   const cleanName = nameKey.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+  // A code two subjects share (#575): a record saved for the OTHER subject
+  // (its name is another subject's) is never this one's. Checked only when
+  // the names differ, so the subject list is built only then.
+  let others = null;
+  const isOthers = (v) => {
+    const vName = String((v && v.subjectName) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!vName || vName === cleanName) return false;
+    if (!others) others = new Set(getSubjectList().map(s => String(s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '')).filter(n => n !== cleanName));
+    return others.has(vName);
+  };
+
   let match = null;
-  if (codeKey && baselines[codeKey]) match = baselines[codeKey];
+  if (codeKey && baselines[codeKey] && !isOthers(baselines[codeKey])) match = baselines[codeKey];
   else if (nameKey && baselines[nameKey]) match = baselines[nameKey];
   else {
     for (const [k, v] of Object.entries(baselines)) {
-      if (!v || typeof v !== 'object') continue;
+      if (!v || typeof v !== 'object' || isOthers(v)) continue;
       const vCode = (v.subjectCode || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       const vName = (v.subjectName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       const cleanK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
