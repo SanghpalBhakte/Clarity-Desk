@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u415",
+    date: "2026-12-06",
+    title: "The one-time 'what changed' sheet names Not Entered as the reason when that is what moved a subject",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The one-time 'what changed' sheet names Not Entered as the reason when that is what moved a subject",
+    points: [
+
+    ]
+  },
+  {
+    id: "u414",
+    date: "2026-12-06",
+    title: "Classes marked Not Entered now count until your teacher marks them, so each subject's % matches the ERP",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The ERP's Total Count is Present + Absent + Not Entered, and its % is Present / Total Count (real ERP: 19 P, 5 A, 1 NE = 19/25 = 76.00).",
+    points: [
+      "The app left Not Entered out and showed 79.17. Fixed in the subject and overall maths, the scan review row, and the Portal counts form. Tests: the v167 rule (6/7) corrected to 6/8; the real-ERP rows stored Absent as Total - Present (6), corrected to the ERP's 5; older-scans, figures-up-to, class-ids and one-attendance-maths now run in CI (test:sync-flows). Owner decision 6 Dec 2026, #559."
+    ]
+  },
+  {
     id: "u413",
     date: "2026-12-06",
     title: "Google sign-in works again on phones that were signed out",
