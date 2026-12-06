@@ -121,7 +121,7 @@ check('only backed-up rows have a sign-in place',
   const full = { profile: { name: 'Riya' }, customTasks: [], customTimetable: { 1: [] }, timetableChoice: 'custom', customLinks: [], assignmentStatuses: { a: 'done' },
     attendance: { '2026-11-09': {} }, attendanceBaseline: { DS: { present: 1, absent: 0 } }, attendanceLive: { DS: { present: 1 } }, markSubjects: { '2026-11-09': { DS_1000: { name: 'DS' } } }, syllabus: [], theme: 'midnight-ink',
     accent: 'rose', notificationPrefs: { on: true }, noticeChannels: { whatsappTitle: 'P' }, attTarget: 70, aims: { kind: 'line', line: 70 },
-    holiday: { on: true, since: '2026-12-20', until: '2027-01-04', changedAt: 1 }, tombstones: [{ id: 'gone', deletedAt: Date.now() }] };
+    holiday: { on: true, since: '2026-12-20', until: '2027-01-04', changedAt: 1 }, tombstones: [{ id: 'gone', deletedAt: Date.now() }], hiddenSubjects: ['os'] };
   full.customTasks = [{ id: 't1', title: 'Read', subject: 'DS', type: 'task', updatedAt: Date.now() }];
   full.customLinks = [{ subject: 'DS', code: 'DS', resources: [{ label: 'Notes', url: 'https://example.edu', updatedAt: Date.now() }] }];
   app.applyDeskFromCloud(full);
@@ -143,9 +143,24 @@ check('only backed-up rows have a sign-in place',
   const samples = { profile: { name: 'Riya' }, customTasks: [{ id: 't1', title: 'Read', subject: 'DS', type: 'task' }], customTimetable: { 1: [] }, timetableChoice: 'custom',
     customLinks: [{ subject: 'DS', code: 'DS', resources: [] }], assignmentStatuses: { a: 'done' }, attendance: { d: {} }, attendanceBaseline: { DS: {} }, attendanceLive: { DS: {} }, markSubjects: { d: { k: { name: 'DS' } } },
     syllabus: [{ subjectName: 'DS', topics: [] }], notificationPrefs: { on: true }, noticeChannels: { x: 1 }, attTarget: 70, aims: { kind: 'count', count: 3 },
-    holiday: { on: true }, tombstones: [{ id: 'x', deletedAt: 1 }] };
+    holiday: { on: true }, tombstones: [{ id: 'x', deletedAt: 1 }], hiddenSubjects: ['os'] };
   check('a change to any other synced, stored dataset counts as new',
     allRows.filter((d) => d.cloud && d.key && !['theme', 'accent'].includes(d.cloud)).filter((d) => !(d.cloud in samples) || !changed(d.cloud, samples[d.cloud])).map((d) => `${d.cloud}: a change is not counted`));
+  // Hidden subjects (#566): a desk with nothing hidden keeps the change check it had before they synced.
+  const { hiddenSubjects, ...before } = base;
+  check('nothing hidden leaves the change check as it was before hidden subjects synced',
+    fresh.calculatePayloadHash({ ...before, hiddenSubjects: [] }) === fresh.calculatePayloadHash(before) && hiddenSubjects !== undefined ? [] : ['an empty list changes the check']);
+}
+
+// An older cloud copy without hidden subjects leaves this phone's list alone (#566).
+{
+  const app = loadApp(['applyDeskFromCloud']);
+  app.eval('state.customTasks = []');
+  app.store.cos_hidden_subjects = JSON.stringify(['os']);
+  app.applyDeskFromCloud({ customTimetable: { 1: [] } });
+  check('a cloud copy without hidden subjects keeps this phone\'s list', app.store.cos_hidden_subjects === JSON.stringify(['os']) ? [] : [`now ${app.store.cos_hidden_subjects}`]);
+  app.applyDeskFromCloud({ customTimetable: { 1: [] }, hiddenSubjects: ['dbms'] });
+  check('a cloud copy with hidden subjects replaces this phone\'s list', app.store.cos_hidden_subjects === JSON.stringify(['dbms']) ? [] : [`now ${app.store.cos_hidden_subjects}`]);
 }
 
 console.log(`\nPASSED: ${passed}\nFAILED: ${failed}`);

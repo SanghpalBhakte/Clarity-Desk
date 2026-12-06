@@ -307,9 +307,7 @@ for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['laptop
       const cloud = await pushToCloud(page);
       const two = await secondDevice(browser, viewport, cloud, IST('2026-10-27', '19:00'));
       try {
-        // Each subject's tally. The overall waits on #566 (the deleted subject
-        // comes back there), which has its own test below.
-        await expectTotals(two.page, MERGED, ['Disc Math'], { overall: false });
+        await expectTotals(two.page, MERGED, [AS, 'Disc Math']);
       } finally {
         await two.context.close();
       }
@@ -373,7 +371,6 @@ test.describe('small desks', () => {
   });
 
   test('#566: a subject deleted on this phone stays deleted on a second device', async ({ page, browser }) => {
-    test.fail(true, 'https://github.com/SanghpalBhakte/Clarity-Desk/issues/566');
     await open(page);
     await at(page, '2026-10-27', '18:00'); await mark(page, CN, 'Present');
     await at(page, '2026-10-26', '18:00'); await mark(page, AS, 'Absent');
