@@ -196,6 +196,13 @@ check('Preview lists what changes and why (marks before the scan not counted twi
     ? true : JSON.stringify(p.changed);
 });
 
+check('Preview names Not Entered as the reason when that is all that changed', () => {
+  seed({ baselines: { DS: { subjectName: 'Data Structures', subjectCode: 'DS', present: 19, absent: 5, notEntered: 1, updatedAt: '2026-10-13T12:30:00.000Z' } } });
+  const row = app.buildAttendanceV2PreviewData().changed.find(r => r.name === 'Data Structures');
+  return row && row.newLabel === '76.00' && /Not Entered class now counts/.test(row.reasons.join(' ')) && !/one subject only/.test(row.reasons.join(' '))
+    ? true : JSON.stringify(row);
+});
+
 check('Start-up with data: the preview is shown once (remembered before it shows)', () => {
   seed({ baselines: erpBaselines() });
   app.checkAttendanceV2Preview();

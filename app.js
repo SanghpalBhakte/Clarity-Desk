@@ -14471,6 +14471,7 @@ function computeAttendanceV2SubjectTotals(store, subjectId, targetPct = getAtten
     baselineKey: active ? active.key : null,
     legacyBaseline: !!(active && !active.asOf),
     coveredByBaseline: covered,
+    baselineNotEntered: active ? attV2Int(active.notEntered) : 0,
     countedSessions: counted.length,
     undatedTaps: adj ? { present: adjPresent, missed: attV2Int(adj.missed), leave: attV2Int(adj.leave) } : null
   };
@@ -15164,6 +15165,10 @@ function attV2ChangeReasons(r, oldPct, derived) {
   }
   if (r.ignoredBaselines && r.ignoredBaselines.length) reasons.push('Uses your newest ERP scan, not an older one');
   if (derived.report.subjects[`${r.subjectId}__lab`]) reasons.push('Lab classes now have their own %, as on the ERP');
+  if (r.baselineNotEntered > 0) {
+    const n = r.baselineNotEntered;
+    reasons.push(`${n} Not Entered class${n !== 1 ? 'es now count' : ' now counts'} until your teacher marks ${n !== 1 ? 'them' : 'it'}, as on the ERP`);
+  }
   if (!reasons.length && oldPct !== r.percent.pct) reasons.push('Each class is now counted for one subject only');
   return reasons;
 }
