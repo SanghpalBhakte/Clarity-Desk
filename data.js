@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u413",
+    date: "2026-12-06",
+    title: "Google sign-in works again on phones that were signed out",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Since v323 the security policy also covered the service worker, and its list of allowed fetch hosts left out where the sign-in library comes from, so a signed-out phone could not start sign-in.",
+    points: [
+      "connect-src now lists www.gstatic.com, apis.google.com and static.cloudflareinsights.com, which script-src already allowed. New test: a signed-out phone with the worker in charge opens the Google sign-in window."
+    ]
+  },
+  {
     id: "u412",
     date: "2026-12-06",
     title: "A subject you delete stays deleted on your other devices",
