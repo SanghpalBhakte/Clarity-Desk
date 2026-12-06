@@ -143,14 +143,14 @@ check('Pruning old reminder keys never drops onb_ flags', () => {
 // ── Task 2: welcome and name screen ──
 check('Welcome is value first: headline, add field, paste, optional setup', () => {
   seed(); makeApp(); const html = welcomeHtml();
-  const want = ['Make the next thing clear.', 'Add one deadline, message, or photo. Clarity Desk puts it in order, so you know what to do first.', 'Add deadline', 'Paste a class-group message', 'Use a photo',
-    'For college students \u00b7 free \u00b7 works offline', 'Set up more later', 'Add my timetable', 'Study without a timetable', 'See an example day',
-    'Made by a student, for students. No account needed: your desk stays on this device.', 'Show me around', 'Log in'];
+  const want = ['What’s due next?', 'Save a deadline so it’s easy to find on Today.', 'Deadline', 'Review deadline', 'Paste a class group message', 'Use a photo as reference',
+    'More setup options', 'Add my timetable', 'Study without a timetable', 'See an example day', 'Look around first',
+    'Made by a student, for students. No account needed. Your desk stays in this browser.', 'Show me around', 'Log in'];
   const t = visibleText(html).replace(/\s+/g, ' ');
   const missing = want.filter(w => !t.includes(w));
   if (missing.length) return `missing: ${missing.join(' | ')}`;
-  return html.includes('placeholder="e.g. Lab report due Friday"') && html.indexOf('Add deadline') < html.indexOf('Set up more later')
-    && html.indexOf('Add my timetable') < html.indexOf('Study without a timetable') && !html.includes('Try a sample day') && !html.includes('Physics assignment') && html.includes('onboardingSampleDay(this)') ? true : 'order or placeholder wrong';
+  return html.includes('placeholder="e.g. Assignment due Friday"') && html.indexOf('Review deadline') < html.indexOf('Add my timetable')
+    && html.indexOf('Add my timetable') < html.indexOf('More setup options') && html.indexOf('More setup options') < html.indexOf('Study without a timetable') && !html.includes('Try a sample day') && !html.includes('Physics assignment') && html.includes('onboardingSampleDay(this)') ? true : 'order or placeholder wrong';
 });
 
 check('Welcome keeps Show me around and log in, and the add action only calls globals', () => {

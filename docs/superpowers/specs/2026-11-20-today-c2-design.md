@@ -105,6 +105,7 @@ Stored in a **new key `cos_strip_labels`**: `{ [canonical subject name]: "EVS" }
   - Marked earlier classes fold into "N earlier classes, marked" (except in the evening).
 - **Task row:** tick (44 px target), name, subject, when ("Tomorrow", "2 days late" in red with an icon).
   - Up to 3 rows, then "+N more in Tasks", then the quick-add line (the existing `handleQuickAdd`).
+    While something is typed, a date tile under the line shows the day Add will save (or that Add will ask). It folds the old guess-and-check into the line itself; nothing new sits on Today when the field is empty. In the evening Today's page gets a still, warm corner of the theme accent (no motion).
 - Rows are separated by hairlines, never boxed. The minimum row height is 54 px.
 
 ## 6. Gestures and sheets (the Apple feel)

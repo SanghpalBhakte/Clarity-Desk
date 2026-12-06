@@ -1,10 +1,12 @@
-// First-run tour. Loaded only when a student taps Show me around (import() in
-// app.js; precached by sw.js so it works offline). It dims the real page and
-// lights up one real tab (phone) or sidebar item (laptop) at a time, with a
-// short bubble. Nothing here reads or writes stored data; the name comes in
-// from app.js and is set with textContent.
+// First-run tours. Loaded only when a student taps Show me around or Look
+// around first (import() in app.js; precached by sw.js so it works offline).
+// They dim the real page and light up one real thing at a time, with a short
+// bubble: Show me around walks the tabs (phone) or sidebar (laptop); Look
+// around first walks Today itself, with two small display-only demos. Nothing
+// here reads or writes stored data; the name comes in from app.js and is set
+// with textContent.
 
-const STOPS = [
+const APP_STOPS = [
   { targets: ['.bottom-nav-item[data-nav="dashboard"]', '#sidebar-dashboard'],
     title: (n) => (n ? `Okay ${n}, this is Today` : 'This is Today'),
     text: "Your next class and anything due soon. Open the app and it's right here." },
@@ -26,12 +28,74 @@ const STOPS = [
     title: (n) => (n ? `That's the tour, ${n}!` : "That's the tour!"),
     text: 'Last thing. Add your timetable and Today fills up with your real classes.' }
 ];
+// Look around first: Today on a new desk. A target "a+b" lights both at once.
+const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TODAY_STOPS = [
+  { targets: ['.c2-empty-strip'],
+    title: () => 'Your day, at a glance',
+    text: "Add a timetable and your classes line up here: what's on now and what's next.",
+    // Pretend classes slide into the empty strip (inside the spotlight, never the page).
+    enter: (spot) => {
+      const g = document.createElement('div');
+      g.className = 'tour-ghosts';
+      g.setAttribute('aria-hidden', 'true');
+      for (const t of ['9:00 AM English', '11:00 AM Maths', '2:00 PM Lab']) {
+        const c = document.createElement('span'); c.className = 'tour-ghost'; c.textContent = t; g.appendChild(c);
+      }
+      spot.appendChild(g);
+      return () => g.remove();
+    } },
+  { targets: ['.c2-empty .c2-rows'],
+    title: () => 'Three ways to start',
+    text: 'A photo of your timetable, your attendance so far, or one deadline. Each takes about a minute.' },
+  { targets: ['.today-qa'],
+    title: () => 'Just type what\'s due',
+    text: "Write it the way you'd say it. Clarity Desk finds the day before you save.",
+    // Types an example so the day it finds flips in, then clears it. Never added.
+    enter: (spot, [box]) => {
+      const input = box.querySelector('#quick-add-input');
+      const read = () => window.todayReadDue && window.todayReadDue(input);
+      if (!input) return () => {};
+      const text = 'Assignment due Friday';
+      let n = 0, timer = 0;
+      if (reduced()) { input.value = text; read(); }
+      else {
+        timer = setTimeout(function step() {
+          input.value = text.slice(0, ++n); read();
+          if (n < text.length) timer = setTimeout(step, 55);
+        }, 350);
+      }
+      return () => { clearTimeout(timer); input.value = ''; read(); };
+    } },
+  { targets: ['[aria-label="Open Quick check"]'],
+    title: () => 'Quick check',
+    text: 'Ask things like "Can I skip tomorrow?" It answers from your own timetable, attendance and tasks.' },
+  // Sidebar first: the phone bar is fixed, so it counts as on screen on laptops too.
+  { targets: ['#sidebar-timetable+#sidebar-assignments', '.bottom-nav'],
+    title: () => 'Everything else',
+    text: (onSidebar) => (onSidebar
+      ? 'Timetable, Subjects and Tasks. Calendar, Vault and Settings are further down.'
+      : 'Timetable, Subjects and Tasks. Calendar, Vault and Settings are in More.') },
+  { targets: ['.c2-empty .c2-face'], last: true,
+    title: () => "That's Today",
+    text: 'Start with your timetable and Today fills up with your real classes.' }
+];
 const PAD = 6;
 const EDGE = 12;
 
 const visible = (sel) => [...document.querySelectorAll(sel)].find(el => el.offsetParent !== null || getComputedStyle(el).position === 'fixed');
+// "a+b": every part must be on screen; the spotlight covers them all.
+const resolve = (sel) => { const parts = sel.split('+').map(visible); return parts.every(Boolean) ? parts : null; };
+const rectOf = (els) => {
+  const rs = els.map(el => el.getBoundingClientRect());
+  const left = Math.min(...rs.map(r => r.left)), top = Math.min(...rs.map(r => r.top));
+  const right = Math.max(...rs.map(r => r.right)), bottom = Math.max(...rs.map(r => r.bottom));
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+};
 
-export function startTour({ name = '', track = () => {}, onDone = () => {} } = {}) {
+export function startTour({ name = '', track = () => {}, onDone = () => {}, kind = 'app' } = {}) {
+  const STOPS = kind === 'today' ? TODAY_STOPS : APP_STOPS;
+  const tag = kind === 'today' ? 'today-' : '';
   document.getElementById('tour-root')?.remove();
   const before = document.activeElement;
   const root = document.createElement('div');
@@ -56,15 +120,16 @@ export function startTour({ name = '', track = () => {}, onDone = () => {} } = {
     skip: root.querySelector('.tour-skip'), next: root.querySelector('.tour-next')
   };
 
-  let i = -1, target = null, frame = 0, last = '';
+  let i = -1, target = null, frame = 0, last = '', undo = null;
+  const leave = () => { if (undo) { undo(); undo = null; } };
   // Number only the stops this screen has, so the count never skips.
-  const counted = STOPS.filter(s => !s.last && s.targets.some(visible));
+  const counted = STOPS.filter(s => !s.last && s.targets.some(resolve));
 
   const place = () => {
     // A re-render can swap the element out; find it again and keep going.
-    if (target && !target.isConnected) target = visible(spot.dataset.target) || null;
+    if (target && !target.every(el => el.isConnected)) target = resolve(spot.dataset.target);
     if (!target) { frame = requestAnimationFrame(place); return; }
-    const r = target.getBoundingClientRect();
+    const r = rectOf(target);
     const key = `${r.left},${r.top},${r.width},${r.height},${innerWidth},${innerHeight}`;
     if (key !== last) {
       last = key;
@@ -85,6 +150,7 @@ export function startTour({ name = '', track = () => {}, onDone = () => {} } = {
 
   const end = (how) => {
     cancelAnimationFrame(frame);
+    leave();
     document.removeEventListener('keydown', onKey, true);
     root.remove();
     // Hand focus back to where it was, or to the page, never to nothing.
@@ -97,18 +163,21 @@ export function startTour({ name = '', track = () => {}, onDone = () => {} } = {
   const show = (to, dir = 1) => {
     for (let j = to; j >= 0 && j < STOPS.length; j += dir) {
       const stop = STOPS[j];
-      const sel = stop.targets.find(visible);
+      const sel = stop.targets.find(resolve);
       if (!sel) continue;
-      i = j; target = visible(sel); last = '';
-      if (stop.last) target.scrollIntoView({ block: 'center' });
+      leave();
+      i = j; target = resolve(sel); last = '';
+      if (stop.last || kind === 'today') target[0].scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
       spot.dataset.target = sel;
       els.count.textContent = stop.last ? '' : `${counted.indexOf(stop) + 1} of ${counted.length}`;
       els.title.textContent = stop.title(name);
       els.text.textContent = typeof stop.text === 'function' ? stop.text(sel.startsWith('#sidebar')) : stop.text;
       els.skip.textContent = stop.last ? 'Later' : 'Skip tour';
       els.next.textContent = stop.last ? "Let's do it" : 'Next';
-      track('tour_step', String(j + 1));
+      track('tour_step', tag + String(j + 1));
+      bubble.classList.remove('is-step'); void bubble.offsetWidth; bubble.classList.add('is-step');
       cancelAnimationFrame(frame); place();
+      if (stop.enter) undo = stop.enter(spot, target);
       els.next.focus();
       return true;
     }

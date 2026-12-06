@@ -5,6 +5,10 @@ Words students see in Clarity Desk, and what each one means. One word per idea.
 **Today**
 The home screen. It says what is happening now and next, lets the student mark it in one gesture, shows what is due, then gets out of the way.
 
+**Log in**
+Optional: connects the desk to an account so it syncs across devices. Without it the desk stays in this browser.
+_Avoid_: Sign in (as a button or title; a sentence may say "sign in to sync")
+
 **Late**
 A task whose due date has passed and is not done.
 _Avoid_: overdue, slipped (the recovery line may say a task "slipped" as a friendly phrase, but the label is Late)

@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 test('a new student\'s first deadline saves in one tap', async ({ page }) => {
   await page.goto('/');
   await page.locator('#ob-due').fill('Lab report due Friday');
-  await page.locator('#onboarding-backdrop').getByRole('button', { name: 'Add deadline' }).click();
+  await page.locator('#onboarding-backdrop').getByRole('button', { name: 'Review deadline' }).click();
   const form = page.getByTestId('add-task-modal');
   await expect(form).toBeVisible();
   await expect(page.getByTestId('task-subject')).toHaveValue('General|||GEN');
