@@ -287,6 +287,36 @@ test.describe('Subject hub: one home per subject', () => {
   });
 });
 
+// #573: the open tab shows its label, and "Timetable" is the longest. Every tab
+// has to stay inside the bar on common phone widths, whichever tab is open.
+for (const width of [320, 360, 375, 412]) {
+  test(`${width}px phone: every bottom tab stays inside the bar, whichever tab is open`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await openApp(page);
+    for (const p of ['dashboard', 'timetable', 'subjects', 'assignments']) {
+      await page.evaluate((n) => (window as any).navigate(n), p);
+      await page.waitForTimeout(400);   // the label opens over 0.25 s
+      const out = await page.evaluate(() => {
+        const bar = document.querySelector('.bottom-nav')!.getBoundingClientRect();
+        return [...document.querySelectorAll('.bottom-nav-item')].map((el) => el.getBoundingClientRect())
+          .filter((r) => r.left < bar.left - 0.5 || r.right > bar.right + 0.5)
+          .map((r) => `${Math.round(r.left)}-${Math.round(r.right)} outside ${Math.round(bar.left)}-${Math.round(bar.right)}`);
+      });
+      expect(out, `${p} open`).toEqual([]);
+    }
+    // Wider text than any real font here (Linux draws a few px wider than a Mac):
+    // the open label shortens instead of pushing a tab out.
+    await page.evaluate(() => { (document.querySelector('.bottom-nav') as HTMLElement).style.letterSpacing = '1.5px'; (window as any).navigate('timetable'); });
+    await page.waitForTimeout(400);
+    const wide = await page.evaluate(() => {
+      const bar = document.querySelector('.bottom-nav')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.bottom-nav-item')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.left < bar.left - 0.5 || r.right > bar.right + 0.5).length;
+    });
+    expect(wide, 'wider text: tabs outside the bar').toBe(0);
+  });
+}
+
 test.describe('Tasks: empty page quick add', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
