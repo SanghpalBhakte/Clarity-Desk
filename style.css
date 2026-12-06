@@ -9034,6 +9034,13 @@ html body .bottom-nav, html body .sidebar {
   @media (max-width: 389px) {
     html body .bottom-nav .bottom-nav-item { min-width: 40px; padding: 0 9px; gap: 5px; font-size: 0.8125rem; }
   }
+  @media (max-width: 359px) {
+    html body .bottom-nav .bottom-nav-item { padding: 0 8px; gap: 4px; }
+  }
+  /* If a font or zoom still makes the label too wide, it shortens with "…"
+     instead of pushing the last tab out of the bar. */
+  html body .bottom-nav .bottom-nav-item.active { flex-shrink: 1; min-width: 0; }
+  html body .bottom-nav .bottom-nav-item.active > span { text-overflow: ellipsis; }
 
   /* Large title, then a slim frosted bar once it scrolls away (and on every other page) */
   .c2-largetitle { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding-top: env(safe-area-inset-top, 0px); }

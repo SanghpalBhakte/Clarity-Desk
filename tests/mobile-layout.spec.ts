@@ -304,6 +304,16 @@ for (const width of [320, 360, 375, 412]) {
       });
       expect(out, `${p} open`).toEqual([]);
     }
+    // Wider text than any real font here (Linux draws a few px wider than a Mac):
+    // the open label shortens instead of pushing a tab out.
+    await page.evaluate(() => { (document.querySelector('.bottom-nav') as HTMLElement).style.letterSpacing = '1.5px'; (window as any).navigate('timetable'); });
+    await page.waitForTimeout(400);
+    const wide = await page.evaluate(() => {
+      const bar = document.querySelector('.bottom-nav')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.bottom-nav-item')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.left < bar.left - 0.5 || r.right > bar.right + 0.5).length;
+    });
+    expect(wide, 'wider text: tabs outside the bar').toBe(0);
   });
 }
 
