@@ -165,6 +165,26 @@ test('on a phone, the startup sign-in check is not blocked', async ({ browser })
   await ctx.close();
 });
 
+// The anonymous usage counts go to GoatCounter by sendBeacon, which follows connect-src.
+// usageActive() is off under a test browser and app.js is a module, so send one the way
+// sendUsagePath does, to the code set in app.js (answered here, so nothing is counted).
+test('the anonymous usage count is not blocked', async ({ page }) => {
+  const code = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').match(/const GOATCOUNTER_CODE = '([^']*)'/)?.[1];
+  test.skip(!code, 'usage counts are switched off (no GoatCounter code)');
+  test.setTimeout(60_000);
+  const violations = await watchPolicy(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+  });
+  await page.context().route(/\.goatcounter\.com\//, (r) => r.fulfill({ status: 200, body: '' }));
+  await page.goto(`${base}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => typeof (window as any).navigate === 'function', null, { timeout: 30_000 });
+  expect(await page.evaluate((c) => navigator.sendBeacon(`https://${c}.goatcounter.com/count?e=true&p=csp_check`), code)).toBe(true);
+  await page.waitForTimeout(1000);
+  expect(await violations(), 'the security policy blocked the usage count').toEqual([]);
+});
+
 // A signed-out phone loads the Firebase SDK only when Sign in is tapped, so it goes
 // through the service worker, whose fetches follow connect-src (sw.js gets the policy too).
 test('a signed-out phone can start Google sign-in once the service worker is in charge', async ({ browser }) => {
