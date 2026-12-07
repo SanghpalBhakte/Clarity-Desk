@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u424",
+    date: "2026-12-08",
+    title: "The evening lamp stays under sheets and pop-ups so their colours stay true, and red and green labels keep their contrast under it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The evening lamp stays under sheets and pop-ups so their colours stay true, and red and green labels keep their contrast under it",
+    points: [
+
+    ]
+  },
+  {
+    id: "u423",
+    date: "2026-12-08",
+    title: "In the evening, Today is lit like a desk under a lamp across the whole screen, not just behind the heading",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "In the evening, Today is lit like a desk under a lamp across the whole screen, not just behind the heading",
+    points: [
+
+    ]
+  },
+  {
     id: "u422",
     date: "2026-12-07",
     title: "A calmer, friendlier first screen, and a short tour of Today",
