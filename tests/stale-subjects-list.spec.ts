@@ -62,3 +62,28 @@ test('the close button sits at the top of the header, not beside the wrapped int
   const close = await page.locator('#stale-subjects-backdrop .modal-close').boundingBox();
   expect(close!.y).toBeLessThan(title!.y + title!.height);
 });
+
+// A toast shown as the sheet opens ("Timetable cleared") steps aside from
+// the sheet's title as well as its main button (8 Dec QA), and a small
+// phone gets one scroll area (the list), not a sheet that scrolls too.
+for (const vp of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  test(`the "Timetable cleared" toast covers neither the title nor Hide selected (${vp.width}px)`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await open(page);
+    const res = await page.evaluate(() => {
+      const bd = document.getElementById('stale-subjects-backdrop')!;
+      const modal = bd.querySelector('.modal') as HTMLElement;
+      const hit = (a: DOMRect, b: DOMRect) => a.bottom > b.top && a.top < b.bottom && a.left < b.right && b.left < a.right;
+      const keep = [bd.querySelector('.modal-title')!, bd.querySelector('.btn-primary')!].map((e) => e.getBoundingClientRect());
+      const toasts = [...document.querySelectorAll('#toast-container .toast')].filter((t) => !t.classList.contains('celebrate-card'));
+      return {
+        toasts: toasts.length,
+        covered: toasts.some((t) => keep.some((k) => hit(t.getBoundingClientRect(), k))),
+        sheetScrolls: modal.scrollHeight > modal.clientHeight + 1,
+      };
+    });
+    expect(res.toasts).toBeGreaterThan(0);
+    expect(res.covered).toBe(false);
+    expect(res.sheetScrolls).toBe(false);
+  });
+}
