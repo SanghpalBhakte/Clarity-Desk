@@ -113,6 +113,8 @@ function ghAsync(a, stdio = ['ignore', 'pipe', 'pipe']) {
     child.on('error', (err) => resolve({ status: null, stdout, stderr: err.message }));
   });
 }
+// Printed again with the verdict: the line above it scrolls away under the local smoke output.
+let remoteRunUrl = '';
 async function remoteLiveCheck() {
   const runs = async () => {
     const r = await ghAsync(['run', 'list', '--workflow', 'live-check.yml', '--event', 'workflow_dispatch', '--limit', '5', '--json', 'databaseId']);
@@ -128,7 +130,8 @@ async function remoteLiveCheck() {
     id = ((await runs()) || []).find((x) => !before.includes(x)) || null;
   }
   if (!id) { console.warn("\x1b[33m! The check started on GitHub but its run didn't appear. Using this computer's result.\x1b[0m"); return null; }
-  console.log(`GitHub's check is running: https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${id} (about 5 minutes)`);
+  remoteRunUrl = `https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${id}`;
+  console.log(`GitHub's check is running: ${remoteRunUrl} (about 5 minutes)`);
   const w = await ghAsync(['run', 'watch', String(id), '--exit-status', '--interval', '20'], ['ignore', 'ignore', 'pipe']);
   if (w.status !== 0 && w.stderr.trim()) console.error(w.stderr.trim());
   return w.status === 0;
@@ -402,6 +405,7 @@ for (const site of SITES) {
 }
 step("Waiting for the live smoke test on GitHub's servers");
 const remoteOk = await remote;
+if (remoteRunUrl) console.log(`GitHub's check ${remoteOk ? 'passed' : 'FAILED'}: ${remoteRunUrl}`);
 if (remoteOk === false) {
   console.error(`\n\x1b[31m✗ v${ver} is LIVE, but the live smoke test FAILED on GitHub's servers.\n` +
     '  Nothing was rolled back. Open the site and check it now; the run log is linked above and in the "Live site check failing" issue.\x1b[0m');
