@@ -199,7 +199,10 @@ async function liveCheck() {
 // Fallback when the live site can't be reached: app files committed after the
 // commit that set the current version in sw.js have not been shipped under a
 // new version yet. Ship's own "chore: update Dev Notes" commits are skipped:
-// they are deployed in the same run as the version they follow. If that
+// they are deployed in the same run as the version they follow. So are its
+// "chore: load the app files from jsDelivr at <sha>" commits, but only when
+// the jsDelivr commit is the only thing they change (v330's made the fallback
+// ask for a needless bump). If that
 // commit can't be found, stop rather than guess -- a missed bump leaves
 // phones on the old cached app.
 function committedSinceBump() {
@@ -211,13 +214,28 @@ function committedSinceBump() {
       '  Nothing was changed. Run npm run ship again once the live site is reachable.');
   }
   const files = new Set();
-  const log = git('log', '--format=%x00%s', '--name-only', `${anchor}..HEAD`, '--', ...runtime);
+  const log = git('log', '--format=%x00%H %s', '--name-only', `${anchor}..HEAD`, '--', ...runtime);
   for (const chunk of log.split('\0').filter(Boolean)) {
-    const [subject, ...names] = chunk.split('\n').map((l) => l.trim());
+    const [first, ...names] = chunk.split('\n').map((l) => l.trim());
+    const [sha, ...rest] = first.split(' ');
+    const subject = rest.join(' ');
     if (subject === 'chore: update Dev Notes') continue;
+    if (/^chore: load the app files from jsDelivr at [0-9a-f]{7,40}$/.test(subject) && onlyMovesCdn(sha)) continue;
     names.filter(Boolean).forEach((f) => files.add(f));
   }
   return [...files];
+}
+// True when commit `sha` changes nothing but the jsDelivr commit in the files it touches.
+function onlyMovesCdn(sha) {
+  const touched = git('diff-tree', '--no-commit-id', '--name-only', '-r', `${sha}^`, sha).split('\n').filter(Boolean);
+  const unpin = (rev, f) => {
+    const r = run('git', ['show', `${rev}:${f}`], { capture: true });
+    return r.status === 0 ? r.stdout.replace(CDN_RE, `${CDN}<sha>/`) : null;
+  };
+  return touched.length > 0 && touched.every((f) => {
+    const before = unpin(`${sha}^`, f);
+    return before !== null && before === unpin(sha, f);
+  });
 }
 
 const live = await liveCheck();
