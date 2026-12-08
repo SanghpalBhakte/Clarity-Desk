@@ -10,7 +10,7 @@ Treat one screen's design as something to measure and improve in small steps. Vo
 **Budget: about 30–40k tokens per round.** The first version cost about 400k per round. It ran 4 reviewer agents at about 100k each, each reading 14 PNGs one by one, and echoed an 8k script on every shot. The rules below exist to keep it cheap. Don't undo them.
 
 ## Inputs (ask once only if missing; otherwise use the defaults)
-- **Screen**: `tasks`, `today` or `calendar` (add more in `SCREENS` in `scripts/ui-council/shoot.mjs`).
+- **Screen**: a key of `SCREENS` in `scripts/ui-council/shoot.mjs` (e.g. `tasks`, `today`, `calendar`); add new screens there.
 - **Brief**: one sentence in student terms. Default for Tasks: "a student sees what's due and overdue in 3 seconds, on phone and laptop, in both themes."
 - **Rounds**: round 0, plus at most 2 A/B rounds. Stop early when no fix has 2+ votes.
 
