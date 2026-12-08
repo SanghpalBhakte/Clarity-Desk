@@ -10,7 +10,7 @@
 // (changed = uncommitted, or different from what the live site serves, e.g.
 // merged through a pull request; if the site can't be reached, committed
 // after the commit that set the current version) -> npm test -> commit -> Dev Notes (npm run devnotes, own "chore:" commit)
-// -> (after the smoke test) the same check from GitHub's servers via
+// -> (started once both sites serve the new files, alongside the local smoke test) the same check from GitHub's servers via
 // .github/workflows/live-check.yml, whose result decides when this
 // computer's network can't reach the site quickly
 // -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files
@@ -77,46 +77,64 @@ const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], 
 
 // jsDelivr must serve exactly the committed files before the pages that use
 // them go live. It reads them from GitHub, so this runs after the push.
+// All files are checked at once; each still gets 3 tries.
 async function checkCdn(sha) {
-  for (const f of CDN_FILES) {
+  const bad = await Promise.all(CDN_FILES.map(async (f) => {
     const want = git('show', `${sha}:${f}`);
     let why = '';
     for (let i = 0; i < 3; i++) {
       try {
         const r = await fetch(`${CDN}${sha}/${f}`, { signal: AbortSignal.timeout(30000) });
         const got = await r.text();
-        if (r.ok && got === want) { why = ''; break; }
+        if (r.ok && got === want) return null;
         why = r.ok ? 'content differs' : `HTTP ${r.status}`;
       } catch (err) { why = err.message; }
       await new Promise((res) => setTimeout(res, 5000));
     }
-    if (why) fail(`jsDelivr does not serve ${f} for commit ${sha.slice(0, 7)} (${why}).\n` +
-      '  The commit is pushed but NOT deployed; the live site is unchanged. Run npm run ship again in a few minutes.');
-  }
+    return `${f} (${why})`;
+  }));
+  const failed = bad.filter(Boolean);
+  if (failed.length) fail(`jsDelivr does not serve ${failed.join(', ')} for commit ${sha.slice(0, 7)}.\n` +
+    '  The commit is pushed but NOT deployed; the live site is unchanged. Run npm run ship again in a few minutes.');
 }
 
 // Runs .github/workflows/live-check.yml (smoke test of both sites) on GitHub's
 // servers and waits for it. true = passed, false = failed, null = couldn't
 // run it here (no gh CLI / not logged in / no run found): fall back to the
-// local smoke result.
+// local smoke result. Every gh call is async, so it runs alongside the local
+// smoke test without stalling that test's output.
+function ghAsync(a, stdio = ['ignore', 'pipe', 'pipe']) {
+  return new Promise((resolve) => {
+    const child = spawn('gh', a, { stdio });
+    let stdout = '', stderr = '';
+    child.stdout?.on('data', (d) => { stdout += d; });
+    child.stderr?.on('data', (d) => { stderr += d; });
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.on('error', (err) => resolve({ status: null, stdout, stderr: err.message }));
+  });
+}
+// Printed again with the verdict: the line above it scrolls away under the local smoke output.
+let remoteRunUrl = '';
 async function remoteLiveCheck() {
-  const gh = (...a) => spawnSync('gh', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const runs = () => {
-    const r = gh('run', 'list', '--workflow', 'live-check.yml', '--event', 'workflow_dispatch', '--limit', '5', '--json', 'databaseId');
+  const runs = async () => {
+    const r = await ghAsync(['run', 'list', '--workflow', 'live-check.yml', '--event', 'workflow_dispatch', '--limit', '5', '--json', 'databaseId']);
     try { return r.status === 0 ? JSON.parse(r.stdout).map((x) => x.databaseId) : null; } catch { return null; }
   };
-  const before = runs();
+  const before = await runs();
   if (!before) { console.warn("\x1b[33m! Couldn't use the gh CLI to start the check on GitHub. Using this computer's result.\x1b[0m"); return null; }
-  const start = gh('workflow', 'run', 'live-check.yml', '--ref', branch);
+  const start = await ghAsync(['workflow', 'run', 'live-check.yml', '--ref', branch]);
   if (start.status !== 0) { console.warn(`\x1b[33m! Couldn't start live-check.yml on GitHub (${start.stderr.trim()}). Using this computer's result.\x1b[0m`); return null; }
   let id = null;
   for (let i = 0; i < 20 && !id; i++) {
     await new Promise((res) => setTimeout(res, 3000));
-    id = (runs() || []).find((x) => !before.includes(x)) || null;
+    id = ((await runs()) || []).find((x) => !before.includes(x)) || null;
   }
   if (!id) { console.warn("\x1b[33m! The check started on GitHub but its run didn't appear. Using this computer's result.\x1b[0m"); return null; }
-  console.log(`Waiting for https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${id} (about 4 minutes)`);
-  return spawnSync('gh', ['run', 'watch', String(id), '--exit-status', '--interval', '20'], { stdio: ['ignore', 'ignore', 'inherit'] }).status === 0;
+  remoteRunUrl = `https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${id}`;
+  console.log(`GitHub's check is running: ${remoteRunUrl} (about 5 minutes)`);
+  const w = await ghAsync(['run', 'watch', String(id), '--exit-status', '--interval', '20'], ['ignore', 'ignore', 'pipe']);
+  if (w.status !== 0 && w.stderr.trim()) console.error(w.stderr.trim());
+  return w.status === 0;
 }
 
 // data.js must still load, with a non-empty DEV_UPDATES list.
@@ -184,7 +202,10 @@ async function liveCheck() {
 // Fallback when the live site can't be reached: app files committed after the
 // commit that set the current version in sw.js have not been shipped under a
 // new version yet. Ship's own "chore: update Dev Notes" commits are skipped:
-// they are deployed in the same run as the version they follow. If that
+// they are deployed in the same run as the version they follow. So are its
+// "chore: load the app files from jsDelivr at <sha>" commits, but only when
+// the jsDelivr commit is the only thing they change (v330's made the fallback
+// ask for a needless bump). If that
 // commit can't be found, stop rather than guess -- a missed bump leaves
 // phones on the old cached app.
 function committedSinceBump() {
@@ -196,13 +217,28 @@ function committedSinceBump() {
       '  Nothing was changed. Run npm run ship again once the live site is reachable.');
   }
   const files = new Set();
-  const log = git('log', '--format=%x00%s', '--name-only', `${anchor}..HEAD`, '--', ...runtime);
+  const log = git('log', '--format=%x00%H %s', '--name-only', `${anchor}..HEAD`, '--', ...runtime);
   for (const chunk of log.split('\0').filter(Boolean)) {
-    const [subject, ...names] = chunk.split('\n').map((l) => l.trim());
+    const [first, ...names] = chunk.split('\n').map((l) => l.trim());
+    const [sha, ...rest] = first.split(' ');
+    const subject = rest.join(' ');
     if (subject === 'chore: update Dev Notes') continue;
+    if (/^chore: load the app files from jsDelivr at [0-9a-f]{7,40}$/.test(subject) && onlyMovesCdn(sha)) continue;
     names.filter(Boolean).forEach((f) => files.add(f));
   }
   return [...files];
+}
+// True when commit `sha` changes nothing but the jsDelivr commit in the files it touches.
+function onlyMovesCdn(sha) {
+  const touched = git('diff-tree', '--no-commit-id', '--name-only', '-r', `${sha}^`, sha).split('\n').filter(Boolean);
+  const unpin = (rev, f) => {
+    const r = run('git', ['show', `${rev}:${f}`], { capture: true });
+    return r.status === 0 ? r.stdout.replace(CDN_RE, `${CDN}<sha>/`) : null;
+  };
+  return touched.length > 0 && touched.every((f) => {
+    const before = unpin(`${sha}^`, f);
+    return before !== null && before === unpin(sha, f);
+  });
 }
 
 const live = await liveCheck();
@@ -354,15 +390,22 @@ const NETWORK_FAILURE = /net::ERR_|page\.goto: Timeout|Test timeout of \d+ms exc
 
 const smokeFailed = [];
 let realFailures = false;
+step(`Waiting for ${SITES.join(' and ')} to serve v${ver}`);
+const liveNow = await Promise.all(SITES.map(waitForLive));
+SITES.forEach((site, i) => { if (!liveNow[i]) console.warn(`\x1b[33m! ${site} still serves older files after 5 minutes. Testing it anyway.\x1b[0m`); });
+// GitHub's check needs nothing from this computer's smoke test, so it starts
+// now (both sites serve the new files) and runs while the local test runs.
+// The local test still runs one site at a time, as before.
+step("Starting the live smoke test on GitHub's servers (live-check.yml)");
+const remote = remoteLiveCheck();
 for (const site of SITES) {
-  step(`Waiting for ${site} to serve v${ver}`);
-  if (!(await waitForLive(site))) console.warn(`\x1b[33m! ${site} still serves older files after 5 minutes. Testing it anyway.\x1b[0m`);
   step(`Live smoke test against ${site}`);
   const r = await smoke(site);
   if (!r.ok) { smokeFailed.push(site); if (!NETWORK_FAILURE.test(r.out)) realFailures = true; }
 }
-step("Live smoke test from GitHub's servers (live-check.yml)");
-const remoteOk = await remoteLiveCheck();
+step("Waiting for the live smoke test on GitHub's servers");
+const remoteOk = await remote;
+if (remoteRunUrl) console.log(`GitHub's check ${remoteOk ? 'passed' : 'FAILED'}: ${remoteRunUrl}`);
 if (remoteOk === false) {
   console.error(`\n\x1b[31m✗ v${ver} is LIVE, but the live smoke test FAILED on GitHub's servers.\n` +
     '  Nothing was rolled back. Open the site and check it now; the run log is linked above and in the "Live site check failing" issue.\x1b[0m');

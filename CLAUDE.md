@@ -14,12 +14,11 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - `tests/` — regression, normalization, PWA smoke, visual, release gate
 
 ## Working rules
-- Inspect first before editing.
-- Plan first for non-trivial or multi-file tasks; wait for explicit approval before implementing.
+- Plan first and wait for explicit approval before: a new feature, a change to a protected system or stored data, or a change to how a screen looks or works for students. Bug fixes, tests, tooling and docs can go ahead, since nothing reaches `main` except through a reviewed PR.
 - For look/feel or will-it-work questions, a quick browser check beats a long plan (it changes nothing).
 - Make the smallest safe change. No unrelated cleanup, refactors, or redesigns.
 - Don't invent new architecture unless clearly necessary.
-- Be concise. No explanations unless asked.
+- Be concise. Explain only when asked, apart from the one `Why:` line for non-obvious decisions.
 - Read only the files you need. Grep/glob before opening directories (`app.js` is huge; read line ranges).
 - Reuse existing components, helpers, styles and patterns. Never create parallel versions of existing things.
 - Edits: show only changed files as diffs. Never rewrite untouched files.

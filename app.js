@@ -680,9 +680,9 @@ function showNextToast() {
 // its remaining time and is not announced a second time.
 // Where toasts sit: below the top bar while a sheet is open or the phone
 // keyboard is up (a text field focused on a touch screen, or the visible
-// area much shorter than the window); otherwise at the bottom. If the toast
-// would still cover the focused field or the sheet's main button, it
-// moves to the other edge when that edge is clear.
+// area much shorter than the window); otherwise at the bottom. If a toast
+// (or a countdown card) would still cover the focused field or the sheet's
+// title or main button, it moves to the other edge when that edge is clear.
 function toastHits(a, el) {
   if (!el) return false;
   const b = el.getBoundingClientRect();
@@ -699,10 +699,12 @@ function placeToasts() {
   const sheet = document.querySelector('.modal-backdrop');
   const top = !!sheet || (coarse && (typing || short));
   c.classList.toggle('toast-at-top', top);
+  const cards = typeof c.querySelectorAll === 'function' ? [...c.querySelectorAll('.toast')] : [];
   const el = toastState.visible && toastState.visible.el;
-  if (!el || !el.getBoundingClientRect) return;
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"]') : [])];
-  const covers = () => { const r = el.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x)); };
+  if (el && !cards.includes(el)) cards.push(el);
+  if (!cards.length || !cards[0].getBoundingClientRect) return;
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : [])];
+  const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);
   if (covers()) c.classList.toggle('toast-at-top', top);
@@ -1035,7 +1037,7 @@ function showCelebration(icon, title, subtitle = '') {
   };
   card.addEventListener('click', close);
   container.appendChild(card);
-  requestAnimationFrame(() => card.classList.add('toast-show'));
+  requestAnimationFrame(() => { card.classList.add('toast-show'); placeToasts(); });
   announceToast(subtitle ? `${title}. ${subtitle}` : title, false, true);
   setTimeout(close, 4500);
 }
