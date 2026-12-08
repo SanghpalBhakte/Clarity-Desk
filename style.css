@@ -2053,7 +2053,8 @@ a.card:hover,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 320px;
+  /* 40vh: on a small phone the whole sheet fits, so only the list scrolls. */
+  max-height: min(320px, 40vh);
   overflow-y: auto;
 }
 
