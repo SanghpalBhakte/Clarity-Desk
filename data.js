@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u426",
+    date: "2026-12-08",
+    title: "Messages that pop up as a sheet opens no longer cover its title, and the old-timetable list fits small phones without a second scroll",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Messages that pop up as a sheet opens no longer cover its title, and the old-timetable list fits small phones without a second scroll",
+    points: [
+
+    ]
+  },
+  {
+    id: "u425",
+    date: "2026-12-08",
+    title: "The \"From your old timetable\" list no longer squashes subjects on top of each other after you clear or change your timetable",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The \"From your old timetable\" list no longer squashes subjects on top of each other after you clear or change your timetable",
+    points: [
+
+    ]
+  },
+  {
     id: "u424",
     date: "2026-12-08",
     title: "The evening lamp stays under sheets and pop-ups so their colours stay true, and red and green labels keep their contrast under it",
