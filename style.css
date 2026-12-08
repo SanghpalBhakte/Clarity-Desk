@@ -2057,7 +2057,10 @@ a.card:hover,
   overflow-y: auto;
 }
 
+/* flex-shrink: 0: in the fixed-height scrolling list the rows were squeezed
+   below their text, so names and notes spilled over the next row. */
 .stale-subject-row {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2087,6 +2090,8 @@ a.card:hover,
   font-weight: 600;
   color: var(--text-primary);
 }
+
+#stale-subjects-backdrop .modal-header { align-items: flex-start; gap: 12px; }
 
 .stale-subject-note {
   margin-left: auto;
