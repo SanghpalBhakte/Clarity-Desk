@@ -113,11 +113,12 @@ test.describe('laptop sidebar: four places, a hairline, three quiet rows, then y
     await page.waitForFunction(() => typeof (window as any).navigate === 'function');
   }
 
-  test('plain names in the phone tab bar order, no section labels, no Briefing row', async ({ page }) => {
+  // Daily Briefing has its own row since #533 (laptops have no phone-style More sheet).
+  test('plain names in the phone tab bar order, then Daily Briefing, no section labels', async ({ page }) => {
     await seeded(page);
-    expect(await page.locator('.sidebar .nav-item .nav-label').allInnerTexts()).toEqual(['Today', 'Timetable', 'Subjects', 'Tasks', 'Calendar', 'Vault', 'College portal ↗', 'Settings']);
+    expect(await page.locator('.sidebar .nav-item .nav-label').allInnerTexts()).toEqual(['Today', 'Timetable', 'Subjects', 'Tasks', 'Calendar', 'Vault', 'Daily Briefing', 'College portal ↗', 'Settings']);
     await expect(page.locator('.sidebar-section-label')).toHaveCount(0);
-    await expect(page.locator('#sidebar-summary')).toHaveCount(0);
+    await expect(page.locator('#sidebar-summary')).toHaveCount(1);
     await expect(page.locator('.sidebar .side-rule')).toBeVisible();
   });
 
