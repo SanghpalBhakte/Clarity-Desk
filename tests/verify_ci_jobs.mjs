@@ -34,7 +34,7 @@ check('test runs even when a suite fails (so it can go red, not skipped)', /if:\
 check('test fails unless every suite succeeded', /needs\.\*\.result/.test(gate) && /\[ "\$r" = success \] \|\| exit 1/.test(gate), 'gate step must read needs.*.result and exit 1 on any non-success');
 
 // Every suite runs in exactly one job.
-const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:sync-flows', 'npm run test:a11y', 'npm run test:visual'];
+const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:screens', 'npm run test:sync-flows', 'npm run test:a11y', 'npm run test:visual'];
 for (const r of RUNS) {
   const where = SUITES.filter((j) => new RegExp(`run: ${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(text(j)));
   check(`"${r}" runs in exactly one job`, where.length === 1, `found in: ${where.join(', ') || 'none'}`);
@@ -42,7 +42,7 @@ for (const r of RUNS) {
 
 // Tooling-only PRs skip the browser: every browser step keeps the scope condition, and every
 // job with browser steps works out the scope itself.
-const BROWSER = /install-chromium|test:(photo-check|pwa-smoke|onboarding|sync-flows|a11y|visual)/;
+const BROWSER = /install-chromium|test:(photo-check|pwa-smoke|onboarding|screens|sync-flows|a11y|visual)/;
 for (const j of SUITES) {
   const browserSteps = steps(j).filter((s) => BROWSER.test(s));
   if (!browserSteps.length) continue;
@@ -57,6 +57,19 @@ for (const j of SUITES) {
 const names = SUITES.map((j) => /name: (playwright-report[\w-]*)/.exec(text(j))?.[1]).filter(Boolean);
 check('every suite job uploads its report on failure', names.length === SUITES.length, `found: ${names.join(', ')}`);
 check('report names are all different', new Set(names).size === names.length, `found: ${names.join(', ')}`);
+
+// Every browser test file runs in CI. The suites list their files by hand in package.json, and
+// 19 files once sat in no list at all, so CI never ran them (found 2026-12-09).
+// Only post-deploy-smoke checks the live sites, so it runs at ship time (test:smoke), not here.
+const NOT_IN_CI = { 'post-deploy-smoke.spec.ts': 'checks the live sites; ship runs it' };
+const scripts = JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts;
+const ciScripts = SUITES.flatMap((j) => [...text(j).matchAll(/run: npm run ([\w:-]+)\s*$/gm)].map((m) => m[1]));
+const ciText = ciScripts.map((s) => scripts[s] || '').join(' ');
+const specs = fs.readdirSync('tests').filter((f) => f.endsWith('.spec.ts'));
+const missing = specs.filter((f) => !NOT_IN_CI[f] && !ciText.includes(`tests/${f}`));
+check('every tests/*.spec.ts runs in a CI suite', !missing.length, `add to a suite in package.json: ${missing.join(', ')}`);
+const stale = Object.keys(NOT_IN_CI).filter((f) => !specs.includes(f));
+check('the not-in-CI list names only files that exist', !stale.length, `gone: ${stale.join(', ')}`);
 
 if (fails) process.exit(1);
 console.log('CI job shape checks passed.');
