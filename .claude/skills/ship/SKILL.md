@@ -24,4 +24,4 @@ Dev Notes come from commit subjects. A change that arrives through a merged PR l
 
 ## Report
 
-Report the shipped version, the smoke result (both sites, and GitHub's check), and anything the script does not do. For example, run `npm run test:visual:update` on Windows when screenshots changed.
+Report the shipped version, the smoke result (both sites, and GitHub's check), and anything the script does not do.

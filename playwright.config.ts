@@ -17,6 +17,10 @@ export default defineConfig({
       scale: 'css'
     }
   },
+  // Screenshots are compared on Linux only (*-linux.png, checked by CI). Elsewhere the pixel
+  // comparisons are skipped and every other check in the same tests still runs. Refresh them with
+  // the "Refresh Linux screenshots" workflow: gh workflow run visual-snapshots.yml --ref <branch>
+  ignoreSnapshots: process.platform !== 'linux',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

@@ -8,9 +8,7 @@
   },
   "scripts": {
     "test": "node tests/run-all.mjs",
-    "test:visual": "playwright test tests/clarity-visual-verification.spec.ts tests/polish.spec.ts",
-    "test:visual:update": "playwright test tests/clarity-visual-verification.spec.ts --update-snapshots",
-    "ui:shots": "node scripts/ui-council/shoot.mjs",
+    "test:visual": "playwright test tests/clarity-visual-verification.spec.ts tests/polish.spec.ts",    "ui:shots": "node scripts/ui-council/shoot.mjs",
     "ui:outside-review": "node scripts/ui-council/outside-review.mjs",
     "test:photo-check": "node tests/verify_scan_photo_check.mjs",
     "test:pwa-smoke": "playwright test tests/pwa-smoke.spec.ts tests/sw-update.spec.ts tests/csp-hosting.spec.ts tests/notices-retired.spec.ts tests/paste-circular.spec.ts --project=chromium-desktop",
