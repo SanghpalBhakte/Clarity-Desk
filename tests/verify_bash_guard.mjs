@@ -22,12 +22,16 @@ const blocked = [
   'echo hi; npx playwright test',
   'gh pr create --title t --body "line one\nline two"',
   `cd "${ROOT}" && gh pr view 1`,
+  'npm --prefix ".claude/worktrees/x" run test:pwa-smoke',
+  'npm -C .claude/worktrees/x run test',
 ];
 const allowed = [
   'gh pr view 1',
   'gh pr create --title "a | b" --body-file test-results/pr-body.md',
   'npx playwright test tests/x.spec.ts --reporter=line',
   'npm run test:pwa-smoke',
+  'npm run test:pwa-smoke --prefix .claude/worktrees/x',
+  'npm --prefix .claude/worktrees/x run lint',
   'git log --oneline | head -3',
   'npm test 2>&1 | tail -1',
   'grep -n "gh pr" docs/x.md | head',

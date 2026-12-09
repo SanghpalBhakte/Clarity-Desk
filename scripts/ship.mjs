@@ -15,7 +15,8 @@
 // computer's network can't reach the site quickly
 // -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files
 // (own "chore:" commit, only if they changed) -> push -> check jsDelivr serves
-// exactly those files -> firebase deploy (+ AI proxy if ai-proxy/ changed) -> wait until each
+// exactly those files -> firebase deploy (+ each Cloudflare Worker whose folder changed since
+// the commit it was last deployed from: scripts/ship-workers.mjs) -> wait until each
 // of SITES serves the new index.html and sw.js -> live smoke test (npm run test:smoke against
 // each of SITES, output also in .ship-smoke.log; a failure warns in red and exits 1,
 // but the deploy stays live -- nothing is rolled back). Stops at the
@@ -29,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-workers.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -248,7 +250,27 @@ const needsBump = (appChanged && cur === head) || liveStale || committed.length 
 const ver = needsBump ? cur + 1 : cur;
 // A bump with nothing else to commit still needs its own commit.
 const bumpOnly = needsBump && !changes.length;
-const workerChanged = changes.some((c) => c.file.startsWith('ai-proxy/'));
+// Cloudflare Workers: compare the commit each one was last deployed from with HEAD
+// (scripts/ship-workers.mjs). Without a Cloudflare login, hosting still ships and
+// the workers are named at the end.
+let workersUnchecked = '';
+const workerDeploys = [];
+for (const w of WORKERS) {
+  if (workersUnchecked) break;
+  const r = run(`npx --yes wrangler@latest deployments list --json --config ${w.dir}/wrangler.toml`, [], { shell: true, capture: true });
+  if (r.status !== 0) {
+    workersUnchecked = /login|auth|token/i.test(r.stderr + r.stdout) ? 'the Cloudflare login has expired' : 'Cloudflare could not be reached';
+    break;
+  }
+  let list;
+  try { list = JSON.parse(r.stdout.slice(r.stdout.indexOf('['))); } catch { workersUnchecked = 'Cloudflare sent a list ship could not read'; break; }
+  const reason = deployReason(deployedSha(list), (sha) => {
+    if (run('git', ['cat-file', '-e', `${sha}^{commit}`], { capture: true }).status !== 0) return null;
+    return git('diff', '--name-only', sha, 'HEAD', '--', w.dir).split('\n').filter(Boolean);
+  });
+  if (reason) workerDeploys.push({ ...w, reason });
+}
+const workersNote = `Workers not checked: ${workersUnchecked}. Run \`npx wrangler@latest login\`, then \`npm run ship\` again to deploy any that changed.`;
 
 // ── Plan ──────────────────────────────────────────────────────────────
 console.log(`Branch: ${branch}`);
@@ -263,7 +285,9 @@ const bumpWhy = appChanged && cur === head ? 'app files changed'
   : `${committed.join(', ')} changed in commits after v${cur} was set`;
 console.log(`Cache version: ${needsBump ? `v${cur} -> v${ver} (${bumpWhy})` : `v${ver}${cur !== head ? ' (already bumped)' : ''}`}`);
 if (bumpOnly) console.log(`The bump gets its own commit: "chore: bump the cache version to v${ver}".`);
-if (workerChanged) console.log('ai-proxy/ changed: the AI proxy will be deployed too.');
+if (workersUnchecked) console.log(`\x1b[33m! ${workersNote}\x1b[0m`);
+workerDeploys.forEach((w) => console.log(`Deploy the ${w.name} (${w.dir}/): ${w.reason}.`));
+if (!workersUnchecked && !workerDeploys.length) console.log('Workers: all three match what Cloudflare runs.');
 console.log(`jsDelivr copy: commit ${cdnFrom.slice(0, 7)}${!changes.length && sameAppFiles(cdnFrom) ? ' (same app files as HEAD, stays)' : ' (moves to the commit being deployed if app files changed)'}.`);
 console.log(`After deploy: live smoke test against ${SITES.join(' and ')} (npm run test:smoke), from here and from GitHub's servers (live-check.yml).`);
 if (DRY) {
@@ -344,9 +368,12 @@ await checkCdn(cdnSha);
 step('Deploying hosting');
 if (sh('firebase deploy --only hosting').status !== 0) fail('Firebase deploy failed. Code is committed and pushed.');
 
-if (workerChanged) {
-  step('Deploying the AI proxy');
-  if (sh('npx wrangler@latest deploy', 'ai-proxy').status !== 0) fail('AI proxy deploy failed. Hosting is live.');
+const deployedFrom = git('rev-parse', 'HEAD').trim();
+for (const w of workerDeploys) {
+  step(`Deploying the ${w.name}`);
+  if (sh(`npx --yes wrangler@latest deploy --message "${deployMessage(deployedFrom)}"`, w.dir).status !== 0) {
+    fail(`${w.name} deploy failed. Hosting is live.`);
+  }
 }
 
 // Firebase Hosting can serve the old files for a few minutes after a deploy, and a smoke test
@@ -426,3 +453,4 @@ if (smokeFailed.length && realFailures) {
 }
 
 console.log(`\n✓ Shipped v${ver}: ${SITES.join(' and ')}`);
+if (workersUnchecked) console.warn(`\x1b[33m! ${workersNote}\x1b[0m`);

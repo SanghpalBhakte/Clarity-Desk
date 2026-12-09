@@ -4,7 +4,7 @@ Cloudflare Worker (free plan) behind the in-app "Tell me what breaks" form.
 It checks the page origin, size and rate limit, then forwards the report to a
 private Telegram chat. The bot token and chat id live only as Worker secrets.
 
-Not deployed by `npm run ship`. Deploy by hand:
+First deploy by hand (after that `npm run ship` redeploys it whenever this folder changes):
 
 1. Create a bot with @BotFather (`/newbot`), message it once, find your chat id
    with `getUpdates`.

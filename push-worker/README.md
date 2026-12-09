@@ -28,7 +28,7 @@ Check that it is up:
 curl -s -H "Origin: https://campusos-83365.web.app" https://clarity-desk-push.sanghapal2006.workers.dev/vapid
 ```
 
-`npm run ship` does not deploy this folder. After changing it, run `npx wrangler@latest deploy` here.
+`npm run ship` redeploys this folder whenever it changed since the commit Cloudflare last ran (see `scripts/ship-workers.mjs`).
 
 Changing the VAPID keys signs every phone out of push. Each phone signs up again the next time its app opens.
 
