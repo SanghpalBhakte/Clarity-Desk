@@ -324,7 +324,9 @@ let firebaseInitError = null;
 // cdLoadFirebaseSdk only for phones that use sync. Resolves when the download
 // is over, loaded or not (initFirebase reports a failed load).
 function loadFirebaseSdk() {
-  if (typeof firebase !== 'undefined' && firebase.apps) return Promise.resolve();
+  // Loaded only once all three files have run: the first one alone defines firebase.apps, and
+  // starting then made firebase.auth() throw. While they load, this waits on index.html's download.
+  if (typeof firebase !== 'undefined' && firebase.apps && typeof firebase.auth === 'function' && typeof firebase.firestore === 'function') return Promise.resolve();
   if (typeof window.cdLoadFirebaseSdk !== 'function') return Promise.resolve();
   return window.cdLoadFirebaseSdk().catch(() => {});
 }
