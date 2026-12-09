@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u427",
+    date: "2026-12-09",
+    title: "Tapping Refresh on \"New version ready\" now always switches to the new version",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Chrome could leave a downloaded update waiting if the page was reloading while it installed, and Refresh only reloaded the page, so it changed nothing until the app was fully closed.",
+    points: [
+      "Refresh and every app start now ask a waiting version to take over (sw.js answers a 'skip-waiting' message). First visits are untouched. The update test no longer fails when a reload is cut short, and two new tests hold a version waiting and check that Refresh and the next start both bring it in (#598)."
+    ]
+  },
+  {
     id: "u426",
     date: "2026-12-08",
     title: "Messages that pop up as a sheet opens no longer cover its title, and the old-timetable list fits small phones without a second scroll",
