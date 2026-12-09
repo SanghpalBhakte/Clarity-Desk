@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u430",
+    date: "2026-12-09",
+    title: "Changes made right after a page is drawn now always show",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A tick, a mark or a delete made within 50 ms of the page being drawn could be skipped, leaving the old screen up (for example \"2 Late\" after ticking a task).",
+    points: [
+      "That draw now runs as the 50 ms ends instead."
+    ]
+  },
+  {
     id: "u429",
     date: "2026-12-09",
     title: "Tapping a subject right after Subjects opens now opens that subject",
