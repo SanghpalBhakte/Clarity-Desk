@@ -1,7 +1,8 @@
-// PreToolUse hook for Bash. Refuses two command shapes that defeat the sandbox
+// PreToolUse hook for Bash. Refuses three command shapes that defeat the sandbox
 // exclusions in .claude/settings.local.json (`gh *`, `npx playwright *`, `npm run test*`)
 // and waste calls: a leading `cd` into the folder the shell is already in, and a
-// gh / Playwright / test command that is multi-line, piped, or chained with other commands
+// gh / Playwright / test command that is multi-line, piped, or chained with other commands,
+// and `npm --prefix <dir> run test*` (put --prefix after the script name)
 // (the exclusion stops matching: gh fails with "x509: OSStatus -26276", Chromium crashes).
 // Exit 2 blocks the call and shows stderr to the agent. Tested by tests/verify_bash_guard.mjs.
 import fs from 'fs';
@@ -30,6 +31,14 @@ if (cd) {
 // The body file sits in test-results/ (git-ignored): gh runs outside the sandbox, where
 // $TMPDIR is a different folder, so a body written to $TMPDIR is not found.
 const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+
+// `npm --prefix <worktree> run test*` does not start with `npm run test`, so the exclusion
+// misses it and Chromium is blocked (5 wasted smoke runs, retro 2026-12-09). npm reads
+// --prefix anywhere, so the same command with it after the script name matches.
+if (/^npm\s+(?:--prefix|-C)[=\s]/.test(bare) && /\srun\s+test/.test(bare)) {
+  console.error('Put --prefix after the script name: `npm run test:pwa-smoke --prefix <worktree>`. It runs the same tests, and only a command that starts with `npm run test` matches the sandbox exclusion (otherwise Chromium is blocked at launch).');
+  process.exit(2);
+}
 const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+test)`;
 const first = new RegExp('^' + TOOL).test(bare);
 const later = new RegExp(String.raw`(?:&&|\|\|?|;|\n)\s*` + TOOL).test(bare);
