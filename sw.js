@@ -110,6 +110,13 @@ async function receiveShare(request) {
 }
 
 self.addEventListener('message', (e) => {
+  // A page asks a waiting new version to take over (app start, or the Refresh
+  // button): Chrome can leave it waiting after its own skipWaiting() above if
+  // the page was reloading while it installed (#598). Asking again unsticks it.
+  if (e.data && e.data.type === 'skip-waiting') {
+    e.waitUntil(self.skipWaiting());
+    return;
+  }
   if (!e.data || e.data.type !== 'wa-share-get' || !e.ports || !e.ports[0]) return;
   const share = pendingShare && Date.now() - pendingShare.at < SHARE_TTL_MS ? pendingShare : null;
   pendingShare = null;
