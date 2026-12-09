@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u428",
+    date: "2026-12-09",
+    title: "Signed-in phones no longer sometimes open signed out with sync off",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When the app started while the sign-in code was still downloading, it gave up on sign-in for that visit (firebase.auth is not a function) and only tried again after going offline and back online.",
+    points: [
+      "It now waits for the whole download."
+    ]
+  },
+  {
     id: "u427",
     date: "2026-12-09",
     title: "Tapping Refresh on \"New version ready\" now always switches to the new version",
