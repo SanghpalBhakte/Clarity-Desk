@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u429",
+    date: "2026-12-09",
+    title: "Tapping a subject right after Subjects opens now opens that subject",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The page skipped a second draw within 50 ms to avoid double taps, but it treated the Subjects list and one subject's page as the same thing, so a quick tap left the list on screen.",
+    points: [
+      "Fixes the flaky Subject Hub ring test (#603)."
+    ]
+  },
+  {
     id: "u428",
     date: "2026-12-09",
     title: "Signed-in phones no longer sometimes open signed out with sync off",
