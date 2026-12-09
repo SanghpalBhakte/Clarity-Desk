@@ -2,11 +2,12 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { localPort } from './helpers/port.cjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
-const PORT = parseInt(process.env.PORT || '4173', 10);
+const PORT = parseInt(localPort(), 10);   // 4173 here; a worktree's own port there (helpers/port.cjs)
 const CDN_RE = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@[0-9a-f]{40}\//g;
 
 const MIME_TYPES = {

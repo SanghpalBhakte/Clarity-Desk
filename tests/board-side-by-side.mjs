@@ -1,7 +1,7 @@
 // npm run board:compare — the real app (messy desk) next to the approved board (#458), same state,
 // for Today, Tasks, Subjects, Settings and Daily Briefing at 393 and 1280. Writes one image per
 // screen and width to test-results/board-side-by-side/ (app left, board right). UI PRs attach them.
-// Uses the local preview (tests/serve.mjs on 4173; started here if it isn't running). Options:
+// Uses the local preview (tests/serve.mjs on this folder's port, tests/helpers/port.cjs; started here if it isn't running). Options:
 //   THEME=rose|terracotta|lavender|apricot   MODE=light|dark   (default rose, light)
 import fs from 'fs';
 import path from 'path';
@@ -9,21 +9,33 @@ import { spawn } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { chromium } from 'playwright';
 import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
+import { localPort } from './helpers/port.cjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'test-results', 'board-side-by-side');
-const BASE = 'http://127.0.0.1:4173';
+const PORT = localPort();
+const BASE = `http://127.0.0.1:${PORT}`;
 const THEME = process.env.THEME || 'rose';
 const MODE = process.env.MODE === 'dark' ? 'dark' : 'light';
 // App page name, and the screen's place on the board (its order of sections).
 const SCREENS = [['today', 'dashboard'], ['tasks', 'assignments'], ['subjects', 'subjects'], ['settings', 'settings'], ['briefing', 'summary']];
 const WIDTHS = [393, 1280];
 
-async function up() { try { return (await fetch(BASE + '/__root')).ok; } catch { return false; } }
+// The folder the server on PORT shows, or null when nothing answers.
+async function served() {
+  try { const r = await fetch(BASE + '/__root'); return r.ok ? (await r.text()).trim() : ''; } catch { return null; }
+}
 let server = null;
-if (!(await up())) {
-  server = spawn(process.execPath, [path.join(ROOT, 'tests', 'serve.mjs')], { stdio: 'ignore' });
-  for (let i = 0; i < 50 && !(await up()); i++) await new Promise((r) => setTimeout(r, 200));
+let root = await served();
+if (root === null) {
+  server = spawn(process.execPath, [path.join(ROOT, 'tests', 'serve.mjs')], { stdio: 'ignore', env: { ...process.env, PORT } });
+  for (let i = 0; i < 50 && (root = await served()) === null; i++) await new Promise((r) => setTimeout(r, 200));
+}
+// A server left running from another worktree would show the wrong files: stop instead.
+if (root !== ROOT) {
+  console.error(`Port ${PORT} is serving ${root || 'an older test server'}, not ${ROOT}.\nStop it and run again:  lsof -ti :${PORT} | xargs kill`);
+  server?.kill();
+  process.exit(1);
 }
 
 fs.mkdirSync(OUT, { recursive: true });
