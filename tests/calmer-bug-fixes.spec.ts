@@ -82,6 +82,16 @@ test('A subject opened just after Subjects is drawn still opens (#603)', async (
   await expect(ring).toHaveAttribute('aria-label', /^Operating Systems attendance/);
 });
 
+test('A task ticked just after Today is drawn still updates Today', async ({ page }) => {
+  await openDesk(page);
+  await page.waitForFunction(() => typeof (window as any).toggleAssignment === 'function');
+  await go(page, 'dashboard');
+  await expect(page.locator('#page-dashboard')).toContainText('2 Late');
+  // Drawn, then ticked inside renderPage's 50 ms double-tap window: the change must still show.
+  await page.evaluate(() => { (window as any).navigateTo('dashboard'); (window as any).toggleAssignment('t-quiz'); });
+  await expect(page.locator('#page-dashboard')).toContainText('1 Late');
+});
+
 test('Daily Briefing is titled Daily Briefing', async ({ page }) => {
   await openDesk(page);
   await go(page, 'summary');

@@ -8545,6 +8545,7 @@ function updateBackButtonUI() {
 
 let __lastRenderPage = null;
 let __lastRenderTime = 0;
+let __renderTrailing = null;   // the one deferred draw after a skipped call (renderPage)
 
 // Text the student has typed into a page's own fields (not modals), so a
 // re-render can put it back. Only non-empty fields with an id are kept.
@@ -8668,22 +8669,23 @@ function flushDeferredRender() {
 function renderPage(page) {
   if (isDatePromptOpen(page)) { __renderDeferred = page; return; }
   if (page !== 'dashboard' && c2SheetKey) closeSheet(true);   // a class sheet never stays up over another page
-  // Coalesce accidental duplicate calls: two calls for the SAME page
-  // within a few tens of milliseconds of each other are treated as one
-  // and the second is skipped, instead of tearing the page's DOM down
-  // and rebuilding it twice in a row. This is a permanent backstop
-  // against this whole class of bug (we already found and fixed one
-  // cause -- a nav item that fired navigate() twice per click -- but a
-  // guard here means any other accidental double-fire, now or in the
-  // future, from anywhere in the app can't reproduce the same visible
-  // "popping in and out" of a page's content again). A real second
-  // render for a genuine later change is unaffected -- it always arrives
-  // well outside this window.
-  // The open subject counts too: Subjects and one subject's page share the page name, and a tap on a
-  // subject just after Subjects was drawn used to be skipped here, leaving the list on screen (#603).
+  // Coalesce accidental duplicate calls: a second call for the same screen within 50 ms is not
+  // drawn at once, so a double-fire (a nav item that once ran navigate() twice per click) can't
+  // tear the page down and rebuild it twice in a row ("popping in and out").
+  // It is never lost: one more draw runs as the 50 ms ends, with whatever changed by then. A task
+  // ticked or a class marked inside the window used to leave the old screen up.
+  // The open subject and the Briefing/Links tab count as part of the screen: Subjects and one
+  // subject's page share a page name, and a tap on a subject just after Subjects was drawn used to
+  // leave the list on screen (#603).
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  const renderKey = page + '|' + (state.activeSubject || '');
+  const renderKey = page + '|' + (state.activeSubject || '') + '|' + (page === 'resources' ? state.resourcesTab || '' : '');
   if (renderKey === __lastRenderPage && (now - __lastRenderTime) < 50) {
+    if (!__renderTrailing) {
+      __renderTrailing = setTimeout(() => {
+        __renderTrailing = null;
+        if (state.currentPage === page) renderPage(page);
+      }, Math.max(0, 50 - (now - __lastRenderTime)) + 1);
+    }
     return;
   }
   applyHolidayVibe();
