@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import http from 'http';
 import type { AddressInfo } from 'net';
 
@@ -12,6 +12,25 @@ let next = false;
 // waiting the way Chrome sometimes leaves it.
 let hold = false;
 let N = 0;
+// #598: a test-only watcher put in front of each sw.js this proxy serves. It notes
+// every respondWith / waitUntil promise still unsettled and any rejection, so a
+// stall (rare: 2 in ~320 runs) says what it was waiting on. Read by explainStall.
+const WATCH = `
+const __open = new Map(); let __n = 0; self.__notes = [];
+const __at = () => ' @' + Math.round(performance.now()) + 'ms';
+const __path = (u) => u.replace(/^https?:..[^/]+/, '');
+self.__unsettled = () => [...__open.values()];
+self.addEventListener('unhandledrejection', (e) => self.__notes.push('unhandled ' + e.reason + __at()));
+const __watch = (label, p) => {
+  const k = ++__n; __open.set(k, label + __at());
+  Promise.resolve(p).then(() => __open.delete(k), (err) => { __open.delete(k); self.__notes.push('rejected ' + label + ' ' + err + __at()); });
+  return p;
+};
+const __respond = FetchEvent.prototype.respondWith;
+FetchEvent.prototype.respondWith = function (p) { return __respond.call(this, __watch('respond ' + this.request.mode + ' ' + __path(this.request.url), p)); };
+const __wait = ExtendableEvent.prototype.waitUntil;
+ExtendableEvent.prototype.waitUntil = function (p) { return __wait.call(this, __watch('wait ' + (this.request ? __path(this.request.url) : this.type), p)); };
+`;
 
 test.beforeAll(async ({ baseURL }) => {
   const sw = await (await fetch(`${baseURL}/sw.js`)).text();
@@ -23,6 +42,7 @@ test.beforeAll(async ({ baseURL }) => {
       body = sw.replace(`clarity-desk-v${N}`, `clarity-desk-v${N + 1}`);
       if (hold) body = body.replace('\n  self.skipWaiting();\n', '\n');
     }
+    if (req.url!.split('?')[0] === '/sw.js') body = WATCH + body;
     res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || '', 'Cache-Control': 'no-store' });
     res.end(body);
   });
@@ -30,6 +50,22 @@ test.beforeAll(async ({ baseURL }) => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 test.afterAll(() => { server?.close(); });
+
+// Prints, on a stall only, what the page and each service worker were still waiting on.
+async function explainStall(page: Page, open: Set<string>) {
+  const first = (e: unknown) => String(e).split('\n')[0];
+  console.error('Stall: page requests not finished:', JSON.stringify([...open]));
+  console.error('Stall: page readyState:', await page.evaluate(() => document.readyState).catch(first));
+  console.error('Stall: registration:', JSON.stringify(await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => ({
+    installing: r?.installing?.state, waiting: r?.waiting?.state, active: r?.active?.state, controlled: !!navigator.serviceWorker.controller,
+  }))).catch(first)));
+  for (const w of page.context().serviceWorkers()) {
+    console.error('Stall: worker:', JSON.stringify(await w.evaluate(() => ({
+      state: (self as any).serviceWorker?.state, cache: (globalThis as any).eval('CACHE_NAME'),
+      unsettled: (self as any).__unsettled?.(), notes: (self as any).__notes, aliveMs: Math.round(performance.now()),
+    })).catch(first)));
+  }
+}
 
 const activated = () => navigator.serviceWorker.getRegistration().then(async (reg) => {
   const w = reg!.installing || reg!.waiting || reg!.active!;
@@ -45,6 +81,11 @@ for (const busy of [false, true]) test(`an update leaves only the new version's 
   await page.reload({ waitUntil: 'load' });
   expect(await page.evaluate(() => caches.keys())).toEqual([`clarity-desk-v${N}`]);
 
+  const open = new Set<string>();   // the page's requests not yet finished, for explainStall
+  const key = (r: Request) => r.url().replace(base, '') + ' ' + r.resourceType();
+  page.on('request', (r) => open.add(key(r)));
+  page.on('requestfinished', (r) => open.delete(key(r)));
+  page.on('requestfailed', (r) => open.delete(key(r)));
   next = true;
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => { void reg!.update(); }));
   // The old worker is still answering the page's requests while the new one
@@ -53,10 +94,17 @@ for (const busy of [false, true]) test(`an update leaves only the new version's 
   // (#598); the app's next start asks it to take over, so load once more.
   if (busy) {
     for (let i = 0; i < 3; i++) await page.reload({ waitUntil: 'commit' }).catch(() => {});
-    await page.reload({ waitUntil: 'load' });
+    if (!(await page.reload({ waitUntil: 'load', timeout: 20000 }).then(() => true, () => false))) {
+      await explainStall(page, open);
+      throw new Error('The page never finished loading after the reloads: see "Stall" lines above (#598).');
+    }
   }
   await page.waitForLoadState('load');
-  await page.evaluate(activated);
+  const tookOver = await Promise.race([page.evaluate(activated).then(() => true), new Promise<false>((r) => setTimeout(() => r(false), 15000))]);
+  if (!tookOver) {
+    await explainStall(page, open);
+    throw new Error('The new version did not take over within 15 s: see "Stall" lines above (#598).');
+  }
 
   // Only list names: caches.open() here would recreate a cache just deleted.
   const keys = () => page.evaluate(() => caches.keys()).catch(() => [] as string[]);
