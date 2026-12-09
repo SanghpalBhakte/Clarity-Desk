@@ -73,6 +73,15 @@ test('Subject Hub ring: the line marker shows only while short of the line', asy
   for (const r of rings) expect(r.tick, `${r.pct}% with the line at ${r.line}%`).toBe(r.pct < r.line);
 });
 
+test('A subject opened just after Subjects is drawn still opens (#603)', async ({ page }) => {
+  await openDesk(page);
+  await page.waitForFunction(() => typeof (window as any).openSubjectHub === 'function');
+  // Both in one go, well inside the 50 ms that renderPage treats as a double tap.
+  await page.evaluate(() => { (window as any).navigateTo('subjects'); (window as any).openSubjectHub('Operating Systems'); });
+  const ring = page.locator('svg.hub-ring', { has: page.locator('.sj-ring-track') }).filter({ visible: true }).first();
+  await expect(ring).toHaveAttribute('aria-label', /^Operating Systems attendance/);
+});
+
 test('Daily Briefing is titled Daily Briefing', async ({ page }) => {
   await openDesk(page);
   await go(page, 'summary');

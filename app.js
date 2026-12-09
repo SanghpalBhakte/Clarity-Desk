@@ -8679,12 +8679,15 @@ function renderPage(page) {
   // "popping in and out" of a page's content again). A real second
   // render for a genuine later change is unaffected -- it always arrives
   // well outside this window.
+  // The open subject counts too: Subjects and one subject's page share the page name, and a tap on a
+  // subject just after Subjects was drawn used to be skipped here, leaving the list on screen (#603).
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  if (page === __lastRenderPage && (now - __lastRenderTime) < 50) {
+  const renderKey = page + '|' + (state.activeSubject || '');
+  if (renderKey === __lastRenderPage && (now - __lastRenderTime) < 50) {
     return;
   }
   applyHolidayVibe();
-  __lastRenderPage = page;
+  __lastRenderPage = renderKey;
   __lastRenderTime = now;
 
   // Background re-renders (cloud sync arriving, class starting, day change)
