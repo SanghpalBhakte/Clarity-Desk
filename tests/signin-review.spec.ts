@@ -93,3 +93,31 @@ test('first sign-in review: 3 choices + Decide later, fits 360px, keyboard reach
   expect(ids).toEqual(['cloud-1', 'phone-1']);
   await expect(page.locator('#toast-container .toast-action')).toContainText('Undo');
 });
+
+// The real SDK is three files run in order. If app.js starts after the first has run but before
+// the sign-in one has, it used to take Firebase as loaded, call firebase.auth() too early and give
+// up ("firebase.auth is not a function"), so a signed-in phone stayed signed out until it next
+// came back online (found while checking #598). Here the sign-in file arrives 1.5 s late, every time.
+test('a slow sign-in file at startup still signs the phone in', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (m) => { if (/Firebase initialization error/.test(m.text())) warnings.push(m.text()); });
+  const appPart = `${FAKE_FIREBASE}
+(() => { const f = window.firebase; window.__fbParts = { auth: f.auth, firestore: f.firestore }; delete f.auth; delete f.firestore; })();`;
+  await page.route(/gstatic\.com\/firebasejs\/.*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.route(/gstatic\.com\/firebasejs\/.*firebase-app-compat\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: appPart }));
+  await page.route(/gstatic\.com\/firebasejs\/.*firebase-auth-compat\.js/, async (r) => {
+    await new Promise((res) => setTimeout(res, 1500));
+    await r.fulfill({ contentType: 'text/javascript', body: 'window.firebase.auth = window.__fbParts.auth;' });
+  });
+  await page.route(/gstatic\.com\/firebasejs\/.*firebase-firestore-compat\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'window.firebase.firestore = window.__fbParts.firestore;' }));
+  await page.addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+    localStorage.setItem('cos_cloud_signed_in', 'true');
+    localStorage.setItem('cos_custom_tasks', JSON.stringify([{ id: 'phone-1', subject: 'General', code: 'GEN', title: 'Phone task', taskType: 'general', noDeadline: true, dueDate: '', priority: 'medium', status: 'pending', marks: 0, isCustom: true }]));
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  // Signed in: the account's different task brings up the first sign-in review.
+  await expect(page.locator('#signin-review-backdrop .modal')).toBeVisible({ timeout: 15_000 });
+  expect(warnings).toEqual([]);
+});
