@@ -1079,12 +1079,37 @@ function showUpdateAvailableBanner() {
     <span>New version ready</span>
     <div style="display:flex;gap:6px;flex-shrink:0">
       <button type="button" onclick="document.getElementById('update-available-banner')?.remove()" style="background:none;border:none;color:var(--text-muted);font-size:0.875rem;padding:4px 8px;cursor:pointer">Later</button>
-      <button type="button" onclick="window.location.reload()" style="background:none;color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-weight:600;padding:6px 14px;font-size:0.875rem;cursor:pointer">Refresh</button>
+      <button type="button" onclick="applyUpdateAndReload()" style="background:none;color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-weight:600;padding:6px 14px;font-size:0.875rem;cursor:pointer">Refresh</button>
     </div>
   `;
   document.body.appendChild(banner);
 }
 window.showUpdateAvailableBanner = showUpdateAvailableBanner;
+
+// sw.js calls skipWaiting() when it installs, but Chrome can still leave the new
+// version waiting if the page was reloading meanwhile, and a plain reload does not
+// wake it (#598). Ask it again: sw.js answers a 'skip-waiting' message. Only when a
+// version is already in charge, so a first visit is untouched. Returns the worker asked.
+function askWaitingWorkerToTakeOver(reg) {
+  const waiting = reg && reg.waiting;
+  if (!waiting || !navigator.serviceWorker.controller) return null;
+  try { waiting.postMessage({ type: 'skip-waiting' }); } catch (e) { return null; }
+  return waiting;
+}
+
+// Refresh in the "New version ready" banner: let the waiting version take over,
+// then reload once (on the switch, or after 2 s if nothing switches).
+function applyUpdateAndReload() {
+  let reloading = false;
+  const reload = () => { if (!reloading) { reloading = true; window.location.reload(); } };
+  if (!('serviceWorker' in navigator)) return reload();
+  navigator.serviceWorker.getRegistration().then((reg) => {
+    if (!askWaitingWorkerToTakeOver(reg)) return reload();
+    navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+    setTimeout(reload, 2000);
+  }).catch(reload);
+}
+window.applyUpdateAndReload = applyUpdateAndReload;
 
 // Last cloud push failed (not offline: Firestore just queues those). Shown
 // on the badge until a push works again; data is always safe on the phone.
@@ -21302,6 +21327,8 @@ function init() {
   // Register PWA Service Worker for offline support
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').then(reg => {
+      // A version left waiting by an earlier visit takes over now (#598).
+      askWaitingWorkerToTakeOver(reg);
       reg.update();
 
       // A new SW version can finish installing while this page is still
