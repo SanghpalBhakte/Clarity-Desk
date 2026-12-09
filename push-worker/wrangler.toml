@@ -13,7 +13,7 @@ crons = ["* * * * *"]
 # style entries match any port -- add one only while testing locally.
 ALLOWED_ORIGINS = "https://campusos-83365.web.app,https://campusos-83365.firebaseapp.com,https://claritydesk.web.app,https://claritydesk.firebaseapp.com"
 # VAPID "subject": who push services contact about this sender.
-VAPID_SUBJECT = "https://campusos-83365.web.app"
+VAPID_SUBJECT = "https://claritydesk.web.app"
 
 [[d1_databases]]
 binding = "DB"
