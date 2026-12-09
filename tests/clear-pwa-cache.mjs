@@ -11,13 +11,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from '@playwright/test';
+import { localPort } from './helpers/port.cjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const isFull = process.argv.includes('--full') || process.env.CLEAR_FULL === 'true';
-const PORT = parseInt(process.env.PORT || '4173', 10);
+const PORT = parseInt(localPort(), 10);
 const TARGET_URL = process.env.CLEAR_ORIGIN_URL || `http://127.0.0.1:${PORT}`;
 
 const MIME_TYPES = {

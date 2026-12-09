@@ -3,9 +3,10 @@
 import { chromium } from '@playwright/test';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { localPort } from '../tests/helpers/port.cjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173';
+const BASE = process.env.BASE_URL || `http://127.0.0.1:${localPort()}`;
 const cls = (subject, code, time, end, type = 'lecture') => ({ subject, code, time, end, type, batches: [] });
 const DAY = [
   cls('Data Structures', 'DS', '09:00', '10:00'),
