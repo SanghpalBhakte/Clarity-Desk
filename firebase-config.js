@@ -1,27 +1,12 @@
 // ============================================================
-// Clarity Desk — Unified Firebase Environment & Config Loader
-// Supports: Standard Static JS, Vite (VITE_), Next.js (NEXT_PUBLIC_),
-// Window ENV (window.ENV / window.CAMPUS_OS_FIREBASE_CONFIG), & LocalStorage
+// Clarity Desk — Firebase and server config loader
+// No build step: overrides come only from window.ENV (set before this
+// script, e.g. by firebase-config.local.js or the OCR test kit) or
+// window.CAMPUS_OS_FIREBASE_CONFIG.
 // ============================================================
 
 (function () {
-  // Helper to extract env values across different frameworks safely
   function getEnvVal(key) {
-    // 1. Vite environment variables
-    // (Commented out: 'import.meta' causes SyntaxError in non-module script tags.
-    // If using Vite, configure it to replace process.env or window.ENV instead.)
-    /*
-    if (typeof import.meta !== 'undefined' && import.meta.env) {
-      if (import.meta.env[`VITE_${key}`]) return import.meta.env[`VITE_${key}`];
-      if (import.meta.env[key]) return import.meta.env[key];
-    }
-    */
-    // 2. Next.js / Webpack process environment variables
-    if (typeof process !== 'undefined' && process.env) {
-      if (process.env[`NEXT_PUBLIC_${key}`]) return process.env[`NEXT_PUBLIC_${key}`];
-      if (process.env[key]) return process.env[key];
-    }
-    // 3. Global window.ENV
     if (typeof window !== 'undefined' && window.ENV && window.ENV[key]) {
       return window.ENV[key];
     }

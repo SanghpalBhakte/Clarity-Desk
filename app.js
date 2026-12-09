@@ -1391,31 +1391,24 @@ const AIService = {
     '@cf/google/gemma-4-26b-a4b-it': { chat_template_kwargs: { enable_thinking: false } }
   },
 
+  // Direct keys: local development only (firebase-config.local.js or the
+  // OCR test kit set window.ENV); the live app always uses the proxy.
   getApiKey() {
-    if (window.CAMPUS_OS_GEMINI_KEY) return window.CAMPUS_OS_GEMINI_KEY;
-    const envKey = (typeof process !== 'undefined' && process.env && (process.env.VITE_GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY));
-    if (envKey) return envKey;
-    return null;
+    return window.CAMPUS_OS_GEMINI_KEY || null;
   },
 
   getGroqKey() {
-    if (window.CAMPUS_OS_GROQ_KEY) return window.CAMPUS_OS_GROQ_KEY;
-    const envKey = (typeof process !== 'undefined' && process.env && (process.env.VITE_GROQ_API_KEY || process.env.GROQ_API_KEY));
-    if (envKey) return envKey;
-    return null;
+    return window.CAMPUS_OS_GROQ_KEY || null;
   },
 
   getOpenRouterKey() {
-    if (window.CAMPUS_OS_OPENROUTER_KEY) return window.CAMPUS_OS_OPENROUTER_KEY;
-    const envKey = (typeof process !== 'undefined' && process.env && (process.env.VITE_OPENROUTER_API_KEY || process.env.OPENROUTER_API_KEY));
-    if (envKey) return envKey;
-    return null;
+    return window.CAMPUS_OS_OPENROUTER_KEY || null;
   },
 
-  // Optional server-side proxy (ai-proxy/, a free Cloudflare Worker) that
-  // holds the provider keys so they never ship to the browser. When
+  // Server-side proxy (ai-proxy/, a free Cloudflare Worker) that holds the
+  // provider keys so they never ship to the browser. When
   // window.CAMPUS_OS_AI_PROXY is set (firebase-config.js), every provider
-  // call goes through it; otherwise the direct-key calls work as before.
+  // call goes through it; otherwise the direct-key calls above are used.
   getProxyUrl() {
     const raw = typeof window !== 'undefined' ? window.CAMPUS_OS_AI_PROXY : null;
     if (typeof raw !== 'string' || !/^https?:\/\/\S+$/i.test(raw.trim())) return null;
