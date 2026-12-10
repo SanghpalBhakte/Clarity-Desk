@@ -3468,7 +3468,7 @@ function handleTimetableImageUpload(event) {
       // ✅ SUCCESS → ALWAYS show preview/edit modal with extracted entries and batch filter
       console.log('[TimetableUpload] Extraction successful. UI transitioning to showTimetablePreviewModal with', schedule.length, 'classes.');
       pendingExtractionNeedsReview = result?.needsReview || false;
-      showTimetablePreviewModal(schedule);
+      showTimetablePreviewModal(schedule, { fromScan: true });
 
     } catch (err) {
       if (scanId !== _ttScanId) return;
@@ -3540,7 +3540,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType) {
           showTimetableUploadErrorModal(scanFoundNothingMessage(true), base64Data, mimeType);
         } else {
           pendingExtractionNeedsReview = result?.needsReview || false;
-          showTimetablePreviewModal(schedule);
+          showTimetablePreviewModal(schedule, { fromScan: true });
         }
       } catch (err2) {
         if (scanId !== _ttScanId) return;
@@ -3573,7 +3573,11 @@ let selectedTimetablePreviewBatch = 'all';
 // second opinion at all -- see extractTimetableFromImage's needsReview.
 let pendingExtractionNeedsReview = false;
 
-function showTimetablePreviewModal(schedule) {
+// opts.fromScan: a photo scan (its save offers "Send to your class").
+// opts.link: { date, groups } when the rows came from a Timetable link.
+function showTimetablePreviewModal(schedule, opts = {}) {
+  pendingTimetableLink = opts.link || null;
+  pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
   const currentProfileBatch = (liveProfile?.batch || '').trim().toUpperCase();
 
@@ -3752,7 +3756,7 @@ function renderTimetablePreviewModalContent(backdrop) {
   const rowsHtml = list ? '' : visibleSchedule.map(({ item, originalIdx }) => {
     const isRowUncertain = item.isUncertain || !item.subject;
     const batchLabel = (item.batches && item.batches.length > 0)
-      ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${item.batches.join(', ')}</span>`
+      ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${escHtml_cd(item.batches.join(', '))}</span>`
       : `<span style="font-size:var(--text-xs);color:var(--text-muted)">General</span>`;
 
     return `
@@ -3808,13 +3812,20 @@ function renderTimetablePreviewModalContent(backdrop) {
     <div class="modal ${list ? 'ttp-sheet-list' : 'ttp-sheet-table'}" onclick="event.stopPropagation()">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title">Extracted Timetable Preview</h2>
+          <h2 class="modal-title">${pendingTimetableLink ? 'Your class timetable' : 'Extracted Timetable Preview'}</h2>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} ${pendingExtractionNeedsReview ? '· <span style="color:var(--yellow);font-weight:600">Check every row</span>' : uncertainCount > 0 ? `· <span style="color:var(--yellow);font-weight:600">${uncertainCount} ${uncertainCount !== 1 ? 'rows need' : 'row needs'} a check</span>` : '· Nothing flagged. Check the times and breaks against your photo.'}
+            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} ${pendingExtractionNeedsReview ? '· <span style="color:var(--yellow);font-weight:600">Check every row</span>' : uncertainCount > 0 ? `· <span style="color:var(--yellow);font-weight:600">${uncertainCount} ${uncertainCount !== 1 ? 'rows need' : 'row needs'} a check</span>` : pendingTimetableLink ? '· Check the times and breaks against your timetable.' : '· Nothing flagged. Check the times and breaks against your photo.'}
           </div>
         </div>
         <button class="modal-close" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
       </div>
+
+      ${pendingTimetableLink ? (() => {
+        const when = ttLinkDateLabel(pendingTimetableLink.date);
+        const groups = pendingTimetableLink.groups || [];
+        const misses = timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch);
+        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${misses ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : ''}</p>`;
+      })() : ''}
 
       ${pendingExtractionNeedsReview ? `
       <!-- Whole-scan warning: unlike the per-row ⚠️ Review badges below (which
@@ -4080,11 +4091,321 @@ window.confirmSaveExtractedTimetable = function() {
 
   const subjectSync = syncSubjectsAfterTimetableSave(newTT);
 
+  // A photo scan's whole reviewed read (every lab group, with this student's
+  // fixes) is what "Send to your class" sends; a saved timetable may hold only
+  // this student's labs. Memory only.
+  lastScanLinkRows = pendingTimetableFromScan ? pendingExtractedSchedule.map(r => ({ ...r })) : null;
+  pendingTimetableFromScan = false;
+  pendingTimetableLink = null;
+
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', { where: true, key: 'done:timetable' });
+  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
+    where: true, key: 'done:timetable',
+    action: lastScanLinkRows ? { label: 'Send to your class', fn: () => window.showSendTimetableSheet('scan') } : null
+  });
   renderPage(state.currentPage);
   if (subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
   if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
+};
+
+// ── Timetable link (docs/superpowers/specs/2026-12-10-timetable-link.md, ADR 0002) ──
+// One student in a Class scans the timetable; the rest open a link that
+// carries it after #tt= (never sent to a server) and get the same review and
+// save as a scan. The link holds timetable entries only: no marks, no name,
+// no class ids (carryClassIds keeps matching ids on the receiver's side).
+// Payload: base64url(deflate-raw(JSON)), JSON = { v, d: 'YYYY-MM-DD',
+// g: lab groups it has classes for, t: { Mon: [[time, end, subject, code,
+// type, room, teacher, batches]], ... } }. Everything read from a link is
+// checked and capped here, then reviewed like any scan before it is saved.
+const TT_LINK_VERSION = 1;
+const TT_LINK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const TT_LINK_TYPES = ['lecture', 'lab', 'tutorial', 'project', 'off'];
+const TT_LINK_MAX_ROWS = 200;
+const TT_LINK_MAX_CHARS = 12000;
+const TT_LINK_MAX_JSON = 200000;
+const TT_LINK_TEXT_MAX = { subject: 80, code: 24, room: 40, teacher: 60 };
+const TT_LINK_RE = /#tt=([A-Za-z0-9_-]{8,12000})/;
+
+function ttLinkText(v, max) {
+  // eslint-disable-next-line no-control-regex -- strips control characters from link text
+  return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function ttLinkType(c) {
+  const t = String((c && c.type) || '').toLowerCase();
+  if (TT_LINK_TYPES.includes(t)) return t;
+  return (t === 'break' || t === 'recess') ? 'off' : 'lecture';
+}
+
+function ttLinkBatches(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const b of list) {
+    const tag = String(b || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{1,4}$/.test(tag) && !out.includes(tag)) out.push(tag);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+// Flat review-style rows ({ day: 'Mon', time, end, ... }) from a saved
+// timetable ({ 1: [...], ..., 0: [...] }). Sunday is left out: the review
+// has no Sunday.
+function timetableLinkRowsFromSaved(tt) {
+  const rows = [];
+  TT_LINK_DAYS.forEach((day, i) => {
+    const list = (tt && Array.isArray(tt[i + 1])) ? tt[i + 1] : [];
+    list.forEach(c => { if (c && typeof c === 'object') rows.push({ ...c, day }); });
+  });
+  return rows;
+}
+
+// The lab groups a set of rows has classes for, sorted.
+function timetableLinkGroups(rows) {
+  const all = new Set();
+  (rows || []).forEach(r => ttLinkBatches(r && r.batches).forEach(b => all.add(b)));
+  return [...all].sort();
+}
+
+function timetableLinkPayload(rows, date) {
+  const t = {};
+  (rows || []).forEach(r => {
+    if (!r || !TT_LINK_DAYS.includes(r.day)) return;
+    (t[r.day] = t[r.day] || []).push([
+      ttLinkText(r.time, 5), ttLinkText(r.end, 5),
+      ttLinkText(r.subject, TT_LINK_TEXT_MAX.subject), ttLinkText(r.code, TT_LINK_TEXT_MAX.code),
+      ttLinkType(r), ttLinkText(r.room, TT_LINK_TEXT_MAX.room), ttLinkText(r.teacher, TT_LINK_TEXT_MAX.teacher),
+      ttLinkBatches(r.batches)
+    ]);
+  });
+  return { v: TT_LINK_VERSION, d: date || todayStr(), g: timetableLinkGroups(rows), t };
+}
+
+function ttLinkToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function ttLinkFromBase64Url(text) {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function encodeTimetableLinkPayload(payload) {
+  const stream = new Blob([JSON.stringify(payload)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return ttLinkToBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+
+// The address to send: this app's own address, so a link made on a test
+// server opens there. The old address forwards a #tt= link to the new one.
+async function buildTimetableLink(rows, date) {
+  const code = await encodeTimetableLinkPayload(timetableLinkPayload(rows, date));
+  return `${location.origin}${location.pathname}#tt=${code}`;
+}
+
+// Reads a link's code back into checked review rows. Returns
+// { date, groups, rows } or null when the link is broken, too big, from a
+// newer format or holds no usable class. Rows whose times don't read are
+// dropped; the review checks the rest like any scan.
+async function decodeTimetableLink(code) {
+  try {
+    if (typeof code !== 'string' || !/^[A-Za-z0-9_-]+$/.test(code) || code.length > TT_LINK_MAX_CHARS) return null;
+    const stream = new Blob([ttLinkFromBase64Url(code)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader = stream.getReader();
+    const parts = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > TT_LINK_MAX_JSON) {
+        try { await reader.cancel(); } catch (_) { /* already closed */ }
+        return null;
+      }
+      parts.push(value);
+    }
+    const data = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+    if (!data || data.v !== TT_LINK_VERSION || !data.t || typeof data.t !== 'object') return null;
+    let count = 0;
+    for (const day of TT_LINK_DAYS) count += Array.isArray(data.t[day]) ? data.t[day].length : 0;
+    if (count > TT_LINK_MAX_ROWS) return null;
+    const rows = [];
+    for (const day of TT_LINK_DAYS) {
+      const list = Array.isArray(data.t[day]) ? data.t[day] : [];
+      for (const r of list) {
+        if (!Array.isArray(r)) continue;
+        // Saved times are always 24-hour HH:MM; the lenient OCR time reader
+        // alone would turn junk like "xx" into a class.
+        if (!/^\d{1,2}:\d{2}$/.test(String(r[0])) || !/^\d{1,2}:\d{2}$/.test(String(r[1]))) continue;
+        const time = normalizeTimetableTime(`${ttLinkText(r[0], 8)} - ${ttLinkText(r[1], 8)}`);
+        if (!time.isValid || !time.time || !time.end) continue;
+        const type = ttLinkType({ type: r[4] });
+        const subject = ttLinkText(r[2], TT_LINK_TEXT_MAX.subject);
+        if (!subject && type !== 'off') continue;
+        rows.push({
+          day, time: time.time, end: time.end, subject,
+          code: ttLinkText(r[3], TT_LINK_TEXT_MAX.code), type,
+          room: ttLinkText(r[5], TT_LINK_TEXT_MAX.room), teacher: ttLinkText(r[6], TT_LINK_TEXT_MAX.teacher),
+          batches: ttLinkBatches(r[7])
+        });
+      }
+    }
+    if (!rows.length) return null;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(data.d) ? data.d : '';
+    const groups = Array.isArray(data.g) ? ttLinkBatches(data.g) : timetableLinkGroups(rows);
+    return { date, groups, rows };
+  } catch (_) {
+    return null;
+  }
+}
+
+// The code part of a Timetable link in a piece of text (a pasted WhatsApp
+// message), or null. Only when the text is about one message: a whole chat
+// export that happens to contain a link is there for its deadlines.
+const TT_LINK_MAX_AROUND = 600;
+function findTimetableLinkCode(text) {
+  const s = String(text || '');
+  const m = s.match(TT_LINK_RE);
+  if (!m) return null;
+  return s.length - m[0].length <= TT_LINK_MAX_AROUND + 60 ? m[1] : null;
+}
+
+// Set while the review shows a link's timetable: { date, groups }.
+let pendingTimetableLink = null;
+// Set while the review shows a photo scan, so its save can offer the link.
+let pendingTimetableFromScan = false;
+// The last photo scan's full reviewed read (every lab group), kept in memory
+// only, for the "Send to your class" action on its saved toast.
+let lastScanLinkRows = null;
+
+async function openTimetableLink(code) {
+  const link = await decodeTimetableLink(code);
+  if (!link) {
+    showToast('This timetable link is broken or incomplete. Ask for it again.', 'fail');
+    return false;
+  }
+  trackUsage('timetable_link_opened');
+  document.getElementById('tt-preview-backdrop')?.remove();
+  pendingExtractionNeedsReview = false;
+  showTimetablePreviewModal(link.rows, { link: { date: link.date, groups: link.groups } });
+  return true;
+}
+window.openTimetableLink = openTimetableLink;
+
+// Used by the paste screen: true when the text holds a Timetable link (its
+// review then opens), false to let the screen look for deadlines as usual.
+function openTimetableLinkFromText(text) {
+  const code = findTimetableLinkCode(text);
+  if (!code) return false;
+  openTimetableLink(code);
+  return true;
+}
+
+// The paste box: a pasted Timetable link opens its review straight away, with
+// no "Find deadlines" tap.
+window.openTimetableLinkFromPaste = function(text) {
+  if (openTimetableLinkFromText(text) && typeof window.waClose === 'function') window.waClose();
+};
+
+// Takes a #tt= link out of the address, so a refresh or Back doesn't open the
+// review again. Returns its code, or null.
+function takeTimetableLinkFromAddress() {
+  const m = (window.location.hash || '').match(/^#tt=([A-Za-z0-9_-]+)$/);
+  if (!m) return null;
+  try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) { /* keep going */ }
+  return m[1];
+}
+
+function ttLinkDateLabel(date) {
+  if (!date) return '';
+  const d = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  const opts = { day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString('en-IN', opts);
+}
+
+// True when the chosen lab group has no classes in the link.
+function timetableLinkMissesGroup(groups, chosen) {
+  const g = String(chosen || '').trim().toUpperCase();
+  if (!g || g === 'ALL' || !Array.isArray(groups) || !groups.length) return false;
+  return !groups.some(b => b === g || b === g.charAt(0));
+}
+
+const TT_SEND_TEXT = 'Our class timetable for Clarity Desk. Open this to add it without scanning:';
+
+// "Send to your class": a small sheet with the link already made, so its
+// Send and Copy buttons run straight from the tap (the phone's share sheet
+// needs that). from = 'scan' sends the last photo scan's full read;
+// otherwise the saved timetable.
+window.showSendTimetableSheet = async function(from) {
+  document.getElementById('tt-send-backdrop')?.remove();
+  const fromScan = from === 'scan' && Array.isArray(lastScanLinkRows) && lastScanLinkRows.length > 0;
+  const rows = fromScan ? lastScanLinkRows : timetableLinkRowsFromSaved(safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
+  if (!rows.length) { showToast('Add your timetable first, then send it.', 'note'); return; }
+  let url;
+  try {
+    url = await buildTimetableLink(rows);
+  } catch (_) {
+    showToast('This browser can’t make the link. Update it and try again.', 'fail');
+    return;
+  }
+  const groups = timetableLinkGroups(rows);
+  const mine = (liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim().toUpperCase();
+  const onlyMine = !fromScan && !!mine && groups.length > 0 && groups.every(b => b === mine || b === mine.charAt(0));
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'tt-send-backdrop';
+  backdrop.onclick = (e) => { if (e.target === backdrop) backdrop.remove(); };
+  backdrop.innerHTML = `
+    <div class="modal add-tt-choice" role="dialog" aria-modal="true" aria-labelledby="tt-send-title" data-testid="tt-send-sheet">
+      <h2 id="tt-send-title" class="add-tt-title">Send to your class</h2>
+      <div class="add-tt-sub">Classmates open the link and check the classes before saving, so they don’t have to scan. Your attendance and name are not in it.</div>
+      ${onlyMine ? `<p class="ttp-note tt-send-note">It has labs for ${escHtml_cd(groups.join(', '))} only. Classmates in other groups add their own labs after opening it.</p>` : ''}
+      <textarea class="form-input tt-send-url" id="tt-send-url" readonly rows="3" aria-label="Timetable link" hidden></textarea>
+      <div class="add-tt-foot tt-send-acts">
+        <button type="button" class="btn-secondary ob-quiet" onclick="document.getElementById('tt-send-backdrop')?.remove()">Not now</button>
+        <button type="button" class="${canShare ? 'btn-secondary' : 'btn-primary'}" onclick="copyTimetableLink()">Copy link</button>
+        ${canShare ? '<button type="button" class="btn-primary" onclick="shareTimetableLink()">Send</button>' : ''}
+      </div>
+    </div>`;
+  backdrop.dataset.url = url;
+  document.body.appendChild(backdrop);
+};
+
+window.shareTimetableLink = async function() {
+  const url = document.getElementById('tt-send-backdrop')?.dataset.url;
+  if (!url) return;
+  try {
+    await navigator.share({ title: 'Our class timetable', text: TT_SEND_TEXT, url });
+    trackUsage('timetable_link_sent', 'share');
+    document.getElementById('tt-send-backdrop')?.remove();
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    window.copyTimetableLink();
+  }
+};
+
+window.copyTimetableLink = async function() {
+  const backdrop = document.getElementById('tt-send-backdrop');
+  const url = backdrop?.dataset.url;
+  if (!url) return;
+  const text = `${TT_SEND_TEXT} ${url}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    trackUsage('timetable_link_sent', 'copy');
+    backdrop.remove();
+    showToast('Link copied. Paste it in your class group.', 'done');
+  } catch (_) {
+    // No clipboard access: show the link so it can be copied by hand.
+    const box = document.getElementById('tt-send-url');
+    if (box) { box.hidden = false; box.value = text; box.focus(); box.select(); }
+  }
 };
 
 // The subjects a saved timetable actually teaches, keyed by canonical key.
@@ -7271,7 +7592,7 @@ const USAGE_HOSTS = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'camp
 const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_started', 'scan_review_shown', 'scan_failed',
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
-  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved'];
+  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -12664,6 +12985,7 @@ window.showAddTimetableChoice = function() {
         ${row('setupScanTimetable()', icons.camera(), 'Take a photo', 'Of the printed timetable or a screenshot.')}
         ${row('setupAddClasses()', icons.plus(), 'Type it in', 'Add your classes one by one.')}
       </div>
+      <button type="button" class="tt-open-link add-tt-paste" onclick="closeAddTimetableChoice(); showWhatsAppImport()">A classmate sent a link? Paste it</button>
       <div class="add-tt-foot"><button type="button" class="btn-secondary ob-quiet" onclick="closeAddTimetableChoice()">Not now</button></div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -13679,6 +14001,7 @@ function renderTimetable() {
           <button class="btn-primary" onclick="showTimetableEntryModal(${day}, null)">Add class</button>
           <button class="btn-secondary" onclick="triggerTimetableImport()">${icons.camera()} Scan timetable photo</button>
         </div>
+        ${weekEmpty ? '<button type="button" class="tt-open-link" onclick="showWhatsAppImport()">A classmate sent a link? Paste it</button>' : ''}
         ${weekEmpty && !isSelfStudyMode() ? '<button type="button" class="tt-open-link" onclick="setupSelfStudy()">I study without a timetable</button>' : ''}
       </div>`;
   } else {
@@ -13768,6 +14091,7 @@ function renderTimetable() {
         <div class="tk-more-menu">
           <button type="button" onclick="showTimetableEntryModal(${day}, null)">${icons.plus()} Add class</button>
           ${classes.length ? `<button type="button" onclick="triggerTimetableImport()">${icons.camera()} Scan timetable</button>` : ''}
+          ${isCustom && hasAnyTimetable() ? `<button type="button" onclick="showSendTimetableSheet()">${icons.link()} Send to your class</button>` : ''}
           ${hasPollution ? `<button type="button" onclick="showDeclutterDeskModal()" title="Declutter duplicate or other-batch sessions">${icons.declutter()} Declutter schedule</button>` : ''}
           ${isCustom ? `<button type="button" class="task-delete-btn" onclick="resetTimetableToDefault()">Clear schedule</button>` : ''}
         </div>
@@ -18659,7 +18983,7 @@ function whatsAppDeps() {
   return {
     TASK_TITLE_MAX, THIS_PHONE, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks,
     formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks,
-    loadWaParser, maybeOfferClosedAppReminders, navigate, renderPage,
+    loadWaParser, maybeOfferClosedAppReminders, navigate, openTimetableLinkFromText, renderPage,
     saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state,
     trackUsage, updateNavBadges, vaultIconForUrl, waGuessLinkSubject,
     waLinkSubjects, waNormUrl, waSavedLinkUrls
@@ -21281,6 +21605,9 @@ function init() {
   // twice per click, which is what made its content look like it was
   // popping in and out. Removed; the inline handlers already cover it.
 
+  // Opened from a Timetable link: take it out of the address before routing
+  // (Today shows behind its review), and skip the welcome on this visit.
+  const ttLinkCode = takeTimetableLinkFromAddress();
   const pending = window._pendingNav;
   if (pending) {
     delete window._pendingNav;
@@ -21292,6 +21619,9 @@ function init() {
 
   // Deep-link routing for notification clicks and browser back/forward hash navigation
   window.addEventListener('hashchange', () => {
+    // A Timetable link tapped while the app is already open in this tab.
+    const linkCode = takeTimetableLinkFromAddress();
+    if (linkCode) { openTimetableLink(linkCode); return; }
     const targetHash = window.location.hash.replace('#', '') || 'dashboard';
     if (targetHash && targetHash !== state.currentPage && targetHash !== state.resourcesTab) {
       navigate(targetHash);
@@ -21299,7 +21629,10 @@ function init() {
   });
 
   updateNavBadges();
-  checkOnboarding();
+  // A Timetable link opens its review instead of the welcome. Cancelling it
+  // leaves nothing saved, so the welcome comes back on the next open.
+  if (ttLinkCode) openTimetableLink(ttLinkCode);
+  else checkOnboarding();
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
   checkAttendanceV2Preview();

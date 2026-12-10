@@ -15,7 +15,7 @@
 
 export function createWhatsAppImport(deps) {
   const {
-    TASK_TITLE_MAX, THIS_PHONE, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks, formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks, loadWaParser, maybeOfferClosedAppReminders, navigate, renderPage, saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state, trackUsage, updateNavBadges, vaultIconForUrl, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls
+    TASK_TITLE_MAX, THIS_PHONE, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, allTasks, formatDisplayTime, getCanonicalSubjectKey, icons, loadCustomLinks, loadWaParser, maybeOfferClosedAppReminders, navigate, openTimetableLinkFromText, renderPage, saveCustomLinks, saveCustomTasks, showToast, showUndoToast, state, trackUsage, updateNavBadges, vaultIconForUrl, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls
   } = deps;
 
   // ── Import from WhatsApp ──────────────────────────────────────
@@ -133,7 +133,7 @@ export function createWhatsAppImport(deps) {
       <button type="button" class="btn-primary wa-choose" data-testid="wa-choose" onclick="document.getElementById('wa-file').click()">Choose chat file</button>
       <div class="form-group wa-paste-group">
         <label class="form-label" for="wa-paste">Paste the text</label>
-        <textarea class="form-input form-textarea" id="wa-paste" data-testid="wa-paste" rows="5" placeholder="Paste a circular, a notice, or WhatsApp messages"></textarea>
+        <textarea class="form-input form-textarea" id="wa-paste" data-testid="wa-paste" rows="5" placeholder="Paste a circular, a notice, WhatsApp messages or a timetable link" oninput="openTimetableLinkFromPaste(this.value)"></textarea>
         <button type="button" class="btn-secondary wa-find" data-testid="wa-find" onclick="waScanPasted()">Find deadlines</button>
       </div>
       <div class="wa-error" id="wa-error" role="alert" ${errorMsg ? '' : 'hidden'}>${waEsc(errorMsg)}</div>
@@ -182,6 +182,11 @@ export function createWhatsAppImport(deps) {
   }
 
   async function waHandleText(raw) {
+    // A classmate's Timetable link: its own review opens instead (app.js).
+    if (typeof openTimetableLinkFromText === 'function' && openTimetableLinkFromText(String(raw || ''))) {
+      waClose();
+      return;
+    }
     waShowBusy('Finding deadlines and links…');
     let P, result;
     const now = new Date();
