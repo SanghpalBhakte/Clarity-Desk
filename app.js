@@ -14520,18 +14520,32 @@ function planErpFigures(rows = [], figuresUpTo, baselines = loadAttendanceBaseli
 function saveErpFigures(entries = [], { useOlder = new Set(), always = false } = {}) {
   const baselines = loadAttendanceBaselines();
   const savedRows = [];
+  const before = {};          // storage key -> the record it replaced (undefined: none)
+  const clearedTaps = {};
   let kept = 0;
   const now = new Date().toISOString();
   entries.forEach(e => {
     if (!always && (e.kind === 'same' || (e.kind === 'older' && !useOlder.has(e.storageKey)))) { kept++; return; }
+    if (!(e.storageKey in before)) before[e.storageKey] = baselines[e.storageKey];
     baselines[e.storageKey] = { ...e.record, updatedAt: now };
-    savedRows.push({ name: e.name, code: e.code });
+    savedRows.push({ name: e.name, code: e.code, classType: e.record.classType });
   });
   if (savedRows.length) {
     saveAttendanceBaselines(baselines);
-    clearUndatedTapsCoveredBy(savedRows);
+    clearUndatedTapsCoveredBy(savedRows, clearedTaps);
   }
-  return { saved: savedRows.length, kept };
+  // Puts back the figures this save replaced and the taps it cleared.
+  const undo = () => {
+    const now2 = loadAttendanceBaselines();
+    Object.keys(before).forEach(k => { if (before[k] === undefined) delete now2[k]; else now2[k] = before[k]; });
+    saveAttendanceBaselines(now2);
+    if (Object.keys(clearedTaps).length) {
+      const live = loadLiveAttendanceActions();
+      Object.keys(clearedTaps).forEach(k => { live[k] = clearedTaps[k]; });
+      saveLiveAttendanceActions(live);
+    }
+  };
+  return { saved: savedRows.length, kept, undo };
 }
 
 // Removes one subject's figures (never the other subject's when two share
@@ -15255,6 +15269,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
   // 4. +1 / Missed / Leave taps: undated, so kept as adjustments, flagged.
   const adjustments = {};
   const unmatchedTaps = [];
+  const tapSubjects = {};   // tap key -> the subject id its taps were counted for
   let v1Taps = 0;
   Object.keys(live).forEach(key => {
     const v = live[key];
@@ -15271,6 +15286,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
       return theory.length === 1 ? theory[0] : null;
     })();
     if (!id) { unmatchedTaps.push({ key, present, missed, leave }); return; }
+    tapSubjects[key] = id;
     const a = adjustments[id] = adjustments[id] || { present: 0, missed: 0, leave: 0, source: 'live' };
     a.present += present; a.missed += missed; a.leave += leave;
   });
@@ -15318,7 +15334,7 @@ function buildAttendanceV2FromV1(v1 = {}, timetable = {}, opts = {}) {
     },
     unmatched: store.unmatched
   };
-  return { store, report };
+  return { store, report, tapSubjects };
 }
 
 // Decision 3: a device still on the old version keeps writing v1 marks.
@@ -15600,18 +15616,28 @@ function getOverallAttendance() {
 
 // A fresh ERP scan already counts the +1 taps made before it, so it
 // replaces them.
-function clearUndatedTapsCoveredBy(rows = []) {
+// Clears the +1 / Missed / Leave taps that saved figures already count. A
+// tap the attendance numbers count for a subject (the builder's own rule,
+// tapSubjects) is cleared only by that subject's save, so saving a lab's
+// figures never clears its theory's taps when the two share a code. The
+// removed entries go into `removed` (for Undo).
+function clearUndatedTapsCoveredBy(rows = [], removed = {}) {
   const live = loadLiveAttendanceActions();
-  const ids = new Set(), aliases = new Set();
-  rows.forEach(({ name, code }) => {
-    const ident = attV2SubjectIdentity(name || code || '', code || '', null);
+  const ids = new Set();
+  rows.forEach(({ name, code, classType }) => {
+    const ident = attV2SubjectIdentity(name || code || '', code || '', classType || null);
     if (ident) ids.add(ident.id);
-    [name, code].forEach(x => { const c = attV2CleanKey(x); if (c) aliases.add(c); });
   });
+  const tapSubjects = getAttendanceV2Derived().tapSubjects || {};
   let cleared = 0;
   Object.keys(live).forEach(k => {
-    const ident = attV2SubjectIdentity(k, k, null);
-    if ((ident && ids.has(ident.id)) || aliases.has(attV2CleanKey(k))) { delete live[k]; cleared++; }
+    // Counted for a subject: only that subject's save clears it. Counted for
+    // none (a stray key): cleared when the key itself names a saved subject.
+    const own = tapSubjects[k] || (attV2SubjectIdentity(k, k, null) || {}).id;
+    if (!own || !ids.has(own)) return;
+    removed[k] = live[k];
+    delete live[k];
+    cleared++;
   });
   if (cleared) saveLiveAttendanceActions(live);
   return cleared;
@@ -16180,7 +16206,7 @@ function scannerDeps() {
     getAttendanceTarget, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus, planErpFigures,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
-    renderPage, saveErpFigures,
+    renderPage, saveErpFigures, showUndoToast,
     showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE,
     triggerAttendancePhotoScan,
     get _isOcrBusy() { return _isOcrBusy; },
@@ -16348,9 +16374,9 @@ function saveSubjectBaselineFromModal() {
   // keep the planned Total Sessions when left blank and replace the +1 taps.
   const entries = planErpFigures([{ name: subjName, code: subjCode, present, absent, leave, notEntered, totalSessions }], figuresUpTo);
   const storageKey = entries[0].storageKey;
-  saveErpFigures(entries, { always: true });
+  const { undo } = saveErpFigures(entries, { always: true });
   document.getElementById('baseline-modal-backdrop')?.remove();
-  showToast(`baseline saved · ${pct}%`, 'done', { item: subjName, where: true, key: `done:subject:${storageKey}` });
+  showUndoToast(`baseline saved · ${pct}%`, () => { undo(); renderPage(state.currentPage); }, 'done', { item: subjName, where: true, key: `done:subject:${storageKey}` });
   renderPage(state.currentPage);
 }
 
