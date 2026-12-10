@@ -54,6 +54,31 @@ test('Settings tabs fade at the edge, and the last tab clears the fade when scro
   expect(gap, 'last tab ends before the 40 px fade').toBeGreaterThanOrEqual(39);
 });
 
+test.describe('320 px phone', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  // #578: jumping to Data scrolled the tabs to their very end, so Look sat on a hard left edge
+  // and nothing showed that Profile, Classes and Reminders were still there.
+  test('Settings: jumping to Data keeps a tab in view on each side, and the hidden side fades', async ({ page }) => {
+    await openDesk(page);
+    await go(page, 'settings');
+    const nav = page.locator('#page-settings .st-nav');
+    await expect(nav).not.toHaveClass(/is-scrolled/);
+    await page.locator('#page-settings .st-nav-btn[data-st="data"]').click();
+    await expect(page.locator('#page-settings .st-nav-btn[data-st="data"]')).toHaveAttribute('aria-current', '');
+    await expect(nav).toHaveClass(/is-scrolled/);
+    await expect(nav).not.toHaveClass(/is-end/);
+    const pos = await nav.evaluate((e) => {
+      const n = e.getBoundingClientRect();
+      const at = (k: string) => { const r = e.querySelector(`[data-st="${k}"]`)!.getBoundingClientRect(); return { l: r.left - n.left, r: r.right - n.left }; };
+      return { width: n.width, look: at('look'), data: at('data'), about: at('about') };
+    });
+    expect(pos.look.l, 'Look is clear of the left fade').toBeGreaterThanOrEqual(40);
+    expect(pos.about.r, 'About is fully in view').toBeLessThanOrEqual(pos.width);
+    expect(Math.abs((pos.data.l + pos.data.r) / 2 - pos.width / 2), 'Data sits near the middle').toBeLessThan(24);
+    expect(await nav.evaluate((e) => getComputedStyle(e).getPropertyValue('--st-fade-l').trim())).toBe('40px');
+  });
+});
+
 test('Subject Hub ring: the line marker shows only while short of the line', async ({ page }) => {
   await openDesk(page);
   await go(page, 'subjects');
