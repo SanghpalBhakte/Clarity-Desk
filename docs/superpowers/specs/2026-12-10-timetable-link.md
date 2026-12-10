@@ -1,6 +1,6 @@
 # Timetable link: one scan per Class (2026-12-10)
 
-Status: **spec, waiting for approval** · Decided in a grilling session on 2026-12-10 · ADR: `docs/adr/0002-timetable-link-not-class-directory.md`
+Status: **approved and built** (see "As built" at the end) · Decided in a grilling session on 2026-12-10 · ADR: `docs/adr/0002-timetable-link-not-class-directory.md`
 
 ## Why
 
@@ -94,3 +94,14 @@ the same `saveTimetable` as a scan.
 
 GLOSSARY (**Timetable link**, added with this spec), ADR 0002 (added with this spec), ARCHITECTURE (the
 `#tt=` start-up step, the paste finder, the two events), Settings → Privacy text if it lists events by name.
+
+## As built (differences from the plan above)
+
+- **Address after opening:** the `#tt=` part is removed and nothing else added, so Today shows behind the review (not `#timetable`).
+- **Welcome:** a link skips the first-run welcome on that visit only. Cancelling the review saves nothing, so the welcome comes back on the next open.
+- **Sending:** "Send to your class" opens a small sheet with the link already made, with Send (phone share sheet) and Copy link. The share sheet only opens straight from a tap, and making the link is async. The sheet is also where the sender sees "It has labs for B1 only". If the clipboard is blocked, the link shows in a box to copy by hand.
+- **Pasting:** the paste box opens the review as soon as a link is pasted (no "Find deadlines" tap), and its placeholder mentions timetable links. The empty Timetable page has the same quiet "A classmate sent a link? Paste it" line as the Add timetable sheet.
+- **Times:** a link's times must be 24-hour `HH:MM` (how timetables are saved), because the lenient OCR time reader would turn junk into a class.
+- **Names:** the review cleans subject names the same way it does for a scan, so a receiver can see a slightly different name ("DS Lab" → "Data Structures Lab"). Groups, rooms, codes and times arrive as sent.
+- Privacy text lists no events by name, so it is unchanged.
+- **Chat exports:** text counts as a Timetable link only when it is about one message (at most ~600 characters besides the link), so a whole class chat export that contains a link still goes to deadline finding.

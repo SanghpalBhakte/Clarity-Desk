@@ -2717,6 +2717,15 @@ a.card:hover,
 .add-tt-title { margin: 0 0 4px; font-size: var(--text-xl); font-weight: 700; color: var(--text-primary); letter-spacing: -0.02em; }
 .add-tt-sub { margin-bottom: 14px; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.45; }
 .add-tt-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+/* Timetable link: the review's "Shared by a classmate" line, the paste line in
+   the Add timetable sheet, and the Send to your class sheet. */
+.tt-link-note { margin: 0 0 14px; }
+.tt-link-miss { color: var(--text-primary); }
+.add-tt-paste { display: block; margin-top: 6px; }
+.tt-send-note { margin: 0 0 4px; }
+.tt-send-url { width: 100%; margin-top: 10px; font-size: var(--text-sm); word-break: break-all; }
+.tt-send-url[hidden] { display: none; }
+.tt-send-acts { gap: 8px; flex-wrap: wrap; }
 
 /* ── Dashboard Setup Guide (inline stepper, no card box) ─────── */
 .desk-setup-guide {
