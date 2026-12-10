@@ -78,6 +78,7 @@
   "tests/verify_dropdown_hold.mjs",
   "tests/verify_new_task_shortcut.mjs",
   "tests/verify_attendance_standing.mjs",
+  "tests/verify_attendance_standing_results.mjs",
   "tests/verify_today_calm.mjs",
   "tests/verify_theme_auto.mjs",
   "tests/verify_strip_labels.mjs",

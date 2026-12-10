@@ -16,7 +16,7 @@
 export function createClarityAssistant(deps) {
   const {
     DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
-    calculateSmartAttendanceGuidance, currentTimeMinutes,
+    currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
@@ -1176,7 +1176,7 @@ export function createClarityAssistant(deps) {
 
     if (atRisk.length > 0) {
       const items = atRisk.map(({ subject, att }) => {
-        const guidance = calculateSmartAttendanceGuidance(att.present, att.absent + att.leave, target);
+        const guidance = att.guidance;
         const cleanMsg = guidance.message.replace(/<\/?strong>/g, '');
         return `<li><span class="cd-tag cd-tag-risk">${att.pctLabel ?? att.pct}%</span><span class="cd-item-label">${escHtml(subject.name)}</span><span class="cd-item-meta">${cleanMsg}</span></li>`;
       }).join('');
@@ -1190,7 +1190,7 @@ export function createClarityAssistant(deps) {
 
   function buildAttendanceGeneral() {
     const overall = getOverallAttendance();
-    const { attended, skipped, total } = overall;
+    const { attended, total } = overall;
     if (total === 0) {
       return `<div class="cd-tag is-warning" style="margin-bottom:8px">Attendance Setup Incomplete</div><br>No attendance recorded yet. Enter your starting portal baseline counts in <a href="javascript:void(0)" onclick="showBaselineModal(null, 'manual')" style="color:var(--accent);font-weight:600">Subject Hubs</a> to unlock percentage tracking and safe skip guidance.<br><br><button class="btn btn-sm btn-primary" onclick="showBaselineModal(null, 'manual')" style="font-size:var(--text-sm);padding:5px 12px">${icons.chartLine()} Set Baseline Counts →</button>`;
     }
@@ -1201,7 +1201,7 @@ export function createClarityAssistant(deps) {
     const tag = isSafe
       ? '<span class="cd-tag cd-tag-safe">Safe Zone</span>'
       : '<span class="cd-tag cd-tag-risk">Risk Zone</span>';
-    const guidance = calculateSmartAttendanceGuidance(attended, skipped, target);
+    const guidance = overall.guidance;
     const cleanMsg = guidance.message.replace(/<\/?strong>/g, '');
 
     return `${tag}<strong>${pct}% overall attendance</strong> (${attended}/${total} sessions attended).<br><br>💡 ${cleanMsg}`;
