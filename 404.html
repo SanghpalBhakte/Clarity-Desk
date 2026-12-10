@@ -408,17 +408,24 @@
 <script>
   window.cdLoadFirebaseSdk = function () {
     if (window.cdFirebaseSdk) return window.cdFirebaseSdk;
-    var p = Promise.all(['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(function (f) {
-      return new Promise(function (ok, fail) {
-        var s = document.createElement('script');
-        s.src = 'https://www.gstatic.com/firebasejs/10.8.0/' + f;
-        s.async = false; // run in this order
-        s.onload = ok; s.onerror = fail;
-        document.body.appendChild(s);
-      });
-    }));
+    var p = Promise.all(['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(window.cdFirebaseFile));
     window.cdFirebaseSdk = p;
     p.catch(function () { if (window.cdFirebaseSdk === p) window.cdFirebaseSdk = null; }); // a later call tries again
+    return p;
+  };
+  // Each SDK file is fetched once, so sync and page-speed timings share firebase-app-compat.js
+  // (running it twice would wipe the firebase namespace). A failed file is tried again next call.
+  window.cdFirebaseFile = function (f) {
+    var c = window.cdFirebaseFiles || (window.cdFirebaseFiles = {});
+    if (c[f]) return c[f];
+    var p = c[f] = new Promise(function (ok, fail) {
+      var s = document.createElement('script');
+      s.src = 'https://www.gstatic.com/firebasejs/10.8.0/' + f;
+      s.async = false; // run in this order
+      s.onload = ok; s.onerror = fail;
+      document.body.appendChild(s);
+    });
+    p.catch(function () { if (c[f] === p) delete c[f]; });
     return p;
   };
   (function () {

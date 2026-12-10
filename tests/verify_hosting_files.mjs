@@ -230,6 +230,38 @@ scenario('Analytics beacon loads for real visitors on the live site only, never 
   return bad.length === 0 ? true : bad.join('; ');
 });
 
+scenario('Performance Monitoring loads after page load, online, on the live site only, and shares the SDK files', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const m = html.match(/<script>\s*(\/\/ Firebase Performance Monitoring[\s\S]*?)<\/script>/);
+  if (!m) return 'Performance Monitoring snippet not found in index.html';
+  const run = (hostname, { webdriver = false, optOut = false, onLine = true, saveData = false } = {}) => {
+    const files = [];
+    let onLoad = null;
+    const win = {
+      addEventListener: (t, f) => { if (t === 'load') onLoad = f; },
+      requestIdleCallback: (f) => f(),
+      cdFirebaseFile: (f) => { files.push(f); return Promise.resolve(); }
+    };
+    const cfTokens = { 'claritydesk.web.app': 't', 'campusos-83365.web.app': 't' };
+    new Function('window', 'location', 'navigator', 'cfTokens', 'cfOptOut', 'requestIdleCallback', m[1])(
+      win, { hostname }, { webdriver, onLine, connection: { saveData } }, cfTokens, optOut, win.requestIdleCallback);
+    const before = files.length;
+    if (onLoad) onLoad();
+    return { before, files };
+  };
+  const bad = [];
+  const live = run('claritydesk.web.app');
+  if (live.before !== 0) bad.push('fetched before the page load event');
+  if (live.files.join() !== 'firebase-app-compat.js,firebase-performance-compat.js') bad.push(`live visitor got ${live.files.join() || 'nothing'}`);
+  if (run('127.0.0.1').files.length) bad.push('local run loaded it');
+  if (run('claritydesk.web.app', { webdriver: true }).files.length) bad.push('automated browser loaded it');
+  if (run('claritydesk.web.app', { optOut: true }).files.length) bad.push('usage-counts opt-out ignored');
+  if (run('claritydesk.web.app', { onLine: false }).files.length) bad.push('loaded while offline');
+  if (run('claritydesk.web.app', { saveData: true }).files.length) bad.push('loaded on data saver');
+  if (/gstatic\.com\/firebasejs/.test(m[1])) bad.push('fetches SDK files itself instead of through cdFirebaseFile');
+  return bad.length === 0 ? true : bad.join('; ');
+});
+
 console.log('\n========================================');
 console.log(`TOTAL SCENARIOS CHECKED: ${total}`);
 console.log(`PASSED: ${passed}`);

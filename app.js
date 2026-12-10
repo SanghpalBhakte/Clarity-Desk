@@ -19556,7 +19556,7 @@ function renderSettings() {
     <div class="card" style="padding:20px;margin-bottom:20px">
       <label style="display:flex;align-items:flex-start;gap:8px;font-size:var(--text-base);color:var(--text-primary);cursor:pointer">
         <input type="checkbox" id="s-usage" ${loadUsage().optOut ? '' : 'checked'} onchange="onUsageToggle(this)" style="margin-top:3px;accent-color:var(--accent)">
-        <span>Share anonymous usage counts<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Counts steps like "scanned a timetable" or "came back the next day" so we can fix where students get stuck. Also covers the plain page-visit count (takes effect the next time you open the app). No names, no email, no timetable or attendance, no cookies.</span></span>
+        <span>Share anonymous usage counts<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Counts steps like "scanned a timetable" or "came back the next day" so we can fix where students get stuck. Also covers the plain page-visit count and page-speed timings (takes effect the next time you open the app). No names, no email, no timetable or attendance, no cookies.</span></span>
       </label>
     </div>` : ''}
 
@@ -19604,7 +19604,7 @@ function renderSettings() {
           <option value="device"${photoReading() === 'device' ? ' selected' : ''}>Read on ${THIS_PHONE}</option>
           <option value="online"${photoReading() === 'online' ? ' selected' : ''}>Read online</option>
         </select></div></div>
-      <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits and steps like "scanned a timetable", with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
+      <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits and steps like "scanned a timetable", and how fast pages load, with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
     </div>
 
     <h3 class="st-sub">Tell me what breaks</h3>
