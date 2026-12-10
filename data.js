@@ -170,6 +170,19 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u434",
+    date: "2026-12-10",
+    title: "Settings on a small phone: jumping to a section keeps the tabs around it in view",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "At 320 px, tapping Data slid the section tabs to their very end, so Look sat on a hard left edge and nothing showed that Profile and Classes were still there.",
+    points: [
+      "The tab you jump to now sits in the middle, and the edge with hidden tabs fades so it reads as \"more this way\".",
+      "Part of #578."
+    ]
+  },
+  {
     id: "u433",
     date: "2026-12-10",
     title: "Send your timetable to your class with one link, so only one person has to scan it",
