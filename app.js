@@ -1619,14 +1619,6 @@ const AIService = {
     throw lastError || new Error('AI service unavailable. Please try again later.');
   },
 
-  // Shared by generateContentFromText and generateContentFromImage: posts a
-  // generateContent request and parses the response. Google's free-tier
-  // models occasionally return 503 "temporarily unavailable" under load
-  // (seen in practice minutes apart on the same key/model) -- a real
-  // outage looks the same as a momentary spike from here, so one short
-  // retry before giving up on this model is worth it: without it, a single
-  // bad moment burns through all 3 fallback models at once and the whole
-  // scan falls back to raw, uncorrected OCR text for no real reason.
   // Gemini's free tier also caps requests per MINUTE per model. When a class
   // scans at once that 429 is common, clears by itself, and Google says how
   // long to wait (RetryInfo retryDelay). Waiting and asking the same model
@@ -1645,6 +1637,14 @@ const AIService = {
     return new Promise(resolve => setTimeout(resolve, ms));
   },
 
+  // Shared by generateContentFromText and generateContentFromImage: posts a
+  // generateContent request and parses the response. Google's free-tier
+  // models occasionally return 503 "temporarily unavailable" under load
+  // (seen in practice minutes apart on the same key/model) -- a real
+  // outage looks the same as a momentary spike from here, so one short
+  // retry before giving up on this model is worth it: without it, a single
+  // bad moment burns through all 3 fallback models at once and the whole
+  // scan falls back to raw, uncorrected OCR text for no real reason.
   async _generateContent(route, body, model) {
     let response;
     for (let attempt = 1; attempt <= 2; attempt++) {
