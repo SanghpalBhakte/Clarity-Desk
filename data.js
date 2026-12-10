@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u433",
+    date: "2026-12-10",
+    title: "Send your timetable to your class with one link, so only one person has to scan it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "One student scans the class timetable, taps \"Send to your class\" and shares the link in the class group.",
+    points: [
+      "Classmates open it and get the same check-before- saving screen as a scan, without scanning. The link holds only the classes (no attendance, no name), and it says when a classmate's lab group isn't in it. A link can also be pasted into \"Paste a message or circular\"."
+    ]
+  },
+  {
+    id: "u432",
+    date: "2026-12-10",
+    title: "Photo scans wait a few seconds and try the best reader again when many students scan at once",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When Gemini says it is busy for the next few seconds (its per-minute limit), the scan now waits the time Google asks for (up to 20 s) and asks the same model once more, instead of moving on to a backup reader that reads timetables and attendance less well.",
+    points: [
+      "Daily limits are not retried."
+    ]
+  },
+  {
     id: "u431",
     date: "2026-12-10",
     title: "Measure how fast the app loads on real phones (can be turned off with Share anonymous usage counts)",
