@@ -14,7 +14,7 @@ Merged PRs wait on `main`; nothing goes live until this runs. One ship sends sev
    - bumps the cache version if app files changed;
    - runs `npm test`, commits, and adds Dev Notes;
    - pushes, then runs `firebase deploy --only hosting` (plus the AI proxy if `ai-proxy/` changed);
-   - waits until both sites serve the new files, then starts `live-check.yml` on GitHub's servers and runs the local smoke test (`npm run test:smoke` against each site) while that check runs.
+   - waits until both sites serve the new files, then starts `live-check.yml` on GitHub's servers (the whole smoke test, which decides) and runs the 4 boot checks against each site from here while it runs; the whole `npm run test:smoke` runs here only when GitHub's check gives no result.
    A smoke failure prints a red warning and exits 1. The deploy stays live and nothing is rolled back.
 4. Read only what the report needs: `tail -n 30 .ship-run.log` (the steps and the verdict), and `grep -n "passed\|failed\|flaky\|===" .ship-smoke.log` (smoke counts per site). Open the full logs only to read a failure.
    (`*.log` files are gitignored, and Firebase never publishes dotfiles.)
