@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u431",
+    date: "2026-12-10",
+    title: "Measure how fast the app loads on real phones (can be turned off with Share anonymous usage counts)",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Measure how fast the app loads on real phones (can be turned off with Share anonymous usage counts)",
+    points: [
+
+    ]
+  },
+  {
     id: "u430",
     date: "2026-12-09",
     title: "Changes made right after a page is drawn now always show",
