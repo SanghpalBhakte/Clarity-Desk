@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clarity-desk-v336';
+const CACHE_NAME = 'clarity-desk-v337';
 // How long a page/script request waits for the network before the saved
 // copy is used (only when a saved copy exists).
 const NETWORK_WAIT_MS = 3000;
@@ -20,7 +20,7 @@ const PRECACHE_ASSETS = [
   './index.html',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/app.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/style.css',
-  'firebase-config.js?v=336',
+  'firebase-config.js?v=337',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/data.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/desk-assistant.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/scanners.js',
@@ -31,11 +31,11 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/deadline-import.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@5cfb998b1a9a77e23ac0bb93d197099000674739/welcome-tour.js',
   './manifest.json',
-  'favicon.ico?v=336',
-  'favicon.svg?v=336',
-  'favicon-32.png?v=336',
-  'favicon-16.png?v=336',
-  'apple-touch-icon.png?v=336',
+  'favicon.ico?v=337',
+  'favicon.svg?v=337',
+  'favicon-32.png?v=337',
+  'favicon-16.png?v=337',
+  'apple-touch-icon.png?v=337',
   './icon-192.png',
   './icon-192-maskable.png',
   './icon-512.png',
