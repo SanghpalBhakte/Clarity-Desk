@@ -62,6 +62,10 @@ _Avoid_: batch
 All the students who share one timetable: one branch, year and division.
 _Avoid_: batch, section
 
+**Timetable link**
+A link that carries a **Class**'s timetable, so one student scans it and the rest open the link instead of scanning. Opening it shows the same review as a scan; nothing is saved before Save. It may hold only the sender's **Lab group**'s labs, and says so. The button that makes one reads "Send to your class".
+_Avoid_: share code, class code
+
 **ERP scan**
 A photo of the college's official attendance figures. It carries **Figures up to**.
 _Avoid_: baseline, ERP snapshot, screenshot
