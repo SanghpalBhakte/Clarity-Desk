@@ -10181,7 +10181,7 @@ function c2Standing(c) {
   const target = Number(a.targetPct) || getAttendanceTarget();
   const raw = Number(a.pctLabel ?? a.exactPct ?? a.pct);
   // Rounded down and judged from the exact counts, so 74.6% shows 74% and is under a 75% rule.
-  return { pct: Math.floor(Number.isFinite(raw) ? raw : (attended / held) * 100), attended, held, target, low: attended * 100 < target * held };
+  return { pct: Math.floor(Number.isFinite(raw) ? raw : (attended / held) * 100), attended, held, target, low: attended * 100 < target * held, next: a.next || null };
 }
 
 const C2_RING_LEN = 2 * Math.PI * 21.5;
@@ -10571,10 +10571,10 @@ function c2SheetHTML(x) {
   if (st) h += `<div class="c2-fx c2-sheet-fx">${c2RingHTML(st)}<div class="c2-fx-t"><b>${st.pct}% in ${escHtml_cd(classShortName(c))}</b><span>${st.attended} of ${st.held} classes so far</span></div></div>`;
   if (later) {
     if (st) {
-      // Decided from the exact counts (computeNowGuidance), never from a rounded figure: 74.7% is under 75%.
-      // The figures round down, so a number under the rule never shows as the rule itself.
+      // The verdict comes from the exact counts (getSubjectAttendance's next.skip), never from a rounded
+      // figure: 74.7% is under 75%. The figures round down, so a number under the rule never shows as the rule itself.
       const go = Math.floor(((st.attended + 1) / (st.held + 1)) * 100), skip = Math.floor((st.attended / (st.held + 1)) * 100);
-      const g = computeNowGuidance(st.attended, st.held + 1, st.target);
+      const g = st.next ? st.next.skip : computeNowGuidance(st.attended, st.held + 1, st.target);
       const under = g.isSafe === false;
       const verdict = under ? `Skipping puts you under the ${st.target}% rule. Go to this one.`
         : g.safeSkips > 0 ? `Both keep you above ${st.target}%. After skipping you could still miss ${g.safeSkips} more.`
@@ -13103,7 +13103,7 @@ function renderDashboard(opts) {
   const isAttendanceAtRisk = overallAtt.pctLabel
     ? overallAtt.isSafe === false
     : attendancePct !== null && attendancePct < attTarget;
-  const dashGuidance = calculateSmartAttendanceGuidance(totalAttended, totalSkipped, attTarget);
+  const dashGuidance = overallAtt.guidance;
 
   // Active class (now) or next class
   let activeClass = null;
@@ -15447,7 +15447,8 @@ function attV2ResultFor(derived, id, subjItem, withLab = true) {
       pct: null, exactPct: null, pctLabel: null, isSafe: null, statusLine: 'Attendance not set yet',
       insightMessage: '', safeSkips: 0, classesToAttend: 0, targetPct: target, baseline, liveAdj,
       dailyAttended: 0, dailySkipped: 0, hasBaseline: baseline.hasBaseline, hasAnyData: baseline.hasBaseline,
-      v2Id: null, labPart: null
+      v2Id: null, labPart: null,
+      guidance: calculateSmartAttendanceGuidance(0, 0, target), next: null
     };
   }
   const snap = attV2ActiveSnapshot(derived.store.snapshots[id] || []);
@@ -15493,9 +15494,23 @@ function attV2ResultFor(derived, id, subjItem, withLab = true) {
     ifAcceptedLabel: ifAccepted ? ifAccepted.display : null,
     planned,
     projection: planned ? computeSemesterProjection(r.attended, r.held, planned, target) : null,
+    guidance: calculateSmartAttendanceGuidance(r.attended, r.held - r.attended, target),
+    next: attV2NextClass(r.attended, r.held, target),
     labPart: withLab && !id.endsWith('__lab') && derived.report.subjects[labId] && derived.report.subjects[labId].held > 0
       ? attV2ResultFor(derived, labId, subjItem, false) : null
   };
+}
+
+// "Can I skip this?": the standing after the next class if the student goes
+// or skips it, from the exact counts (callers round for display). null with
+// no counts yet.
+function attV2NextClass(attended, held, target) {
+  if (!(held > 0)) return null;
+  const after = (a, h) => {
+    const g = computeNowGuidance(a, h, target);
+    return { attended: a, held: h, isSafe: g.isSafe, safeSkips: g.safeSkips || 0, classesToAttend: g.classesToAttend || 0 };
+  };
+  return { go: after(attended + 1, held + 1), skip: after(attended, held + 1) };
 }
 
 // End-of-semester line from the ERP's planned Total Sessions. Short for
@@ -15560,7 +15575,8 @@ function getOverallAttendanceV2() {
     const s = d.store.subjects[r.subjectId];
     return !hidden.has(r.subjectId.replace(/__lab$/, '')) && !isLikelyGarbledSubjectName(s.name);
   });
-  const o = computeOverallErpPercent(tallies, getAttendanceTarget());
+  const target = getAttendanceTarget();
+  const o = computeOverallErpPercent(tallies, target);
   return {
     attended: o.attended,
     skipped: o.held - o.attended,
@@ -15569,7 +15585,8 @@ function getOverallAttendanceV2() {
     exactPct: o.pct,
     pctLabel: o.display,
     isSafe: o.isSafe,
-    hasAnyData: o.held > 0
+    hasAnyData: o.held > 0,
+    guidance: calculateSmartAttendanceGuidance(o.attended, o.held - o.attended, target)
   };
 }
 
@@ -19518,7 +19535,7 @@ function briefingNumbersHTML({ late, due, ongoing, dueText }) {
   const target = getAttendanceTarget();
   const o = isSelfStudyMode() ? null : getOverallAttendance();
   if (o && o.pct !== null && o.hasAnyData) {
-    const g = calculateSmartAttendanceGuidance(o.attended, o.skipped, target);
+    const g = o.guidance;
     // Rounded down, so the column never shows the line while still under it.
     row(`${Math.floor(o.exactPct ?? o.pct)}%`, 'Overall', !g.isSafe ? `below ${target}%` : Number.isFinite(g.safeSkips) && g.safeSkips > 0 ? `can miss ${g.safeSkips}` : 'right on the line');
     const risk = getSubjectList().map(s => ({ s, a: getSubjectAttendance(s) })).filter(r => r.a.pct !== null && !r.a.isSafe)
@@ -21160,7 +21177,7 @@ let _assistantLoad = null;
 function clarityAssistantDeps() {
   return {
     DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
-    calculateSmartAttendanceGuidance, currentTimeMinutes,
+    currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
