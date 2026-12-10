@@ -12,6 +12,7 @@
   "tests/verify_residue_and_monday_recovery.mjs",
   "tests/verify_ocr_header_robustness.mjs",
   "tests/verify_bodytext_retry.mjs",
+  "tests/verify_gemini_wait_retry.mjs",
   "tests/verify_subject_code_and_faculty_legend.mjs",
   "tests/verify_attendance_scan_row_reconstruction.mjs",
   "tests/verify_task_category_cleanup.mjs",
