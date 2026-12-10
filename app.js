@@ -5183,13 +5183,50 @@ function stampVault(prev, next, opts) {
 const sectionStoneId = (s) => `sec|${s.code || s.subject}`;
 function stampSections(prev, next) {
   const ids = (list) => new Set((Array.isArray(list) ? list : []).filter(s => s && typeof s === 'object').map(sectionStoneId));
-  const before = ids(prev), after = ids(next);
+  stampRemovedIds(ids(prev), ids(next));
+}
+
+// Ids in `before` but not `after` get a tombstone; ids that are back lose theirs.
+function stampRemovedIds(before, after) {
   const gone = [...before].filter(k => !after.has(k)), added = new Set([...after].filter(k => !before.has(k)));
   if (!gone.length && !added.size) return;
   const existing = safeGetStorage(KEY_TOMBSTONES, []);
   const kept = (Array.isArray(existing) ? existing : []).filter(t => !(t && added.has(String(t.id))));
   const merged = pruneTombstones(mergeTombstones(kept, gone.map(id => ({ id, deletedAt: nextStamp() }))));
   if (stableStringify(merged) !== stableStringify(existing)) safeSetStorage(KEY_TOMBSTONES, merged);
+}
+
+// ERP figures (cos_attendance_baseline) sync per subject (storage key). A
+// removed one (Clear, Tidy, subject delete, Undo of a first save) leaves
+// `attB|<key>`, so a stale device can't bring it back; saving it again
+// clears that. A restore writes directly and leaves none.
+const ERP_STONE = 'attB|';
+function stampErpFigureRemovals(prev, next) {
+  const ids = (m) => new Set(Object.keys(m && typeof m === 'object' ? m : {}).map(k => ERP_STONE + k));
+  stampRemovedIds(ids(prev), ids(next));
+}
+
+// A cloud copy of the ERP figures, merged per subject with this phone's:
+// the later updatedAt wins (missing = 0, tie = the cloud's), and a subject
+// removed later than its figures were saved stays removed (mergeRecords, as
+// tasks). True when this phone keeps something the cloud copy lacks or has
+// older, so it pushes once.
+function applyCloudErpFigures(cloud, cloudStones) {
+  const local = loadAttendanceBaselines();
+  const stamp = (r) => { const t = Date.parse(r && r.updatedAt); return Number.isFinite(t) ? t : 0; };
+  const toList = (m) => Object.entries(m && typeof m === 'object' ? m : {})
+    .filter(([, r]) => r && typeof r === 'object' && !Array.isArray(r))
+    .map(([k, r]) => ({ k, r, updatedAt: stamp(r) }));
+  const stones = mergeTombstones(safeGetStorage(KEY_TOMBSTONES, []), cloudStones)
+    .filter(t => String(t.id).startsWith(ERP_STONE))
+    .map(t => ({ id: String(t.id).slice(ERP_STONE.length), deletedAt: t.deletedAt }));
+  const { merged } = mergeRecords(toList(local), toList(cloud), stones, x => x.k);
+  const next = {};
+  merged.forEach(x => { next[x.k] = x.r; });
+  if (stableStringify(next) !== stableStringify(local)) safeSetStorage(KEY_ATTENDANCE_BASELINE, next);
+  const cloudLive = {};
+  toList(cloud).forEach(x => { if (Object.prototype.hasOwnProperty.call(next, x.k)) cloudLive[x.k] = x.r; });
+  return stableStringify(next) !== stableStringify(cloudLive);
 }
 
 // Write a stamped list; if the write fails, put the tombstones back as they were.
@@ -5769,6 +5806,9 @@ function applySigninChoice(choice, cloudData) {
     }
     if (Array.isArray(data.customLinks)) safeSetStorage(KEY_CUSTOM_LINKS, mergeCloudLinks(data.customLinks, safeGetStorage(KEY_CUSTOM_LINKS, null)));
     safeSetStorage(KEY_TOMBSTONES, pruneTombstones(Array.isArray(data.tombstones) ? data.tombstones : []));
+    // The account's ERP figures replace this phone's (the apply below merges per subject).
+    const figs = data.attendanceBaseline;
+    if (figs && typeof figs === 'object' && !Array.isArray(figs)) safeSetStorage(KEY_ATTENDANCE_BASELINE, figs);
     applyCloudDataToLocalState(data);
   } else if (choice === 'device') {
     // Same merge as Keep both, but where an item differs this phone's version
@@ -14359,7 +14399,8 @@ function loadAttendanceBaselines() {
 }
 
 function saveAttendanceBaselines(baselines) {
-  safeSetStorage(KEY_ATTENDANCE_BASELINE, baselines);
+  // A subject removed here leaves a tombstone (put back if the write fails).
+  writeStamped(KEY_ATTENDANCE_BASELINE, () => { stampErpFigureRemovals(loadAttendanceBaselines(), baselines); return baselines; });
   syncToCloud();
 }
 
@@ -20681,7 +20722,8 @@ const DESK_DATASETS = [
   { key: KEY_ATTENDANCE_BASELINE, backup: 'attendanceBaseline', at: { restore: 7, cloud: 8, apply: 8, signin: 6 }, check: 'attB', isData: (v) => isNonEmptyMap(v), read: () => safeGetStorage(KEY_ATTENDANCE_BASELINE, {}),
     restore: (v) => { if (v) safeSetStorage(KEY_ATTENDANCE_BASELINE, v); },
     cloud: 'attendanceBaseline', whole: true,
-    apply: (v) => { if (v && typeof v === 'object') safeSetStorage(KEY_ATTENDANCE_BASELINE, v); } },
+    // Per subject, newer wins (applyCloudErpFigures); never a whole replace.
+    apply: (v, data) => (v && typeof v === 'object' && !Array.isArray(v) ? applyCloudErpFigures(v, data && data.tombstones) : undefined) },
   { key: KEY_ATTENDANCE_LIVE, backup: 'attendanceLive', at: { restore: 8, cloud: 9, apply: 9, signin: 7 }, check: 'attL', isData: (v) => isNonEmptyMap(v), read: () => safeGetStorage(KEY_ATTENDANCE_LIVE, {}),
     restore: (v) => { if (v) safeSetStorage(KEY_ATTENDANCE_LIVE, v); },
     cloud: 'attendanceLive', whole: true,
