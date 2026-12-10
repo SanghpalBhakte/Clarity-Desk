@@ -170,6 +170,54 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u438",
+    date: "2026-12-10",
+    title: "ERP figures saved on one phone are no longer replaced by older figures from another phone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When your phones sync, each subject's ERP figures now keep whichever were saved last, and a subject you cleared stays cleared.",
+    points: [
+      "Before, the whole set of figures from the phone that synced last replaced the others."
+    ]
+  },
+  {
+    id: "u437",
+    date: "2026-12-10",
+    title: "Saving ERP figures for a lab no longer clears the +1 taps on its theory class, and you can undo a save",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Taps are cleared only when the attendance numbers count them for the subject whose figures were saved, so a theory and its lab (or two subjects) that share a course code keep their own taps.",
+    points: [
+      "The toast after an ERP scan or Portal counts save now has Undo, which puts back the figures it replaced and the taps it cleared."
+    ]
+  },
+  {
+    id: "u436",
+    date: "2026-12-10",
+    title: "Typed Portal counts no longer count your +1 taps twice or lose your semester total",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "ERP figures are now saved in one place (planErpFigures / saveErpFigures / clearErpFigures in app.js).",
+    points: [
+      "The ERP scan, Portal counts and Clear go through it. Portal counts now clear the +1 / Missed taps the typed counts already include, and keep the planned Total Sessions when that box is left blank, as a scan does. Typed counts still save without the \"looks older\" step."
+    ]
+  },
+  {
+    id: "u435",
+    date: "2026-12-10",
+    title: "Ask Desk's \"attend N more\" now counts Not Entered classes, so it matches Subjects and your ERP",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Attendance guidance (safe skips, classes to attend, \"Can I skip this?\") now comes from getSubjectAttendance / getOverallAttendance, worked out once on the ERP numbers.",
+    points: [
+      "Today, Briefing, Ask Desk and the skip sheet read it instead of adding up the counts again. Ask Desk's at-risk list had left out Not Entered and waiting OD classes and used the overall target instead of the subject's own."
+    ]
+  },
+  {
     id: "u434",
     date: "2026-12-10",
     title: "Settings on a small phone: jumping to a section keeps the tabs around it in view",
