@@ -1627,6 +1627,24 @@ const AIService = {
   // retry before giving up on this model is worth it: without it, a single
   // bad moment burns through all 3 fallback models at once and the whole
   // scan falls back to raw, uncorrected OCR text for no real reason.
+  // Gemini's free tier also caps requests per MINUTE per model. When a class
+  // scans at once that 429 is common, clears by itself, and Google says how
+  // long to wait (RetryInfo retryDelay). Waiting and asking the same model
+  // again beats falling through to a weaker backup reader. 0 = don't wait:
+  // a per-day limit, a 429 the proxy answered itself (its skip or its
+  // per-student limit, which carry no retryDelay), or a wait over 20 s.
+  async _perMinuteWaitMs(response) {
+    if (response.status !== 429 || response.headers.get('X-Proxy-Skipped')) return 0;
+    const text = await response.clone().text().catch(() => '');
+    if (/PerDay/i.test(text)) return 0;
+    const m = text.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+    const ms = m ? Math.round(parseFloat(m[1]) * 1000) : 0;
+    return ms > 0 && ms <= 20000 ? ms : 0;
+  },
+  _sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  },
+
   async _generateContent(route, body, model) {
     let response;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -1636,6 +1654,13 @@ const AIService = {
         headers: route.headers,
         body: JSON.stringify(body)
       });
+      if (response.status === 429) {
+        const wait = attempt === 1 ? await this._perMinuteWaitMs(response) : 0;
+        if (!wait) break;
+        console.warn(`[AIService] Model ${model} hit its per-minute limit, waiting ${wait} ms and asking again...`);
+        await this._sleep(wait);
+        continue;
+      }
       // A 503 the AI proxy answered itself (model known to be overloaded)
       // would only be answered the same way again -- move on instead.
       if (response.status !== 503 || attempt === 2 || response.headers.get('X-Proxy-Skipped')) break;
@@ -1647,6 +1672,8 @@ const AIService = {
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
 
+    // The retry answered: the model is fine, so don't leave it cooled down.
+    if (response.ok) delete this._cooldowns[`gemini:${model}`];
     if (!response.ok) {
       const errObj = await response.json().catch(() => ({}));
       const rawMsg = errObj.error?.message || `HTTP ${response.status} from ${model}`;
