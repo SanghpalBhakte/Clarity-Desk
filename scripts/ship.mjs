@@ -17,7 +17,7 @@
 // (own "chore:" commit, only if they changed) -> push -> check jsDelivr serves
 // exactly those files -> firebase deploy (+ each Cloudflare Worker whose folder changed since
 // the commit it was last deployed from: scripts/ship-workers.mjs) -> wait until each
-// of SITES serves the new index.html and sw.js -> live smoke test (npm run test:smoke against
+// of SITES serves the new index.html and sw.js -> live smoke test (the 4 boot checks here while GitHub runs npm run test:smoke; the whole test here only if GitHub gives no result; against
 // each of SITES, output also in .ship-smoke.log; a failure warns in red and exits 1,
 // but the deploy stays live -- nothing is rolled back). Stops at the
 // first failure. Never resets, cleans or force-pushes. "Claude outputs/" is
@@ -31,6 +31,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-workers.mjs';
+import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -116,28 +117,8 @@ function ghAsync(a, stdio = ['ignore', 'pipe', 'pipe']) {
   });
 }
 // Printed again with the verdict: the line above it scrolls away under the local smoke output.
+// Starting it and reading its result live in ship-live-check.mjs (tested with a fake gh).
 let remoteRunUrl = '';
-async function remoteLiveCheck() {
-  const runs = async () => {
-    const r = await ghAsync(['run', 'list', '--workflow', 'live-check.yml', '--event', 'workflow_dispatch', '--limit', '5', '--json', 'databaseId']);
-    try { return r.status === 0 ? JSON.parse(r.stdout).map((x) => x.databaseId) : null; } catch { return null; }
-  };
-  const before = await runs();
-  if (!before) { console.warn("\x1b[33m! Couldn't use the gh CLI to start the check on GitHub. Using this computer's result.\x1b[0m"); return null; }
-  const start = await ghAsync(['workflow', 'run', 'live-check.yml', '--ref', branch]);
-  if (start.status !== 0) { console.warn(`\x1b[33m! Couldn't start live-check.yml on GitHub (${start.stderr.trim()}). Using this computer's result.\x1b[0m`); return null; }
-  let id = null;
-  for (let i = 0; i < 20 && !id; i++) {
-    await new Promise((res) => setTimeout(res, 3000));
-    id = ((await runs()) || []).find((x) => !before.includes(x)) || null;
-  }
-  if (!id) { console.warn("\x1b[33m! The check started on GitHub but its run didn't appear. Using this computer's result.\x1b[0m"); return null; }
-  remoteRunUrl = `https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${id}`;
-  console.log(`GitHub's check is running: ${remoteRunUrl} (about 5 minutes)`);
-  const w = await ghAsync(['run', 'watch', String(id), '--exit-status', '--interval', '20'], ['ignore', 'ignore', 'pipe']);
-  if (w.status !== 0 && w.stderr.trim()) console.error(w.stderr.trim());
-  return w.status === 0;
-}
 
 // data.js must still load, with a non-empty DEV_UPDATES list.
 async function devNotesLoad() {
@@ -399,11 +380,16 @@ async function waitForLive(site) {
 // *.log), so the failures can still be read after the screen has scrolled past them.
 const SMOKE_LOG = '.ship-smoke.log';   // a dotfile: Firebase never publishes it (**/.* in firebase.json)
 fs.writeFileSync(SMOKE_LOG, `npm run ship v${ver}, ${new Date().toISOString()}\n`);
-function smoke(site) {
-  fs.appendFileSync(SMOKE_LOG, `\n=== ${site} ===\n`);
+// While GitHub's check runs the whole smoke test (59 checks, ~2 minutes a site there), this
+// computer runs only the 4 boot checks: the polish checks took 14+ minutes a site from here and
+// timed out (v336). The whole test runs here only when GitHub's check can't give a result.
+const SMOKE_FULL = 'npm run test:smoke';
+const SMOKE_BOOT = 'npx playwright test tests/post-deploy-smoke.spec.ts --project=chromium-desktop';
+function smoke(site, cmd = SMOKE_FULL) {
+  fs.appendFileSync(SMOKE_LOG, `\n=== ${site} (${cmd === SMOKE_BOOT ? 'boot checks' : 'whole smoke test'}) ===\n`);
   return new Promise((resolve) => {
     // SMOKE_BASE_URL is read by playwright.config.ts; works the same on Windows.
-    const child = spawn('npm run test:smoke', { shell: true, env: { ...process.env, SMOKE_BASE_URL: site }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, { shell: true, env: { ...process.env, SMOKE_BASE_URL: site }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const tee = (from, to) => from.on('data', (d) => { to.write(d); out += d; fs.appendFileSync(SMOKE_LOG, d); });
     tee(child.stdout, process.stdout);
@@ -424,15 +410,30 @@ SITES.forEach((site, i) => { if (!liveNow[i]) console.warn(`\x1b[33m! ${site} st
 // now (both sites serve the new files) and runs while the local test runs.
 // The local test still runs one site at a time, as before.
 step("Starting the live smoke test on GitHub's servers (live-check.yml)");
-const remote = remoteLiveCheck();
-for (const site of SITES) {
-  step(`Live smoke test against ${site}`);
-  const r = await smoke(site);
-  if (!r.ok) { smokeFailed.push(site); if (!NETWORK_FAILURE.test(r.out)) realFailures = true; }
+const started = await startLiveCheck(ghAsync, { ref: branch });
+let remote = Promise.resolve(null);
+if (started.id) {
+  remoteRunUrl = `https://github.com/SanghpalBhakte/Clarity-Desk/actions/runs/${started.id}`;
+  console.log(`GitHub's check is running: ${remoteRunUrl} (about 5 minutes)`);
+  remote = liveCheckResult(ghAsync, started.id);
+} else {
+  console.warn(`\x1b[33m! GitHub's check: ${started.why}. Running the whole smoke test from this computer instead.\x1b[0m`);
 }
+const runLocal = async (cmd) => {
+  for (const site of SITES) {
+    step(`Live smoke test against ${site}${cmd === SMOKE_BOOT ? ' (boot checks; GitHub runs the rest)' : ''}`);
+    const r = await smoke(site, cmd);
+    if (!r.ok) { if (!smokeFailed.includes(site)) smokeFailed.push(site); if (!NETWORK_FAILURE.test(r.out)) realFailures = true; }
+  }
+};
+await runLocal(started.id ? SMOKE_BOOT : SMOKE_FULL);
 step("Waiting for the live smoke test on GitHub's servers");
 const remoteOk = await remote;
-if (remoteRunUrl) console.log(`GitHub's check ${remoteOk ? 'passed' : 'FAILED'}: ${remoteRunUrl}`);
+if (started.id && remoteOk === null) {
+  console.warn("\x1b[33m! Couldn't read the result of GitHub's check. Running the whole smoke test from this computer instead.\x1b[0m");
+  await runLocal(SMOKE_FULL);
+}
+if (remoteRunUrl) console.log(`GitHub's check ${remoteOk === null ? 'gave no result' : remoteOk ? 'passed' : 'FAILED'}: ${remoteRunUrl}`);
 if (remoteOk === false) {
   console.error(`\n\x1b[31m✗ v${ver} is LIVE, but the live smoke test FAILED on GitHub's servers.\n` +
     '  Nothing was rolled back. Open the site and check it now; the run log is linked above and in the "Live site check failing" issue.\x1b[0m');

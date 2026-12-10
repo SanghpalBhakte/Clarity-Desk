@@ -110,6 +110,13 @@ export function afterUpdate({ pinnedOid, head }) {
   return { stop: 'the branch got an untested commit that merge-pr did not make: run merge-pr again for its checks' };
 }
 
+// `gh pr merge` can fail after GitHub has merged (the connection drops before the answer comes
+// back: #613). pr: { state, headRefOid } read again after the failure, or null if that read failed
+// too. Merged at the commit CI passed -> it worked; anything else -> the merge really failed.
+export function mergedDespiteError(pr, pinnedOid) {
+  return !!pr && pr.state === 'MERGED' && pr.headRefOid === pinnedOid;
+}
+
 // Batches: each PR in the order given, one at a time, so each next PR is updated onto the main the
 // previous merge made. mergeOne(pr) resolves { merged, reason }; a PR that cannot merge (or whose
 // run throws) is skipped with its reason and the rest carry on. exitCode is 0 only if all merged.
@@ -205,8 +212,16 @@ async function mergeOne(PR, { DRY, owner, name }) {
 
     // --match-head-commit: GitHub refuses the merge if the branch moved past the commit CI passed.
     const merged = gh('pr', 'merge', PR, '--merge', '--match-head-commit', pinnedOid);
-    if (!merged.ok) stop(`gh pr merge failed: ${merged.err}`);
-    say('✓ Merged');
+    if (!merged.ok) {
+      // Ask again (a few tries, the network just failed once) whether GitHub merged it anyway.
+      let after = null;
+      for (let i = 0; i < 4 && !after; i++) {
+        if (i) await sleep(5000);
+        try { after = ghJson('pr', 'view', PR, '--json', 'state,headRefOid'); } catch { after = null; }
+      }
+      if (!mergedDespiteError(after, pinnedOid)) stop(`gh pr merge failed: ${merged.err}`);
+      say(`✓ Merged (GitHub merged it; only its answer was lost: ${merged.err.split('\n')[0]})`);
+    } else say('✓ Merged');
     return { merged: true, reason: `merged at ${pinnedOid.slice(0, 7)}`, headRefName: snap.pr.headRefName };
   } catch (e) {
     if (!(e instanceof Stop)) throw e;

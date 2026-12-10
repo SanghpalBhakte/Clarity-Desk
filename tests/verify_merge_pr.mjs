@@ -1,6 +1,6 @@
 // merge-pr decisions (scripts/merge-when-ready.mjs): given what GitHub says about a PR, does it
 // wait, merge, or stop and say why? Fake snapshots only: nothing here calls gh or touches git.
-import { decide, afterUpdate, bucketOf, runBatch } from '../scripts/merge-when-ready.mjs';
+import { decide, afterUpdate, bucketOf, runBatch, mergedDespiteError } from '../scripts/merge-when-ready.mjs';
 
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
@@ -122,6 +122,12 @@ const fakeMergeOne = (outcomes) => {
   const r = await runBatch(['9'], async () => { throw new Error('gh exploded'); });
   check('a crash in one PR is a skip marked as a crash, not a crash of the batch', r.results[0].merged === false && /^crashed: gh exploded/.test(r.results[0].reason) && r.exitCode === 1, JSON.stringify(r));
 }
+
+// #613: gh pr merge lost its answer ("connection reset") after GitHub had merged.
+check('merge call failed but the PR is merged at the tested commit -> merged', mergedDespiteError({ state: 'MERGED', headRefOid: 'aaa111' }, 'aaa111') === true, 'not merged');
+check('merge call failed and the PR is still open -> failed', mergedDespiteError({ state: 'OPEN', headRefOid: 'aaa111' }, 'aaa111') === false, 'merged');
+check('merged, but at a commit CI did not pass -> failed', mergedDespiteError({ state: 'MERGED', headRefOid: 'bbb222' }, 'aaa111') === false, 'merged');
+check('could not read the PR again -> failed', mergedDespiteError(null, 'aaa111') === false, 'merged');
 
 if (fails) process.exit(1);
 console.log('merge-pr decision checks passed.');
