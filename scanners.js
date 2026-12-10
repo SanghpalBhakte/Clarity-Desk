@@ -20,7 +20,7 @@ export function createScanners(deps) {
     getAttendanceTarget, readFiguresUpTo, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus, planErpFigures,
     normalizeSubjectIdentity, parseSyllabusLine, photoReading, reencodeDataUrl,
-    renderPage, renderSyllabusPreviewStep, saveErpFigures,
+    renderPage, renderSyllabusPreviewStep, saveErpFigures, showUndoToast,
     showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE = 'this phone',
     triggerAttendancePhotoScan
   } = deps;
@@ -1577,12 +1577,13 @@ function saveAllReviewedBaselines() {
 // Writes every 'newer' row and the 'older' rows in `useOlder` (storage
 // keys); 'same' rows and the other older ones keep what is saved.
 function commitReviewedBaselines(entries, useOlder) {
-  const { saved: n, kept } = saveErpFigures(entries, { useOlder });
+  const { saved: n, kept, undo } = saveErpFigures(entries, { useOlder });
   pendingScanSave = null;
   document.getElementById('ab-older-scan-backdrop')?.remove();
   document.getElementById('ab-review-modal-backdrop')?.remove();
-  showToast(n ? `Attendance saved for ${n} subject${n !== 1 ? 's' : ''} ✓` : 'Nothing new in this scan', n ? 'success' : 'note',
-    kept ? { detail: `Kept your saved numbers for ${kept} subject${kept !== 1 ? 's' : ''}` } : {});
+  const opts = kept ? { detail: `Kept your saved numbers for ${kept} subject${kept !== 1 ? 's' : ''}` } : {};
+  if (n) showUndoToast(`Attendance saved for ${n} subject${n !== 1 ? 's' : ''} ✓`, () => { undo(); renderPage(state.currentPage); }, 'success', opts);
+  else showToast('Nothing new in this scan', 'note', opts);
   renderPage(state.currentPage);
 }
 

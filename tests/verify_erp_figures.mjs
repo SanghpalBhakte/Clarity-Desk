@@ -60,6 +60,52 @@ const row = (present, absent, totalSessions = '') => ({ name: 'Discrete Mathemat
   check('saving clears the +1 taps the figures already count', !live(app).CD101, JSON.stringify(live(app)));
 }
 
+// ── taps belong to the subject the numbers count them for ──────────
+// Data Structures and its lab share CS201; taps on the theory card are
+// saved under "CS201" and counted for the theory. Saving the lab's figures
+// must not clear them. Two theory subjects sharing CS301: a "CS301" tap
+// counts for neither, and saving one of them leaves it alone.
+{
+  const dsTT = { 0: [], 1: [
+    { subject: 'Data Structures', code: 'CS201', time: '10:00', end: '11:00', type: 'Lecture' },
+    { subject: 'Data Structures Lab', code: 'CS201', time: '11:00', end: '13:00', type: 'lab' }
+  ], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  const app = loadApp(NAMES, { store: storeFor({ tt: dsTT, live: { CS201: { present: 2, missed: 0, leave: 0 } } }) });
+  const theory = () => app.getSubjectAttendance(app.getSubjectList().find(s => s.name === 'Data Structures'));
+  const before = theory().attended;
+  const lab = app.planErpFigures([{ name: 'Data Structures Lab', code: 'CS201', present: 7, absent: 3, totalSessions: 20 }], '2026-11-09');
+  app.saveErpFigures(lab);
+  check('saving the lab\'s figures keeps the theory\'s taps', live(app).CS201 && live(app).CS201.present === 2, JSON.stringify(live(app)));
+  check('the theory still counts its 2 taps', before === 2 && theory().attended === 2, `before ${before}, after ${theory().attended}`);
+  const th = app.planErpFigures([{ name: 'Data Structures', code: 'CS201', present: 12, absent: 3, totalSessions: 40 }], '2026-11-09');
+  app.saveErpFigures(th);
+  check('saving the theory\'s figures clears its taps', !live(app).CS201, JSON.stringify(live(app)));
+
+  const twoTT = { 0: [], 1: [
+    { subject: 'Operating Systems', code: 'CS301', time: '10:00', end: '11:00', type: 'Lecture' },
+    { subject: 'Data Mining', code: 'CS301', time: '11:00', end: '12:00', type: 'Lecture' }
+  ], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  const app2 = loadApp(NAMES, { store: storeFor({ tt: twoTT, live: { CS301: { present: 1, missed: 0, leave: 0 } } }) });
+  app2.saveErpFigures(app2.planErpFigures([{ name: 'Operating Systems', code: 'CS301', present: 9, absent: 1 }], '2026-11-09'));
+  check('a tap on a code two subjects share is left alone', live(app2).CS301 && live(app2).CS301.present === 1, JSON.stringify(live(app2)));
+}
+
+// ── Undo puts back the figures and the taps ─────────────────────────
+{
+  const app = loadApp(NAMES, { store: storeFor({ baselines: { CD101: rec(18, 6) }, live: { CD101: { present: 2, missed: 0, leave: 0 } } }) });
+  const { saved: n, undo } = app.saveErpFigures(app.planErpFigures([row(22, 6)], '2026-11-09'));
+  const mid = saved(app).CD101.present;
+  undo();
+  check('Undo restores the saved figures and the cleared taps',
+    n === 1 && mid === 22 && saved(app).CD101.present === 18 && saved(app).CD101.figuresUpTo === '2026-10-31' && live(app).CD101?.present === 2,
+    `${mid} -> ${JSON.stringify(saved(app).CD101)} / ${JSON.stringify(live(app))}`);
+
+  const fresh = loadApp(NAMES, { store: storeFor({}) });
+  const r = fresh.saveErpFigures(fresh.planErpFigures([row(5, 1)], '2026-11-09'));
+  r.undo();
+  check('Undo of a first save leaves no figures behind', !saved(fresh).CD101, JSON.stringify(saved(fresh)));
+}
+
 // ── Portal counts: the real form save ──────────────────────────────
 // 2 taps of +1 were made, then the student types the portal's 20 of 26
 // (which already include them). The subject shows 20 attended, not 22,
