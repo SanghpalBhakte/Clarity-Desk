@@ -7733,7 +7733,10 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 /* Phones: the tabs scroll sideways; the cut-off tab at the edge fades out
    so it reads as "more this way", not as a clipped word. */
 @media (max-width: 1023px) {
-  #page-settings .st-nav { padding-right: 40px; mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); }
+  #page-settings .st-nav { padding-right: 40px; mask-image: linear-gradient(to right, transparent, black var(--st-fade-l, 0px), black calc(100% - var(--st-fade-r, 40px)), transparent); }
+  /* Scrolled along: the left edge fades too; at the end, the right one stops (app.js sets both). */
+  #page-settings .st-nav.is-scrolled { --st-fade-l: 40px; }
+  #page-settings .st-nav.is-end { --st-fade-r: 0px; }
 }
 #page-settings .st-nav-btn {
   flex-shrink: 0;

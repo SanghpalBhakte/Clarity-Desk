@@ -20048,6 +20048,17 @@ function settingsWire(el) {
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   }
+  // Phones: the jump list fades only the edge that has tabs hidden past it.
+  const stNav = el.querySelector('.st-nav');
+  if (stNav) {
+    const edges = () => {
+      if (!stNav.clientWidth) return;   // drawn while hidden: nothing to measure yet
+      stNav.classList.toggle('is-scrolled', stNav.scrollLeft > 2);
+      stNav.classList.toggle('is-end', stNav.scrollLeft + stNav.clientWidth >= stNav.scrollWidth - 2);
+    };
+    stNav.addEventListener('scroll', edges, { passive: true });
+    edges();
+  }
   // The jump list follows the section in view.
   if (window.__stObserver) window.__stObserver.disconnect();
   if (!('IntersectionObserver' in window)) return;
@@ -20058,7 +20069,8 @@ function settingsWire(el) {
       el.querySelectorAll('.st-nav-btn').forEach(b => b.toggleAttribute('aria-current', b.dataset.st === key));
       const cur = el.querySelector('.st-nav-btn[aria-current]');
       const nav = cur && cur.parentElement;
-      if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: cur.offsetLeft - 16, behavior: 'smooth' });
+      // Centred, so tabs stay in view on both sides (at 320 px, lining it up at the left edge hid Profile and Classes).
+      if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2, behavior: 'smooth' });
     });
   }, { rootMargin: '-30% 0px -60% 0px' });
   el.querySelectorAll('.st-sec').forEach(sec => window.__stObserver.observe(sec));
