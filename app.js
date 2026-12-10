@@ -14458,6 +14458,94 @@ function baselineStorageKey(name, code, subjects, baselines) {
   return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
 }
 
+// ── ERP figures: the one place cos_attendance_baseline is written ────
+// An ERP scan and typed Portal counts both go through planErpFigures (where
+// each row is filed, its finished record, and how it compares with what is
+// saved) and saveErpFigures (writes them and clears the +1 / Missed taps the
+// figures already count). Clear goes through clearErpFigures. Reading stays
+// with getSubjectBaseline. Callers show their own toasts and redraw.
+// #541: how a reviewed row compares with the figures saved for that
+// subject. Counts only go up during a term, so fewer present or fewer held
+// (present + absent + leave + not entered), or an earlier "Figures up to"
+// day, means the scan looks older; it is never saved without asking.
+// The same counts are 'same' whatever the date: the ERP has recorded
+// nothing new, so the saved record (and the marks after it) stay as they
+// are. A new term is never guessed from falling counts.
+function compareWithSaved(next, prev) {
+  if (!prev || typeof prev !== 'object') return 'newer';
+  const n = (k) => Math.max(0, parseInt(next[k]) || 0), p = (k) => Math.max(0, parseInt(prev[k]) || 0);
+  const keys = ['present', 'absent', 'leave', 'notEntered'];
+  if (keys.every(k => n(k) === p(k))) return 'same';
+  const held = (f) => keys.reduce((t, k) => t + f(k), 0);
+  const earlier = !!prev.figuresUpTo && !!next.figuresUpTo && next.figuresUpTo < prev.figuresUpTo;
+  return earlier || n('present') < p('present') || held(n) < held(p) ? 'older' : 'newer';
+}
+
+// The ERP's Total Sessions (classes planned for the semester) from a scan
+// row; a blank or 0 keeps the value the previous baseline had.
+function keepPlannedSessions(scanned, previous) {
+  const n = parseInt(scanned, 10);
+  if (n > 0) return n;
+  const old = previous && typeof previous === 'object' ? parseInt(previous.totalSessions, 10) : 0;
+  return old > 0 ? old : 0;
+}
+
+// rows: [{ name, code, present, absent, leave, notEntered, totalSessions }]
+// (numbers or the text typed). Returns one entry per row:
+// { storageKey, record, name, code, kind: 'newer' | 'same' | 'older' }.
+function planErpFigures(rows = [], figuresUpTo, baselines = loadAttendanceBaselines(), subjects = getSubjectList()) {
+  const count = (v) => Math.max(0, parseInt(v) || 0);
+  return rows.map(r => {
+    const name = r.name || '', code = r.code || '';
+    const storageKey = baselineStorageKey(name, code, subjects, baselines);
+    const record = {
+      subjectCode: code,
+      subjectName: name,
+      present: count(r.present),
+      absent: count(r.absent),
+      leave: count(r.leave),
+      notEntered: count(r.notEntered),
+      totalSessions: keepPlannedSessions(count(r.totalSessions), baselines[storageKey]),
+      figuresUpTo
+    };
+    const classType = baselineClassTypeFor(name, code);
+    if (classType) record.classType = classType;
+    return { storageKey, record, name, code, kind: compareWithSaved(record, baselines[storageKey]) };
+  });
+}
+
+// Writes every 'newer' entry and the 'older' ones whose storage key is in
+// useOlder; 'same' and the other older ones keep what is saved. `always`
+// writes every entry (typed Portal counts: the student chose the numbers).
+function saveErpFigures(entries = [], { useOlder = new Set(), always = false } = {}) {
+  const baselines = loadAttendanceBaselines();
+  const savedRows = [];
+  let kept = 0;
+  const now = new Date().toISOString();
+  entries.forEach(e => {
+    if (!always && (e.kind === 'same' || (e.kind === 'older' && !useOlder.has(e.storageKey)))) { kept++; return; }
+    baselines[e.storageKey] = { ...e.record, updatedAt: now };
+    savedRows.push({ name: e.name, code: e.code });
+  });
+  if (savedRows.length) {
+    saveAttendanceBaselines(baselines);
+    clearUndatedTapsCoveredBy(savedRows);
+  }
+  return { saved: savedRows.length, kept };
+}
+
+// Removes one subject's figures (never the other subject's when two share
+// a code, #580). True when something was removed.
+function clearErpFigures(subj) {
+  if (!subj) return false;
+  const baselines = loadAttendanceBaselines();
+  const storageKey = baselineStorageKey(subj.name, subj.code, getSubjectList(), baselines);
+  if (!(storageKey in baselines)) return false;
+  delete baselines[storageKey];
+  saveAttendanceBaselines(baselines);
+  return true;
+}
+
 function getSubjectBaseline(subjItem) {
   const baselines = loadAttendanceBaselines();
   if (!subjItem) {
@@ -16087,12 +16175,12 @@ let _scannersLoad = null;
 function scannerDeps() {
   return {
     AIService, chooseSyllabusScanFile: () => window.chooseSyllabusScanFile(),
-    clearUndatedTapsCoveredBy, confirmScanPhotoQuality, findSyllabusEntry,
-    appConfirm, baselineClassTypeFor, baselineStorageKey, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
+    confirmScanPhotoQuality, findSyllabusEntry,
+    appConfirm, figuresUpToDefault, figuresUpToFieldHTML, readFiguresUpTo,
     getAttendanceTarget, getSubjectList, getTesseractWorker,
-    groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus,
+    groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus, planErpFigures,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
-    renderPage, saveAttendanceBaselines,
+    renderPage, saveErpFigures,
     showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE,
     triggerAttendancePhotoScan,
     get _isOcrBusy() { return _isOcrBusy; },
@@ -16256,24 +16344,11 @@ function saveSubjectBaselineFromModal() {
   const countedForPct = present + absent + leave + notEntered;   // the ERP's Total Count
   const pct = countedForPct > 0 ? ((present / countedForPct) * 100).toFixed(1) : '0.0';
 
-  const baselines = loadAttendanceBaselines();
-  const storageKey = baselineStorageKey(subjName, subjCode, getSubjectList(), baselines);
-
-  baselines[storageKey] = {
-    subjectCode: subjCode,
-    subjectName: subjName,
-    present,
-    absent,
-    leave,
-    notEntered,
-    totalSessions,
-    figuresUpTo,
-    updatedAt: new Date().toISOString()
-  };
-  const classType = baselineClassTypeFor(subjName, subjCode);
-  if (classType) baselines[storageKey].classType = classType;
-
-  saveAttendanceBaselines(baselines);
+  // Typed counts always save (no "looks older" step), and like a scan they
+  // keep the planned Total Sessions when left blank and replace the +1 taps.
+  const entries = planErpFigures([{ name: subjName, code: subjCode, present, absent, leave, notEntered, totalSessions }], figuresUpTo);
+  const storageKey = entries[0].storageKey;
+  saveErpFigures(entries, { always: true });
   document.getElementById('baseline-modal-backdrop')?.remove();
   showToast(`baseline saved · ${pct}%`, 'done', { item: subjName, where: true, key: `done:subject:${storageKey}` });
   renderPage(state.currentPage);
@@ -16284,16 +16359,10 @@ function clearSubjectBaseline() {
   const subjectKey = selectEl ? selectEl.value : null;
   if (!subjectKey || subjectKey === '__new__') return;
 
-  const baselines = loadAttendanceBaselines();
   const subjects = getSubjectList();
   const subj = subjects.find(s => s.name === subjectKey) || subjects.find(s => (s.code || s.name) === subjectKey) || { name: subjectKey, code: subjectKey };
 
-  // The record this subject's figures are under: never the other subject's
-  // when two share a code (#580).
-  const storageKey = baselineStorageKey(subj.name, subj.code, subjects, baselines);
-  delete baselines[storageKey];
-
-  saveAttendanceBaselines(baselines);
+  clearErpFigures(subj);
   document.getElementById('baseline-modal-backdrop')?.remove();
   showToast('baseline cleared', 'note', { item: subj.name, where: true });
   renderPage(state.currentPage);
