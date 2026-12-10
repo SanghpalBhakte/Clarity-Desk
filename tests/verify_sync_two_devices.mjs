@@ -93,7 +93,7 @@ function makeDevice(name, dayOffsetMs = 0) {
     db = __db; currentUser = { uid: 'u1' };
     // An already signed-in phone: it has looked at its account copy (verify_signin_merge covers the first look).
     signinSeen = () => true;
-    return { state, saveCustomTasks, saveCustomLinks, loadCustomTasks, pushLocalDataToCloud, applyCloudDataToLocalState,
+    return { state, saveAttendanceBaselines, loadAttendanceBaselines, saveCustomTasks, saveCustomLinks, loadCustomTasks, pushLocalDataToCloud, applyCloudDataToLocalState,
       subscribeUserCloudData, calculatePayloadHash, importData, syncToCloud, onCloudPushError,
       loadSyncUndo: typeof loadSyncUndo === 'function' ? loadSyncUndo : undefined,
       syncUndoPlan: typeof syncUndoPlan === 'function' ? syncUndoPlan : undefined,
@@ -752,6 +752,69 @@ await check('U9: Keep as is closes the undo copy without touching tasks', async 
   const before = B.store.cos_custom_tasks;
   B.app.dismissSyncUndo();
   return B.app.loadSyncUndo() === null && B.store.cos_custom_tasks === before ? true : JSON.stringify(prevOf(B));
+});
+
+// ── ERP figures merge per subject (cos_attendance_baseline) ──
+const figs = (dev) => JSON.parse(dev.store.cos_attendance_baseline || '{}');
+const fig = (present, at) => ({ subjectName: 'Data Structures', subjectCode: 'CS201', present, absent: 2, figuresUpTo: '2026-11-01', ...(at ? { updatedAt: at } : {}) });
+async function figPair(start) {
+  const [A, B] = await pair([task('t0')]);
+  for (const d of [A, B]) d.app.saveAttendanceBaselines(clone(start));
+  await flushPush(A); await settle([A, B]);
+  A.sets.length = 0; B.sets.length = 0;
+  return [A, B];
+}
+
+await check('ERP figures: newer figures on A survive B pushing older ones for the same subject last', async () => {
+  const [A, B] = await figPair({ CS201: fig(10, '2026-11-01T10:00:00.000Z') });
+  A.app.saveAttendanceBaselines({ CS201: fig(22, '2026-11-20T10:00:00.000Z') });
+  B.app.saveAttendanceBaselines({ CS201: fig(14, '2026-11-15T10:00:00.000Z') });
+  await flushPush(A); await flushPush(B);          // B's older figures land last
+  await settle([A, B]);
+  const got = [A, B].map(d => figs(d).CS201 && figs(d).CS201.present);
+  return got.every(n => n === 22) && cloud.attendanceBaseline.CS201.present === 22 ? true : JSON.stringify({ got, c: cloud.attendanceBaseline });
+});
+
+await check('ERP figures: different subjects saved on each phone both survive', async () => {
+  const [A, B] = await figPair({});
+  A.app.saveAttendanceBaselines({ CS201: fig(22, '2026-11-20T10:00:00.000Z') });
+  B.app.saveAttendanceBaselines({ MA101: { ...fig(9, '2026-11-19T10:00:00.000Z'), subjectName: 'Maths', subjectCode: 'MA101' } });
+  await flushPush(A); await flushPush(B);
+  await settle([A, B]);
+  return [A, B].every(d => figs(d).CS201 && figs(d).MA101) ? true : JSON.stringify({ A: figs(A), B: figs(B) });
+});
+
+await check('ERP figures: a subject cleared on A stays cleared when stale B syncs; cleared leaves attB| tombstone', async () => {
+  const [A, B] = await figPair({ CS201: fig(10, '2026-11-01T10:00:00.000Z'), MA101: { ...fig(9, '2026-11-01T10:00:00.000Z'), subjectCode: 'MA101' } });
+  const rest = figs(A); delete rest.CS201;
+  A.app.saveAttendanceBaselines(rest);
+  const stone = stonesOf(A).some(t => t.id === 'attB|CS201');
+  await flushPush(B);                                // B pushes its stale copy (still has CS201)
+  await flushPush(A); await settle([A, B]);
+  const gone = [A, B].every(d => !figs(d).CS201 && figs(d).MA101) && !(cloud.attendanceBaseline || {}).CS201;
+  return stone && gone ? true : JSON.stringify({ stone, A: figs(A), B: figs(B), c: cloud.attendanceBaseline });
+});
+
+await check('ERP figures: an unstamped record (from before stamps) loses to a stamped one, either way round', async () => {
+  const [A, B] = await figPair({});
+  // B kept an old unstamped record; A saves stamped figures and pushes.
+  B.store.cos_attendance_baseline = JSON.stringify({ CS201: fig(5) });
+  A.app.saveAttendanceBaselines({ CS201: fig(22, '2026-11-20T10:00:00.000Z') });
+  await flushPush(A); deliver(B); await tick();
+  const bTook = figs(B).CS201.present === 22;
+  // The other way: a cloud copy without a stamp does not replace A's stamped record, and A pushes back.
+  const sets = A.sets.length;
+  A.app.applyCloudDataToLocalState({ ...clone(cloud), attendanceBaseline: { CS201: fig(5) } });
+  await tick(); await flushPush(A);
+  const aKept = figs(A).CS201.present === 22 && A.sets.length > sets;
+  return bTook && aKept ? true : JSON.stringify({ A: figs(A), B: figs(B), pushed: A.sets.length - sets });
+});
+
+await check('ERP figures: saving a cleared subject again lifts its tombstone', async () => {
+  const [A] = await figPair({ CS201: fig(10, '2026-11-01T10:00:00.000Z') });
+  A.app.saveAttendanceBaselines({});
+  A.app.saveAttendanceBaselines({ CS201: fig(12, '2026-11-21T10:00:00.000Z') });
+  return !stonesOf(A).some(t => t.id === 'attB|CS201') ? true : JSON.stringify(stonesOf(A));
 });
 
 console.log('\n========================================');
