@@ -270,7 +270,7 @@ if (workersUnchecked) console.log(`\x1b[33m! ${workersNote}\x1b[0m`);
 workerDeploys.forEach((w) => console.log(`Deploy the ${w.name} (${w.dir}/): ${w.reason}.`));
 if (!workersUnchecked && !workerDeploys.length) console.log('Workers: all three match what Cloudflare runs.');
 console.log(`jsDelivr copy: commit ${cdnFrom.slice(0, 7)}${!changes.length && sameAppFiles(cdnFrom) ? ' (same app files as HEAD, stays)' : ' (moves to the commit being deployed if app files changed)'}.`);
-console.log(`After deploy: live smoke test against ${SITES.join(' and ')} (npm run test:smoke), from here and from GitHub's servers (live-check.yml).`);
+console.log(`After deploy: live smoke test against ${SITES.join(' and ')}: the whole test (npm run test:smoke) on GitHub's servers (live-check.yml), which decides; the 4 boot checks from here meanwhile (the whole test here only if GitHub gives no result).`);
 if (DRY) {
   console.log('\nDev Notes (commits so far; this commit is added too unless it starts with chore:/test:):');
   sh('node scripts/generate-devnotes.mjs --dry-run');
