@@ -20052,6 +20052,7 @@ function settingsWire(el) {
   const stNav = el.querySelector('.st-nav');
   if (stNav) {
     const edges = () => {
+      if (!stNav.clientWidth) return;   // drawn while hidden: nothing to measure yet
       stNav.classList.toggle('is-scrolled', stNav.scrollLeft > 2);
       stNav.classList.toggle('is-end', stNav.scrollLeft + stNav.clientWidth >= stNav.scrollWidth - 2);
     };
