@@ -84,8 +84,11 @@ _Avoid_: local scan, OCR mode
 Official attendance figures the student types in from the college portal. Like an **ERP scan**, they carry **Figures up to**.
 
 **Your count**
-The student's attendance as Clarity Desk shows it: the newest **ERP scan** or **Portal counts**, plus every class they have **Marked** after its **Figures up to** day.
-_Avoid_: tracked attendance, app percentage
+The student's attendance as Clarity Desk shows it: the newest **ERP scan** or **Portal counts**, plus every class they have **Marked** after its **Figures up to** day. A subject's labs are counted on their own (**Lab attendance**).
+_Avoid_: tracked attendance, recorded attendance, app percentage
+
+**Lab attendance**
+A subject's labs counted apart from its lectures. The 75% rule applies to each on its own.
 
 **Weekly Review**
 A look back over the last 7 days: tasks **Done**, classes left to **Mark**, and attendance this week next to **Your count** overall.
