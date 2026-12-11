@@ -33,6 +33,7 @@ globalThis.PushManager = function () {};
 globalThis.Notification = { permission: 'default' };
 let domCache = {};
 const FIELDS = { 'tte-day': '1', 'tte-time': '10:00', 'tte-end': '11:00', 'tte-subject': 'Data Structures', 'tte-code': 'DS', 'tte-room': 'SF-31', 'tte-teacher': 'Dr. Rao', 'tte-type': 'lecture', 'tte-notes': '' };
+let lastClick = null;
 const domStub = (id) => (domCache[id] ||= { id, style: {}, classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, remove() {}, focus() {}, value: FIELDS[id] ?? '', textContent: '', innerHTML: '', className: '', querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, getAttribute: () => null });
 globalThis.document = {
   getElementById: domStub,
@@ -40,7 +41,8 @@ globalThis.document = {
   querySelectorAll: () => [],
   activeElement: null, hidden: false,
   addEventListener() {}, removeEventListener() {},
-  createElement: (tag) => ({ tagName: tag, style: {}, classList: { add() {}, remove() {} }, appendChild() {}, remove() {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} }),
+  // appConfirm's sheet: its message slot takes text, and its click handler is kept so a check can press Yes.
+  createElement: (tag) => ({ tagName: tag, style: {}, classList: { add() {}, remove() {} }, appendChild() {}, remove() {}, addEventListener(type, fn) { if (type === 'click') lastClick = fn; }, removeEventListener() {}, setAttribute() {}, querySelector: () => ({ textContent: '' }) }),
   body: { appendChild() {} }, documentElement: { setAttribute() {}, getAttribute: () => null, style: {} }
 };
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 13) Chrome/120', onLine: true, webdriver: false, serviceWorker: {}, sendBeacon: () => true }, configurable: true, writable: true });
@@ -120,7 +122,13 @@ check('Scan review save: already prompted device is not offered again', () => {
 check('Scan review save: replacing an existing timetable is not offered', () => {
   seed({ cos_custom_timetable: ONE_CLASS_TT }); const app = makeApp();
   app.setPending([{ day: 'Wed', ...CLASS }]);
+  lastClick = null;
   app.confirmSaveExtractedTimetable();
+  // A replacement asks first (pre-rollout review): press "Replace timetable".
+  if (!lastClick) return 'the replace confirm did not open';
+  lastClick({ target: { closest: () => ({ dataset: { act: 'yes' } }) } });
+  const wed = (JSON.parse(store.cos_custom_timetable || '{}')[3] || []).length;
+  if (wed !== 1) return `the replacement was not saved (Wednesday has ${wed})`;
   return offers() === 0 ? true : `offers=${offers()}`;
 });
 
@@ -136,10 +144,11 @@ const body = (name) => {
   const end = appSrc.indexOf('\n}', at);
   return appSrc.slice(at, end);
 };
-for (const name of ['saveTimetableEntry', 'confirmSaveExtractedTimetable']) {
+// A scan save reads hadClasses before it asks to replace, then commits in
+// commitExtractedTimetable (pre-rollout review), so the guard spans the two.
+for (const [name, after] of [['saveTimetableEntry', 'saveTimetableEntry'], ['confirmSaveExtractedTimetable', 'commitExtractedTimetable']]) {
   check(`${name} keeps the first-class guard`, () => {
-    const b = body(name);
-    return b.includes('const hadClasses = hasAnyTimetable();') && b.includes('if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();')
+    return body(name).includes('const hadClasses = hasAnyTimetable();') && body(after).includes('if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();')
       ? true : 'guard lines missing';
   });
 }

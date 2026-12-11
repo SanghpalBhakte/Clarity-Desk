@@ -72,7 +72,8 @@ const sandboxCode = `
     mapRawOcrWordsForDetection,
     reconstructTimetable2DGrid,
     formatDisplayTime,
-    looksLikeJunkTimetableRow
+    looksLikeJunkTimetableRow,
+    expandGridCellsToScheduleRows
   };
 `;
 
@@ -88,7 +89,8 @@ const {
   normalizeSubjectIdentity,
   reconstructTimetable2DGrid,
   formatDisplayTime,
-  looksLikeJunkTimetableRow
+  looksLikeJunkTimetableRow,
+  expandGridCellsToScheduleRows
 } = mod;
 
 let passed = 0;
@@ -445,6 +447,34 @@ check('"no classes found" message mentions a busy AI, says offline when offline,
   if (!/offline/.test(offline) || /busy/.test(offline)) return `offline: ${offline}`;
   const callers = (appSrc.match(/showTimetableUploadErrorModal\(scanFoundNothingMessage\((true|false)\)/g) || []).length;
   return callers === 2 || `expected both empty-scan paths to use it, found ${callers}`;
+});
+
+// Pre-rollout review (11 Dec 2026): the online reader added a Recess row
+// from the gap between header periods on every day, even Friday, where a
+// 9:30-10:30 class runs straight through the 10:00-10:15 gap.
+check('Grid read: a header gap inside a class on that day is not added as a break; a real gap between classes still is', () => {
+  const periods = [
+    { n: 1, start: '09:00', end: '10:00' },
+    { n: 2, start: '10:15', end: '11:15' },
+    { n: 3, start: '11:30', end: '13:00' },
+  ];
+  const cells = [
+    { day: 'Mon', periods: [1], entries: [{ subject: 'Database Management Systems', code: 'DBMS202', room: 'B-101' }] },
+    { day: 'Mon', periods: [2], entries: [{ subject: 'Computer Networks', code: 'CN201', room: 'A-204' }] },
+    { day: 'Mon', periods: [3], entries: [
+      { subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 1', batch: 'B1', type: 'lab' },
+      { subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 2', batch: 'B2', type: 'lab' },
+    ] },
+    // Friday's class spans periods 1-2 here (9:00-11:15), so both gaps around 10:00 are inside it.
+    { day: 'Fri', periods: [1, 2], entries: [{ subject: 'Computer Networks', code: 'CN201', room: 'A-204' }] },
+  ];
+  const rows = expandGridCellsToScheduleRows(periods, cells);
+  const breaks = rows.filter(r => r.type === 'off').map(r => `${r.day} ${r.time}-${r.end}`).sort();
+  const classes = rows.filter(r => r.type !== 'off').length;
+  if (classes !== 5) return `expected all 5 real classes, got ${classes}`;
+  if (breaks.some(b => b.startsWith('Fri'))) return `Friday got a break inside its class: ${breaks.join(', ')}`;
+  const want = ['Mon 10:00-10:15', 'Mon 11:15-11:30'];
+  return JSON.stringify(breaks) === JSON.stringify(want) || `breaks: ${breaks.join(', ')} (want ${want.join(', ')})`;
 });
 
 console.log('\n========================================');

@@ -143,3 +143,57 @@ test('after a photo scan is saved, its toast sends the whole read (every lab gro
   }, code);
   expect(groups).toEqual(['B1', 'B2']);
 });
+
+// Pre-rollout review (11 Dec 2026), demo timetable: the B1 student saves
+// General + Lab 1, and a B2 classmate opening the post-scan toast link
+// reviews and saves General + Lab 2. The link holds no marks, name or ids.
+test('demo timetable: B1 keeps General + Lab 1, the toast link gives a B2 classmate General + Lab 2', async ({ page, context, browser }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await seed(page, {
+    ...MESSY_FLAGS, cos_push_device: JSON.stringify({ prompted: true }),
+    cos_profile: JSON.stringify({ name: 'Riya', batch: 'B1' }),
+    cos_attendance: JSON.stringify({ '2026-12-07': { CN201_1015: 'attended' } }),
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).showTimetablePreviewModal === 'function');
+  await page.evaluate(() => (window as any).showTimetablePreviewModal([
+    { day: 'Mon', time: '09:00', end: '10:00', subject: 'Database Management Systems', code: 'DBMS202', room: 'B-101', type: 'lecture', batches: [] },
+    { day: 'Mon', time: '10:15', end: '11:15', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture', batches: [] },
+    { day: 'Mon', time: '11:30', end: '13:00', subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 1', type: 'lab', batches: ['B1'] },
+    { day: 'Mon', time: '11:30', end: '13:00', subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 2', type: 'lab', batches: ['B2'] },
+    { day: 'Tue', time: '14:00', end: '15:00', subject: 'Probability and Statistics', code: 'PS203', room: 'A-205', type: 'lecture', batches: [] },
+    { day: 'Fri', time: '09:30', end: '10:30', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture', batches: [] },
+  ], { fromScan: true }));
+  await review(page).locator('#tt-preview-batch-select').selectOption('B1');
+  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await expect(review(page)).toBeHidden();
+  const mine = await saved(page);
+  expect((mine[1] || []).map((c: any) => `${(c.batches || []).join()}|${c.room}`)).toEqual(['|B-101', '|A-204', 'B1|Lab 1']);
+
+  await page.getByRole('button', { name: 'Send to your class' }).click();
+  await page.getByTestId('tt-send-sheet').getByRole('button', { name: 'Copy link' }).click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  const url = text.slice(text.indexOf('http'));
+  const payload = await page.evaluate(async (c) => {
+    const b64 = c.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), ch => ch.charCodeAt(0));
+    const s = new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(s).text();
+  }, url.split('#tt=')[1]);
+  expect(Object.keys(JSON.parse(payload)).sort()).toEqual(['d', 'g', 't', 'v']);
+  expect(payload).not.toMatch(/Riya|attended|cid|CN201_1015/);
+
+  // The B2 classmate's phone: a fresh browser with nothing saved.
+  const other = await browser.newContext({ viewport: { width: 393, height: 852 }, timezoneId: 'Asia/Kolkata' });
+  const p2 = await other.newPage();
+  await p2.goto(url);
+  const r2 = p2.locator('#tt-preview-backdrop');
+  await expect(r2).toBeVisible();
+  await r2.locator('#tt-preview-batch-select').selectOption('B2');
+  await r2.getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await expect(r2).toBeHidden();
+  const theirs = await p2.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_timetable') || 'null'));
+  expect((theirs[1] || []).map((c: any) => `${(c.batches || []).join()}|${c.room}`)).toEqual(['|B-101', '|A-204', 'B2|Lab 2']);
+  expect((theirs[5] || []).map((c: any) => `${c.time}|${c.room}`)).toEqual(['09:30|A-204']);
+  await other.close();
+});

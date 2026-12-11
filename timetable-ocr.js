@@ -2131,9 +2131,13 @@ function expandGridCellsToScheduleRows(periodsHeader, cells) {
       gaps.push({ time: header[i].end, end: header[i + 1].time });
     }
   }
+  // A gap that a class on that day runs through is not a break on that day
+  // (Fri 9:30-10:30 covers the 10:00-10:15 gap between other days' periods).
+  const busy = (day, g) => rows.some(r => r.day === day
+    && timeToMinutes(r.time) < timeToMinutes(g.end) && timeToMinutes(g.time) < timeToMinutes(r.end));
   dayBounds.forEach((b, day) => {
     gaps.forEach(g => {
-      if (timeToMinutes(g.time) >= b.start && timeToMinutes(g.end) <= b.end) {
+      if (timeToMinutes(g.time) >= b.start && timeToMinutes(g.end) <= b.end && !busy(day, g)) {
         rows.push({ day, time: g.time, end: g.end, subject: 'Recess', code: 'REC', room: '—', teacher: '—', type: 'off', isUncertain: false });
       }
     });
