@@ -13491,7 +13491,7 @@ function renderDashboard(opts) {
         ? `${attTarget}% can't be reached by attending more classes.`
         : n > 60
           ? `Getting back to ${attTarget}% takes <strong>${n}</strong> classes in a row.`
-          : `Attend the next <strong>${plural(n)}</strong> in a row to ${monthCheck ? `clear ${monthCheck.month}'s defaulter list` : `get back to ${attTarget}%`}.`;
+          : `Attend the next <strong>${plural(n)}</strong> to bring your count to ${attTarget}%.`;
     } else {
       const k = dashGuidance.safeSkips;
       attSentence = k > 0
@@ -15006,7 +15006,15 @@ function subjectItemForClass(c) {
 function standingForClass(c) {
   if (isHolidayActive()) return '';
   const subj = subjectItemForClass(c);
-  return subj ? attendanceStandingLine(getSubjectAttendance(subj)) : '';
+  if (!subj) return '';
+  const att = getSubjectAttendance(subj);
+  // A lab that shares its lecture's code speaks with the lab's own figures,
+  // never the lecture's; with no lab figures it says nothing rather than guess.
+  if (attV2IsLab(c.subject, c.type) && !(att && String(att.v2Id || '').endsWith('__lab'))) {
+    const lab = att && att.labPart ? attendanceStandingLine(att.labPart) : '';
+    return lab ? `Lab ${lab}` : '';
+  }
+  return attendanceStandingLine(att);
 }
 
 // End of semester, from the ERP's "Total Sessions" (planned count):
@@ -17691,7 +17699,8 @@ function renderSubjectsOverview(el, subjects) {
   const rowHTML = ({ s, att, tier }) => {
     const shown = labIsWorse(att) ? att.labPart : att;
     // Whole percent, rounded down, so a row never reads 75% while it is still under the line.
-    const pct = att.pct !== null ? `${Math.floor(att.exactPct !== null ? att.exactPct : att.pct)}%` : '—';
+    // The number belongs to the same scope as the status beside it (a lab at risk shows the lab's %).
+    const pct = shown.pct !== null ? `${Math.floor(shown.exactPct !== null ? shown.exactPct : shown.pct)}%` : '—';
     const low = tier === 'risk' || tier === 'watch';
     const status = tier === 'none' ? 'Not marked yet' : (labIsWorse(att) ? 'Lab ' + statusOf(shown).replace(/^A/, 'a').replace(/^S/, 's') : statusOf(shown));
     return `
