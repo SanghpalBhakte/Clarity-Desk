@@ -48,7 +48,10 @@ const PRECACHE_ASSETS = [
 // keeps working offline and the browser tries again later); a half-saved
 // version would delete the old copy and fail to open offline. Everything else
 // is best effort and also saved on first use.
-const isCoreAsset = (a) => a === './index.html' || /\/(app|data)\.js$|\/style\.css$/.test(a);
+// The status-bar badge is core too: a version that installs without it shows a
+// generic icon on every reminder until the next version, since nothing else
+// ever asks for it (Android loads it straight from the network).
+const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)\.js$|\/style\.css$/.test(a);
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => Promise.all([
@@ -210,11 +213,17 @@ const NOTIF_DEFAULT_BADGE = './badge-96.png'; // monochrome transparent PNG for 
 
 // Android downloads the badge each time a notification shows. After days away
 // (or on a sleeping, offline phone) that download can fail and the status bar
-// gets a generic icon, so hand it over from the cache as a data: URL.
+// gets a generic icon, so hand it over from the cache as a data: URL. If the
+// cache lost it, fetch it once now and keep it for the next reminder.
 // Same helper in app.js (notifBadgeUrl).
+const notifBadgeFromNetwork = () => fetch(NOTIF_DEFAULT_BADGE).then((res) => {
+  if (!res || !res.ok) return null;
+  return caches.open(CACHE_NAME).then((c) => c.put(NOTIF_DEFAULT_BADGE, res.clone())).catch(() => {}).then(() => res);
+});
 const notifBadgeUrl = () => {
   return Promise.resolve()
     .then(() => caches.match(NOTIF_DEFAULT_BADGE))
+    .then((res) => res || notifBadgeFromNetwork())
     .then((res) => res ? res.arrayBuffer() : null)
     .then((buf) => {
       if (!buf || !buf.byteLength) return NOTIF_DEFAULT_BADGE;
