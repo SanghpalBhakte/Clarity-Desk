@@ -16,6 +16,9 @@ _Avoid_: overdue, slipped (the recovery line may say a task "slipped" as a frien
 **Due**
 Tasks with a date coming up that are not **Done** yet.
 
+**Due time**
+The time on its due date that a task is due, if the notice says one. It does not make a task **Late** before the day ends.
+
 **Done**
 A task the student has ticked off.
 _Avoid_: finished, completed, submitted

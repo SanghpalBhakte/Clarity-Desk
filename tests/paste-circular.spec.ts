@@ -73,3 +73,105 @@ test('the import opens and finds deadlines with no network (module and parser ar
     await context.setOffline(false);
   }
 });
+
+// Pre-rollout review (11 Dec 2026): "at 5:00 PM" was saved as 5:00 AM. The
+// whole path: paste -> preview -> import -> Calendar -> Edit task -> reload.
+test.describe('a written PM time stays PM from paste to Calendar and the task editor', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' });
+
+  const GROUP = [
+    'SY AI&DS class group',
+    'Please submit the Computer Networks lab journal by Monday, 14 December 2026 at 9:30 AM. Bring your signed practical sheets.',
+    'DBMS assignment deadline extended from 15 December 2026 to Thursday, 17 December 2026 at 5:00 PM. Submit on the college portal.',
+    'Okay ma’am, thank you!',
+  ].join('\n');
+  const tasks = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]'));
+  const dbmsTask = async (page: Page) => (await tasks(page)).find((t: any) => /DBMS/.test(t.title));
+  const openCalendarOn = async (page: Page, key: string) => {
+    await page.evaluate((k) => { (window as any).navigateTo('calendar'); (window as any).calSelectDate(k); }, key);
+    return page.getByRole('region', { name: 'Thursday, 17 Dec' }).locator('.cal-item').filter({ hasText: 'DBMS' });
+  };
+
+  test('preview, import, Calendar, edit, clear the time, reload', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-11T10:00:00+05:30'));
+    await page.addInitScript(() => {
+      localStorage.setItem('cos_onboarding_dismissed', 'true');
+      localStorage.setItem('cos_onboarding_done', '1');
+      localStorage.setItem('cos_timetable_choice', 'aids');
+    });
+    await page.goto('/#assignments', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof (window as any).showWhatsAppImport === 'function');
+
+    // Preview
+    await page.evaluate(() => (window as any).showWhatsAppImport());
+    await page.getByTestId('wa-paste').fill(GROUP);
+    await page.getByTestId('wa-find').click();
+    await expect(page.getByTestId('wa-summary')).toContainText('Found 2 upcoming');
+    const cn = page.locator('.wa-row').filter({ hasText: 'Computer Networks' });
+    const dbms = page.locator('.wa-row').filter({ hasText: 'DBMS' });
+    await expect(cn).toContainText('9:30 AM');
+    await expect(dbms).toContainText('Thu 17 Dec');
+    await expect(dbms).toContainText('5:00 PM');
+    await expect(dbms).not.toContainText('5:00 AM');
+    await dbms.locator('.wa-row-main').click();
+    await expect(dbms.locator('input[type="time"]').first()).toHaveValue('17:00');
+
+    // Import
+    await page.mouse.move(0, 0);
+    await page.getByTestId('wa-import').click();
+    await expect.poll(async () => (await tasks(page)).length).toBe(2);
+    let t = await dbmsTask(page);
+    expect(t).toMatchObject({ dueDate: '2026-12-17', startTime: '17:00', source: 'whatsapp' });
+    expect(t.description).toContain('extended from 15 December 2026 to Thursday, 17 December 2026 at 5:00 PM');
+
+    // Calendar, after a reload
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof (window as any).calSelectDate === 'function');
+    const calItem = await openCalendarOn(page, '2026-12-17');
+    await expect(calItem.locator('.cal-item-time')).toHaveText('5:00 PM');
+
+    // Edit task from the Calendar: the due time is shown and kept through a title edit
+    await calItem.click();
+    const time = page.getByTestId('task-due-time');
+    await expect(time).toHaveValue('17:00');
+    await page.getByTestId('task-title').fill('DBMS assignment (portal)');
+    await page.getByTestId('task-save').click();
+    await expect.poll(async () => (await dbmsTask(page))?.startTime).toBe('17:00');
+    await expect((await openCalendarOn(page, '2026-12-17')).locator('.cal-item-time')).toHaveText('5:00 PM');
+
+    // Re-importing the same message is still recognised after the title rename
+    await page.evaluate(() => (window as any).showWhatsAppImport());
+    await page.getByTestId('wa-paste').fill(GROUP);
+    await page.getByTestId('wa-find').click();
+    await expect(page.getByTestId('wa-summary')).toContainText('Found 2 upcoming');
+    await expect(page.getByTestId('wa-import')).toContainText(/Nothing new|already|0/i);
+    await page.keyboard.press('Escape');
+    await page.locator('#wa-import-backdrop, .wa-backdrop').evaluateAll(els => els.forEach(e => e.remove()));
+
+    // Set a different time, then clear it back to date-only, then reload
+    await page.evaluate((id) => (window as any).showAddTaskModal(id), t.id);
+    await page.getByTestId('task-due-time').fill('16:30');
+    await page.getByTestId('task-save').click();
+    await expect.poll(async () => (await dbmsTask(page))?.startTime).toBe('16:30');
+    // Task details show the known due time (laptop sheet; the list row keeps its date only)
+    await page.evaluate(() => { document.getElementById('cal-day-backdrop')?.remove(); (window as any).navigateTo('assignments'); });
+    await page.locator('.tk-card').filter({ hasText: 'DBMS' }).locator('.assignment-body').click();
+    // Laptops: the sheet beside the list; phones: the open row.
+    const details = page.viewportSize()!.width >= 1280 ? page.getByTestId('task-pane') : page.locator('.tk-card').filter({ hasText: 'DBMS' });
+    await expect(details).toContainText('4:30 PM');
+    await page.evaluate((id) => (window as any).showAddTaskModal(id), t.id);
+    await page.getByTestId('task-due-time').fill('');
+    await page.getByTestId('task-save').click();
+    await expect.poll(async () => 'startTime' in ((await dbmsTask(page)) || { startTime: 1 })).toBe(false);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof (window as any).calSelectDate === 'function');
+    t = await dbmsTask(page);
+    expect(t.dueDate).toBe('2026-12-17');
+    expect(t.startTime).toBeUndefined();
+    expect(t.description).toContain('extended from 15 December 2026');
+    const dateOnly = await openCalendarOn(page, '2026-12-17');
+    await expect(dateOnly.locator('.cal-item-time')).toHaveText('Any time');
+    await dateOnly.click();
+    await expect(page.getByTestId('task-due-time')).toHaveValue('');
+  });
+});
