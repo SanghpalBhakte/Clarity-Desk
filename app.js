@@ -13584,7 +13584,7 @@ function renderDashboard(opts) {
         ? `${attTarget}% can't be reached by attending more classes.`
         : n > 60
           ? `Getting back to ${attTarget}% takes <strong>${n}</strong> classes in a row.`
-          : `Attend the next <strong>${plural(n)}</strong> in a row to ${monthCheck ? `clear ${monthCheck.month}'s defaulter list` : `get back to ${attTarget}%`}.`;
+          : `Attend the next <strong>${plural(n)}</strong> to bring your count to ${attTarget}%.`;
     } else {
       const k = dashGuidance.safeSkips;
       attSentence = k > 0
@@ -15099,7 +15099,15 @@ function subjectItemForClass(c) {
 function standingForClass(c) {
   if (isHolidayActive()) return '';
   const subj = subjectItemForClass(c);
-  return subj ? attendanceStandingLine(getSubjectAttendance(subj)) : '';
+  if (!subj) return '';
+  const att = getSubjectAttendance(subj);
+  // A lab that shares its lecture's code speaks with the lab's own figures,
+  // never the lecture's; with no lab figures it says nothing rather than guess.
+  if (attV2IsLab(c.subject, c.type) && !(att && String(att.v2Id || '').endsWith('__lab'))) {
+    const lab = att && att.labPart ? attendanceStandingLine(att.labPart) : '';
+    return lab ? `Lab ${lab}` : '';
+  }
+  return attendanceStandingLine(att);
 }
 
 // End of semester, from the ERP's "Total Sessions" (planned count):
@@ -17784,7 +17792,8 @@ function renderSubjectsOverview(el, subjects) {
   const rowHTML = ({ s, att, tier }) => {
     const shown = labIsWorse(att) ? att.labPart : att;
     // Whole percent, rounded down, so a row never reads 75% while it is still under the line.
-    const pct = att.pct !== null ? `${Math.floor(att.exactPct !== null ? att.exactPct : att.pct)}%` : '—';
+    // The number belongs to the same scope as the status beside it (a lab at risk shows the lab's %).
+    const pct = shown.pct !== null ? `${Math.floor(shown.exactPct !== null ? shown.exactPct : shown.pct)}%` : '—';
     const low = tier === 'risk' || tier === 'watch';
     const status = tier === 'none' ? 'Not marked yet' : (labIsWorse(att) ? 'Lab ' + statusOf(shown).replace(/^A/, 'a').replace(/^S/, 's') : statusOf(shown));
     return `
@@ -18301,6 +18310,8 @@ window.handleTaskNoDeadlineToggle = function(checked) {
   }
   if (reqSpan) reqSpan.style.display = checked ? 'none' : 'inline';
   if (hint) hint.style.display = checked ? 'block' : 'none';
+  const timeRow = document.getElementById('task-due-time-row');
+  if (timeRow) timeRow.style.display = checked ? 'none' : '';
 };
 
 // ── Tasks: select mode + bulk delete ───────────────────────────
@@ -18674,6 +18685,9 @@ function renderAssignments() {
     return { isOngoing, days, done, taskType, when, whenCls, isCategory, subjectText, hubName: isCategory ? '' : subjectText };
   };
 
+  // A known due time ("Due at 5:00 PM"), for the task's details only; the list row keeps its date.
+  const taskDueTimeText = (a, f) => (!f.isOngoing && /^\d{2}:\d{2}$/.test(a.startTime || '') ? `Due at ${formatDisplayTime(a.startTime)}` : '');
+
   // Edit · Open page · Delete (and "Did it today" for a goal): under an open row on phones, in the sheet on laptops.
   const taskActions = (a, f) => {
     const isCustom = !!a.isCustom;
@@ -18716,6 +18730,7 @@ function renderAssignments() {
           ${done ? icons.check() : ''}
         </div>`;
     const actions = rowOpen && !sheetOn ? `
+      ${taskDueTimeText(a, f) ? `<div class="assignment-desc tk-due-time">${taskDueTimeText(a, f)}</div>` : ''}
       ${shouldShowTaskNote(a) ? `<div class="assignment-desc">${escHtml_cd(a.description)}</div>` : ''}
       <div class="tk-row-actions">
         ${taskActions(a, f)}
@@ -18822,6 +18837,7 @@ function renderAssignments() {
     const a = paneTask, f = taskFacts(a);
     const facts = [
       ['Subject', f.subjectText === 'General' ? '' : (a.subject || '')],
+      ['Due time', taskDueTimeText(a, f).replace(/^Due at /, '')],
       ['Type', typeLabel(f.taskType)],
       ['Marks', a.marks > 0 ? String(a.marks) : ''],
     ].filter(([, v]) => v);
@@ -18997,6 +19013,10 @@ function showAddTaskModal(editTaskId = null, prefilledSubject = null, defaultTyp
             <label class="form-label" id="task-due-label" for="task-due">Due Date <span class="req" id="task-due-req" style="${isOngoing ? 'display:none' : ''}">*</span></label>
           </div>
           <input type="date" class="form-input" id="task-due" data-testid="task-due" data-testid-alt="task-date" value="${editTask && !isOngoing ? (editTask.dueDate || '') : defaultDate}" ${isOngoing ? 'disabled style="opacity:0.45;background:var(--surface-2);cursor:not-allowed"' : ''}>
+          <div id="task-due-time-row" style="margin-top:8px;${isOngoing ? 'display:none' : ''}">
+            <label class="form-label" for="task-due-time">Due time (optional)</label>
+            <input type="time" class="form-input" id="task-due-time" data-testid="task-due-time" value="${editTask && !isOngoing && /^\d{2}:\d{2}$/.test(editTask.startTime || '') ? editTask.startTime : ''}">
+          </div>
           <label class="checkbox-inline task-no-deadline-row">
             <input type="checkbox" id="task-no-deadline" ${isOngoing ? 'checked' : ''} onchange="handleTaskNoDeadlineToggle(this.checked)">
             <span>Ongoing · No deadline</span>
@@ -19110,6 +19130,15 @@ function submitAddTask(editTaskId = null) {
   const taskType = typeEl?.value || 'assignment';
   const finalDueDate = isNoDeadline ? '' : (dueEl ? dueEl.value : '');
   const firstStep = (stepEl?.value || '').trim().slice(0, TASK_STEP_MAX);
+  // Optional due time, kept in the task's existing startTime ('HH:MM'). Empty = date only.
+  const timeVal = document.getElementById('task-due-time')?.value || '';
+  const dueTime = !isNoDeadline && /^([01]\d|2[0-3]):[0-5]\d$/.test(timeVal) ? timeVal : '';
+  const applyDueTime = (task) => {
+    if (dueTime) {
+      task.startTime = dueTime;
+      if (!(typeof task.endTime === 'string' && task.endTime > dueTime)) delete task.endTime;
+    } else { delete task.startTime; delete task.endTime; }
+  };
 
   if (editTaskId) {
     let task = state.customTasks.find(t => t.id === editTaskId);
@@ -19125,6 +19154,7 @@ function submitAddTask(editTaskId = null) {
       task.marks       = parseInt(marksEl?.value) || 0;
       if (keepInHoliday) task.keepInHoliday = true; else delete task.keepInHoliday;
       if (firstStep) task.firstStep = firstStep; else delete task.firstStep;
+      applyDueTime(task);
     } else {
       task = {
         id:          editTaskId,
@@ -19141,6 +19171,7 @@ function submitAddTask(editTaskId = null) {
         isCustom:    true,
         ...(keepInHoliday ? { keepInHoliday: true } : {}),
         ...(firstStep ? { firstStep } : {}),
+        ...(dueTime ? { startTime: dueTime } : {}),
       };
       state.customTasks.push(task);
     }
@@ -19160,6 +19191,7 @@ function submitAddTask(editTaskId = null) {
       isCustom:    true,
       ...(keepInHoliday ? { keepInHoliday: true } : {}),
       ...(firstStep ? { firstStep } : {}),
+      ...(dueTime ? { startTime: dueTime } : {}),
     };
     state.customTasks.push(task);
   }

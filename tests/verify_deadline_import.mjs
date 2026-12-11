@@ -282,5 +282,36 @@ console.log('\n10. Plain pasted text (a circular, no WhatsApp timestamps)');
   check('import screen says added deadlines keep their message and sync', keepsMessage && /never uploaded/.test(lead) && /each with its message/.test(lead) && /sync/.test(lead), lead);
 }
 
+console.log('\n11. Written AM/PM after "at" or "by" (pre-rollout review, 11 Dec 2026)');
+{
+  // "at 5:00 PM" used to be read as 05:00: "at H:MM" matched before the
+  // am/pm pattern and dropped the meridiem. Clock: 11 Dec 2026, IST.
+  const DEC11 = new Date(2026, 11, 11, 10, 0);
+  const one = (s) => { const it = P.extractDeadlines(s, DEC11); return it.length === 1 ? describe(it[0]) : `${it.length} items: ${it.map(describe).join(' | ')}`; };
+  const TIMES = [
+    ['Submit the CN journal by Monday, 14 December 2026 at 9:30 AM.', 'sub, Mon 14 Dec, 09:30'],
+    ['Submit maths tutorial by Wednesday, 16 December 2026 at 5:00 PM.', 'sub, Wed 16 Dec, 17:00'],
+    ['Submit the report on 16 December 2026 at 12:00 AM.', 'sub, Wed 16 Dec, 00:00'],
+    ['Submit the report on 16 December 2026 at 12:00 PM.', 'sub, Wed 16 Dec, 12:00'],
+    ['Submit the report on 16 December 2026 at 17:00.', 'sub, Wed 16 Dec, 17:00'],
+    ['Submit the report by 5:00pm on 16 December 2026.', 'sub, Wed 16 Dec, 17:00'],
+    ['Submit the report by 16 December 2026.', 'sub, Wed 16 Dec, all day'],
+  ];
+  TIMES.forEach(([s, want]) => { const got = one(s); check(`"${s}" -> ${want}`, got === want, got); });
+
+  const GROUP = [
+    'SY AI&DS class group',
+    'Please submit the Computer Networks lab journal by Monday, 14 December 2026 at 9:30 AM. Bring your signed practical sheets.',
+    'DBMS assignment deadline extended from 15 December 2026 to Thursday, 17 December 2026 at 5:00 PM. Submit on the college portal.',
+    'Okay ma’am, thank you!',
+  ].join('\n');
+  const items = P.extractDeadlines(GROUP, DEC11);
+  const got = items.map(describe).join(' | ');
+  check('group message: CN Mon 14 Dec 9:30 AM, DBMS new date Thu 17 Dec 5:00 PM', got === 'sub, Mon 14 Dec, 09:30 | sub, Thu 17 Dec, 17:00', got);
+  const dbms = items.find(i => /DBMS/.test(i.text));
+  const f = dbms && P.candidateToTaskFields(dbms);
+  check('DBMS task fields: dueDate 2026-12-17, startTime 17:00, original notice kept', !!f && f.dueDate === '2026-12-17' && f.startTime === '17:00' && /extended from 15 December 2026/.test(f.description), JSON.stringify(f));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
