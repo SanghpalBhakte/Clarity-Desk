@@ -122,7 +122,8 @@ function atMidnight(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x
 const AP = '(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)';
 const HHMM = '(\\d{1,2})(?:[:.](\\d{2}))?';
 const RANGE = new RegExp(`\\b${HHMM}\\s*${AP}?\\s*(?:-|\\u2013|to|till|until|se)\\s*${HHMM}\\s*${AP}?(?:\\s*(?:hrs|hours|o'?clock|baje))?`, 'gi');
-const SINGLE = new RegExp(`\\b${HHMM}\\s*${AP}|\\b(?:at|by|before|till|until|@)\\s*(\\d{1,2})[:.](\\d{2})\\b|\\b(\\d{1,2})\\s*(?:o'?clock|baje)`, 'gi');
+// "at 5:00 PM": the at/by form keeps a written am/pm too (it matches first).
+const SINGLE = new RegExp(`\\b${HHMM}\\s*${AP}|\\b(?:at|by|before|till|until|@)\\s*(\\d{1,2})[:.](\\d{2})\\b(?:\\s*${AP})?|\\b(\\d{1,2})\\s*(?:o'?clock|baje)`, 'gi');
 const OTHER_DATE_WORD = new RegExp(`\\b(?:${MONTHS.join('|')})|\\d{1,2}\\/\\d{1,2}|\\b(?:${DAYS.join('|')})|tomorrow|tmrw|today`);
 
 // College hours: a bare 1 to 6 means afternoon, 7 to 12 stays as is.
@@ -175,8 +176,8 @@ export function findTimes(text) {
     spans.push([idx, idx + m[0].length]);
     if (start === null) {
       if (m[1] !== undefined) start = [hourGuess(+m[1], m[3]), +(m[2] || 0)];
-      else if (m[4] !== undefined) start = [+m[4], +m[5]];
-      else if (m[6] !== undefined) start = [hourGuess(+m[6], null), 0];
+      else if (m[4] !== undefined) start = [m[6] ? hourGuess(+m[4], m[6]) : +m[4], +m[5]];
+      else if (m[7] !== undefined) start = [hourGuess(+m[7], null), 0];
     }
   }
   let masked = t;
