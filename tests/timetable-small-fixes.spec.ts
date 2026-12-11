@@ -62,6 +62,8 @@ test('Scan preview and save message count 4 classes, not 6, and never claim ever
   await expect(preview).not.toContainText('All rows read clearly');
 
   await preview.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  // A timetable is already saved here, so the replacement is confirmed first (pre-rollout review).
+  await page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Replace timetable' }).click();
   await expect(preview).toBeHidden();
   await expect(page.getByText(/4 classes and 2 breaks/).first()).toBeVisible();
 });

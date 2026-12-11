@@ -15,7 +15,7 @@ const SCAN = [
   { day: 'Tue', time: '10:00', end: '11:00', subject: 'Database Management Systems', code: 'DBMS', room: '210', teacher: 'Dr. Patil', type: 'lecture' },
 ];
 
-async function openReview(page: Page, viewport: { width: number; height: number }) {
+async function openReview(page: Page, viewport: { width: number; height: number }, rows: unknown[] = SCAN) {
   await page.setViewportSize(viewport);
   await page.clock.install({ time: new Date(MESSY_AT) });
   await page.addInitScript((d) => {
@@ -25,8 +25,15 @@ async function openReview(page: Page, viewport: { width: number; height: number 
   }, { ...MESSY_DESK, ...MESSY_FLAGS });
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).showTimetablePreviewModal === 'function');
-  await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), SCAN);
+  await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), rows);
   return page.locator('#tt-preview-backdrop');
+}
+
+// The messy desk already has a timetable, so saving a scan over it asks first (pre-rollout review).
+async function confirmReplace(page: Page) {
+  const ask = page.locator('#app-confirm-backdrop');
+  await expect(ask).toContainText('Replace your saved timetable?');
+  await ask.getByRole('button', { name: 'Replace timetable' }).click();
 }
 
 const savedTimetable = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_timetable') || '{}'));
@@ -76,6 +83,7 @@ test('Phone: open a row, fix it, and confirm saves what was typed', async ({ pag
   await expect(review.locator('#preview-row-0 .ttp-end')).toHaveText('10:30 AM');
 
   await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await confirmReplace(page);
   await expect(review).toBeHidden();
   const tt = await savedTimetable(page);
   expect(tt[1].map((c: any) => [c.time, c.end, c.subject])).toEqual([
@@ -110,6 +118,7 @@ test('Keyboard open (short screen): the open field and Confirm are both in view'
   await expect(confirm).toBeInViewport({ ratio: 1 });
   await field.dispatchEvent('change');
   await confirm.click();
+  await confirmReplace(page);
   await expect(review).toBeHidden();
   expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems')).toBe(true);
 });
@@ -122,6 +131,7 @@ test('200% zoom on a laptop uses the list, and editing then confirming works', a
   await field.fill('Operating Systems');
   await field.dispatchEvent('change');
   await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await confirmReplace(page);
   await expect(review).toBeHidden();
   expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems')).toBe(true);
 });
@@ -167,6 +177,47 @@ test('Laptop table: editing a row and confirming saves it', async ({ page }) => 
   await review.locator('#preview-subject-2').fill('Operating Systems');
   await review.locator('#preview-subject-2').dispatchEvent('change');
   await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await confirmReplace(page);
   await expect(review).toBeHidden();
   expect((await savedTimetable(page))[1].some((c: any) => c.subject === 'Operating Systems' && c.time === '14:00')).toBe(true);
 });
+
+// Pre-rollout review (11 Dec 2026): a scan of the six-row demo timetable (no
+// break row on the image) came back with three Recess rows; the Friday one
+// sits inside the Friday lecture, yet the review said "Nothing flagged".
+const DEMO_SCAN = [
+  { day: 'Mon', time: '09:00', end: '10:00', subject: 'Database Management Systems', code: 'DBMS202', room: 'B-101', type: 'lecture' },
+  { day: 'Mon', time: '10:15', end: '11:15', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture' },
+  { day: 'Mon', time: '11:30', end: '13:00', subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 1', type: 'lab', batches: ['B1'] },
+  { day: 'Mon', time: '11:30', end: '13:00', subject: 'Computer Networks Lab', code: 'CN201', room: 'Lab 2', type: 'lab', batches: ['B2'] },
+  { day: 'Tue', time: '14:00', end: '15:00', subject: 'Probability and Statistics', code: 'PS203', room: 'A-205', type: 'lecture' },
+  { day: 'Fri', time: '09:30', end: '10:30', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture' },
+  { day: 'Mon', time: '10:00', end: '10:15', subject: 'Recess', code: 'REC', room: '—', teacher: '—', type: 'off' },
+  { day: 'Mon', time: '11:15', end: '11:30', subject: 'Recess', code: 'REC', room: '—', teacher: '—', type: 'off' },
+  { day: 'Fri', time: '10:00', end: '10:15', subject: 'Recess', code: 'REC', room: '—', teacher: '—', type: 'off' },
+];
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test(`At ${viewport.width} px a break inside a class is flagged and Save waits until it is fixed`, async ({ page }) => {
+    const review = await openReview(page, viewport, DEMO_SCAN);
+    await expect(review).not.toContainText('Nothing flagged');
+    await expect(review).toContainText('1 row needs a check');
+    const before = JSON.stringify(await savedTimetable(page));
+
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await expect(page.getByText('Friday, 10:00 AM: this Recess is inside a class. Remove it or change its time.')).toBeVisible();
+    expect(JSON.stringify(await savedTimetable(page))).toBe(before);   // nothing saved
+
+    // Only the Friday break is flagged: Monday's breaks sit between classes, and B1/B2 labs at the same time are fine.
+    const idx = DEMO_SCAN.length - 1;
+    await page.evaluate((i) => (window as any).removePreviewEntry(i), idx);
+    await expect(review).toContainText('Nothing flagged');
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await confirmReplace(page);
+    await expect(review).toBeHidden();
+    const tt = await savedTimetable(page);
+    expect(tt[5].map((c: any) => `${c.time} ${c.subject}`)).toEqual(['09:30 Computer Networks']);
+    expect(tt[1].filter((c: any) => c.type === 'off').map((c: any) => c.time)).toEqual(['10:00', '11:15']);
+    expect(tt[1].filter((c: any) => c.type === 'lab').map((c: any) => c.room).sort()).toEqual(['Lab 1', 'Lab 2']);
+  });
+}

@@ -3678,8 +3678,38 @@ function previewRowSummaryHtml(item) {
       </span>`;
 }
 
+// A break or free slot inside a class on the same day, for the same lab
+// group, can't both happen (a scan can add one from another day's gap). The
+// review flags it and Save waits until it is removed or retimed. B1 and B2
+// labs at the same time are not a clash; only break-vs-class is checked.
+let previewOverlapRows = new Set();
+function previewBreakOverlaps(rows) {
+  const span = (r) => {
+    const n = normalizeTimetableTime(`${r.time || ''} - ${r.end || ''}`);
+    return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
+  };
+  const sameGroup = (a, b) => {
+    const x = a.batches || [], y = b.batches || [];
+    return !x.length || !y.length || x.some(g => y.includes(g));
+  };
+  const out = new Set();
+  rows.forEach(off => {
+    if (!isBreakEntry(off)) return;
+    const s = span(off);
+    if (!s) return;
+    const clash = rows.some(c => {
+      if (c === off || c.day !== off.day || isBreakEntry(c) || !sameGroup(off, c)) return false;
+      const t = span(c);
+      return !!t && s[0] < t[1] && t[0] < s[1];
+    });
+    if (clash) out.add(off);
+  });
+  return out;
+}
+
 function previewPhoneRowHtml(item, idx) {
-  const isRowUncertain = item.isUncertain || !item.subject;
+  const overlaps = previewOverlapRows.has(item);
+  const isRowUncertain = item.isUncertain || !item.subject || overlaps;
   const open = previewRowOpen.has(item) ? previewRowOpen.get(item) : isRowUncertain;
   const val = (v) => (v || '').replace(/"/g, '&quot;');
   return `
@@ -3715,7 +3745,7 @@ function previewPhoneRowHtml(item, idx) {
         <label class="ttp-field ttp-wide">Faculty
           <input type="text" class="form-input" value="${val(item.teacher)}" placeholder="Faculty" onchange="updatePreviewEntry(${idx}, 'teacher', this.value)">
         </label>
-        ${item.type === 'off' && item.subject ? '<p class="ttp-note">Saved as a free slot, not a subject. If it is a real subject, set Type to Lecture.</p>' : ''}
+        ${overlaps ? '<p class="ttp-note">This break is inside a class on the same day. Remove it or change its time.</p>' : item.type === 'off' && item.subject ? '<p class="ttp-note">Saved as a free slot, not a subject. If it is a real subject, set Type to Lecture.</p>' : ''}
         <button type="button" class="ttp-remove" onclick="removePreviewEntry(${idx})">Remove this class</button>
       </div>
     </details>`;
@@ -3742,7 +3772,8 @@ function renderTimetablePreviewModalContent(backdrop) {
     .map((item, originalIdx) => ({ item, originalIdx }))
     .filter(({ item }) => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
 
-  const uncertainCount = visibleSchedule.filter(({ item }) => item.isUncertain || !item.subject).length;
+  previewOverlapRows = previewBreakOverlaps(visibleSchedule.map(({ item }) => item));
+  const uncertainCount = visibleSchedule.filter(({ item }) => item.isUncertain || !item.subject || previewOverlapRows.has(item)).length;
   const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
 
   const list = previewUsesListLayout();
@@ -3754,7 +3785,8 @@ function renderTimetablePreviewModalContent(backdrop) {
     }).join('') : '';
 
   const rowsHtml = list ? '' : visibleSchedule.map(({ item, originalIdx }) => {
-    const isRowUncertain = item.isUncertain || !item.subject;
+    const overlaps = previewOverlapRows.has(item);
+    const isRowUncertain = item.isUncertain || !item.subject || overlaps;
     const batchLabel = (item.batches && item.batches.length > 0)
       ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${escHtml_cd(item.batches.join(', '))}</span>`
       : `<span style="font-size:var(--text-xs);color:var(--text-muted)">General</span>`;
@@ -3800,7 +3832,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         <input type="text" class="form-input" aria-label="Faculty" value="${(item.teacher || '').replace(/"/g, '&quot;')}" placeholder="Faculty" onchange="updatePreviewEntry(${originalIdx}, 'teacher', this.value)">
       </td>
       <td style="text-align:center">
-        ${item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : isRowUncertain ? '<span class="uncertain-badge" title="Please review or edit missing details">⚠️ Review</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>'}
+        ${overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : isRowUncertain ? '<span class="uncertain-badge" title="Please review or edit missing details">⚠️ Review</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>'}
       </td>
       <td style="text-align:center">
         <button class="task-delete-btn" onclick="removePreviewEntry(${originalIdx})" title="Remove class entry">${icons.trash()}</button>
@@ -3952,7 +3984,13 @@ window.updatePreviewEntry = function(idx, key, val) {
       const subjEl = document.getElementById(`preview-subject-${idx}`);
       if (subjEl) subjEl.classList.remove('error');
     }
-    if (key === 'type') {
+    const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
+    const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
+    if (overlapsMoved && key !== 'type' && key !== 'day') {
+      // A retimed break no longer (or now) sits inside a class: redraw the flags and the header.
+      const backdrop = document.getElementById('tt-preview-backdrop');
+      if (backdrop) renderTimetablePreviewModalContent(backdrop);
+    } else if (key === 'type') {
       // The student decided, so drop the automatic flag, then redraw so
       // the Status column matches the new Type.
       pendingExtractedSchedule[idx].autoOff = false;
@@ -4044,6 +4082,18 @@ window.confirmSaveExtractedTimetable = function() {
     }
   }
 
+  // 2. A break inside a class can't be saved as it is.
+  const clash = [...previewBreakOverlaps(toSave)][0];
+  if (clash) {
+    const idx = pendingExtractedSchedule.indexOf(clash);
+    const msg = `${dayFull[clash.day] || clash.day}, ${formatDisplayTime(clash.time)}: this ${clash.subject || 'break'} is inside a class. Remove it or change its time.`;
+    const timeEl = document.getElementById(`preview-time-${idx}`);
+    revealPreviewField(timeEl);
+    if (timeEl) reportFormErrors([{ input: timeEl, msg, anchor: document.getElementById(`preview-subject-${idx}`) || timeEl }]);
+    else showToast(msg, 'fail');
+    return;
+  }
+
   const hadClasses = hasAnyTimetable();
   const dayMap = { "Mon": 1, "Tue": 2, "Wed": 3, "Thu": 4, "Fri": 5, "Sat": 6 };
   const newTT = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
@@ -4067,6 +4117,49 @@ window.confirmSaveExtractedTimetable = function() {
   Object.keys(newTT).forEach(d => {
     newTT[d].sort((a,b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   });
+
+  // 3. Replacing a timetable that has classes: show what changes first.
+  // Cancel leaves the saved timetable, its marks and this review as they are.
+  if (hadClasses) {
+    const summary = timetableChangeSummary(loadTimetable(), newTT);
+    if (summary) { appConfirm(summary, 'Replace timetable', () => commitExtractedTimetable(newTT, toSave, hadClasses)); return; }
+  }
+  commitExtractedTimetable(newTT, toSave, hadClasses);
+};
+
+// What a replacement adds, changes and removes, as plain text for appConfirm
+// (breaks left out). '' when the classes are the same.
+function timetableChangeSummary(oldTT, newTT) {
+  const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const grp = (c) => (c.batches || []).join(', ');
+  const name = (c) => `${(c.subject || '').trim()}${grp(c) ? ` (${grp(c)})` : ''}`;
+  const at = (c) => `${formatDisplayTime(c.time)} to ${formatDisplayTime(c.end)}`;
+  const sig = (c) => [c.time, c.end, (c.subject || '').trim(), (c.code || '').trim(), c.type || '', (c.room || '').trim(), grp(c)].join('|');
+  const added = [], changed = [], removed = [];
+  for (let d = 0; d < 7; d++) {
+    const left = ((oldTT && oldTT[d]) || []).filter(c => !isBreakEntry(c));
+    const rest = [];
+    (newTT[d] || []).filter(c => !isBreakEntry(c)).forEach(c => {
+      const i = left.findIndex(o => sig(o) === sig(c));
+      if (i >= 0) left.splice(i, 1); else rest.push(c);
+    });
+    rest.forEach(c => {
+      // Same class at a new time or room, else a different class in the same slot.
+      let i = left.findIndex(o => name(o) === name(c) && (o.code || '').trim() === (c.code || '').trim());
+      if (i < 0) i = left.findIndex(o => o.time === c.time && grp(o) === grp(c));
+      if (i >= 0) {
+        const o = left.splice(i, 1)[0];
+        changed.push(`${DAY[d]} ${name(o)}, ${at(o)}${o.room ? `, ${o.room}` : ''} → ${name(c) !== name(o) ? `${name(c)}, ` : ''}${at(c)}${c.room ? `, ${c.room}` : ''}`);
+      } else added.push(`${DAY[d]} ${at(c)}: ${name(c)}`);
+    });
+    left.forEach(o => removed.push(`${DAY[d]} ${at(o)}: ${name(o)}`));
+  }
+  if (!added.length && !changed.length && !removed.length) return '';
+  const list = (title, rows) => rows.length ? `\n${title} (${rows.length}):\n${rows.slice(0, 6).map(r => `• ${r}`).join('\n')}${rows.length > 6 ? `\n…and ${rows.length - 6} more` : ''}\n` : '';
+  return `Replace your saved timetable?\n${list('Changed', changed)}${list('Removed', removed)}${list('Added', added)}\nA class at the same time keeps its marks. A class at a new time starts unmarked; its past marks stay in your history.`;
+}
+
+function commitExtractedTimetable(newTT, toSave, hadClasses) {
   carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
   saveTimetable(newTT);
@@ -4106,7 +4199,7 @@ window.confirmSaveExtractedTimetable = function() {
   renderPage(state.currentPage);
   if (subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
   if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
-};
+}
 
 // ── Timetable link (docs/superpowers/specs/2026-12-10-timetable-link.md, ADR 0002) ──
 // One student in a Class scans the timetable; the rest open a link that

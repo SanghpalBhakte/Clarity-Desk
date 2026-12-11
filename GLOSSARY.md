@@ -31,7 +31,10 @@ The first class still to come today.
 
 **Free**
 A gap between two classes today. Never shown in red or pink.
-_Avoid_: break
+_Avoid_: break (on Today; a printed row is a **Break**)
+
+**Break**
+A row on a timetable that is not a class, like Recess or Lunch. It shows in the scan review and is saved as a free slot.
 
 **Mark**
 Record attendance for one class: Present, Absent, or another choice under More.

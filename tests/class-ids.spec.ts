@@ -146,6 +146,7 @@ test('scan save: an unchanged class keeps its id and mark; a changed one is new'
     { day: 'Wed', time: '11:00', end: '12:00', subject: 'Economics', code: 'QA102', type: 'lecture' }
   ]);
   await page.locator('#tt-preview-backdrop').getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Replace timetable' }).click();
   await expect(page.locator('#tt-preview-backdrop')).toBeHidden();
 
   const after = await wedClasses(page);
@@ -156,4 +157,74 @@ test('scan save: an unchanged class keeps its id and mark; a changed one is new'
   await reload(page);
   await expect(present(page, 'Optics')).toHaveAttribute('aria-pressed', 'true');
   await expect(present(page, 'Economics')).toHaveAttribute('aria-pressed', 'false');
+});
+
+// Pre-rollout review (11 Dec 2026): saving a scan over a timetable replaced
+// a Monday slot and dropped a Friday lab with no warning. Now a replacement
+// shows what changes, with Cancel; a first-ever save does not ask.
+test.describe('replacing a saved timetable', () => {
+  const FRI_NOW = '2026-12-11T12:30:00+05:30';
+  const OLD = {
+    0: [], 2: [], 3: [], 4: [], 6: [],
+    1: [{ subject: 'Computer Networks', code: 'CN201', time: '10:15', end: '11:15', type: 'lecture', room: 'A-204', cid: 'mon1' }],
+    5: [
+      { subject: 'Computer Networks', code: 'CN201', time: '09:30', end: '10:30', type: 'lecture', room: 'A-204', cid: 'fri1' },
+      { subject: 'Computer Networks Lab', code: 'CN201', time: '11:00', end: '12:00', type: 'lab', room: 'Lab 2', cid: 'fri2' },
+    ],
+  };
+  const MARKS = { '2026-12-11': { CN201_0930ifri1: 'attended' } };
+  const NEW_SCAN = [
+    { day: 'Mon', time: '10:30', end: '11:30', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture' },
+    { day: 'Fri', time: '09:30', end: '10:30', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture' },
+  ];
+  const stored = (page: Page) => page.evaluate(() => ({ tt: localStorage.getItem('cos_custom_timetable'), att: localStorage.getItem('cos_attendance') }));
+
+  async function openFri(page: Page, tt: object, marks: object) {
+    await page.clock.install({ time: new Date(FRI_NOW) });
+    await page.addInitScript((d) => {
+      if (sessionStorage.getItem('__seeded')) return;
+      sessionStorage.setItem('__seeded', '1');
+      for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
+    }, { ...MESSY_FLAGS, cos_push_device: JSON.stringify({ prompted: true }), cos_custom_timetable: JSON.stringify(tt), cos_attendance: JSON.stringify(marks) });
+    await page.goto('/');
+    await page.waitForFunction(() => typeof (window as any).showTimetablePreviewModal === 'function');
+    await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), NEW_SCAN);
+  }
+
+  test('the confirm lists the changed Monday slot and the removed Friday lab; Cancel changes nothing; Replace keeps the unchanged lecture and its mark', async ({ page }) => {
+    await openFri(page, OLD, MARKS);
+    const before = await stored(page);
+    const review = page.locator('#tt-preview-backdrop');
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    const ask = page.locator('#app-confirm-backdrop');
+    await expect(ask).toContainText('Replace your saved timetable?');
+    await expect(ask).toContainText('Changed (1):');
+    await expect(ask).toContainText('Mon Computer Networks, 10:15 AM to 11:15 AM, A-204 → 10:30 AM to 11:30 AM, A-204');
+    await expect(ask).toContainText('Removed (1):');
+    await expect(ask).toContainText('Fri 11:00 AM to 12:00 PM: Computer Networks Lab');
+    await expect(ask).not.toContainText('Added');
+    await expect(ask).not.toContainText('Fri 9:30 AM');   // unchanged: not listed
+    await expect(ask).toContainText('A class at a new time starts unmarked; its past marks stay in your history.');
+
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(review).toBeVisible();                     // the review stays open to fix or save
+    expect(await stored(page)).toEqual(before);             // timetable and marks untouched
+
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await ask.getByRole('button', { name: 'Replace timetable' }).click();
+    await expect(review).toBeHidden();
+    const tt = JSON.parse((await stored(page)).tt!);
+    expect(tt[1].map((c: any) => `${c.time} ${c.subject}`)).toEqual(['10:30 Computer Networks']);
+    expect(tt[5].map((c: any) => `${c.time} ${c.subject} ${c.cid}`)).toEqual(['09:30 Computer Networks fri1']);
+    expect(JSON.parse((await stored(page)).att!)['2026-12-11'].CN201_0930ifri1).toBe('attended');
+  });
+
+  test('a first-ever save does not ask', async ({ page }) => {
+    await openFri(page, { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }, {});
+    await page.locator('#tt-preview-backdrop').getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await expect(page.locator('#tt-preview-backdrop')).toBeHidden();
+    await expect(page.locator('#app-confirm-backdrop')).toHaveCount(0);
+    expect(JSON.parse((await stored(page)).tt!)[5]).toHaveLength(1);
+  });
 });
