@@ -170,6 +170,42 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u442",
+    date: "2026-12-11",
+    title: "A timetable scan no longer adds a break inside a class, and saving a scan over your timetable first shows what changes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A timetable scan no longer adds a break inside a class, and saving a scan over your timetable first shows what changes",
+    points: [
+
+    ]
+  },
+  {
+    id: "u441",
+    date: "2026-12-11",
+    title: "Marking a lab shows the lab's own attendance, not the lecture's, and Today says how many classes bring your count to 75%",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Marking a lab shows the lab's own attendance, not the lecture's, and Today says how many classes bring your count to 75%",
+    points: [
+
+    ]
+  },
+  {
+    id: "u440",
+    date: "2026-12-11",
+    title: "Deadlines pasted from a message keep their PM time: \"at 5:00 PM\" no longer saves as 5:00 AM, and a task can have an optional due time you can change or clear",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Deadlines pasted from a message keep their PM time: \"at 5:00 PM\" no longer saves as 5:00 AM, and a task can have an optional due time you can change or clear",
+    points: [
+
+    ]
+  },
+  {
     id: "u439",
     date: "2026-12-11",
     title: "Reminders keep the Clarity Desk C in the phone's top bar: the app now always keeps a saved copy of that small icon, and fetches it again if the copy went missing",
