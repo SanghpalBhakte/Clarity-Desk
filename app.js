@@ -8002,10 +8002,12 @@ const NOTIF_DEFAULT_BADGE = './badge-96.png'; // monochrome transparent PNG for 
 
 // Android downloads the badge each time a notification shows; when that fails
 // (first open after days away, slow network) the status bar gets a generic
-// icon. Hand it over from the offline cache instead. Same helper in sw.js.
+// icon. Hand it over from the offline cache instead; if the cache lost it,
+// fetch it (the service worker keeps that copy). Same helper in sw.js.
 function notifBadgeUrl() {
   return Promise.resolve()
     .then(() => caches.match(NOTIF_DEFAULT_BADGE))
+    .then((res) => res || fetch(NOTIF_DEFAULT_BADGE).then((r) => (r && r.ok ? r : null)))
     .then((res) => res ? res.arrayBuffer() : null)
     .then((buf) => {
       if (!buf || !buf.byteLength) return NOTIF_DEFAULT_BADGE;
