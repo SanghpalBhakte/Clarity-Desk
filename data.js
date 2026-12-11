@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u439",
+    date: "2026-12-11",
+    title: "Reminders keep the Clarity Desk C in the phone's top bar: the app now always keeps a saved copy of that small icon, and fetches it again if the copy went missing",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Reminders keep the Clarity Desk C in the phone's top bar: the app now always keeps a saved copy of that small icon, and fetches it again if the copy went missing",
+    points: [
+
+    ]
+  },
+  {
     id: "u438",
     date: "2026-12-10",
     title: "ERP figures saved on one phone are no longer replaced by older figures from another phone",
