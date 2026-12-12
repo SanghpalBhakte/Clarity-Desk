@@ -1767,6 +1767,9 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
   for (let i = 0; i < inked.length; i++) {
     const c = inked[i];
     updateTimetableLoadingModal(`Reading the table cell by cell (${i + 1} of ${inked.length})...`);
+    // Cancel takes the loading screen down (and late updates don't bring it
+    // back): stop reading rather than finish a scan nobody is waiting for.
+    if (!document.getElementById('tt-loading-backdrop')) return [];
     const left = Math.max(c.x0 + 2, c.ink.x0 - 4), top = Math.max(c.y0 + 2, c.ink.y0 - 4);
     const w = Math.min(c.x1 - 1, c.ink.x1 + 5) - left, h = Math.min(c.y1 - 1, c.ink.y1 + 5) - top;
     if (w < 4 || h < 4) continue;
