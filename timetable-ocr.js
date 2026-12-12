@@ -1804,7 +1804,8 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
   const layout = layoutRuledTimetable(inked, faculty);
   if (!layout) return [];
 
-  const codes = [...new Set([...Object.keys(subjects), ...layout.schedule.flatMap(c => c.entries.map(e => e.subject))])]
+  // MDM is a standard course heading that no legend lists (read as "mom").
+  const codes = [...new Set(['MDM', ...Object.keys(subjects), ...layout.schedule.flatMap(c => c.entries.map(e => e.subject))])]
     .filter(code => /^[A-Z]{2,5}$/.test(code));
   layout.schedule.forEach(cell => {
     cell.entries = cell.entries.map(e => {
