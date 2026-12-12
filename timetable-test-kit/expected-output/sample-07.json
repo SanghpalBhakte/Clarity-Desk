@@ -382,6 +382,50 @@
   ]
  },
  "notes": [
-  "Read by eye from the photo Sonu sent on 2026-12-12. Grid says ES and EPD, legend says EVS and ED."
- ]
+  "Read by eye from the photo Sonu sent on 2026-12-12. Grid says ES and EPD, legend says EVS and ED.",
+  "Aliases map the legend names (and its ED / EVS spellings) to the codes printed in the grid, so a correct full name is not scored as a miss."
+ ],
+ "aliases": {
+  "OOP": [
+   "Object Oriented Programming Using C++",
+   "Object Oriented Programming"
+  ],
+  "BDAV": [
+   "Basics of Data Analytics and Visualization",
+   "Data Analytics and Visualization",
+   "Data Analytics"
+  ],
+  "APP": [
+   "Advanced Python Programming",
+   "Python Programming"
+  ],
+  "AI": [
+   "Introduction to Artificial Intelligence",
+   "Artificial Intelligence"
+  ],
+  "EPD": [
+   "Entrepreneurship Development",
+   "ED"
+  ],
+  "ES": [
+   "Environmental Studies",
+   "Environment Studies",
+   "EVS"
+  ],
+  "CA": [
+   "Computer Architecture"
+  ],
+  "MDM": [
+   "Multidisciplinary Minor",
+   "Multi Disciplinary Minor"
+  ],
+  "OE-3": [
+   "Open Elective 3",
+   "Open Elective - 3",
+   "OE3"
+  ],
+  "AEC": [
+   "Ability Enhancement Course"
+  ]
+ }
 }
