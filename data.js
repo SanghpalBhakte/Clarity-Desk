@@ -170,6 +170,66 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u447",
+    date: "2026-12-12",
+    title: "Fix small spelling slips when a timetable is read on the phone",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "Fix small spelling slips when a timetable is read on the phone",
+    points: [
+
+    ]
+  },
+  {
+    id: "u446",
+    date: "2026-12-12",
+    title: "Read on this phone now reads MDM correctly",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Read on this phone now reads MDM correctly",
+    points: [
+
+    ]
+  },
+  {
+    id: "u445",
+    date: "2026-12-12",
+    title: "Keep subject numbers, and only take subject names from the list under the timetable",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep subject numbers, and only take subject names from the list under the timetable",
+    points: [
+
+    ]
+  },
+  {
+    id: "u444",
+    date: "2026-12-12",
+    title: "Stop reading the table as soon as the scan is cancelled",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Stop reading the table as soon as the scan is cancelled",
+    points: [
+
+    ]
+  },
+  {
+    id: "u443",
+    date: "2026-12-12",
+    title: "Read on this phone now handles timetables drawn as a table with lines",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Read on this phone now handles timetables drawn as a table with lines",
+    points: [
+
+    ]
+  },
+  {
     id: "u442",
     date: "2026-12-11",
     title: "A timetable scan no longer adds a break inside a class, and saving a scan over your timetable first shows what changes",
