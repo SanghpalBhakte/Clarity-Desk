@@ -11,6 +11,7 @@
   "tests/verify_multiline_split.mjs",
   "tests/verify_residue_and_monday_recovery.mjs",
   "tests/verify_ocr_header_robustness.mjs",
+  "tests/verify_ruled_grid.mjs",
   "tests/verify_bodytext_retry.mjs",
   "tests/verify_gemini_wait_retry.mjs",
   "tests/verify_timetable_link.mjs",
