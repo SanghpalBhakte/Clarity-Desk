@@ -1648,13 +1648,6 @@ const AIService = {
   // bad moment burns through all 3 fallback models at once and the whole
   // scan falls back to raw, uncorrected OCR text for no real reason.
   async _generateContent(route, body, model) {
-    // Gemma models on the Gemini API reject JSON mode ("JSON mode is not
-    // enabled"); they get the same prompt as plain text, and
-    // safeParseGeminiJson pulls the JSON out of the reply.
-    if (/^gemma-/.test(model) && body.generationConfig) {
-      body = { ...body, generationConfig: { ...body.generationConfig } };
-      delete body.generationConfig.responseMimeType;
-    }
     let response;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const startedAt = Date.now();
