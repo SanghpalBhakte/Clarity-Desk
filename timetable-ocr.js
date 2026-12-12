@@ -2408,7 +2408,10 @@ function applyColumnCheck(header, cells, columns) {
     header.forEach((p, i) => {
       const t = textAt(p, i);
       const last = spans[spans.length - 1];
-      if (t && last && last.text === t && contiguous(header[i - 1], p)) last.nums.push(p.n);
+      // Same text, or one a shortened form of the other ("MDM" / "MDM LECT.").
+      const same = last && (last.text === t || (t.length >= 2 && last.text.length >= 2
+        && (last.text.includes(t) || t.includes(last.text))));
+      if (t && same && contiguous(header[i - 1], p)) { last.nums.push(p.n); if (t.length > last.text.length) last.text = t; }
       else if (t) spans.push({ text: t, nums: [p.n] });
     });
     spans.filter(sp => sp.nums.length > 1).forEach(sp => {

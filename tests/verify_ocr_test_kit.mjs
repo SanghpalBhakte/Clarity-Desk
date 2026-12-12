@@ -30,6 +30,7 @@
 //                                   its model list replaced -- for comparing
 //                                   free models as the catalogs change
 //                --verbose          stream AI provider log lines (keys redacted)
+//                --dump             print the AI's raw cells and column check
 //
 // Needs internet (Tesseract.js loads from jsDelivr, exactly as the app
 // does) and Playwright's Chromium (already used by `npm run test:visual`).
@@ -54,6 +55,7 @@ const proxyIdx = process.argv.indexOf('--proxy');                    // e.g. --p
 const PROXY = proxyIdx !== -1 ? process.argv[proxyIdx + 1] : null;
 const AI_MODE = process.argv.includes('--ai') || !!PROXY;
 const VERBOSE = process.argv.includes('--verbose');                  // stream AI provider log lines
+const DUMP = process.argv.includes('--dump');                        // print the AI's raw grid answer (cells + column check)
 const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
 const ONLY = onlyIdx !== -1 ? process.argv[onlyIdx + 1] : null;
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i !== -1 ? process.argv[i + 1] : null; };
@@ -231,6 +233,13 @@ if (PROXY) {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
 }
 
+// Keep the last raw vision answer so --dump can show what the AI actually read.
+await page.evaluate(() => {
+  const AI = window.__ocr.AIService;
+  const orig = AI.extractStructuredFromImage.bind(AI);
+  AI.extractStructuredFromImage = async (...a) => { const r = await orig(...a); window.__lastVision = r; return r; };
+});
+
 if (FORCE_PROVIDER) {
   await page.evaluate(([provider, models]) => {
     const AI = window.__ocr.AIService;
@@ -281,6 +290,16 @@ for (const file of samples) {
   const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${((Date.now() - t0) / 1000).toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
   s.perDay.forEach(l => console.log(l));
+  if (DUMP) {
+    const raw = await page.evaluate(() => { const r = window.__lastVision; window.__lastVision = null; return r; });
+    if (!raw) console.log('   (no AI answer to dump)');
+    else {
+      console.log('   AI cells:');
+      (raw.schedule || []).forEach(c => console.log(`     ${c.day} [${(c.periods || []).join(',')}] ${(c.entries || []).map(e => `${e.code || e.subject}${e.batch ? '-' + e.batch : ''}`).join(' | ')}`));
+      console.log('   AI column check:');
+      Object.entries(raw.columns || {}).forEach(([d, row]) => console.log(`     ${d}: ${JSON.stringify(row)}`));
+    }
+  }
 }
 
 await browser.close();
