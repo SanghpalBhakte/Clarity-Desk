@@ -11374,8 +11374,12 @@ const HOLIDAY_MOOD_LINES = [
 ];
 // Starts the sway where the clock says it should be, so a redraw of Today
 // continues the swing instead of snapping back to the start.
+// The banner art swings twice and then rests. Every redraw carries on from when it first showed,
+// so a redraw does not start the swing again.
+let holidaySwayStart_cd = 0;
 function holidaySwayStyle() {
-  return ` style="animation-delay:-${((Date.now() % 7000) / 1000).toFixed(2)}s"`;
+  if (!holidaySwayStart_cd) holidaySwayStart_cd = Date.now();
+  return ` style="animation-delay:-${((Date.now() - holidaySwayStart_cd) / 1000).toFixed(2)}s"`;
 }
 
 function holidayMoodLine() {
