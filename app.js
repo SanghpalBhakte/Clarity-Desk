@@ -1375,7 +1375,17 @@ const AIService = {
   // 9-34 s and averaged ~82% (83-90% on our own SY-AIDS samples, 71-100% on
   // the others). Reliability for a public launch wins, so it goes first.
   MODEL: 'gemini-flash-lite-latest',
-  FALLBACK_MODELS: ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
+  // Gemma 4 sits right after the two flash-lite models (2026-12-12). Each
+  // flash model allows only about 20 free requests a day, and that allowance
+  // is shared by every student through the one proxy key, so scans used to
+  // run out after 20-40 a day and drop to Groq or on-device reading, which
+  // can't read merged lab cells with three batches. Gemma is free on the
+  // Gemini API with a far larger daily allowance and reads images, so it
+  // takes over when the flash-lite allowance is used up (the proxy then skips
+  // those models instantly). Not yet scored on the test kit: run
+  // `npm run test:ocr-kit:ai -- --provider gemini --models gemma-4-31b-it`
+  // before moving it first.
+  FALLBACK_MODELS: ['gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemini-flash-latest', 'gemini-3.6-flash'],
   // Re-verified live against the real key: llama-4-scout (the previous
   // value) returns "model does not exist" -- it isn't in the key's
   // /v1/models list -- so this Groq leg always failed. qwen/qwen3.8-27b IS
@@ -1646,6 +1656,13 @@ const AIService = {
   // bad moment burns through all 3 fallback models at once and the whole
   // scan falls back to raw, uncorrected OCR text for no real reason.
   async _generateContent(route, body, model) {
+    // Gemma models on the Gemini API reject JSON mode ("JSON mode is not
+    // enabled"); they get the same prompt as plain text, and
+    // safeParseGeminiJson pulls the JSON out of the reply.
+    if (/^gemma-/.test(model) && body.generationConfig) {
+      body = { ...body, generationConfig: { ...body.generationConfig } };
+      delete body.generationConfig.responseMimeType;
+    }
     let response;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const startedAt = Date.now();
@@ -1688,7 +1705,9 @@ const AIService = {
       throw new Error(`Gemini blocked the response (reason: ${finishReason}). Try a clearer image.`);
     }
 
-    const rawText = candidate?.content?.parts?.[0]?.text || '';
+    // Skip any "thought" parts a thinking model puts before its answer.
+    const answerParts = (candidate?.content?.parts || []).filter(p => p && typeof p.text === 'string' && !p.thought);
+    const rawText = answerParts.length ? answerParts[answerParts.length - 1].text : '';
     const parsed = safeParseGeminiJson(rawText);
     if (!parsed) {
       throw new Error(`Model ${model} returned unparseable content. Raw: ${rawText.slice(0, 120)}`);
@@ -2115,14 +2134,19 @@ async function getTesseractWorker(onProgress = null) {
 // format for the vision-AI call, so that upload stays exactly as compact as
 // it was before OCR input switched to PNG (PNG round-trip is lossless, so
 // the resulting bytes match what the old direct toDataURL(mimeType) gave).
-function reencodeDataUrl(dataUrl, mimeType, quality) {
+// maxDim (optional) shrinks the image so its longer side is at most that
+// many pixels; a smaller image is never enlarged.
+function reencodeDataUrl(dataUrl, mimeType, quality, maxDim) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const c = document.createElement('canvas');
-      c.width = img.width;
-      c.height = img.height;
-      c.getContext('2d').drawImage(img, 0, 0);
+      const ratio = maxDim ? Math.min(1, maxDim / Math.max(img.width, img.height)) : 1;
+      c.width = Math.round(img.width * ratio);
+      c.height = Math.round(img.height * ratio);
+      const cx = c.getContext('2d');
+      if (ratio < 1) { cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; }
+      cx.drawImage(img, 0, 0, c.width, c.height);
       const out = c.toDataURL(mimeType, quality);
       c.width = 1;
       c.height = 1;

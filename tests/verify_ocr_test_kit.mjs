@@ -69,9 +69,11 @@ const redact = (s) => String(s)
 // written (on-device, v158: sample-01 37% recall / 55% precision; AI grid
 // format with gemini-flash-lite: 98/100, 96/100, 95/84). They exist to
 // catch regressions, not to certify quality -- raise them as scans improve.
+// sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
+// no measurement yet: its AI floor is the goal, every class read in one scan.
 const FLOORS = AI_MODE
-  ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 } }
-  : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 } };
+  ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 } }
+  : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 }, 'sample-07': { recall: 0.00, precision: 0.00 } };
 
 // ── Build a page containing the real pipeline slice of app.js ─────────
 const appLines = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n');

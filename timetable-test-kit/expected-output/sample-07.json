@@ -1,0 +1,387 @@
+{
+ "source_image": "sample-07_sy-aids_whatsapp-photo_wef-2026-12-14.jpg",
+ "confidence": "high",
+ "class_label": "SY-AIDS",
+ "lecture_hall": "SF-32",
+ "effective_from": "2026-12-14",
+ "periods": [
+  {
+   "period": 1,
+   "type": "class",
+   "start": "10:00 AM",
+   "end": "11:00 AM"
+  },
+  {
+   "period": 2,
+   "type": "class",
+   "start": "11:00 AM",
+   "end": "12:00 PM"
+  },
+  {
+   "period": "recess1",
+   "type": "recess",
+   "start": null,
+   "end": null
+  },
+  {
+   "period": 3,
+   "type": "class",
+   "start": "12:45 PM",
+   "end": "1:45 PM"
+  },
+  {
+   "period": 4,
+   "type": "class",
+   "start": "1:45 PM",
+   "end": "2:45 PM"
+  },
+  {
+   "period": "recess2",
+   "type": "recess",
+   "start": null,
+   "end": null
+  },
+  {
+   "period": 5,
+   "type": "class",
+   "start": "3:00 PM",
+   "end": "4:00 PM"
+  },
+  {
+   "period": 6,
+   "type": "class",
+   "start": "4:00 PM",
+   "end": "5:00 PM"
+  },
+  {
+   "period": 7,
+   "type": "class",
+   "start": "5:00 PM",
+   "end": "6:00 PM"
+  }
+ ],
+ "grid": {
+  "monday": [
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "AI",
+      "faculty_code": "VJL",
+      "batch": null,
+      "raw_text": "AI VJL"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3,
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "SDG",
+      "batch": "A2",
+      "raw_text": "OOP A2 SDG"
+     },
+     {
+      "subject_abbr": "APP",
+      "faculty_code": "MKP",
+      "batch": "B2",
+      "raw_text": "APP B2 MKP"
+     },
+     {
+      "subject_abbr": "BDAV",
+      "faculty_code": "SDJ",
+      "batch": "C2",
+      "raw_text": "BDAV C2 SDJ"
+     }
+    ]
+   },
+   {
+    "periods": [
+     5,
+     6,
+     7
+    ],
+    "entries": [
+     {
+      "subject_abbr": "MDM",
+      "faculty_code": null,
+      "batch": null,
+      "raw_text": "MDM"
+     }
+    ]
+   }
+  ],
+  "tuesday": [
+   {
+    "periods": [
+     1,
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "APP",
+      "faculty_code": "MKP",
+      "batch": "A2",
+      "raw_text": "APP A2 MKP"
+     },
+     {
+      "subject_abbr": "BDAV",
+      "faculty_code": "SDJ",
+      "batch": "B2",
+      "raw_text": "BDAV B2 SDJ"
+     },
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "CSK",
+      "batch": "C2",
+      "raw_text": "OOP C2 CSK"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3,
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "APP",
+      "faculty_code": "MKP",
+      "batch": null,
+      "raw_text": "APP MKP"
+     }
+    ]
+   },
+   {
+    "periods": [
+     5,
+     6,
+     7
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OE-3",
+      "faculty_code": null,
+      "batch": null,
+      "raw_text": "OE-3"
+     }
+    ]
+   }
+  ],
+  "wednesday": [
+   {
+    "periods": [
+     1,
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "SDG",
+      "batch": "B2",
+      "raw_text": "OOP B2 SDG"
+     },
+     {
+      "subject_abbr": "APP",
+      "faculty_code": "MKP",
+      "batch": "C2",
+      "raw_text": "APP C2 MKP"
+     },
+     {
+      "subject_abbr": "BDAV",
+      "faculty_code": "SDJ",
+      "batch": "A2",
+      "raw_text": "BDAV A2 SDJ"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "CA",
+      "faculty_code": "CSK",
+      "batch": null,
+      "raw_text": "CA CSK"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "ES",
+      "faculty_code": "SVT",
+      "batch": null,
+      "raw_text": "ES SVT"
+     }
+    ]
+   },
+   {
+    "periods": [
+     5
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "SDG",
+      "batch": null,
+      "raw_text": "OOP SDG"
+     }
+    ]
+   }
+  ],
+  "thursday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "AI",
+      "faculty_code": "VJL",
+      "batch": null,
+      "raw_text": "AI VJL"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "CA",
+      "faculty_code": "CSK",
+      "batch": null,
+      "raw_text": "CA CSK"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3,
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "EPD",
+      "faculty_code": "SDJ",
+      "batch": null,
+      "raw_text": "EPD SDJ"
+     }
+    ]
+   },
+   {
+    "periods": [
+     5
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "SDG",
+      "batch": null,
+      "raw_text": "OOP SDG"
+     }
+    ]
+   },
+   {
+    "periods": [
+     6
+    ],
+    "entries": [
+     {
+      "subject_abbr": "ES",
+      "faculty_code": "SVT",
+      "batch": null,
+      "raw_text": "ES SVT"
+     }
+    ]
+   }
+  ],
+  "friday": [
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OOP",
+      "faculty_code": "SDG",
+      "batch": null,
+      "raw_text": "OOP SDG"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "CA",
+      "faculty_code": "CSK",
+      "batch": null,
+      "raw_text": "CA CSK"
+     }
+    ]
+   },
+   {
+    "periods": [
+     5
+    ],
+    "entries": [
+     {
+      "subject_abbr": "AI",
+      "faculty_code": "VJL",
+      "batch": null,
+      "raw_text": "AI VJL"
+     }
+    ]
+   }
+  ],
+  "saturday": [
+   {
+    "periods": [
+     1,
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "AEC",
+      "faculty_code": null,
+      "batch": null,
+      "raw_text": "AEC"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3,
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "BDAV",
+      "faculty_code": "SDJ",
+      "batch": null,
+      "raw_text": "BDAV SDJ"
+     }
+    ]
+   }
+  ]
+ },
+ "notes": [
+  "Read by eye from the photo Sonu sent on 2026-12-12. Grid says ES and EPD, legend says EVS and ED."
+ ]
+}

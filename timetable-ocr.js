@@ -1942,7 +1942,12 @@ ${ocrResult.data.text || ''}`;
       // vision provider on every scan. Smaller payload = faster network
       // transfer + faster model-side image processing, with no accuracy
       // loss since it's the exact same image Tesseract itself already reads.
-      const visionDataUrl = await reencodeDataUrl(preprocessedDataUrl, mimeType, 0.92);
+      // Capped at 1600px on the long side for the upload only (Tesseract
+      // keeps 2000px): a WhatsApp photo is already 1600px, so it loses
+      // nothing, while a full camera photo costs fewer image tokens. Groq's
+      // free tier allows 8,000 tokens a minute, so a 2000px photo plus the
+      // answer left room for about one scan a minute there.
+      const visionDataUrl = await reencodeDataUrl(preprocessedDataUrl, mimeType, 0.9, VISION_UPLOAD_MAX_DIM);
       const preprocessedBase64 = visionDataUrl.split(',')[1];
       // Provider names only reach the loading screen once the scan is actually
       // waiting on the AI, so they don't overwrite the on-device stage messages.
@@ -2347,6 +2352,8 @@ function sanitizeAiScheduleRows(rawRows) {
 // vision call in extractTimetableFromImage for the measured reason.
 // `schedule` holds CELLS so AIService.extractStructuredFromImage's existing
 // "non-empty schedule" acceptance check works unchanged.
+const VISION_UPLOAD_MAX_DIM = 1600;
+
 const VISION_GRID_INSTRUCTION = `Read the weekly college class timetable in the attached image and return its GRID STRUCTURE as JSON matching exactly:
 {
   "periods": [ { "n": 1, "start": "10:00 AM", "end": "11:00 AM" } ],
