@@ -1745,6 +1745,156 @@ function layoutRuledTimetable(cells, facultyLegend = {}) {
   return { periods, schedule };
 }
 
+// Lets the printed lines of the table decide how long each class is, so the
+// AI only has to read the words. On phone photos the AI often puts a merged
+// cell (MDM over 3-6 PM) in just the column under its text, or splits a lab
+// block into two one-hour cells; the ruled-cell finder below sees the actual
+// borders and gets those spans right. Pure: takes the AI's header periods and
+// cells plus findRuledCells' boxes, returns corrected cells, or the AI's own
+// cells unchanged whenever the lines don't line up cleanly with the AI's
+// reading (no grid, a different number of columns, missing day rows).
+const RULED_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes) {
+  try {
+    const nPeriods = (aiPeriods || []).filter(p => Number.isFinite(parseInt(p && p.n, 10))).length;
+    const dayIdx = d => RULED_DAYS.indexOf(d);
+    const days = [...new Set((aiCells || []).map(c => c && c.day).filter(d => dayIdx(d) >= 0))].sort((a, b) => dayIdx(a) - dayIdx(b));
+    if (!nPeriods || !days.length || !Array.isArray(boxes) || boxes.length < 12) return aiCells;
+    const midX = c => (c.x0 + c.x1) / 2, midY = c => (c.y0 + c.y1) / 2;
+
+    // Day labels: the leftmost column of same-width boxes, touching one
+    // another top to bottom (the legend below is wider). The day rows are
+    // nRows of them in a row, under at least one header box; every possible
+    // window is tried and the one the AI's reading fits best is kept.
+    const left = Math.min(...boxes.map(c => c.x0));
+    const col = boxes.filter(c => c.x0 < left + 25).sort((a, b) => a.y0 - b.y0);
+    const nRows = dayIdx(days[days.length - 1]) - dayIdx(days[0]) + 1;
+    if (!col.length) return aiCells;
+    const widths = col.map(c => c.x1 - c.x0).sort((a, b) => a - b);
+    const w = widths[Math.floor(widths.length / 2)];
+    const runs = [];
+    col.filter(c => Math.abs((c.x1 - c.x0) - w) < w * 0.25).forEach(c => {
+      const run = runs[runs.length - 1];
+      if (run && c.y0 - run[run.length - 1].y1 < 15) run.push(c); else runs.push([c]);
+    });
+    const tries = [];
+    runs.forEach(run => {
+      for (let k = 1; k + nRows <= run.length; k++) {
+        const r = fitWith(run.slice(k, k + nRows), run[0]);
+        if (r) tries.push(r);
+      }
+    });
+    tries.sort((a, b) => b.score - a.score);
+    // Most of the AI's cells must sit inside one written box each, and the
+    // best window must clearly beat the next, or the AI's reading stands.
+    if (!tries.length || tries[0].score < 0.85 || (tries[1] && tries[1].score >= tries[0].score)) return aiCells;
+    return tries[0].out;
+
+    function fitWith(dayLabels, headTop) {
+    const dayRight = Math.max(...dayLabels.map(c => c.x1));
+    const gridTop = headTop.y0 - 80, gridBottom = dayLabels[nRows - 1].y1 + 20;
+    const grid = boxes.filter(c => c.x0 > dayRight - 10 && midY(c) > gridTop && midY(c) < gridBottom);
+
+    // Vertical lines: box edges, clustered. Bands are the gaps between them.
+    const edges = grid.flatMap(c => [c.x0, c.x1]).sort((a, b) => a - b);
+    const lines = [];
+    edges.forEach(x => {
+      const last = lines[lines.length - 1];
+      if (last && x - last.x < 25) { last.sum += x; last.n++; last.x = last.sum / last.n; } else lines.push({ x, sum: x, n: 1 });
+    });
+    const bands = lines.slice(0, -1).map((l, i) => ({ x0: l.x, x1: lines[i + 1].x }))
+      .filter(b => b.x1 - b.x0 > 30);
+    const recessCount = bands.length - nPeriods;
+    if (recessCount < 0 || recessCount > 3) return null;
+
+    // Tilt: the top edge of the grid drifts up or down across a phone photo.
+    const tops = bands.map(b => grid.filter(c => midX(c) > b.x0 && midX(c) < b.x1).sort((a, c) => a.y0 - c.y0)[0])
+      .filter(Boolean).map(c => [midX(c), c.y0]);
+    const mx = tops.reduce((a, t) => a + t[0], 0) / tops.length, my = tops.reduce((a, t) => a + t[1], 0) / tops.length;
+    const den = tops.reduce((a, t) => a + (t[0] - mx) ** 2, 0);
+    const slope = den ? tops.reduce((a, t) => a + (t[0] - mx) * (t[1] - my), 0) / den : 0;
+    const labelX = midX(dayLabels[0]);
+    const rowOf = c => {
+      const y = midY(c) - slope * (midX(c) - labelX);
+      const i = dayLabels.findIndex(l => y >= l.y0 && y <= l.y1);
+      return i < 0 ? null : RULED_DAYS[dayIdx(days[0]) + i];
+    };
+    const data = grid.map(c => ({ c, day: rowOf(c), bands: bands.map((b, i) => (((b.x0 + b.x1) / 2) > c.x0 && ((b.x0 + b.x1) / 2) < c.x1 ? i : -1)).filter(i => i >= 0) }))
+      .filter(d => d.day && d.bands.length);
+
+    // Recess columns: in the header a class column is split into its number
+    // and times (2-3 boxes stacked), a recess column is one or two taller
+    // boxes; in the day rows a recess column is empty or says "Recess" in
+    // every row. The AI's period numbers skip these columns.
+    const correctedMidY = c => midY(c) - slope * (midX(c) - labelX);
+    const headerCount = bands.map((b, i) => grid.filter(c => correctedMidY(c) < dayLabels[0].y0
+      && ((b.x0 + b.x1) / 2) > c.x0 && ((b.x0 + b.x1) / 2) < c.x1).length);
+    const inkCount = bands.map((b, i) => data.filter(d => d.c.hasInk && d.bands.includes(i)).length);
+    const ranked = bands.map((b, i) => ({ i, h: headerCount[i], k: inkCount[i], w: b.x1 - b.x0 }))
+      .sort((a, b) => a.h - b.h || a.k - b.k || a.w - b.w);
+    const recess = ranked.slice(0, recessCount);
+    // The pick has to be clear: fewer header boxes than every class column.
+    if (recessCount && ranked[recessCount] && recess[recessCount - 1].h >= ranked[recessCount].h) return null;
+    const recessBands = recess.map(r => r.i);
+    const periodOfBand = new Map();
+    let n = 0;
+    bands.forEach((b, i) => { if (!recessBands.includes(i)) periodOfBand.set(i, ++n); });
+    const boxPeriods = d => d.bands.map(i => periodOfBand.get(i)).filter(Boolean);
+
+    const out = [];
+    const byBox = new Map();
+    (aiCells || []).forEach(cell => {
+      const nums = (cell && Array.isArray(cell.periods) ? cell.periods : []).map(x => parseInt(x, 10)).filter(Number.isFinite);
+      const box = nums.length && data.find(d => d.day === cell.day && d.c.hasInk && boxPeriods(d).includes(Math.min(...nums)));
+      const span = box ? boxPeriods(box) : [];
+      // Only ever widen a cell to its own box; never shrink what the AI saw.
+      if (!box || span.length <= 1 || !nums.every(x => span.includes(x))) { out.push(cell); return; }
+      const have = byBox.get(box);
+      if (!have) {
+        const merged = { ...cell, periods: span.slice(), entries: (cell.entries || []).slice() };
+        byBox.set(box, merged);
+        out.push(merged);
+      } else {
+        const key = e => `${String((e && (e.code || e.subject)) || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String((e && e.batch) || '').toLowerCase()}`;
+        const seen = new Set(have.entries.map(key));
+        (cell.entries || []).forEach(e => { if (!seen.has(key(e))) { seen.add(key(e)); have.entries.push(e); } });
+      }
+    });
+    const fits = (aiCells || []).filter(cell => {
+      const nums = (cell && Array.isArray(cell.periods) ? cell.periods : []).map(x => parseInt(x, 10));
+      return data.some(d => d.day === cell.day && d.c.hasInk && nums.length && nums.every(x => boxPeriods(d).includes(x)));
+    }).length;
+    return { score: fits / Math.max(1, (aiCells || []).length), out };
+    }
+  } catch (e) {
+    return aiCells;
+  }
+}
+
+// Ruled boxes for the photo the AI is reading (no OCR, just the lines).
+async function findRuledCellsInDataUrl(dataUrl) {
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Failed to load image for the line finder'));
+    image.src = dataUrl;
+  });
+  // The line finder and fitAiCellsToRuledGrid's distances are tuned on
+  // photos about 1600 px across, so bigger photos are scaled down to that.
+  const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const W = Math.round(img.width * scale), H = Math.round(img.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, W, H);
+  const rgba = ctx.getImageData(0, 0, W, H).data;
+  const gray = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) gray[i] = rgba[i * 4];
+  return findRuledCells(gray, W, H);
+}
+
 // Reads a ruled timetable cell by cell. Returns review rows, or [] when the
 // photo has no usable ruled grid.
 async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects = [], facultyLegend = {}, subjectLegend = {}) {
@@ -2281,8 +2431,16 @@ Notice: full subject name with its short code in parentheses, "Prof. <initials>"
         // still accepted exactly as before.
         const isGridCells = Array.isArray(visionResult.periods)
           && visionResult.schedule.some(c => c && Array.isArray(c.periods) && Array.isArray(c.entries));
+        let gridCells = visionResult.schedule;
+        if (isGridCells) {
+          try {
+            gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, await findRuledCellsInDataUrl(preprocessedDataUrl));
+          } catch (e) {
+            console.warn('[ExtractionPipeline] Line finder skipped:', e.message);
+          }
+        }
         const visionRows = isGridCells
-          ? expandGridCellsToScheduleRows(visionResult.periods, visionResult.schedule, visionResult.columns)
+          ? expandGridCellsToScheduleRows(visionResult.periods, gridCells, visionResult.columns)
           : visionResult.schedule;
         // Same back-to-back duplicate merge the on-device grid path already
         // applies (v156) -- e.g. two printed PBST periods become one 2-hour
@@ -2523,6 +2681,6 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     looksLikeJunkTimetableRow, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
     expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
-    readRuledLegends, layoutRuledTimetable, readRuledTimetable
+    readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid
   };
 }

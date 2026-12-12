@@ -19,10 +19,40 @@ globalThis.requestAnimationFrame = () => 0;
 if (!globalThis.addEventListener) globalThis.addEventListener = () => {};
 const app = fs.readFileSync(`${ROOT}/app.js`, 'utf8').replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g,
   'const STUDENT = {}, TIMETABLE = {}, EMPTY_TIMETABLE = {}, ASSIGNMENTS = [], NOTICES = [], QUICK_LINKS = [];');
-const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, expandGridCellsToScheduleRows };`)();
+const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, expandGridCellsToScheduleRows, fitAiCellsToRuledGrid };`)();
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log(`✓ ${name}`); };
+
+test('the printed lines give the AI\'s cut-short cells their full length (boxes found on a real tilted phone photo)', () => {
+  const boxes = JSON.parse(fs.readFileSync(`${ROOT}/tests/fixtures/sample-07-ruled-boxes.json`, 'utf8'));
+  const periods = [1, 2, 3, 4, 5, 6, 7].map(n => ({ n }));
+  const E = code => ({ code }), L = (code, batch) => ({ code, batch, type: 'lab' });
+  // What the AI returned for this photo: long cells cut to the column under
+  // their text, and Wednesday's lab block split into two one-hour cells.
+  const ai = [
+    { day: 'Mon', periods: [2], entries: [E('AI')] }, { day: 'Mon', periods: [6], entries: [E('MDM')] },
+    { day: 'Tue', periods: [3, 4], entries: [E('APP')] }, { day: 'Tue', periods: [7], entries: [E('OE-3')] },
+    { day: 'Wed', periods: [1], entries: [L('OOP', 'B2'), L('BDAV', 'A2')] }, { day: 'Wed', periods: [2], entries: [L('APP', 'C2')] },
+    { day: 'Wed', periods: [5], entries: [E('OOP')] },
+    { day: 'Thu', periods: [6], entries: [E('ES')] },
+    { day: 'Sat', periods: [2], entries: [E('AEC')] },
+  ];
+  const got = api.fitAiCellsToRuledGrid(periods, ai, boxes)
+    .map(c => `${c.day} ${c.periods.join(',')} ${c.entries.map(e => e.code + (e.batch ? '-' + e.batch : '')).join(' ')}`);
+  assert.deepStrictEqual(got, [
+    'Mon 2 AI', 'Mon 5,6,7 MDM', 'Tue 3,4 APP', 'Tue 5,6,7 OE-3',
+    'Wed 1,2 OOP-B2 BDAV-A2 APP-C2', 'Wed 5 OOP', 'Thu 6 ES', 'Sat 1,2 AEC',
+  ]);
+});
+
+test('the line check leaves the AI\'s reading alone when the lines don\'t match it', () => {
+  const boxes = JSON.parse(fs.readFileSync(`${ROOT}/tests/fixtures/sample-07-ruled-boxes.json`, 'utf8'));
+  const ai = [{ day: 'Mon', periods: [6], entries: [{ code: 'MDM' }] }];
+  // A header with a different number of class columns than the photo has.
+  assert.deepStrictEqual(api.fitAiCellsToRuledGrid([1, 2, 3].map(n => ({ n })), ai, boxes), ai);
+  assert.deepStrictEqual(api.fitAiCellsToRuledGrid([1, 2, 3, 4, 5, 6, 7].map(n => ({ n })), ai, []), ai);
+});
 
 test('a merged cell comes out as one wide box, and empty cells have no ink', () => {
   const W = 600, H = 400;
