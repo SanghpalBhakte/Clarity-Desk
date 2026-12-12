@@ -38,6 +38,19 @@ Anything new on Today must replace or fold something already there, or change th
 - The accent marks only "now". A free gap is a neutral hatched outline; red or pink never means free.
 - Words: "Theme" and "Light / Dark / Auto" (GLOSSARY.md).
 
+## Motion
+
+Motion shows that something happened or where something went. It never asks for attention on its own.
+
+- Three speeds: `--motion-fast` (150 ms) for taps and hovers, `--motion-base` (200 ms) for small changes,
+  `--motion-slow` (380 ms) for sheets and anything that slides. One curve, `--ease-calm`, unless a rule below names another.
+- Transitions name what they animate (colour, border, shadow, transform, opacity), never `all`, so a tap never
+  animates layout and older phones stay smooth.
+- Nothing loops forever except a spinner while something loads. A hint moves a few times and then rests.
+- The one bounce is the tab bar tap and ticking a task. Nothing else bounces.
+- Reduce Motion: no slides, lifts or loops; changes are instant.
+- Checked by `tests/verify_style_tokens.mjs`: no `transition: all`, and loose transition speeds do not grow.
+
 ## Big screens
 
 Filled with information, not wider rows: laptop two columns, PC three. Lines stay under about 70 characters.
