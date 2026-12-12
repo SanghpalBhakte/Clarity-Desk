@@ -170,6 +170,22 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u448",
+    date: "2026-12-12",
+    title: "Calmer motion: every animation uses the same few speeds, and hints stop moving after a few turns",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Calmer motion: every animation uses the same few speeds, and hints stop moving after a few turns",
+    points: [
+      "One set of motion speeds (fast, normal, slow) and one easing curve, written into the polish rules",
+      "Buttons and chips animate only what changes on a tap, so older phones stay smooth",
+      "The \"Slide me sideways\" hint, the holiday picture and the onboarding arrow move a few times, then rest",
+      "Two unused \"now\" pulses removed",
+      "The style check now blocks \"transition: all\" and new loose animation speeds"
+    ]
+  },
+  {
     id: "u447",
     date: "2026-12-12",
     title: "Fix small spelling slips when a timetable is read on the phone",
