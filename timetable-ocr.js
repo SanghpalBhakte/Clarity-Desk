@@ -1665,7 +1665,8 @@ function parseRuledCellText(text, facultyLegend = {}) {
     .replace(/\b(?:LECTURE|LECT|LEC)\b\.?/gi, ' ')
     .split(' ')
     .map(t => t.replace(/^[^A-Za-z0-9(]+|[^A-Za-z0-9)+]+$/g, ''))
-    .filter(t => /[A-Za-z]/.test(t))
+    // A short number after the name is part of it ("Open Elective 1").
+    .filter((t, i) => /[A-Za-z]/.test(t) || (i > 0 && /^\d{1,2}$/.test(t)))
     .map(t => (/^A[l1]$/.test(t) ? 'AI' : t));
   if (!tokens.length || /^(break|lunch|recess|tea|interval)/i.test(tokens[0])) return [];
   while (tokens.length > 1 && /^[A-Za-z|]$/.test(tokens[tokens.length - 1])) tokens.pop();
@@ -1675,12 +1676,21 @@ function parseRuledCellText(text, facultyLegend = {}) {
   return [{ subject: tokens.join(' '), batch: '', teacher: hasTeacher ? last : '' }];
 }
 
+function ruledDayOf(cell) {
+  const word = (cell.text || '').replace(/[^A-Za-z]/g, '');
+  return word.length >= 3 && word.length <= 10 ? standardizeTimetableDay(word.toLowerCase()) : '';
+}
+
 // The legend tables under the grid are ruled too: "full subject name |
-// code" and "initials | Prof. name" sit in neighbouring cells.
+// code" and "initials | Prof. name" sit in neighbouring cells. Only below
+// the last day row: two classes side by side are not a legend.
 function readRuledLegends(cells) {
   const subjects = {}, faculty = {};
-  cells.forEach(right => {
-    const left = cells.filter(c => c !== right && c.x1 < right.x0 && right.x0 - c.x1 < 20
+  const gridBottom = Math.max(...cells.filter(ruledDayOf).map(c => c.y1), -Infinity);
+  if (gridBottom === -Infinity) return { subjects, faculty };
+  const below = cells.filter(c => c.y0 > gridBottom);
+  below.forEach(right => {
+    const left = below.filter(c => c !== right && c.x1 < right.x0 && right.x0 - c.x1 < 20
       && Math.abs((c.y0 + c.y1) - (right.y0 + right.y1)) / 2 < (right.y1 - right.y0) * 0.5)[0];
     if (!left) return;
     const a = (left.text || '').replace(/\s+/g, ' ').replace(/^[^A-Za-z]+|[^A-Za-z0-9+.)]+$/g, '');
@@ -1699,11 +1709,7 @@ function readRuledLegends(cells) {
 // down, periods-across table.
 function layoutRuledTimetable(cells, facultyLegend = {}) {
   const midX = c => (c.x0 + c.x1) / 2, midY = c => (c.y0 + c.y1) / 2;
-  const dayOf = c => {
-    const word = (c.text || '').replace(/[^A-Za-z]/g, '');
-    return word.length >= 3 && word.length <= 10 ? standardizeTimetableDay(word.toLowerCase()) : '';
-  };
-  const found = cells.map(c => ({ cell: c, day: dayOf(c) })).filter(d => d.day);
+  const found = cells.map(c => ({ cell: c, day: ruledDayOf(c) })).filter(d => d.day);
   // The day labels share one column.
   const column = found.map(d => found.filter(o => Math.abs(midX(o.cell) - midX(d.cell)) < 40))
     .sort((a, b) => b.length - a.length)[0] || [];

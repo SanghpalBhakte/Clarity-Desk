@@ -53,11 +53,17 @@ test('subject and teacher initials, stray marks and breaks', () => {
   assert.deepStrictEqual(api.parseRuledCellText('WEB LECT. ABC |'), [{ subject: 'WEB', batch: '', teacher: 'ABC' }]);
   assert.deepStrictEqual(api.parseRuledCellText('OE - 3'), [{ subject: 'OE-3', batch: '', teacher: '' }]);
   assert.deepStrictEqual(api.parseRuledCellText('Recess'), []);
+  assert.strictEqual(api.parseRuledCellText('Open Elective 1')[0].subject, 'Open Elective 1');
+  assert.deepStrictEqual(api.parseRuledCellText('OE 3 ABC'), [{ subject: 'OE 3', batch: '', teacher: 'ABC' }]);
 });
 
 test('legends come from neighbouring cells', () => {
   const cell = (x0, x1, y, text) => ({ x0, x1, y0: y, y1: y + 20, text });
+  // Two classes side by side inside the grid are not a legend row.
+  const grid = [cell(0, 90, 0, 'MONDAY'), cell(100, 300, 0, 'Applied Mathematics'), cell(302, 380, 0, 'QA')];
+  assert.deepStrictEqual(api.readRuledLegends(grid), { subjects: {}, faculty: {} });
   assert.deepStrictEqual(api.readRuledLegends([
+    cell(0, 90, -40, 'MONDAY'),
     cell(0, 300, 0, 'Database Design Basics'), cell(302, 380, 0, 'DDB'),
     cell(0, 60, 30, 'ABC'), cell(62, 300, 30, 'Prof. A. B. Sample')
   ]), { subjects: { DDB: 'Database Design Basics' }, faculty: { ABC: 'Prof. A. B. Sample' } });
