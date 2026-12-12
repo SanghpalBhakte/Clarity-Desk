@@ -1375,17 +1375,9 @@ const AIService = {
   // 9-34 s and averaged ~82% (83-90% on our own SY-AIDS samples, 71-100% on
   // the others). Reliability for a public launch wins, so it goes first.
   MODEL: 'gemini-flash-lite-latest',
-  // Gemma 4 sits right after the two flash-lite models (2026-12-12). Each
-  // flash model allows only about 20 free requests a day, and that allowance
-  // is shared by every student through the one proxy key, so scans used to
-  // run out after 20-40 a day and drop to Groq or on-device reading, which
-  // can't read merged lab cells with three batches. Gemma is free on the
-  // Gemini API with a far larger daily allowance and reads images, so it
-  // takes over when the flash-lite allowance is used up (the proxy then skips
-  // those models instantly). Not yet scored on the test kit: run
-  // `npm run test:ocr-kit:ai -- --provider gemini --models gemma-4-31b-it`
-  // before moving it first.
-  FALLBACK_MODELS: ['gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemini-flash-latest', 'gemini-3.6-flash'],
+  // gemma-4-31b-it was tried here on 2026-12-12 and timed out (over 45 s,
+  // no answer) on every kit image, so it is not in this list.
+  FALLBACK_MODELS: ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
   // Re-verified live against the real key: llama-4-scout (the previous
   // value) returns "model does not exist" -- it isn't in the key's
   // /v1/models list -- so this Groq leg always failed. qwen/qwen3.8-27b IS
