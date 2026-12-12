@@ -1546,6 +1546,289 @@ function parseTimetableFromTextStream(rawText, existingSubjects = []) {
 // "General Subject", "6102CR 6201LA CT 6103CR" (only room codes), a whole
 // day's cells glued into one 25-word row, and classes at 00:10 all reached
 // review unflagged. Short real codes ("DT", "OS", "MA", "OE-1") pass.
+// ── Ruled-table reader ─────────────────────────────────────────
+// Tesseract skips much of the text inside a ruled table, and guessing a
+// merged cell's length from where its text sits lands it in the wrong
+// periods. When the table is drawn with lines, the lines ARE the answer:
+// find the cells they enclose, read each cell on its own, and let a cell
+// cover every period column it spans. Fallback only, see
+// extractTimetableFromImage.
+
+// The boxes enclosed by the long horizontal and vertical lines of a
+// greyscale image (one byte per pixel). A merged cell comes out as one box.
+function findRuledCells(gray, W, H) {
+  // Dark = clearly darker than its neighbourhood, so uneven light is fine.
+  const sum = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) {
+    let run = 0;
+    for (let x = 0; x < W; x++) {
+      run += gray[y * W + x];
+      sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + run;
+    }
+  }
+  const R = 15;
+  const dark = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const y0 = Math.max(0, y - R), y1 = Math.min(H, y + R + 1);
+    for (let x = 0; x < W; x++) {
+      const x0 = Math.max(0, x - R), x1 = Math.min(W, x + R + 1);
+      const total = sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0];
+      if (gray[y * W + x] < total / ((x1 - x0) * (y1 - y0)) - 20) dark[y * W + x] = 1;
+    }
+  }
+
+  // Keep only long dark runs (ruling lines, not letters), allowing 1px of
+  // drift for a slightly tilted photo, then thicken them to close gaps.
+  const line = new Uint8Array(W * H);
+  const keep = (len, outer, stride, inner, minRun) => {
+    for (let a = 1; a < outer - 1; a++) {
+      let run = 0;
+      for (let b = 0; b <= len; b++) {
+        const i = a * stride + b * inner;
+        if (b < len && (dark[i] || dark[i - stride] || dark[i + stride])) { run++; continue; }
+        if (run >= minRun) {
+          for (let k = b - run; k < b; k++) {
+            const j = a * stride + k * inner;
+            line[j] = line[j - stride] = line[j + stride] = 1;
+          }
+        }
+        run = 0;
+      }
+    }
+  };
+  keep(W, H, W, 1, Math.max(50, Math.round(W * 0.04)));
+  keep(H, W, 1, W, Math.max(36, Math.round(H * 0.032)));
+
+  const seen = new Uint8Array(W * H);
+  const stack = new Int32Array(W * H);
+  const cells = [];
+  for (let start = 0; start < W * H; start++) {
+    if (line[start] || seen[start]) continue;
+    let top = 0, area = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    stack[top++] = start;
+    seen[start] = 1;
+    while (top) {
+      const i = stack[--top];
+      const x = i % W, y = (i - x) / W;
+      area++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (x > 0 && !line[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (x < W - 1 && !line[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (y > 0 && !line[i - W] && !seen[i - W]) { seen[i - W] = 1; stack[top++] = i - W; }
+      if (y < H - 1 && !line[i + W] && !seen[i + W]) { seen[i + W] = 1; stack[top++] = i + W; }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    // Cells are boxes: drop slivers, the page outside the table and ragged shapes.
+    const touchesEdge = x0 === 0 || y0 === 0 || x1 === W - 1 || y1 === H - 1;
+    if (touchesEdge || w < 25 || h < 18 || area < w * h * 0.6) continue;
+    // Where the writing sits: a wide cell with a short word in the middle
+    // reads far better cropped to the word than as a mostly empty box.
+    let ink = 0;
+    const text = { x0: x1, y0: y1, x1: x0, y1: y0 };
+    for (let y = y0 + 3; y <= y1 - 3; y++) {
+      for (let x = x0 + 3; x <= x1 - 3; x++) {
+        const i = y * W + x;
+        // A lone dark pixel is paper grain, not writing.
+        if (!dark[i] || line[i] || !(dark[i - 1] || dark[i + 1]) || !(dark[i - W] || dark[i + W])) continue;
+        ink++;
+        if (x < text.x0) text.x0 = x;
+        if (x > text.x1) text.x1 = x;
+        if (y < text.y0) text.y0 = y;
+        if (y > text.y1) text.y1 = y;
+      }
+    }
+    cells.push({ x0, y0, x1, y1, hasInk: ink > 25, text: '', ink: text });
+  }
+  return cells;
+}
+
+const RULED_TIME_PATTERN = /\b(\d{1,2})\s*[:.]\s*(\d{2})\s*([AaPp]\.?[Mm]\.?)?/g;
+const RULED_BATCH_PATTERN = /([A-Za-z0-9][A-Za-z0-9 .&/]*?)\s*[-–—]\s*(?:A[Il1]\s*[-–—]\s*)?([A-D][1-4])\s*[([{]\s*([A-Z0-9]{2,5})\s*[)\]}]/g;
+
+// The classes written in one cell: "SUB - A2 (XYZ)" once per lab group, or
+// a subject with the teacher's initials after or under it.
+function parseRuledCellText(text, facultyLegend = {}) {
+  const flat = String(text || '').replace(/[|[\]_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const batched = [...flat.matchAll(RULED_BATCH_PATTERN)]
+    // A short lowercase scrap in front is a misread border, not the subject.
+    .map(m => ({ subject: m[1].trim().replace(/^(?:[a-z]{1,3}\s+)+/, ''), batch: m[2], teacher: m[3] }));
+  if (batched.length) {
+    // More group tags than classes read: something in this cell was missed.
+    const missed = (flat.match(/\b[A-D][1-4]\b/g) || []).length > batched.length;
+    return missed ? batched.map(e => ({ ...e, guessed: true })) : batched;
+  }
+  const tokens = flat
+    .replace(/\s*-\s*(?=\d\b)/g, '-')
+    .replace(/\b(?:LECTURE|LECT|LEC)\b\.?/gi, ' ')
+    .split(' ')
+    .map(t => t.replace(/^[^A-Za-z0-9(]+|[^A-Za-z0-9)+]+$/g, ''))
+    // A short number after the name is part of it ("Open Elective 1").
+    .filter((t, i) => /[A-Za-z]/.test(t) || (i > 0 && /^\d{1,2}$/.test(t)))
+    .map(t => (/^A[l1]$/.test(t) ? 'AI' : t));
+  if (!tokens.length || /^(break|lunch|recess|tea|interval)/i.test(tokens[0])) return [];
+  while (tokens.length > 1 && /^[A-Za-z|]$/.test(tokens[tokens.length - 1])) tokens.pop();
+  const last = tokens[tokens.length - 1].toUpperCase();
+  const hasTeacher = tokens.length >= 2 && (!!facultyLegend[last] || /^[A-Z]{3}$/.test(tokens[tokens.length - 1]) || /^[A-Z][a-z]?[A-Z]$/.test(tokens[tokens.length - 1]));
+  if (hasTeacher) tokens.pop();
+  return [{ subject: tokens.join(' '), batch: '', teacher: hasTeacher ? last : '' }];
+}
+
+function ruledDayOf(cell) {
+  const word = (cell.text || '').replace(/[^A-Za-z]/g, '');
+  return word.length >= 3 && word.length <= 10 ? standardizeTimetableDay(word.toLowerCase()) : '';
+}
+
+// The legend tables under the grid are ruled too: "full subject name |
+// code" and "initials | Prof. name" sit in neighbouring cells. Only below
+// the last day row: two classes side by side are not a legend.
+function readRuledLegends(cells) {
+  const subjects = {}, faculty = {};
+  const gridBottom = Math.max(...cells.filter(ruledDayOf).map(c => c.y1), -Infinity);
+  if (gridBottom === -Infinity) return { subjects, faculty };
+  const below = cells.filter(c => c.y0 > gridBottom);
+  below.forEach(right => {
+    const left = below.filter(c => c !== right && c.x1 < right.x0 && right.x0 - c.x1 < 20
+      && Math.abs((c.y0 + c.y1) - (right.y0 + right.y1)) / 2 < (right.y1 - right.y0) * 0.5)[0];
+    if (!left) return;
+    const a = (left.text || '').replace(/\s+/g, ' ').replace(/^[^A-Za-z]+|[^A-Za-z0-9+.)]+$/g, '');
+    const b = (right.text || '').replace(/\s+/g, ' ').trim();
+    if (/^[A-Z]{2,6}$/.test(b.replace(/[^A-Za-z0-9]/g, '')) && a.includes(' ') && a.length >= 8 && a.length <= 60) {
+      subjects[b.replace(/[^A-Za-z0-9]/g, '')] = a;
+    } else if (/^[A-Z]{2,4}$/.test(a) && /^(?:Prof|Dr|Mr|Mrs|Ms)\b/i.test(b)) {
+      faculty[a] = b;
+    }
+  });
+  return { subjects, faculty };
+}
+
+// Cells with their text -> the header's periods and each day's cells, in the
+// shape expandGridCellsToScheduleRows takes. null when this isn't a days-
+// down, periods-across table.
+function layoutRuledTimetable(cells, facultyLegend = {}) {
+  const midX = c => (c.x0 + c.x1) / 2, midY = c => (c.y0 + c.y1) / 2;
+  const found = cells.map(c => ({ cell: c, day: ruledDayOf(c) })).filter(d => d.day);
+  // The day labels share one column.
+  const column = found.map(d => found.filter(o => Math.abs(midX(o.cell) - midX(d.cell)) < 40))
+    .sort((a, b) => b.length - a.length)[0] || [];
+  if (column.length < 3) return null;
+  const headerBottom = Math.min(...column.map(d => d.cell.y0));
+  const dayRight = Math.max(...column.map(d => d.cell.x1));
+
+  const columns = [];
+  cells.filter(c => midY(c) < headerBottom && c.x0 > dayRight - 10)
+    .sort((a, b) => midY(a) - midY(b))
+    .forEach(c => {
+      const times = [...(c.text || '').matchAll(RULED_TIME_PATTERN)]
+        .map(m => `${m[1]}:${m[2]}${m[3] ? ' ' + m[3].replace(/\./g, '').toUpperCase() : ''}`);
+      if (!times.length) return;
+      let col = columns.find(k => midX(c) >= k.x0 && midX(c) <= k.x1);
+      if (!col) columns.push(col = { x0: c.x0, x1: c.x1, times: [] });
+      col.times.push(...times);
+    });
+  if (columns.length < 2) return null;
+  columns.sort((a, b) => a.x0 - b.x0);
+  const periods = columns.map((k, i) => ({ n: i + 1, start: k.times[0], end: k.times.length > 1 ? k.times[k.times.length - 1] : '' }));
+
+  const schedule = [];
+  cells.filter(c => c.x0 > dayRight - 10 && midY(c) > headerBottom && c.text).forEach(c => {
+    const row = column.filter(d => midY(c) >= d.cell.y0 - 6 && midY(c) <= d.cell.y1 + 6)
+      .sort((a, b) => Math.abs(midY(a.cell) - midY(c)) - Math.abs(midY(b.cell) - midY(c)))[0];
+    if (!row) return;
+    const covered = columns.map((k, i) => (midX(k) > c.x0 && midX(k) < c.x1 ? i + 1 : 0)).filter(Boolean);
+    const entries = covered.length ? parseRuledCellText(c.text, facultyLegend) : [];
+    if (entries.length) schedule.push({ day: row.day, periods: covered, entries, confidence: c.confidence });
+  });
+  return { periods, schedule };
+}
+
+// Reads a ruled timetable cell by cell. Returns review rows, or [] when the
+// photo has no usable ruled grid.
+async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects = [], facultyLegend = {}, subjectLegend = {}) {
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Failed to load preprocessed image for the ruled-table read'));
+    image.src = preprocessedDataUrl;
+  });
+  const W = img.width, H = img.height;
+  const page = document.createElement('canvas');
+  page.width = W;
+  page.height = H;
+  const ctx = page.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const rgba = ctx.getImageData(0, 0, W, H).data;
+  const gray = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) gray[i] = rgba[i * 4];
+  const cells = findRuledCells(gray, W, H);
+  const inked = cells.filter(c => c.hasInk);
+  // Fewer than this is not a timetable grid; many more would take minutes.
+  if (inked.length < 12 || inked.length > 250) return [];
+
+  const MARGIN = 20;
+  const crop = document.createElement('canvas');
+  const cropCtx = crop.getContext('2d');
+  for (let i = 0; i < inked.length; i++) {
+    const c = inked[i];
+    updateTimetableLoadingModal(`Reading the table cell by cell (${i + 1} of ${inked.length})...`);
+    // Cancel takes the loading screen down (and late updates don't bring it
+    // back): stop reading rather than finish a scan nobody is waiting for.
+    if (!document.getElementById('tt-loading-backdrop')) return [];
+    const left = Math.max(c.x0 + 2, c.ink.x0 - 4), top = Math.max(c.y0 + 2, c.ink.y0 - 4);
+    const w = Math.min(c.x1 - 1, c.ink.x1 + 5) - left, h = Math.min(c.y1 - 1, c.ink.y1 + 5) - top;
+    if (w < 4 || h < 4) continue;
+    // Small print often reads right only when larger: an unsure cell gets
+    // two more tries and keeps the surest.
+    for (const scale of [2, 3, 4]) {
+      crop.width = w * scale + MARGIN * 2;
+      crop.height = h * scale + MARGIN * 2;
+      cropCtx.fillStyle = '#fff';
+      cropCtx.fillRect(0, 0, crop.width, crop.height);
+      cropCtx.imageSmoothingQuality = 'high';
+      cropCtx.drawImage(page, left, top, w, h, MARGIN, MARGIN, w * scale, h * scale);
+      const { data } = await worker.recognize(crop.toDataURL('image/png'));
+      if (!c.confidence || data.confidence > c.confidence) {
+        c.text = (data.text || '').trim();
+        c.confidence = data.confidence || 0;
+      }
+      if (c.confidence >= 80) break;
+    }
+  }
+
+  const legends = readRuledLegends(inked);
+  const faculty = { ...facultyLegend, ...legends.faculty };
+  // The whole-page read gets long subject names right more often.
+  const subjects = { ...legends.subjects, ...subjectLegend };
+  const layout = layoutRuledTimetable(inked, faculty);
+  if (!layout) return [];
+
+  const codes = [...new Set([...Object.keys(subjects), ...layout.schedule.flatMap(c => c.entries.map(e => e.subject))])]
+    .filter(code => /^[A-Z]{2,5}$/.test(code));
+  layout.schedule.forEach(cell => {
+    cell.entries = cell.entries.map(e => {
+      // "oor" beside other cells reading "OOP": lowercase marks a misread.
+      const near = /^[A-Za-z]{3,5}$/.test(e.subject) && /[a-z]/.test(e.subject)
+        ? codes.filter(code => code.length === e.subject.length
+          && [...code].filter((ch, i) => ch !== e.subject[i].toUpperCase()).length <= 1)
+        : [];
+      if (near.length === 1) e = { ...e, subject: near[0], guessed: true };
+      const norm = normalizeSubjectIdentity(e.subject, existingSubjects, e.batch ? 'lab' : null, faculty, subjects);
+      return {
+        subject: norm.canonicalName,
+        code: norm.canonicalCode || (/^[A-Z][A-Z0-9-]{1,5}$/.test(e.subject) ? e.subject : ''),
+        teacher: faculty[e.teacher] || (e.teacher ? `Prof. ${e.teacher}` : norm.teacher),
+        room: norm.room,
+        type: norm.classType,
+        batches: e.batch ? [e.batch] : norm.batches,
+        isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70
+      };
+    });
+  });
+  return mergeAdjacentDuplicatePeriods(expandGridCellsToScheduleRows(layout.periods, layout.schedule));
+}
+
 // The on-device result's confidence gate (see extractTimetableFromImage):
 // at least 6 rows, under 40% flagged uncertain or junk, on 3+ days.
 function deterministicPassesConfidenceGate(schedule) {
@@ -1881,6 +2164,21 @@ ${ocrResult.data.text || ''}`;
   // Tesseract felt confident about the few rows it did produce.
   const deterministicIsConfident = deterministicPassesConfidenceGate(deterministicResult.schedule);
 
+  // Read on this phone has no online reader to fall back on: try the table's
+  // own lines before giving up. Used only if it passes the same gate and
+  // finds more classes than the read above.
+  if (!deterministicIsConfident && !readOnline) {
+    try {
+      const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
+      const classes = rows => (rows || []).filter(r => r.type !== 'off' && !r.isUncertain && !looksLikeJunkTimetableRow(r)).length;
+      if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(deterministicResult.schedule)) {
+        return { schedule: ruled, confidence: 70, needsReview: 'device' };
+      }
+    } catch (err) {
+      console.warn('[TimetableParser] Ruled-table read failed, keeping the earlier result:', err);
+    }
+  }
+
   if (deterministicIsConfident) {
     const confident = { schedule: deterministicResult.schedule, confidence: Math.max(70, deterministicResult.confidence) };
     return readOnline ? confident : { ...confident, needsReview: 'device' };
@@ -2116,6 +2414,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells) {
         room: e.room || '',
         teacher: e.teacher || '',
         type: e.type || 'lecture',
+        ...(e.batches && e.batches.length ? { batches: e.batches } : {}),
         isUncertain: !!e.isUncertain
       });
     });
@@ -2157,6 +2456,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells) {
     parseTimetableFromGrid, parseTimetableFromTextStream,
     looksLikeJunkTimetableRow, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
-    expandGridCellsToScheduleRows
+    expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
+    readRuledLegends, layoutRuledTimetable, readRuledTimetable
   };
 }
