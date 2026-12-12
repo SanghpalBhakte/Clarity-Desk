@@ -4,6 +4,9 @@ import { test, expect, Page } from '@playwright/test';
 
 async function open(page: Page, w: number, h: number) {
   await page.setViewportSize({ width: w, height: h });
+  // A Thursday morning with classes: after 9 PM the title switches to
+  // "Tomorrow" (c2IsNight), so a CI run late in the day failed here.
+  await page.clock.setFixedTime(new Date('2026-09-24T10:20:00'));
   await page.addInitScript(() => {
     localStorage.setItem('cos_onboarding_dismissed', 'true');
     localStorage.setItem('cos_onboarding_done', '1');
