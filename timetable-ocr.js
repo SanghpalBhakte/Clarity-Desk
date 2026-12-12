@@ -2282,7 +2282,7 @@ Notice: full subject name with its short code in parentheses, "Prof. <initials>"
         const isGridCells = Array.isArray(visionResult.periods)
           && visionResult.schedule.some(c => c && Array.isArray(c.periods) && Array.isArray(c.entries));
         const visionRows = isGridCells
-          ? expandGridCellsToScheduleRows(visionResult.periods, visionResult.schedule)
+          ? expandGridCellsToScheduleRows(visionResult.periods, visionResult.schedule, visionResult.columns)
           : visionResult.schedule;
         // Same back-to-back duplicate merge the on-device grid path already
         // applies (v156) -- e.g. two printed PBST periods become one 2-hour
@@ -2361,7 +2361,8 @@ const VISION_GRID_INSTRUCTION = `Read the weekly college class timetable in the 
     { "day": "Mon", "periods": [1], "entries": [
       { "subject": "Data Structures", "code": "DS", "teacher": "Prof. VJM", "room": "", "batch": "", "type": "lecture", "isUncertain": false }
     ] }
-  ]
+  ],
+  "columns": { "Mon": { "1": "", "2": "AI VJL", "3": "OOP-A2 APP-B2 BDAV-C2", "4": "OOP-A2 APP-B2 BDAV-C2" } }
 }
 
 Rules:
@@ -2376,6 +2377,7 @@ Rules:
 9. If the header prints only period numbers or a shared duration instead of times, compute each period's start/end from what IS printed.
 10. The image is often a phone photo that is tilted, curved or shot at an angle, so a row can sit higher on one side of the picture than the other. Decide each cell's day and columns by following the printed grid lines from the day label and from the header, never by where the text sits on the photo. Before answering, re-check every cell in the columns after each recess against the header numbers and the row borders.
 11. Words like "LECT.", "LECTURE", "LAB" or "PR" next to a code describe the class type; they are not part of the subject or code.
+12. "columns" is a check you fill in AFTER "schedule": for every day row, go through EVERY class column number from the header, one by one, and write the text of the cell that covers that column (short codes are enough), or "" when that column is empty on that day. A cell merged across several columns gets the SAME text, written identically, under each column it covers; two separate cells next to each other get their own text. Decide this from the vertical lines in that row, not from where the text is centred.
 
 Example of the shape only (a DIFFERENT college -- never copy this content):
 { "periods": [ { "n": 1, "start": "9:00 AM", "end": "10:00 AM" }, { "n": 2, "start": "10:00 AM", "end": "11:00 AM" }, { "n": 3, "start": "11:15 AM", "end": "12:15 PM" }, { "n": 4, "start": "12:15 PM", "end": "1:15 PM" } ],
@@ -2386,6 +2388,51 @@ Example of the shape only (a DIFFERENT college -- never copy this content):
       { "subject": "Operating Systems Lab", "code": "OS", "teacher": "Prof. RKS", "room": "L-3", "batch": "B2", "type": "lab", "isUncertain": false } ] }
   ] }`;
 
+// Uses the per-day "columns" check from the vision answer (see rule 12 of
+// VISION_GRID_INSTRUCTION) to fix the commonest photo misread: a cell merged
+// over several columns returned for only the column under its text (MDM over
+// 3-6 PM read as 4-5 PM), or one lab block split into two one-hour cells.
+// Consecutive columns with the same text, with no break between them, form one
+// span; the cells on that day that sit inside it and whose code appears in
+// that text are merged and stretched to the whole span. Nothing is added that
+// the cells themselves don't hold, so a bad check can't invent a class.
+function applyColumnCheck(header, cells, columns) {
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const contiguous = (a, b) => a && b && b.n === a.n + 1
+    && Math.abs(timeToMinutes(b.time) - timeToMinutes(a.end)) < 5;
+  const out = (cells || []).slice();
+  Object.entries(columns).forEach(([day, row]) => {
+    if (!row || typeof row !== 'object') return;
+    const textAt = (p, i) => norm(Array.isArray(row) ? row[i] : (row[p.n] ?? row[String(p.n)]));
+    const spans = [];
+    header.forEach((p, i) => {
+      const t = textAt(p, i);
+      const last = spans[spans.length - 1];
+      if (t && last && last.text === t && contiguous(header[i - 1], p)) last.nums.push(p.n);
+      else if (t) spans.push({ text: t, nums: [p.n] });
+    });
+    spans.filter(sp => sp.nums.length > 1).forEach(sp => {
+      const inSpan = out.filter(c => c && c.day === day && Array.isArray(c.periods) && Array.isArray(c.entries)
+        && c.periods.length && c.periods.every(n => sp.nums.includes(parseInt(n, 10)))
+        && c.entries.some(e => e && [e.code, e.subject].some(x => {
+          const k = norm(String(x || '').split(/[\s(-]/)[0]);
+          return k.length >= 2 && sp.text.includes(k);
+        })));
+      if (!inSpan.length) return;
+      const seen = new Set();
+      const entries = [];
+      inSpan.forEach(c => c.entries.forEach(e => {
+        const k = `${norm(e && (e.code || e.subject))}|${norm(e && e.batch)}`;
+        if (e && !seen.has(k)) { seen.add(k); entries.push(e); }
+      }));
+      const merged = { ...inSpan[0], periods: sp.nums.slice(), entries };
+      inSpan.forEach(c => out.splice(out.indexOf(c), 1));
+      out.push(merged);
+    });
+  });
+  return out;
+}
+
 // Converts the grid-cell vision response into the flat rows the rest of the
 // app uses. Each cell's time is derived from the header: start of its first
 // covered period, end of its last -- so a merged cell always gets its full
@@ -2393,7 +2440,7 @@ Example of the shape only (a DIFFERENT college -- never copy this content):
 // that fall inside a day's classes (the flat format used to return these as
 // rows too). The batch is appended in brackets so the existing batch filter
 // (extractBatchTags) picks it up exactly as it does for on-device scans.
-function expandGridCellsToScheduleRows(periodsHeader, cells) {
+function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
   const header = (periodsHeader || [])
     .map(p => {
       const n = parseInt(p && p.n, 10);
@@ -2407,6 +2454,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells) {
   });
   const byNum = new Map(header.filter(p => p.end).map(p => [p.n, p]));
   if (byNum.size === 0) return [];
+  if (columns && typeof columns === 'object') cells = applyColumnCheck(header, cells, columns);
 
   const rows = [];
   const dayBounds = new Map();

@@ -477,6 +477,41 @@ check('Grid read: a header gap inside a class on that day is not added as a brea
   return JSON.stringify(breaks) === JSON.stringify(want) || `breaks: ${breaks.join(', ')} (want ${want.join(', ')})`;
 });
 
+check('Grid read: the per-column check stretches a merged cell read as one column, and joins a lab block split in two', () => {
+  const periods = [
+    { n: 1, start: '10:00 AM', end: '11:00 AM' }, { n: 2, start: '11:00 AM', end: '12:00 PM' },
+    { n: 3, start: '12:45 PM', end: '1:45 PM' }, { n: 4, start: '1:45 PM', end: '2:45 PM' },
+    { n: 5, start: '3:00 PM', end: '4:00 PM' }, { n: 6, start: '4:00 PM', end: '5:00 PM' }, { n: 7, start: '5:00 PM', end: '6:00 PM' },
+  ];
+  const cells = [
+    { day: 'Tue', periods: [1], entries: [{ subject: 'Advanced Python Programming', code: 'APP', batch: 'A2', type: 'lab' }] },
+    { day: 'Tue', periods: [2], entries: [{ subject: 'Basics of Data Analytics', code: 'BDAV', batch: 'B2', type: 'lab' }] },
+    { day: 'Tue', periods: [6], entries: [{ subject: 'Open Elective 3', code: 'OE-3' }] },
+    { day: 'Wed', periods: [5], entries: [{ subject: 'Object Oriented Programming', code: 'OOP' }] },
+  ];
+  const columns = {
+    Tue: { 1: 'APP-A2 BDAV-B2 OOP-C2', 2: 'APP-A2 BDAV-B2 OOP-C2', 3: '', 4: '', 5: 'OE - 3', 6: 'OE - 3', 7: 'OE - 3' },
+    // Wednesday's OOP really is one hour; the empty columns after it must stay empty.
+    Wed: ['', '', '', '', 'OOP SDG', '', ''],
+  };
+  const rows = expandGridCellsToScheduleRows(periods, cells, columns).filter(r => r.type !== 'off');
+  const got = rows.map(r => `${r.day} ${r.code} ${r.time}-${r.end}`).sort();
+  const want = ['Tue APP 10:00-12:00', 'Tue BDAV 10:00-12:00', 'Tue OE-3 15:00-18:00', 'Wed OOP 15:00-16:00'];
+  return JSON.stringify(got) === JSON.stringify(want) || `got ${got.join(', ')}`;
+});
+
+check('Grid read: a column check never joins cells across a recess or pulls in a cell whose code is not in the text', () => {
+  const periods = [{ n: 1, start: '10:00 AM', end: '11:00 AM' }, { n: 2, start: '11:30 AM', end: '12:30 PM' }, { n: 3, start: '12:30 PM', end: '1:30 PM' }];
+  const cells = [
+    { day: 'Mon', periods: [1], entries: [{ subject: 'Maths', code: 'M1' }] },
+    { day: 'Mon', periods: [3], entries: [{ subject: 'Physics', code: 'PHY' }] },
+  ];
+  const columns = { Mon: { 1: 'M1', 2: 'M1', 3: 'M1' } };
+  const got = expandGridCellsToScheduleRows(periods, cells, columns).filter(r => r.type !== 'off').map(r => `${r.code} ${r.time}-${r.end}`).sort();
+  const want = ['M1 10:00-11:00', 'PHY 12:30-13:30'];
+  return JSON.stringify(got) === JSON.stringify(want) || `got ${got.join(', ')}`;
+});
+
 console.log('\n========================================');
 console.log(`TOTAL SCENARIOS CHECKED: ${total}`);
 console.log(`PASSED: ${passed}`);
