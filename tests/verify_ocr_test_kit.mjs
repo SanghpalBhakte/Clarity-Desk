@@ -263,11 +263,11 @@ for (const file of samples) {
   const t0 = Date.now();
   let result;
   try {
-    result = await page.evaluate(async (url) => {
+    result = await page.evaluate(async ([url, readMode]) => {
       const blob = await (await fetch(url)).blob();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
-      return await window.__ocr.extractTimetableFromImage(dataUrl.split(',')[1], blob.type);
-    }, `/images/${image}`);
+      return await window.__ocr.extractTimetableFromImage(dataUrl.split(',')[1], blob.type, readMode);
+    }, [`/images/${image}`, AI_MODE ? 'online' : 'device']);
   } catch (err) {
     console.error(`✗ [FAIL] ${id}: pipeline threw -- ${err.message}`); failed++; continue;
   }
