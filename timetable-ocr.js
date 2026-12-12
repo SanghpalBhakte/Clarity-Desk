@@ -1696,9 +1696,10 @@ function readRuledLegends(cells) {
     const a = (left.text || '').replace(/\s+/g, ' ').replace(/^[^A-Za-z]+|[^A-Za-z0-9+.)]+$/g, '');
     const b = (right.text || '').replace(/\s+/g, ' ').trim();
     if (/^[A-Z]{2,6}$/.test(b.replace(/[^A-Za-z0-9]/g, '')) && a.includes(' ') && a.length >= 8 && a.length <= 60) {
-      subjects[b.replace(/[^A-Za-z0-9]/g, '')] = a;
+      // "Obiject": the hook of a j is often read as an extra i.
+      subjects[b.replace(/[^A-Za-z0-9]/g, '')] = a.replace(/\b([Oo]b|[Ss]ub)ij/g, '$1j');
     } else if (/^[A-Z]{2,4}$/.test(a) && /^(?:Prof|Dr|Mr|Mrs|Ms)\b/i.test(b)) {
-      faculty[a] = b;
+      faculty[a] = b.replace(/[^A-Za-z)]+$/, '');   // border scraps after a name
     }
   });
   return { subjects, faculty };
@@ -1816,6 +1817,10 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
         : [];
       if (near.length === 1) e = { ...e, subject: near[0], guessed: true };
       const norm = normalizeSubjectIdentity(e.subject, existingSubjects, e.batch ? 'lab' : null, faculty, subjects);
+      // Initials one letter off the only close name in the staff list ("SNG" for "SDG").
+      const staff = !e.teacher || faculty[e.teacher] ? [] : Object.keys(faculty)
+        .filter(k => k.length === e.teacher.length && [...k].filter((ch, i) => ch !== e.teacher[i]).length === 1);
+      if (staff.length === 1) e = { ...e, teacher: staff[0] };
       return {
         subject: norm.canonicalName,
         code: norm.canonicalCode || (/^[A-Z][A-Z0-9-]{1,5}$/.test(e.subject) ? e.subject : ''),
