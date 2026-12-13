@@ -55,6 +55,13 @@ if (!fs.existsSync(path.join(KIT, 'expected-output'))) {
 const proxyIdx = process.argv.indexOf('--proxy');                    // e.g. --proxy http://127.0.0.1:8787
 const PROXY = proxyIdx !== -1 ? process.argv[proxyIdx + 1] : null;
 const AI_MODE = process.argv.includes('--ai') || !!PROXY;
+// The page runs at the real site address (see below). Chromium blocks a public
+// site from calling localhost (Local Network Access), so a local proxy from
+// `wrangler dev` is reached same-origin through /__localproxy and forwarded
+// from Node instead.
+const SITE = 'https://claritydesk.web.app';
+const LOCAL_PROXY = !!PROXY && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/i.test(PROXY);
+const PAGE_PROXY = LOCAL_PROXY ? `${SITE}/__localproxy` : PROXY;
 const VERBOSE = process.argv.includes('--verbose');                  // stream AI provider log lines
 const DUMP = process.argv.includes('--dump');                        // print the AI's raw grid answer (cells + column check)
 const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
@@ -100,7 +107,7 @@ const pipelineJs = [
   'window.__ocr = { extractTimetableFromImage, AIService };'
 ].join('\n');
 const keyScript = PROXY
-  ? `<script>window.CAMPUS_OS_AI_PROXY = ${JSON.stringify(PROXY)};</script>`
+  ? `<script>window.CAMPUS_OS_AI_PROXY = ${JSON.stringify(PAGE_PROXY)};</script>`
   : AI_MODE
   ? `<script src="/firebase-config.local.js"></script>
      <script>
@@ -225,8 +232,19 @@ if (PROXY) {
   // Open the page at the real site address (served from this local server)
   // so the proxy sees the same Origin a student's browser sends -- the live
   // proxy never has to allow localhost.
-  const SITE = 'https://claritydesk.web.app';
   await page.route(`${SITE}/**`, async (route) => {
+    const req = route.request();
+    const reqPath = new URL(req.url()).pathname;
+    if (LOCAL_PROXY && reqPath.startsWith('/__localproxy/')) {
+      const headers = { ...req.headers(), origin: SITE };
+      delete headers['content-length']; delete headers.host;
+      try {
+        const r = await fetch(PROXY.replace(/\/$/, '') + reqPath.slice('/__localproxy'.length), { method: req.method(), headers, body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() });
+        return route.fulfill({ status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/json' }, body: Buffer.from(await r.arrayBuffer()) });
+      } catch (err) {
+        return route.fulfill({ status: 502, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error: { message: `Local proxy ${PROXY} not reachable: ${err.message}` } }) });
+      }
+    }
     const r = await fetch(`http://127.0.0.1:${server.address().port}${new URL(route.request().url()).pathname}`);
     await route.fulfill({ status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream' }, body: Buffer.from(await r.arrayBuffer()) });
   });
@@ -295,7 +313,7 @@ for (const file of samples) {
   const served = model && logs.map(l => l.match(/Gemini (\S+) is served by (\S+)/)).find(m => m && m[1] === model[1]);
   if (served) model[1] = `${model[1]} (served by ${served[2]})`;
   // No answer: say why, so a failed run doesn't need --verbose to explain it.
-  const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l)).pop() : null;
+  const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l) && !/skipped \(--provider\)/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const ok = s.recall >= floor.recall && s.precision >= floor.precision;
   const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${((Date.now() - t0) / 1000).toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
