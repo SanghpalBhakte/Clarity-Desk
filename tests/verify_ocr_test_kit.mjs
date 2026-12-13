@@ -186,12 +186,20 @@ function score(expected, schedule) {
     for (const e of slot.entries) bump(E, `${d}|${p}|${key(e.subject_abbr)}`);
   }
   const vocab = new Set([...E.keys()].map(k => k.split('|')[2]));
+  // A row that gives a subject's full name (e.g. "Engineering Chemistry D1"
+  // for EC) counts as that subject, using the sample's own legend.
+  const legend = (expected.subject_legend || [])
+    .map(l => [norm(l.subject), key(l.abbr)]).filter(([full, k]) => full.length >= 6 && vocab.has(k));
   const canon = (row) => {
     for (const s of [row.subject, row.code]) {
       const k = key(s); if (vocab.has(k)) return k;
       for (const c of String(s || '').match(/\(([^)]+)\)/g) || []) { const ck = key(c); if (vocab.has(ck)) return ck; }
       const n = norm(s); const hit = [...vocab].filter(v => n.endsWith(v) || (v.length >= 3 && n.includes(v))).sort((a, b) => b.length - a.length)[0];
       if (hit) return hit;
+    }
+    for (const s of [row.subject, row.code]) {
+      const n = norm(s); const hit = legend.find(([full]) => n.includes(full));
+      if (hit) return hit[1];
     }
     return key(row.subject);
   };

@@ -1378,13 +1378,16 @@ const AIService = {
   // 2026-12-13, kit with Gemini alone (4 timetable-test-kit images):
   // gemini-3.5-flash-lite passed 4/4 (100, 100, 85, 95%, 8-10 s each);
   // flash-lite-latest passed 3/4 (96, 100, 73% FAIL on sample-03, 95%,
-  // one answer 22 s). 3.5 was as fast and never worse, so it goes first;
-  // flash-lite-latest stays as the first fallback.
-  MODEL: 'gemini-3.5-flash-lite',
+  // one answer 22 s). Full pipeline with 3.5 first: 3/4 (100, 96, 73%
+  // FAIL on sample-03, 100%), while flash-lite-latest first passed 4/4.
+  // Neither model is clearly more accurate, so the live main model stays
+  // and 3.5 goes in as the first fallback: same results as today, plus
+  // 3.5's own free reads once the main model's limit runs out.
+  MODEL: 'gemini-flash-lite-latest',
   // gemma-4-31b-it was tried here on 2026-12-12 and timed out (over 45 s,
   // no answer) on every kit image, so it is not in this list.
   // Google rates the free limit per model, so each entry adds its own reads.
-  FALLBACK_MODELS: ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
+  FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
   // Re-verified live against the real key: llama-4-scout (the previous
   // value) returns "model does not exist" -- it isn't in the key's
   // /v1/models list -- so this Groq leg always failed. qwen/qwen3.8-27b IS
