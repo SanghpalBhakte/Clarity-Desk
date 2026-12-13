@@ -93,13 +93,13 @@
        pinned to the exact git commit that was deployed: some Indian networks
        reach Firebase Hosting's CDN very slowly. If jsDelivr fails, the same
        file loads from this site instead. scripts/ship.mjs sets the commit. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@73a5fc94bae69b83ea9e73284fe2649c1a898161/style.css" onerror="this.onerror=null;this.href='style.css?v=345'" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@99c67d4e161c4958adbd273369a5965bbb40c5a8/style.css" onerror="this.onerror=null;this.href='style.css?v=345'" />
 
   <!-- Start downloading the app and its data now, in parallel, instead of
        after the scripts at the end of <body> (data.js is only found once
        app.js has arrived). Same URLs as the module script below. -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@73a5fc94bae69b83ea9e73284fe2649c1a898161/app.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@73a5fc94bae69b83ea9e73284fe2649c1a898161/data.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@99c67d4e161c4958adbd273369a5965bbb40c5a8/app.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@99c67d4e161c4958adbd273369a5965bbb40c5a8/data.js" />
 </head>
 <body>
 
@@ -506,7 +506,7 @@
   }
 </script>
 <script src="firebase-config.js?v=345"></script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@73a5fc94bae69b83ea9e73284fe2649c1a898161/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=345';document.body.appendChild(s)"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@99c67d4e161c4958adbd273369a5965bbb40c5a8/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=345';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship
      smoke test, Playwright), so local runs and tests aren't counted. -->
