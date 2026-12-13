@@ -41,7 +41,6 @@ Tesseract gives you a flat string of recognized characters with rough bounding b
 | Google Gemini | `gemini-2.5-flash` / `2.0-flash` | Generous RPM/RPD on the free API tier | Keep as one option, not the only one |
 | Groq | Llama vision models (e.g. `llama-4-scout`) | Free, very high throughput, fast inference | Good primary fallback — check current model/rate-limit page, these change often |
 | OpenRouter | `:free`-suffixed vision models (Qwen2-VL, Llama vision, etc.) | $0, no card required, per-model rate limits | Good second/third fallback, wide model selection |
-| Mistral | Pixtral | Free tier available | Another option to rotate through |
 
 Chain: try provider A → on 429/quota error, try provider B → try provider C → only if **all** structured-extraction attempts fail, fall back to raw Tesseract text with an explicit "structure not guaranteed, please review" flag on the result — never silently present a Tesseract-reconstructed table as if it were reliable.
 

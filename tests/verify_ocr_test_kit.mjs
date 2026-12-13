@@ -54,6 +54,13 @@ if (!fs.existsSync(path.join(KIT, 'expected-output'))) {
 const proxyIdx = process.argv.indexOf('--proxy');                    // e.g. --proxy http://127.0.0.1:8787
 const PROXY = proxyIdx !== -1 ? process.argv[proxyIdx + 1] : null;
 const AI_MODE = process.argv.includes('--ai') || !!PROXY;
+// The page runs at the real site address (see below). Chromium blocks a public
+// site from calling localhost (Local Network Access), so a local proxy from
+// `wrangler dev` is reached same-origin through /__localproxy and forwarded
+// from Node instead.
+const SITE = 'https://claritydesk.web.app';
+const LOCAL_PROXY = !!PROXY && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/i.test(PROXY);
+const PAGE_PROXY = LOCAL_PROXY ? `${SITE}/__localproxy` : PROXY;
 const VERBOSE = process.argv.includes('--verbose');                  // stream AI provider log lines
 const DUMP = process.argv.includes('--dump');                        // print the AI's raw grid answer (cells + column check)
 const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
@@ -99,7 +106,7 @@ const pipelineJs = [
   'window.__ocr = { extractTimetableFromImage, AIService };'
 ].join('\n');
 const keyScript = PROXY
-  ? `<script>window.CAMPUS_OS_AI_PROXY = ${JSON.stringify(PROXY)};</script>`
+  ? `<script>window.CAMPUS_OS_AI_PROXY = ${JSON.stringify(PAGE_PROXY)};</script>`
   : AI_MODE
   ? `<script src="/firebase-config.local.js"></script>
      <script>
@@ -179,12 +186,20 @@ function score(expected, schedule) {
     for (const e of slot.entries) bump(E, `${d}|${p}|${key(e.subject_abbr)}`);
   }
   const vocab = new Set([...E.keys()].map(k => k.split('|')[2]));
+  // A row that gives a subject's full name (e.g. "Engineering Chemistry D1"
+  // for EC) counts as that subject, using the sample's own legend.
+  const legend = (expected.subject_legend || [])
+    .map(l => [norm(l.subject), key(l.abbr)]).filter(([full, k]) => full.length >= 6 && vocab.has(k));
   const canon = (row) => {
     for (const s of [row.subject, row.code]) {
       const k = key(s); if (vocab.has(k)) return k;
       for (const c of String(s || '').match(/\(([^)]+)\)/g) || []) { const ck = key(c); if (vocab.has(ck)) return ck; }
       const n = norm(s); const hit = [...vocab].filter(v => n.endsWith(v) || (v.length >= 3 && n.includes(v))).sort((a, b) => b.length - a.length)[0];
       if (hit) return hit;
+    }
+    for (const s of [row.subject, row.code]) {
+      const n = norm(s); const hit = legend.find(([full]) => n.includes(full));
+      if (hit) return hit[1];
     }
     return key(row.subject);
   };
@@ -223,8 +238,19 @@ if (PROXY) {
   // Open the page at the real site address (served from this local server)
   // so the proxy sees the same Origin a student's browser sends -- the live
   // proxy never has to allow localhost.
-  const SITE = 'https://claritydesk.web.app';
   await page.route(`${SITE}/**`, async (route) => {
+    const req = route.request();
+    const reqPath = new URL(req.url()).pathname;
+    if (LOCAL_PROXY && reqPath.startsWith('/__localproxy/')) {
+      const headers = { ...req.headers(), origin: SITE };
+      delete headers['content-length']; delete headers.host;
+      try {
+        const r = await fetch(PROXY.replace(/\/$/, '') + reqPath.slice('/__localproxy'.length), { method: req.method(), headers, body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() });
+        return route.fulfill({ status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/json' }, body: Buffer.from(await r.arrayBuffer()) });
+      } catch (err) {
+        return route.fulfill({ status: 502, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error: { message: `Local proxy ${PROXY} not reachable: ${err.message}` } }) });
+      }
+    }
     const r = await fetch(`http://127.0.0.1:${server.address().port}${new URL(route.request().url()).pathname}`);
     await route.fulfill({ status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream' }, body: Buffer.from(await r.arrayBuffer()) });
   });
@@ -285,10 +311,16 @@ for (const file of samples) {
   const s = score(expected, result?.schedule || []);
   const okLine = logs.find(l => /Vision extraction succeeded with/.test(l)) || '';
   const model = okLine.match(/model: ([@\w.:/-]+)/) || (okLine.includes('with Groq') ? [null, 'Groq'] : null);
+  // Which real model an alias like gemini-flash-lite-latest answered as.
+  const served = model && logs.map(l => l.match(/Gemini (\S+) is served by (\S+)/)).find(m => m && m[1] === model[1]);
+  if (served) model[1] = `${model[1]} (served by ${served[2]})`;
+  // No answer: say why, so a failed run doesn't need --verbose to explain it.
+  const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l) && !/skipped \(--provider\)/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const ok = s.recall >= floor.recall && s.precision >= floor.precision;
   const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${((Date.now() - t0) / 1000).toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
+  if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   s.perDay.forEach(l => console.log(l));
   if (DUMP) {
     const raw = await page.evaluate(() => { const r = window.__lastVision; window.__lastVision = null; return r; });
