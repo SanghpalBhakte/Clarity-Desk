@@ -31,7 +31,6 @@ npx wrangler@latest login
 npx wrangler@latest secret put GEMINI_API_KEY
 npx wrangler@latest secret put GROQ_API_KEY
 npx wrangler@latest secret put OPENROUTER_API_KEY
-npx wrangler@latest secret put MISTRAL_API_KEY
 npx wrangler@latest deploy
 ```
 
@@ -73,24 +72,3 @@ To test Worker changes before deploying, `ai-proxy/.dev.vars` (ignored by git an
 by Firebase Hosting) holds keys for local runs. Run `npx wrangler@latest dev` in
 this folder and, in another terminal from the repo root,
 `npm run test:ocr-kit -- --proxy http://127.0.0.1:8787`.
-
-### Scoring Mistral (not on the live scan path yet)
-
-The app has two Mistral legs that stay switched off (`MISTRAL_IN_ROTATION: false`
-in app.js) until the kit shows they read timetables well:
-
-- `mistral`: a vision chat model (`mistral-small-latest`, then `pixtral-12b-2409`) reads the photo.
-- `mistral-ocr`: `mistral-ocr-latest` turns the photo into text with tables as HTML,
-  then `mistral-small-latest` builds the timetable from that text.
-
-1. Make a free key at console.mistral.ai (Free mode needs no card). Free mode may use
-   requests to train models; the Admin panel has a switch to turn that off.
-2. Add `MISTRAL_API_KEY=...` to `ai-proxy/.dev.vars` next to the other keys.
-3. Run `npx wrangler@latest dev` in this folder, then from the repo root:
-
-```
-npm run test:ocr-kit -- --proxy http://127.0.0.1:8787 --provider mistral
-npm run test:ocr-kit -- --proxy http://127.0.0.1:8787 --provider mistral-ocr
-```
-
-`MISTRAL_MODELS` in wrangler.toml lists the only Mistral models the proxy passes on.

@@ -10,8 +10,6 @@
 //   POST /v1/groq            -> Groq chat/completions
 //   POST /v1/openrouter      -> OpenRouter chat/completions (":free" models only)
 //   POST /v1/workersai       -> Cloudflare's own AI models via the AI binding
-//   POST /v1/mistral         -> Mistral chat/completions (allow-listed models)
-//   POST /v1/mistral-ocr     -> Mistral OCR (/v1/ocr, allow-listed models)
 //                               (no key; free plan = 10,000 neurons a day)
 //   GET  /v1/health          -> which providers have a key configured
 //
@@ -38,14 +36,7 @@ const PROVIDERS = {
   groq: { label: 'Groq', secret: 'GROQ_API_KEY', url: 'https://api.groq.com/openai/v1/chat/completions' },
   openrouter: { label: 'OpenRouter', secret: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/api/v1/chat/completions' },
   workersai: { label: 'Cloudflare Workers AI', binding: 'AI' },
-  mistral: { label: 'Mistral', secret: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/chat/completions' },
-  'mistral-ocr': { label: 'Mistral OCR', secret: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/ocr' },
 };
-
-// Mistral models the app may use when wrangler.toml sets no MISTRAL_MODELS.
-// A Free-mode key has no card, but an allow-list keeps a key that later gets
-// pay-as-you-go from being spent on a paid model through this proxy.
-const MISTRAL_DEFAULT_MODELS = 'mistral-small-latest,pixtral-12b-2409,mistral-ocr-latest';
 
 export default {
   async fetch(request, env) {
@@ -97,9 +88,6 @@ export default {
         return json(403, errorBody('Only OpenRouter ":free" models are allowed through this proxy.'), cors);
       }
       if (route.provider === 'workersai') return runWorkersAI(model, body, env, cors);
-      if (route.provider.startsWith('mistral') && !allowList(env.MISTRAL_MODELS || MISTRAL_DEFAULT_MODELS).includes(model)) {
-        return json(403, errorBody(`Mistral model ${model} is not allowed through this proxy.`), cors);
-      }
     }
 
     if (route.provider === 'gemini') {
@@ -179,7 +167,7 @@ function matchRoute(pathname) {
     const model = decodeURIComponent(gemini[1]);
     return GEMINI_MODEL.test(model) ? { provider: 'gemini', model } : null;
   }
-  const chat = pathname.match(/^\/v1\/(groq|openrouter|workersai|mistral|mistral-ocr)$/);
+  const chat = pathname.match(/^\/v1\/(groq|openrouter|workersai)$/);
   return chat ? { provider: chat[1] } : null;
 }
 
@@ -278,10 +266,6 @@ async function runWorkersAI(model, bytes, env, cors) {
     choices: [{ index: 0, message: { role: 'assistant', content: typeof content === 'string' ? content : JSON.stringify(content) } }],
     usage: result.usage || null,
   }, cors);
-}
-
-function allowList(csv) {
-  return String(csv || '').split(',').map(m => m.trim()).filter(Boolean);
 }
 
 function leadingModel(bytes) {

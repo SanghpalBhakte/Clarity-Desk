@@ -26,8 +26,7 @@
 //   extra flags: --only sample-01   run one image
 //                --provider workersai --models @cf/google/gemma-4-26b-a4b-it
 //                                   score ONE vision provider (gemini, groq,
-//                                   openrouter, workersai, mistral,
-//                                   mistral-ocr), optionally with
+//                                   openrouter, workersai), optionally with
 //                                   its model list replaced -- for comparing
 //                                   free models as the catalogs change
 //                --verbose          stream AI provider log lines (keys redacted)
@@ -114,7 +113,6 @@ const keyScript = PROXY
        window.CAMPUS_OS_GEMINI_KEY = (window.ENV || {}).GEMINI_API_KEY || null;
        window.CAMPUS_OS_GROQ_KEY = (window.ENV || {}).GROQ_API_KEY || null;
        window.CAMPUS_OS_OPENROUTER_KEY = (window.ENV || {}).OPENROUTER_API_KEY || null;
-       window.CAMPUS_OS_MISTRAL_KEY = (window.ENV || {}).MISTRAL_API_KEY || null;
      </script>`
   : '';
 const pageHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>${keyScript}<script src="/__pipeline.js"></script></body></html>`;
@@ -265,20 +263,16 @@ if (FORCE_PROVIDER) {
     const AI = window.__ocr.AIService;
     // Every other vision leg (and the text-only repair fallback) is switched
     // off, so a score always belongs to the chosen provider alone.
-    const legs = { gemini: 'generateContentFromImage', groq: 'callGroqVision', openrouter: 'callOpenRouterVision', workersai: 'callWorkersAIVision', mistral: 'callMistralVision', 'mistral-ocr': 'callMistralOcrVision' };
+    const legs = { gemini: 'generateContentFromImage', groq: 'callGroqVision', openrouter: 'callOpenRouterVision', workersai: 'callWorkersAIVision' };
     if (!legs[provider]) throw new Error(`--provider must be one of ${Object.keys(legs).join(', ')}`);
     const off = async () => { throw new Error('skipped (--provider)'); };
     for (const [name, method] of Object.entries(legs)) if (name !== provider) AI[method] = off;
     AI.generateContentFromText = off;
-    // Mistral is off in the live rotation until scored; a kit run of it switches it on.
-    if (provider.startsWith('mistral')) AI.MISTRAL_IN_ROTATION = true;
     if (models) {
       if (provider === 'gemini') AI.getModelsList = () => models;
       if (provider === 'groq') AI.GROQ_VISION_MODEL = models[0];
       if (provider === 'openrouter') AI.OPENROUTER_VISION_MODELS = models;
       if (provider === 'workersai') AI.WORKERS_AI_VISION_MODELS = models;
-      if (provider === 'mistral') AI.MISTRAL_VISION_MODELS = models;
-      if (provider === 'mistral-ocr') AI.MISTRAL_TEXT_MODEL = models[0];
     }
   }, [FORCE_PROVIDER, FORCE_MODELS]);
   console.log(`(vision limited to ${FORCE_PROVIDER}${FORCE_MODELS ? ': ' + FORCE_MODELS.join(', ') : ''})`);

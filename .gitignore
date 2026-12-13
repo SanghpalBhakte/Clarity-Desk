@@ -42,6 +42,3 @@ test-results/
 # cook run state (local only)
 cook/
 cook-archive/
-
-scanner-scores.txt
-score-scanners.cmd
