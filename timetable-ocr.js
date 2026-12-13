@@ -1754,7 +1754,7 @@ function layoutRuledTimetable(cells, facultyLegend = {}) {
 // cells unchanged whenever the lines don't line up cleanly with the AI's
 // reading (no grid, a different number of columns, missing day rows).
 const RULED_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes) {
+function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes, report) {
   try {
     const nPeriods = (aiPeriods || []).filter(p => Number.isFinite(parseInt(p && p.n, 10))).length;
     const dayIdx = d => RULED_DAYS.indexOf(d);
@@ -1788,6 +1788,7 @@ function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes) {
     // Most of the AI's cells must sit inside one written box each, and the
     // best window must clearly beat the next, or the AI's reading stands.
     if (!tries.length || tries[0].score < 0.85 || (tries[1] && tries[1].score >= tries[0].score)) return aiCells;
+    if (report) report.missed = tries[0].missed;
     return tries[0].out;
 
     function fitWith(dayLabels, headTop) {
@@ -1864,14 +1865,59 @@ function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes) {
       const nums = (cell && Array.isArray(cell.periods) ? cell.periods : []).map(x => parseInt(x, 10));
       return data.some(d => d.day === cell.day && d.c.hasInk && nums.length && nums.every(x => boxPeriods(d).includes(x)));
     }).length;
-    return { score: fits / Math.max(1, (aiCells || []).length), out };
+    // Written boxes in a class column that no AI cell touches: classes the
+    // AI skipped. Reported so they can be read again on their own.
+    const missed = data.filter(d => d.c.hasInk && boxPeriods(d).length && !(aiCells || []).some(cell =>
+      cell && cell.day === d.day && (cell.periods || []).some(x => boxPeriods(d).includes(parseInt(x, 10)))))
+      .map(d => ({ day: d.day, periods: boxPeriods(d), box: { x0: d.c.x0, y0: d.c.y0, x1: d.c.x1, y1: d.c.y1 } }));
+    return { score: fits / Math.max(1, (aiCells || []).length), out, missed };
     }
   } catch (e) {
     return aiCells;
   }
 }
 
+// How far the ruling lines still lean after the app's own straightening
+// (which works on a 320 px thumbnail and can leave a degree or two): the
+// angle, in the same convention as detectSkewAngle, at which dark pixels
+// line up into the sharpest horizontal rows. Searched within +/-4 degrees;
+// 0 for a page with too little ink to tell.
+function estimateRuledSkew(gray, W, H) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i += 7) hist[gray[i]]++;
+  let total = 0, acc = 0, bg = 255;
+  for (let v = 0; v < 256; v++) total += hist[v];
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total / 2) { bg = v; break; } }
+  // Every row, every third pixel (offset per row): sampling every other row
+  // would make 0 degrees score twice as high as any other angle.
+  const xs = [], ys = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = (y * 7) % 3; x < W; x += 3) {
+      if (gray[y * W + x] < bg - 50) { xs.push(x - W / 2); ys.push(y - H / 2); }
+    }
+  }
+  if (xs.length < 200) return 0;
+  const diag = Math.ceil(Math.hypot(W, H));
+  const bins = new Float64Array(diag * 2 + 2);
+  const score = deg => {
+    const r = deg * Math.PI / 180, s = Math.sin(r), c = Math.cos(r);
+    bins.fill(0);
+    for (let k = 0; k < xs.length; k++) bins[Math.round(xs[k] * s + ys[k] * c) + diag]++;
+    let e = 0;
+    for (let b = 0; b < bins.length; b++) e += bins[b] * bins[b];
+    return e;
+  };
+  let best = 0, bestScore = score(0);
+  for (let t = -40; t <= 40; t++) {
+    const s = score(t / 10);
+    if (s > bestScore) { bestScore = s; best = t / 10; }
+  }
+  return best;
+}
+
 // Ruled boxes for the photo the AI is reading (no OCR, just the lines).
+// The returned array also carries .canvas (the straightened picture the
+// boxes are measured on), so a box can be cut out of it later.
 async function findRuledCellsInDataUrl(dataUrl) {
   const img = await new Promise((resolve, reject) => {
     const image = new Image();
@@ -1889,10 +1935,77 @@ async function findRuledCellsInDataUrl(dataUrl) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, W, H);
-  const rgba = ctx.getImageData(0, 0, W, H).data;
-  const gray = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) gray[i] = rgba[i * 4];
-  return findRuledCells(gray, W, H);
+  const grayOf = () => {
+    const rgba = ctx.getImageData(0, 0, W, H).data;
+    const g = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) g[i] = rgba[i * 4];
+    return g;
+  };
+  let gray = grayOf();
+  // A grid still leaning more than ~1.5 degrees breaks into slivers in the
+  // line finder, so straighten what is left first.
+  const angle = estimateRuledSkew(gray, W, H);
+  if (Math.abs(angle) >= 0.3) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(angle * Math.PI / 180);
+    ctx.drawImage(img, -W / 2, -H / 2, W, H);
+    ctx.restore();
+    gray = grayOf();
+  }
+  const boxes = findRuledCells(gray, W, H);
+  boxes.canvas = canvas;
+  return boxes;
+}
+
+// Reads again, in one small AI call, the written boxes the AI skipped on
+// its first look: each box is cut out of the straightened photo, numbered,
+// and stacked into one strip. Returns grid cells ({ day, periods, entries })
+// for the boxes that hold a class; [] if anything goes wrong.
+const MISSED_CELLS_MAX = 6;
+async function readMissedCells(canvas, missed) {
+  if (!canvas || !Array.isArray(missed) || !missed.length || missed.length > MISSED_CELLS_MAX) return [];
+  const ZOOM = 2, LABEL = 60, GAP = 24;
+  const crops = missed.map(m => ({ m, w: Math.round((m.box.x1 - m.box.x0) * ZOOM), h: Math.round((m.box.y1 - m.box.y0) * ZOOM) }));
+  const strip = document.createElement('canvas');
+  strip.width = LABEL + Math.max(...crops.map(c => c.w));
+  strip.height = crops.reduce((a, c) => a + c.h + GAP, GAP);
+  const sctx = strip.getContext('2d');
+  sctx.fillStyle = '#fff';
+  sctx.fillRect(0, 0, strip.width, strip.height);
+  sctx.imageSmoothingQuality = 'high';
+  sctx.fillStyle = '#000';
+  sctx.font = 'bold 32px sans-serif';
+  sctx.textBaseline = 'middle';
+  let y = GAP;
+  crops.forEach((c, i) => {
+    sctx.fillText(String(i + 1), 12, y + c.h / 2);
+    sctx.drawImage(canvas, c.m.box.x0, c.m.box.y0, c.m.box.x1 - c.m.box.x0, c.m.box.y1 - c.m.box.y0, LABEL, y, c.w, c.h);
+    y += c.h + GAP;
+  });
+  const dataUrl = strip.toDataURL('image/jpeg', 0.9);
+  strip.width = 1;
+  strip.height = 1;
+  const prompt = `This picture shows ${missed.length} cells cut out of one college timetable, numbered 1 to ${missed.length} on the left. Read each cell. Return ONLY this JSON, with exactly one object per number, in order:
+{ "schedule": [ { "cell": 1, "entries": [ { "subject": "", "code": "", "teacher": "", "room": "", "batch": "", "type": "lecture", "isUncertain": false } ] } ] }
+A cell listing several classes (different batches, e.g. "OOP-A2 APP-B2") gets one entry per class. "code" is the short subject code as written; words like LECT. or LAB are not part of it; "type" is "lab" for a batch class or one marked LAB, otherwise "lecture". A cell that is blank or only says recess, break or lunch gets "entries": [].`;
+  try {
+    const result = await AIService.extractStructuredFromImage(dataUrl.split(',')[1], 'image/jpeg', prompt);
+    const out = [];
+    (result && Array.isArray(result.schedule) ? result.schedule : []).forEach((r, i) => {
+      const n = parseInt(r && r.cell, 10);
+      const m = missed[Number.isFinite(n) && n >= 1 && n <= missed.length ? n - 1 : i];
+      const entries = (r && Array.isArray(r.entries) ? r.entries : []).filter(e => e && (e.code || e.subject)
+        && !/^(recess|break|lunch|tea|interval)\b/i.test(String(e.subject || e.code)));
+      if (m && entries.length && !out.some(o => o.m === m)) out.push({ m, cell: { day: m.day, periods: m.periods.slice(), entries } });
+    });
+    return out.map(o => o.cell);
+  } catch (e) {
+    console.warn('[ExtractionPipeline] Second look at skipped cells failed:', e.message || e);
+    return [];
+  }
 }
 
 // Reads a ruled timetable cell by cell. Returns review rows, or [] when the
@@ -2434,7 +2547,14 @@ Notice: full subject name with its short code in parentheses, "Prof. <initials>"
         let gridCells = visionResult.schedule;
         if (isGridCells) {
           try {
-            gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, await findRuledCellsInDataUrl(preprocessedDataUrl));
+            const boxes = await findRuledCellsInDataUrl(preprocessedDataUrl);
+            const report = {};
+            gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, boxes, report);
+            // Written boxes the AI skipped get one more, small look.
+            if (report.missed && report.missed.length) {
+              updateTimetableLoadingModal('Taking a second look at a few cells...');
+              gridCells = gridCells.concat(await readMissedCells(boxes.canvas, report.missed));
+            }
           } catch (e) {
             console.warn('[ExtractionPipeline] Line finder skipped:', e.message);
           }
@@ -2681,6 +2801,6 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     looksLikeJunkTimetableRow, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
     expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
-    readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid
+    readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells
   };
 }
