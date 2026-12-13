@@ -17,6 +17,9 @@ ALLOW_GUESTS = "true"
 # Anything not listed is refused, so the shared daily allowance can't be
 # spent on an expensive model.
 WORKERS_AI_MODELS = "@cf/mistralai/mistral-small-3.1-24b-instruct,@cf/google/gemma-4-26b-a4b-it"
+# Mistral models the app may use through /v1/mistral and /v1/mistral-ocr.
+# All are in Mistral's Free mode (no card); anything else is refused.
+MISTRAL_MODELS = "mistral-small-latest,pixtral-12b-2409,mistral-ocr-latest"
 
 # Cloudflare's own AI models. Free plan: 10,000 "neurons" a day for the whole
 # app; once used up, calls fail until midnight UTC -- they are never billed.
@@ -46,3 +49,4 @@ namespace_id = "7302"
 #   npx wrangler@latest secret put GEMINI_API_KEY
 #   npx wrangler@latest secret put GROQ_API_KEY
 #   npx wrangler@latest secret put OPENROUTER_API_KEY
+#   npx wrangler@latest secret put MISTRAL_API_KEY   (optional, console.mistral.ai)

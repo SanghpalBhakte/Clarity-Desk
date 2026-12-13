@@ -23,7 +23,7 @@ const worker = (await import(pathToFileURL(path.join(ROOT, 'ai-proxy', 'worker.m
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const PROJECT = 'campusos-83365';
 const SITE = 'https://campusos-83365.web.app';
-const KEYS = { GEMINI_API_KEY: 'test-gemini-secret-111', GROQ_API_KEY: 'test-groq-secret-222', OPENROUTER_API_KEY: 'test-or-secret-333' };
+const KEYS = { GEMINI_API_KEY: 'test-gemini-secret-111', GROQ_API_KEY: 'test-groq-secret-222', OPENROUTER_API_KEY: 'test-or-secret-333', MISTRAL_API_KEY: 'test-mistral-secret-444' };
 
 // ── Test fixtures ─────────────────────────────────────────────────────
 const signingPair = await crypto.subtle.generateKey(
@@ -58,6 +58,10 @@ globalThis.fetch = async (url, init = {}) => {
   upstreamCalls.push({ url, headers: { ...init.headers }, body });
   if (upstreamMode === 'busy') {
     return new Response(JSON.stringify({ error: { code: 503, message: 'This model is currently experiencing high demand.', status: 'UNAVAILABLE' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (url === 'https://api.mistral.ai/v1/ocr') {
+    return new Response(JSON.stringify({ pages: [{ index: 0, markdown: 'Timetable\n\n[tbl-0.html](tbl-0.html)', tables: [{ id: 'tbl-0.html', content: '<table><tr><td>Mon</td><td>DS</td></tr></table>' }] }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   if (upstreamMode === 'quota-day' || upstreamMode === 'quota-minute') {
     const quotaId = upstreamMode === 'quota-day' ? 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' : 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier';
@@ -186,6 +190,26 @@ await scenario('OpenRouter: ":free" models forwarded with referer, paid models r
   if (free.status !== 200 || !call) return `free model status ${free.status}`;
   if (call.headers['HTTP-Referer'] !== SITE || call.headers['X-Title'] !== 'Clarity Desk') return 'referer/title missing';
   return call.headers.Authorization === `Bearer ${KEYS.OPENROUTER_API_KEY}` ? true : 'bearer missing';
+});
+await scenario('Mistral: chat and OCR get the Bearer key server-side and go to the right endpoints', async () => {
+  const chat = chatBody('mistral-small-latest');
+  const r1 = await worker.fetch(post('/v1/mistral', chat), makeEnv());
+  const ocrBody = JSON.stringify({ model: 'mistral-ocr-latest', document: { type: 'image_url', image_url: 'data:image/png;base64,iVBORw0KGgo=' }, table_format: 'html' });
+  const r2 = await worker.fetch(post('/v1/mistral-ocr', ocrBody), makeEnv());
+  const [c1, c2] = upstreamCalls;
+  if (r1.status !== 200 || r2.status !== 200 || !c1 || !c2) return `status ${r1.status}/${r2.status}`;
+  if (c1.url !== 'https://api.mistral.ai/v1/chat/completions' || c2.url !== 'https://api.mistral.ai/v1/ocr') return `${c1.url} / ${c2.url}`;
+  if (c1.headers.Authorization !== `Bearer ${KEYS.MISTRAL_API_KEY}` || c2.headers.Authorization !== `Bearer ${KEYS.MISTRAL_API_KEY}`) return 'bearer missing';
+  return Buffer.from(c1.body).toString() === chat && Buffer.from(c2.body).toString() === ocrBody ? true : 'body changed';
+});
+await scenario('Mistral: models outside MISTRAL_MODELS are refused; no key -> 501', async () => {
+  const paid = await worker.fetch(post('/v1/mistral', chatBody('mistral-large-latest')), makeEnv());
+  const ocrOther = await worker.fetch(post('/v1/mistral-ocr', chatBody('mistral-small-latest')), makeEnv({ MISTRAL_MODELS: 'mistral-ocr-latest' }));
+  if (paid.status !== 403 || ocrOther.status !== 403 || upstreamCalls.length) return `allowed: ${paid.status}/${ocrOther.status}`;
+  const tomlList = (fs.readFileSync(path.join(ROOT, 'ai-proxy', 'wrangler.toml'), 'utf8').match(/^MISTRAL_MODELS\s*=\s*"([^"]+)"/m) || [])[1];
+  if (!tomlList) return 'MISTRAL_MODELS not found in wrangler.toml';
+  const noKey = await worker.fetch(post('/v1/mistral', chatBody('mistral-small-latest')), makeEnv({ MISTRAL_API_KEY: '', MISTRAL_MODELS: tomlList }));
+  return noKey.status === 501 && upstreamCalls.length === 0 ? true : `no key -> ${noKey.status}`;
 });
 await scenario('Chat body must name its model first; wrong content type refused', async () => {
   const noModel = await worker.fetch(post('/v1/groq', JSON.stringify({ messages: [], model: 'x' })), makeEnv());
@@ -476,6 +500,43 @@ await scenario('A thought part before the answer is skipped', async () => {
     const out = await AI.generateContentFromImage('iVBORw0KGgo=', 'image/png', 'read it');
     return out?.schedule?.[0]?.day === 'Tue' ? true : `answer not parsed: ${JSON.stringify(out)}`;
   } finally { globalThis.fetch = realFetch; }
+});
+await scenario('Mistral legs are off the live scan path until switched on', async () => {
+  const env = makeEnv();
+  const { seen, appFetch, restore } = routeFetchThroughWorker(env);
+  globalThis.fetch = appFetch;
+  try {
+    const AI = loadAIService({ CAMPUS_OS_AI_PROXY: 'https://proxy.test', location: { origin: SITE } }, null);
+    if (AI.MISTRAL_IN_ROTATION !== false) return 'MISTRAL_IN_ROTATION is on';
+    // Every other provider fails, so a Mistral call would show up if it were in the rotation.
+    const envDown = makeEnv({ GEMINI_API_KEY: '', GROQ_API_KEY: '', OPENROUTER_API_KEY: '', AI: makeAI('broken') });
+    const r2 = routeFetchThroughWorker(envDown); globalThis.fetch = r2.appFetch;
+    try { await AI.extractStructuredFromImage('iVBORw0KGgo=', 'image/png', 'read it'); } catch (_) { /* expected */ }
+    if (r2.seen.some(c => /\/v1\/mistral/.test(c.url))) return 'Mistral was called while switched off';
+    const listed = (fs.readFileSync(path.join(ROOT, 'ai-proxy', 'wrangler.toml'), 'utf8').match(/^MISTRAL_MODELS\s*=\s*"([^"]+)"/m) || [])[1].split(',');
+    const used = [...AI.MISTRAL_VISION_MODELS, AI.MISTRAL_OCR_MODEL, AI.MISTRAL_TEXT_MODEL];
+    if (!used.every(m => listed.includes(m))) return 'app uses a Mistral model the proxy would refuse -- keep MISTRAL_MODELS in wrangler.toml in sync';
+    return seen.length === 0 ? true : 'unexpected call';
+  } finally { restore(); }
+});
+await scenario('Mistral legs (when switched on) route through the proxy; OCR tables reach the text model', async () => {
+  const env = makeEnv();
+  const { seen, appFetch, restore } = routeFetchThroughWorker(env);
+  globalThis.fetch = appFetch;
+  try {
+    const AI = loadAIService({ CAMPUS_OS_AI_PROXY: 'https://proxy.test', location: { origin: SITE } }, null);
+    const v = await AI.callMistralVision('iVBORw0KGgo=', 'image/png', 'read it');
+    const o = await AI.callMistralOcrVision('iVBORw0KGgo=', 'image/png', 'read it');
+    if (!v?.schedule || !o?.schedule) return 'a Mistral leg returned nothing';
+    const urls = seen.filter(c => c.url.startsWith('https://proxy.test/')).map(c => c.url);
+    if (JSON.stringify(urls) !== JSON.stringify(['https://proxy.test/v1/mistral', 'https://proxy.test/v1/mistral-ocr', 'https://proxy.test/v1/mistral'])) return urls.join(', ');
+    const vBody = JSON.parse(Buffer.from(upstreamCalls[0].body).toString());
+    const img = vBody.messages[0].content.find(c => c.type === 'image_url');
+    if (!img || !String(img.image_url).startsWith('data:image/png;base64,')) return 'image not passed to Mistral vision';
+    const tBody = JSON.parse(Buffer.from(upstreamCalls[2].body).toString());
+    if (tBody.model !== AI.MISTRAL_TEXT_MODEL || !tBody.messages[0].content.includes('<td>Mon</td><td>DS</td>')) return 'OCR table did not reach the text model';
+    return upstreamCalls.every(c => c.headers.Authorization === `Bearer ${KEYS.MISTRAL_API_KEY}`) ? true : 'bearer missing';
+  } finally { restore(); }
 });
 await scenario('Direct mode (no proxy set) is unchanged: same endpoints and key placement as before', async () => {
   upstreamCalls = [];

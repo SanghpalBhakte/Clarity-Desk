@@ -26,7 +26,8 @@
 //   extra flags: --only sample-01   run one image
 //                --provider workersai --models @cf/google/gemma-4-26b-a4b-it
 //                                   score ONE vision provider (gemini, groq,
-//                                   openrouter, workersai), optionally with
+//                                   openrouter, workersai, mistral,
+//                                   mistral-ocr), optionally with
 //                                   its model list replaced -- for comparing
 //                                   free models as the catalogs change
 //                --verbose          stream AI provider log lines (keys redacted)
@@ -106,6 +107,7 @@ const keyScript = PROXY
        window.CAMPUS_OS_GEMINI_KEY = (window.ENV || {}).GEMINI_API_KEY || null;
        window.CAMPUS_OS_GROQ_KEY = (window.ENV || {}).GROQ_API_KEY || null;
        window.CAMPUS_OS_OPENROUTER_KEY = (window.ENV || {}).OPENROUTER_API_KEY || null;
+       window.CAMPUS_OS_MISTRAL_KEY = (window.ENV || {}).MISTRAL_API_KEY || null;
      </script>`
   : '';
 const pageHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>${keyScript}<script src="/__pipeline.js"></script></body></html>`;
@@ -245,16 +247,20 @@ if (FORCE_PROVIDER) {
     const AI = window.__ocr.AIService;
     // Every other vision leg (and the text-only repair fallback) is switched
     // off, so a score always belongs to the chosen provider alone.
-    const legs = { gemini: 'generateContentFromImage', groq: 'callGroqVision', openrouter: 'callOpenRouterVision', workersai: 'callWorkersAIVision' };
+    const legs = { gemini: 'generateContentFromImage', groq: 'callGroqVision', openrouter: 'callOpenRouterVision', workersai: 'callWorkersAIVision', mistral: 'callMistralVision', 'mistral-ocr': 'callMistralOcrVision' };
     if (!legs[provider]) throw new Error(`--provider must be one of ${Object.keys(legs).join(', ')}`);
     const off = async () => { throw new Error('skipped (--provider)'); };
     for (const [name, method] of Object.entries(legs)) if (name !== provider) AI[method] = off;
     AI.generateContentFromText = off;
+    // Mistral is off in the live rotation until scored; a kit run of it switches it on.
+    if (provider.startsWith('mistral')) AI.MISTRAL_IN_ROTATION = true;
     if (models) {
       if (provider === 'gemini') AI.getModelsList = () => models;
       if (provider === 'groq') AI.GROQ_VISION_MODEL = models[0];
       if (provider === 'openrouter') AI.OPENROUTER_VISION_MODELS = models;
       if (provider === 'workersai') AI.WORKERS_AI_VISION_MODELS = models;
+      if (provider === 'mistral') AI.MISTRAL_VISION_MODELS = models;
+      if (provider === 'mistral-ocr') AI.MISTRAL_TEXT_MODEL = models[0];
     }
   }, [FORCE_PROVIDER, FORCE_MODELS]);
   console.log(`(vision limited to ${FORCE_PROVIDER}${FORCE_MODELS ? ': ' + FORCE_MODELS.join(', ') : ''})`);
@@ -285,10 +291,16 @@ for (const file of samples) {
   const s = score(expected, result?.schedule || []);
   const okLine = logs.find(l => /Vision extraction succeeded with/.test(l)) || '';
   const model = okLine.match(/model: ([@\w.:/-]+)/) || (okLine.includes('with Groq') ? [null, 'Groq'] : null);
+  // Which real model an alias like gemini-flash-lite-latest answered as.
+  const served = model && logs.map(l => l.match(/Gemini (\S+) is served by (\S+)/)).find(m => m && m[1] === model[1]);
+  if (served) model[1] = `${model[1]} (served by ${served[2]})`;
+  // No answer: say why, so a failed run doesn't need --verbose to explain it.
+  const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const ok = s.recall >= floor.recall && s.precision >= floor.precision;
   const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${((Date.now() - t0) / 1000).toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
+  if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   s.perDay.forEach(l => console.log(l));
   if (DUMP) {
     const raw = await page.evaluate(() => { const r = window.__lastVision; window.__lastVision = null; return r; });

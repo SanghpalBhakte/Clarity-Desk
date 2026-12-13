@@ -1377,7 +1377,11 @@ const AIService = {
   MODEL: 'gemini-flash-lite-latest',
   // gemma-4-31b-it was tried here on 2026-12-12 and timed out (over 45 s,
   // no answer) on every kit image, so it is not in this list.
-  FALLBACK_MODELS: ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
+  // gemini-3.5-flash-lite (stable, July 2026, free tier) comes first: it is
+  // newer than 3.1 and Google rates its free limit per model, so it adds its
+  // own daily reads. If gemini-flash-lite-latest already serves 3.5, the kit
+  // shows it ("served by ...") and this entry only repeats that model.
+  FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash'],
   // Re-verified live against the real key: llama-4-scout (the previous
   // value) returns "model does not exist" -- it isn't in the key's
   // /v1/models list -- so this Groq leg always failed. qwen/qwen3.8-27b IS
@@ -1412,6 +1416,22 @@ const AIService = {
   // worse than a missing one) and was the only one to read the WhatsApp
   // photo. All are below Gemini/Groq, so this leg comes after them.
   WORKERS_AI_VISION_MODELS: ['@cf/mistralai/mistral-small-3.1-24b-instruct'],
+  // Mistral's own API (Free mode: email sign-up, no card; its daily limits
+  // are shown only in the Mistral console). Two ways to read a photo:
+  //   callMistralVision    -- a Mistral vision chat model reads the photo
+  //                           with the same prompt as the other providers
+  //   callMistralOcrVision -- Mistral OCR reads the photo into text with
+  //                           every table as HTML (merged cells keep their
+  //                           colspan), then a Mistral text model turns that
+  //                           into the same JSON. Two calls, no image in the
+  //                           second one.
+  // Off in the live rotation until the test kit shows they score well
+  // (MISTRAL_IN_ROTATION); `npm run test:ocr-kit -- --provider mistral` or
+  // `--provider mistral-ocr` switches the chosen one on for a kit run.
+  MISTRAL_IN_ROTATION: false,
+  MISTRAL_VISION_MODELS: ['mistral-small-latest', 'pixtral-12b-2409'],
+  MISTRAL_OCR_MODEL: 'mistral-ocr-latest',
+  MISTRAL_TEXT_MODEL: 'mistral-small-latest',
   // Per-model request extras. Gemma 4 "thinks" before answering by default,
   // which on a full timetable used the whole output budget and returned no
   // answer; with thinking off a short reply took 33 tokens instead of 306.
@@ -1434,6 +1454,10 @@ const AIService = {
     return window.CAMPUS_OS_OPENROUTER_KEY || null;
   },
 
+  getMistralKey() {
+    return window.CAMPUS_OS_MISTRAL_KEY || null;
+  },
+
   // Server-side proxy (ai-proxy/, a free Cloudflare Worker) that holds the
   // provider keys so they never ship to the browser. When
   // window.CAMPUS_OS_AI_PROXY is set (firebase-config.js), every provider
@@ -1450,6 +1474,7 @@ const AIService = {
     if (provider === 'gemini') return !!this.getApiKey();
     if (provider === 'groq') return !!this.getGroqKey();
     if (provider === 'openrouter') return !!this.getOpenRouterKey();
+    if (provider === 'mistral') return !!this.getMistralKey();
     return false;
   },
 
@@ -1481,6 +1506,12 @@ const AIService = {
       const key = this.getGroqKey();
       if (!key) throw new Error('No Groq API key configured.');
       return { url: 'https://api.groq.com/openai/v1/chat/completions', headers: { ...headers, 'Authorization': `Bearer ${key}` } };
+    }
+    if (provider === 'mistral' || provider === 'mistral-ocr') {
+      const key = this.getMistralKey();
+      if (!key) throw new Error('No Mistral API key configured.');
+      const url = provider === 'mistral-ocr' ? 'https://api.mistral.ai/v1/ocr' : 'https://api.mistral.ai/v1/chat/completions';
+      return { url, headers: { ...headers, 'Authorization': `Bearer ${key}` } };
     }
     const key = this.getOpenRouterKey();
     if (!key) throw new Error('No OpenRouter API key configured.');
@@ -1684,6 +1715,9 @@ const AIService = {
 
     const resData = await response.json();
     const candidate = resData.candidates?.[0];
+    // An alias such as gemini-flash-lite-latest answers as a real model; the
+    // test kit prints this so a score can be tied to the model that gave it.
+    if (resData.modelVersion && resData.modelVersion !== model) console.log(`[AIService] Gemini ${model} is served by ${resData.modelVersion}`);
 
     const finishReason = candidate?.finishReason;
     if (finishReason && finishReason !== 'STOP' && finishReason !== 'MAX_TOKENS') {
@@ -1835,6 +1869,82 @@ const AIService = {
     throw lastError || new Error('OpenRouter vision unavailable.');
   },
 
+  // Mistral vision chat model (see MISTRAL_VISION_MODELS). Same contract as
+  // callGroqVision; tries each model in order.
+  async callMistralVision(base64Data, mimeType, promptText) {
+    const route = await this._route('mistral');
+    let lastError = null;
+    for (const model of this._healthyFirst(this.MISTRAL_VISION_MODELS, m => `mistral:${m}`)) {
+      try {
+        console.log(`[AIService] Attempting VISION extraction with Mistral model: ${model}`);
+        const parsed = await this._mistralChat(route, model, [
+          { type: 'text', text: promptText },
+          { type: 'image_url', image_url: `data:${mimeType};base64,${base64Data}` }
+        ]);
+        console.log(`[AIService] ✅ Vision extraction succeeded with Mistral model: ${model}`, parsed);
+        return parsed;
+      } catch (err) {
+        lastError = err;
+        console.warn(`[AIService] Mistral model ${model} failed:`, err.message || err);
+      }
+    }
+    throw lastError || new Error('Mistral vision unavailable.');
+  },
+
+  // Mistral OCR first, then a Mistral text model (see MISTRAL_OCR_MODEL).
+  async callMistralOcrVision(base64Data, mimeType, promptText) {
+    const ocrRoute = await this._route('mistral-ocr');
+    const ocrModel = this.MISTRAL_OCR_MODEL;
+    console.log(`[AIService] Attempting VISION extraction with Mistral OCR: ${ocrModel} then ${this.MISTRAL_TEXT_MODEL}`);
+    const response = await this._post(`mistral-ocr:${ocrModel}`, ocrRoute.url, {
+      method: 'POST',
+      headers: ocrRoute.headers,
+      body: JSON.stringify({
+        model: ocrModel,
+        document: { type: 'image_url', image_url: `data:${mimeType};base64,${base64Data}` },
+        table_format: 'html'
+      })
+    });
+    if (!response.ok) {
+      const errObj = await response.json().catch(() => ({}));
+      const detail = errObj.error?.message || errObj.message || errObj.detail;
+      throw new Error(`Mistral OCR (${ocrModel}): ${typeof detail === 'string' ? detail : `HTTP ${response.status}`}`);
+    }
+    const pageText = mistralOcrPageText(await response.json());
+    if (!pageText.trim()) throw new Error('Mistral OCR read no text from the photo.');
+    const route = await this._route('mistral');
+    const parsed = await this._mistralChat(route, this.MISTRAL_TEXT_MODEL,
+      'The timetable photo was read by OCR. Its text follows, with every table written as HTML; ' +
+      'colspan and rowspan mark cells that cover more than one column or row. ' +
+      'Use this text in place of the image in the instructions below.\n\n' +
+      promptText + '\n\nOCR text of the photo:\n' + pageText);
+    console.log(`[AIService] ✅ Vision extraction succeeded with Mistral OCR model: ${ocrModel}`, parsed);
+    return parsed;
+  },
+
+  // One Mistral chat call asking for JSON; content is a string or parts.
+  async _mistralChat(route, model, content) {
+    const response = await this._post(`mistral:${model}`, route.url, {
+      method: 'POST',
+      headers: route.headers,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content }],
+        temperature: 0.1,
+        response_format: { type: 'json_object' }
+      })
+    });
+    if (!response.ok) {
+      const errObj = await response.json().catch(() => ({}));
+      const detail = errObj.error?.message || errObj.message || errObj.detail;
+      throw new Error(`Mistral (${model}): ${typeof detail === 'string' ? detail : `HTTP ${response.status}`}`);
+    }
+    const resData = await response.json();
+    const parsed = safeParseGeminiJson(resData.choices?.[0]?.message?.content || '');
+    if (!parsed) throw new Error(`Mistral model ${model} returned unparseable content.`);
+    return parsed;
+  },
+
   // Fourth vision provider: Cloudflare Workers AI through the proxy. Same
   // contract as the others; tries each WORKERS_AI_VISION_MODELS entry.
   async callWorkersAIVision(base64Data, mimeType, promptText) {
@@ -1902,6 +2012,10 @@ const AIService = {
     if (this.hasProvider('groq')) attempts.push(['Groq', () => this.callGroqVision(base64Data, mimeType, promptText), [`groq:${this.GROQ_VISION_MODEL}`]]);
     if (this.hasProvider('workersai')) attempts.push(['Workers AI', () => this.callWorkersAIVision(base64Data, mimeType, promptText), this.WORKERS_AI_VISION_MODELS.map(m => `workersai:${m}`)]);
     if (this.hasProvider('openrouter')) attempts.push(['OpenRouter', () => this.callOpenRouterVision(base64Data, mimeType, promptText), this.OPENROUTER_VISION_MODELS.map(m => `openrouter:${m}`)]);
+    if (this.MISTRAL_IN_ROTATION && this.hasProvider('mistral')) {
+      attempts.push(['Mistral', () => this.callMistralVision(base64Data, mimeType, promptText), this.MISTRAL_VISION_MODELS.map(m => `mistral:${m}`)]);
+      attempts.push(['Mistral OCR', () => this.callMistralOcrVision(base64Data, mimeType, promptText), [`mistral-ocr:${this.MISTRAL_OCR_MODEL}`]]);
+    }
 
     attempts = attempts.filter(a => !skipProviders.includes(a[0]));
     if (attempts.length === 0) {
@@ -1953,6 +2067,20 @@ async function fetchWithTimeout(url, options = {}, ms = 45000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Mistral OCR answer -> one text: each page's Markdown with its tables put
+// back where their [tbl-N.html](tbl-N.html) placeholders stand.
+function mistralOcrPageText(res) {
+  return (res?.pages || []).map(page => {
+    let text = String(page?.markdown || '');
+    for (const table of page?.tables || []) {
+      if (!table?.id) continue;
+      const mark = `[${table.id}](${table.id})`;
+      text = text.includes(mark) ? text.split(mark).join(String(table.content || '')) : `${text}\n\n${table.content || ''}`;
+    }
+    return text;
+  }).join('\n\n');
 }
 
 function safeParseGeminiJson(text) {
