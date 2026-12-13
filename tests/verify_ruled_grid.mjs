@@ -19,7 +19,7 @@ globalThis.requestAnimationFrame = () => 0;
 if (!globalThis.addEventListener) globalThis.addEventListener = () => {};
 const app = fs.readFileSync(`${ROOT}/app.js`, 'utf8').replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g,
   'const STUDENT = {}, TIMETABLE = {}, EMPTY_TIMETABLE = {}, ASSIGNMENTS = [], NOTICES = [], QUICK_LINKS = [];');
-const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, expandGridCellsToScheduleRows, fitAiCellsToRuledGrid };`)();
+const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, expandGridCellsToScheduleRows, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells, AIService };`)();
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log(`✓ ${name}`); };
@@ -52,6 +52,46 @@ test('the line check leaves the AI\'s reading alone when the lines don\'t match 
   // A header with a different number of class columns than the photo has.
   assert.deepStrictEqual(api.fitAiCellsToRuledGrid([1, 2, 3].map(n => ({ n })), ai, boxes), ai);
   assert.deepStrictEqual(api.fitAiCellsToRuledGrid([1, 2, 3, 4, 5, 6, 7].map(n => ({ n })), ai, []), ai);
+});
+
+test('written boxes the AI skipped are reported, and none when it read everything', () => {
+  const boxes = JSON.parse(fs.readFileSync(`${ROOT}/tests/fixtures/sample-07-ruled-boxes.json`, 'utf8'));
+  const periods = [1, 2, 3, 4, 5, 6, 7].map(n => ({ n }));
+  const expected = JSON.parse(fs.readFileSync(`${ROOT}/timetable-test-kit/expected-output/sample-07.json`, 'utf8'));
+  const DN = { monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu', friday: 'Fri', saturday: 'Sat' };
+  const truth = Object.entries(expected.grid).flatMap(([d, slots]) => slots.map(sl => ({
+    day: DN[d], periods: sl.periods.slice(), entries: sl.entries.map(e => ({ code: e.subject_abbr, batch: e.batch || '' })) })));
+  const all = {};
+  api.fitAiCellsToRuledGrid(periods, truth, boxes, all);
+  assert.deepStrictEqual(all.missed, []);
+  const skipped = ['Mon 5,6,7', 'Thu 3,4', 'Fri 5'];
+  const name = c => `${c.day} ${c.periods.join(',')}`;
+  const some = {};
+  api.fitAiCellsToRuledGrid(periods, truth.filter(c => !skipped.includes(name(c))), boxes, some);
+  assert.deepStrictEqual(some.missed.map(name).sort(), skipped.slice().sort());
+  assert.ok(some.missed.every(m => m.box.x1 > m.box.x0 && m.box.y1 > m.box.y0));
+});
+
+test('the lean left in a photo is measured, so the grid can be straightened before the boxes are found', () => {
+  const W = 800, H = 500;
+  const flat = new Uint8Array(W * H).fill(230);
+  const bar = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) flat[y * W + x] = 20; };
+  [60, 160, 260, 360, 440].forEach(y => bar(60, y, 740, y + 1));
+  [60, 300, 520, 740].forEach(x => bar(x, 60, x + 1, 441));
+  const turn = (g, deg) => {
+    const r = deg * Math.PI / 180, s = Math.sin(r), c = Math.cos(r), out = new Uint8Array(W * H).fill(230);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const dx = x - W / 2, dy = y - H / 2;
+      const sx = Math.round(dx * c + dy * s + W / 2), sy = Math.round(-dx * s + dy * c + H / 2);
+      if (sx >= 0 && sy >= 0 && sx < W && sy < H) out[y * W + x] = g[sy * W + sx];
+    }
+    return out;
+  };
+  assert.strictEqual(api.estimateRuledSkew(flat, W, H), 0);
+  const tilted = turn(flat, 2);
+  const angle = api.estimateRuledSkew(tilted, W, H);
+  assert.ok(Math.abs(angle + 2) <= 0.2, `measured ${angle}`);
+  assert.strictEqual(api.findRuledCells(turn(tilted, angle), W, H).length, 12);
 });
 
 test('a merged cell comes out as one wide box, and empty cells have no ink', () => {
@@ -123,6 +163,47 @@ test('a cell covers every period column inside it; recess columns have none', ()
 test('no day column means no layout', () => {
   assert.strictEqual(api.layoutRuledTimetable([{ x0: 0, x1: 100, y0: 0, y1: 20, text: 'Notes' }]), null);
 });
+
+{
+  // The second look: every skipped box goes into one small picture and one
+  // AI call; a box read as blank or as a break adds nothing.
+  const draws = [];
+  const fakeCanvas = () => ({ width: 0, height: 0, toDataURL: () => 'data:image/jpeg;base64,QUFB',
+    getContext: () => ({ fillRect() {}, fillText() {}, drawImage: (...a) => draws.push(a) }) });
+  const realCreate = document.createElement;
+  document.createElement = fakeCanvas;
+  const calls = [];
+  api.AIService.extractStructuredFromImage = async (b64, mime, prompt) => {
+    calls.push({ b64, mime, prompt });
+    return { schedule: [
+      { cell: 1, entries: [{ code: 'MDM', subject: 'Multidisciplinary Minor' }] },
+      { cell: 2, entries: [] },
+      { cell: 3, entries: [{ code: 'Recess', subject: 'Recess' }] },
+    ] };
+  };
+  const box = { x0: 10, y0: 10, x1: 110, y1: 50 };
+  const missed = [
+    { day: 'Mon', periods: [5, 6, 7], box }, { day: 'Thu', periods: [3, 4], box }, { day: 'Fri', periods: [5], box },
+  ];
+  const got = await api.readMissedCells(fakeCanvas(), missed);
+  assert.deepStrictEqual(got, [{ day: 'Mon', periods: [5, 6, 7], entries: [{ code: 'MDM', subject: 'Multidisciplinary Minor' }] }]);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].b64, 'QUFB');
+  assert.ok(/3 cells/.test(calls[0].prompt));
+  assert.strictEqual(draws.length, 3);
+  // Too many skipped boxes means the grid was misread: no extra call.
+  assert.deepStrictEqual(await api.readMissedCells(fakeCanvas(), Array(7).fill(missed[0])), []);
+  assert.strictEqual(calls.length, 1);
+  // A failed call keeps the first reading as it was.
+  api.AIService.extractStructuredFromImage = async () => { throw new Error('quota'); };
+  const realWarn = console.warn;
+  console.warn = () => {};
+  assert.deepStrictEqual(await api.readMissedCells(fakeCanvas(), missed), []);
+  console.warn = realWarn;
+  document.createElement = realCreate;
+  passed++;
+  console.log('✓ skipped boxes are read again in one small AI call');
+}
 
 console.log(`\n${passed} passed`);
 process.exit(0);
