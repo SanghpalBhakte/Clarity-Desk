@@ -467,6 +467,16 @@ await scenario('App does not retry a 503 that took over 15 s (an overloaded mode
     return true;
   } finally { Date.now = realNow; globalThis.fetch = realFetch; }
 });
+await scenario('A thought part before the answer is skipped', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Looking at the grid...', thought: true }, { text: '{"schedule":[{"day":"Tue"}]}' }] }, finishReason: 'STOP' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  try {
+    const AI = loadAIService({ CAMPUS_OS_GEMINI_KEY: 'gem-local', location: { origin: SITE } }, null);
+    AI.getModelsList = () => ['gemini-flash-lite-latest'];
+    const out = await AI.generateContentFromImage('iVBORw0KGgo=', 'image/png', 'read it');
+    return out?.schedule?.[0]?.day === 'Tue' ? true : `answer not parsed: ${JSON.stringify(out)}`;
+  } finally { globalThis.fetch = realFetch; }
+});
 await scenario('Direct mode (no proxy set) is unchanged: same endpoints and key placement as before', async () => {
   upstreamCalls = [];
   const AI = loadAIService({ CAMPUS_OS_GEMINI_KEY: 'gem-local', CAMPUS_OS_GROQ_KEY: 'groq-local', location: { origin: SITE } }, null);

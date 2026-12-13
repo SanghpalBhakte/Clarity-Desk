@@ -16,6 +16,7 @@ sample-sy-aids-sem3.json  archived built-in SY AI-DS Sem 3 timetable + quick lin
 | `sample-01_sy-aids_printed_wef-2026-07-20.jpg` | Clean printed A4 scan, standard grid | Easy — baseline |
 | `sample-02_sy-aids_spreadsheet-revision_wef-2026-07-30.jpg` | Same class, one week later, spreadsheet screenshot. Changed cells are colored red by the preparer | Medium — tests version diffing + color-as-signal |
 | `sample-03_fy-aids_whatsapp-photo_wef-2025-12-22.jpg` | Phone photo of a laminated sheet, forwarded via WhatsApp, re-compressed, glare band across top rows | Hard — tests degraded-image handling |
+| `sample-07_sy-aids_whatsapp-photo_wef-2026-12-14.jpg` | Phone photo forwarded via WhatsApp (1600px), lab blocks with three batches per merged cell, grid says ES/EPD where the legend says EVS/ED | Hard — the scan students actually send |
 
 Ground truth in `expected-output/*.json` was produced by direct visual reading (by me), not run through any OCR tool — treat it as the target, but skim the `notes[]` array in `sample-03.json` especially before trusting it 100%; a few fields there are genuinely ambiguous in the source photo and are flagged rather than guessed.
 
