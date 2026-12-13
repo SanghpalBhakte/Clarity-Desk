@@ -170,6 +170,68 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u453",
+    date: "2026-12-12",
+    title: "Let the printed table lines set how long each class runs on a photo",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The AI often read a lab or elective that spans several hours as only its first hour.",
+    points: [
+      "After the AI reads a photo, the app now finds the ruled boxes in the picture and stretches each class to the full box it was written in. It only ever lengthens a class, and if the table's lines don't line up clearly it leaves the AI's reading untouched."
+    ]
+  },
+  {
+    id: "u452",
+    date: "2026-12-12",
+    title: "Fix classes that cover several hours on a timetable photo being read as one hour",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "The AI now also writes, for every day, what covers each hour column.",
+    points: [
+      "When the same cell shows up under several columns in a row, the app stretches that class over all of them, and joins a lab block it read as two separate hours. It never adds a class the AI didn't read."
+    ]
+  },
+  {
+    id: "u451",
+    date: "2026-12-12",
+    title: "Help the AI read tilted timetable photos: follow the grid lines, list every batch in a lab cell, and give long cells their full span",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Also lets the test kit accept the full subject names from the legend on sample-07, so a correct name is no longer scored as a miss.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u450",
+    date: "2026-12-12",
+    title: "Take Gemma 4 31B back out of the photo reading list: it took over 45 seconds and never answered",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Take Gemma 4 31B back out of the photo reading list: it took over 45 seconds and never answered",
+    points: [
+
+    ]
+  },
+  {
+    id: "u449",
+    date: "2026-12-12",
+    title: "Keep timetable photo scans working after the flash allowance runs out",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Each Gemini flash model allows about 20 free requests a day, shared by every student through the one proxy key, so scans dropped to weaker readers after a few dozen a day.",
+    points: [
+      "Gemma 4 (free on the Gemini API, much larger daily allowance, reads images) now comes right after the two flash-lite models. Gemma requests leave out JSON mode, which Gemma rejects, and thought parts are skipped when reading the answer.",
+      "The photo sent to the AI is capped at 1600px on its long side (the on-device reader keeps 2000px), which cuts image tokens for camera photos and leaves WhatsApp photos unchanged.",
+      "Adds the Dec 2026 SY-AIDS phone photo (sample-07) to the timetable test kit, with three batches per lab cell."
+    ]
+  },
+  {
     id: "u448",
     date: "2026-12-12",
     title: "Calmer motion: every animation uses the same few speeds, and hints stop moving after a few turns",
