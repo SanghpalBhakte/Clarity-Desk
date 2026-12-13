@@ -170,6 +170,18 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u454",
+    date: "2026-12-13",
+    title: "Timetable photos: read again any class the AI skipped, and straighten tilted grids first",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "After the AI reads a timetable photo, the app now looks for boxes that have writing in them but got no class from the AI.",
+    points: [
+      "Those boxes are cut out of the photo and read again together in one small extra AI call, which only happens when something was skipped. The table lines are also straightened before they are measured, so photos tilted a couple of degrees either way get their long classes fixed too."
+    ]
+  },
+  {
     id: "u453",
     date: "2026-12-12",
     title: "Let the printed table lines set how long each class runs on a photo",
