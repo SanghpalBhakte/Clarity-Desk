@@ -170,6 +170,78 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u460",
+    date: "2026-12-13",
+    title: "Keep flash-lite-latest as main, add Gemini 3.5 Flash-Lite as first fallback",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Full-pipeline kit run with 3.5 first passed 3/4, the live chain passed 4/4, so accuracy is a wash and the live main model stays.",
+    points: [
+      "3.5 adds its own free reads as the first fallback. The kit now counts a full subject name from the sample's legend (e.g. Engineering Chemistry D1) as that subject's code, and the test kit README no longer lists Mistral as free."
+    ]
+  },
+  {
+    id: "u459",
+    date: "2026-12-13",
+    title: "Take Mistral out: its API is no longer free",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A new free Mistral account's key answers every chat and OCR call with 'You need a subscription to access this API' (seen on the owner's kit run, 2026-12-13).",
+    points: [
+      "The PR keeps Gemini 3.5 Flash-Lite as the main model, the 'served by' and 'why' kit lines, and the local-proxy kit fix."
+    ]
+  },
+  {
+    id: "u458",
+    date: "2026-12-13",
+    title: "Kit: reach a local wrangler dev proxy through the page's own address",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Chromium's Local Network Access blocks the kit page (served as the real site) from calling http://localhost, so every Mistral call failed with 'Failed to fetch'.",
+    points: [
+      "Local proxy calls now go same-origin to /__localproxy and are forwarded from Node. The why: line skips legs turned off by --provider so it shows the real error."
+    ]
+  },
+  {
+    id: "u457",
+    date: "2026-12-13",
+    title: "Add a script that scores Gemini 3.5 and Mistral on the owner's PC",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "score-scanners.ps1 runs the full kit on the live proxy, then asks for a Mistral key (hidden input, saved only to ai-proxy/.dev.vars), starts wrangler dev and scores both Mistral legs into scanner-scores.txt.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u456",
+    date: "2026-12-13",
+    title: "Make Gemini 3.5 Flash-Lite the main scan model",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Kit with Gemini alone on 2026-12-13: 3.5 passed 4/4 (sample-03 85%), flash-lite-latest passed 3/4 (sample-03 73%, failed).",
+    points: [
+      "Same speed or faster. flash-lite-latest becomes the first fallback."
+    ]
+  },
+  {
+    id: "u455",
+    date: "2026-12-13",
+    title: "Add Mistral and Gemini 3.5 Flash-Lite as scoreable scan options (off the live path)",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "Mistral vision and Mistral OCR legs route through the AI proxy (new /v1/mistral and /v1/mistral-ocr, allow-listed by MISTRAL_MODELS) and stay out of the scan rotation until MISTRAL_IN_ROTATION is turned on.",
+    points: [
+      "Gemini 3.5 Flash-Lite leads the fallback list; the kit now prints which model actually served a Gemini alias and why an AI leg failed."
+    ]
+  },
+  {
     id: "u454",
     date: "2026-12-13",
     title: "Timetable photos: read again any class the AI skipped, and straighten tilted grids first",
