@@ -133,13 +133,16 @@ try {
   // G2: an older app version on another phone makes a mark.
   await today(A); await sleep(800);
   await A.page.getByRole('button', {name: 'Old app mark'}).click();
-  for (let i = 0; i < 5; i++) {
+  // Move the pointer off the toast area: a toast under the pointer stays up, and later ones wait behind it.
+  await A.page.mouse.move(195, 120);
+  log('phonea demo note:', await A.page.getByRole('button', {name: 'Inspect'}).locator('xpath=..').locator('span').last().textContent());
+  let seen = false;
+  for (let i = 0; i < 25 && !seen; i++) {
     await sleep(1000);
-    const seen = await A.page.getByText('Update your other phone', {exact: false}).isVisible().catch(() => false);
-    await snap(A.page, 'phonea-old-app-notice');
-    if (seen) { log('phonea showed the update notice'); break; }
-    if (i === 4) log('phonea: no update notice seen');
+    seen = await A.page.getByText('Update your other phone', {exact: false}).isVisible().catch(() => false);
+    if (seen || i % 5 === 0) await snap(A.page, 'phonea-old-app-notice');
   }
+  log(seen ? 'phonea showed the update notice' : 'phonea: no update notice within 25 seconds');
   await status(A); await status(B);
 } catch (e) {
   log('Stopped:', e.message);
