@@ -108,8 +108,20 @@ Decision: combine two devices' offline edits when they touch different classes o
 | S1 different classes, both offline | B refused, kept its mark locally forever, never got A's | B combines, server has both marks (3→5), A receives it with no conflict archive on either device |
 | S5 same class, different marks | (new) | Server keeps A's mark, B keeps its own and stays pending for review |
 
-`merge-copies.mjs` (11 checks, in `npm test`) covers the merge rules: same date different classes, different dates, unmark plus mark, same class differently (conflict), same change on both (fine), timetable on both (conflict), group on both (conflict), timetable on one side with marks on the other (combine), tasks (record merge), assignment statuses on both (conflict), revision header never merged.
+`merge-copies.mjs` (11 checks at the time, in `npm test`) covers the merge rules: same date different classes, different dates, unmark plus mark, same class differently (conflict), same change on both (fine), timetable on both (conflict), group on both (conflict), timetable on one side with marks on the other (combine), tasks (record merge), assignment statuses on both (conflict), revision header never merged.
 
 After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 22/22 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `restore-check.mjs` PASS · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` S1 to S5 all pass.
 
-Not built: the review card for a same-class conflict. Today B shows "Conflicting semester · local changes retained" and keeps its mark.
+### Review card for the same class marked twice ("Marked twice", picked 14 December 2026)
+
+When the merge stops only on attendance cells both devices changed to different answers, the device keeps those cells in `cos_semester_review` (device only, `{term, items:[{date,key,mine,theirs,pick?}]}`, up to 200) and says "Two answers for one class · choose on Today". Today shows the row as "Two answers" with a half green, half red dot, the strip block gets the same dot, and a past date is named in the smart line. Tapping opens the class sheet with both answers, each tagged "This device" or "Your other device", plus the other two answers and "Decide later". Nothing is written to attendance until every item is picked. The picks then go through the same three-way merge and send as any combine ("Your choice is saved"), and the review is cleared when the semester is saved or received. A timetable, group or any other field changed on both devices is never offered here and stays a conflict. Live is unchanged: the review is only created by the emulator transport.
+
+Differences from the mockup: marks carry no time or device name, so the tags say "This device" and "Your other device" with no times; the answers are the sheet's existing list rows, not a 2x2 grid.
+
+| Scenario | Before | After |
+|---|---|---|
+| S5 same class, different marks | B kept its mark, "Conflicting semester", no way to settle | B offers both answers; the student picks "Didn't happen"; server and A both end with it, the review is gone |
+
+`merge-copies.mjs` now has 16 checks: the review lists only the class marked twice, a pick of the other device keeps its mark and its subject, a third answer wins, a pick made for different answers does not apply, and a pick never settles a timetable changed on both.
+
+After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 22/22 · `merge-copies.mjs` 16/16 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` S1 to S5 all pass (S5 now 7 checks).

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { loadApp } from '../app-loader.mjs';
 
-const app = loadApp(['mergeSemesterCopies']);
+const app = loadApp(['mergeSemesterCopies', 'semesterReviewItems', 'reviewPicks']);
 const merge = app.mergeSemesterCopies;
 const base = { attendance: { '2026-11-02': { DS: 'attended' } }, attendanceLive: {}, attendanceBaseline: {},
   markSubjects: {}, customTimetable: { 1: [{ subject: 'DS' }] }, profile: { batch: 'A2' }, customTasks: [{ id: 1 }] };
@@ -54,4 +54,28 @@ ok('the revision header is never merged', () => {
   const m = merge(base, { ...base, semesterHead: { revision: 'a' } }, { ...base, semesterHead: { revision: 'b' } });
   assert.equal(m.semesterHead, undefined);
 });
-console.log(`${n}/11 merge checks passed`);
+// Review card ("Marked twice"): the student's pick settles the same class marked twice.
+const same = [edit(c => { c.attendance['2026-11-02'].DS = 'skipped'; c.markSubjects = { '2026-11-02': { DS: { name: 'Mine' } } }; }),
+  edit(c => { c.attendance['2026-11-02'].DS = 'leave'; c.markSubjects = { '2026-11-02': { DS: { name: 'Theirs' } } }; })];
+const picked = (pick) => app.reviewPicks({ items: app.semesterReviewItems(base, ...same).map(i => ({ ...i, pick })) });
+ok('the class marked twice is listed with both answers', () => {
+  assert.deepEqual(app.semesterReviewItems(base, ...same), [{ date: '2026-11-02', key: 'DS', mine: 'skipped', theirs: 'leave' }]);
+});
+ok('picking the other device keeps its mark and its subject', () => {
+  const m = merge(base, ...same, picked('leave'));
+  assert.equal(m.attendance['2026-11-02'].DS, 'leave');
+  assert.equal(m.markSubjects['2026-11-02'].DS.name, 'Theirs');
+});
+ok('a third answer wins over both', () => {
+  assert.equal(merge(base, ...same, picked('cancelled')).attendance['2026-11-02'].DS, 'cancelled');
+});
+ok('a pick made for other answers does not apply', () => {
+  const stale = app.reviewPicks({ items: [{ date: '2026-11-02', key: 'DS', mine: 'attended', theirs: 'leave', pick: 'leave' }] });
+  assert.equal(merge(base, ...same, stale), null);
+});
+ok('a pick never settles a timetable changed on both devices', () => {
+  const m2 = edit(c => { c.attendance['2026-11-02'].DS = 'skipped'; c.customTimetable[2] = [{ subject: 'OS' }]; });
+  const t2 = edit(c => { c.attendance['2026-11-02'].DS = 'leave'; c.customTimetable[3] = [{ subject: 'CN' }]; });
+  assert.equal(merge(base, m2, t2, picked('leave')), null);
+});
+console.log(`${n}/16 merge checks passed`);

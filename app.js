@@ -954,21 +954,26 @@ function rememberShared(token, copy) {
 const TERM_CELLS = {attendance: 2, markSubjects: 2, attendanceLive: 1, attendanceBaseline: 1};
 // Fields whose own apply merges record by record (tasks, links, delete markers).
 const TERM_RECORD_MERGED = new Set(['customTasks','customLinks','tombstones']);
-function mergeCells(base, mine, theirs, depth) {
+// A cell both devices changed merges only through a student's pick (see the review card below).
+const NO_PICK = Symbol('no pick');
+function mergeCells(base, mine, theirs, depth, resolve = null, path = []) {
   const out = {};
   for (const k of new Set([...Object.keys(mine || {}),...Object.keys(theirs || {})])) {
     const b = base?.[k], m = mine?.[k], t = theirs?.[k];
     let v;
     if (migrationSame(m,t) || migrationSame(t,b)) v = m;
     else if (migrationSame(m,b)) v = t;
-    else if (depth > 1 && termMap(b ?? {}) && termMap(m ?? {}) && termMap(t ?? {})) v = mergeCells(b, m, t, depth - 1);
-    else return null;
+    else if (depth > 1 && termMap(b ?? {}) && termMap(m ?? {}) && termMap(t ?? {})) v = mergeCells(b, m, t, depth - 1, resolve, [...path, k]);
+    else {
+      v = resolve ? resolve([...path, k], m, t) : NO_PICK;
+      if (v === NO_PICK) return null;
+    }
     if (v === null) return null;
     if (v !== undefined) out[k] = v;
   }
   return out;
 }
-function mergeSemesterCopies(base, mine, theirs) {
+function mergeSemesterCopies(base, mine, theirs, picks = null) {
   const out = {};
   for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
     if (k === 'semesterHead' || k === 'attSummary') continue;
@@ -976,7 +981,7 @@ function mergeSemesterCopies(base, mine, theirs) {
     if (migrationSame(m,t) || migrationSame(t,b)) out[k] = m;
     else if (migrationSame(m,b) || TERM_RECORD_MERGED.has(k)) out[k] = t;
     else if (TERM_CELLS[k] && termMap(m) && termMap(t)) {
-      const v = mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k]);
+      const v = mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k], termResolver(picks, k));
       if (!v) return null;
       out[k] = v;
     } else return null;
@@ -989,7 +994,9 @@ function mergeSemesterCopies(base, mine, theirs) {
 function mergeBehind(ch, op, mine, prior) {
   const shared = safeGetStorage(KEY_TERM_SHARED, null);
   if (!op.base || shared?.token !== op.base || !termMap(shared.copy)) return false;
-  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy);
+  const review = safeGetStorage(KEY_TERM_REVIEW, null);
+  const picks = reviewPicks(review?.term === op.id ? review : null);
+  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy, picks);
   const last = safeGetStorage(KEY_TERM_REV, null), theirs = prior.copy?.semesterHead;
   if (!merged || !last || theirs?.id !== op.id || !/^[0-9a-f]{32}$/.test(theirs.revision || '')) return false;
   // Descends from both: their revision first, then this device's own.
@@ -999,9 +1006,87 @@ function mergeBehind(ch, op, mine, prior) {
   if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
   setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
   rememberShared(prior.token, prior.copy);
-  ch.notify('Combined with your other device');
+  const chose = !!review;
+  clearSemesterReview();
+  ch.notify(chose ? 'Your choice is saved' : 'Combined with your other device');
   return true;
 }
+// Review card ("Marked twice"): the same class marked differently on two
+// devices. The two answers wait here, on this device only, until the
+// student picks one; nothing is applied before that, and the pick goes
+// through the same merge and send as any combine. Anything else changed on
+// both devices (timetable, group, counts) is not offered here.
+const KEY_TERM_REVIEW = 'cos_semester_review';
+const C2_PICKS = ['attended', 'skipped', 'cancelled', 'od_pending'];
+const cellId = (date, key) => date + '|' + key;
+function reviewPicks(r) {
+  const out = new Map();
+  for (const i of Array.isArray(r?.items) ? r.items : []) if (typeof i?.pick === 'string') out.set(cellId(i.date, i.key), i);
+  return out;
+}
+function termResolver(picks, field) {
+  if (!picks?.size || (field !== 'attendance' && field !== 'markSubjects')) return null;
+  return (path, m, t) => {
+    const it = path.length === 2 ? picks.get(cellId(path[0], path[1])) : null;
+    if (!it) return NO_PICK;
+    // The subject a mark was made for follows the answer that was kept.
+    if (field === 'markSubjects') return it.pick === it.theirs ? t : m;
+    return migrationSame(m ?? null, it.mine) && migrationSame(t ?? null, it.theirs) ? it.pick : NO_PICK;
+  };
+}
+// Marks both devices changed from the shared copy, to different answers.
+function semesterReviewItems(base, mine, theirs) {
+  const b = termMap(base?.attendance) ? base.attendance : {};
+  const m = termMap(mine?.attendance) ? mine.attendance : {}, t = termMap(theirs?.attendance) ? theirs.attendance : {};
+  const items = [];
+  for (const date of new Set([...Object.keys(m), ...Object.keys(t)])) {
+    for (const key of new Set([...Object.keys(m[date] || {}), ...Object.keys(t[date] || {})])) {
+      const bv = b[date]?.[key] ?? null, mv = m[date]?.[key] ?? null, tv = t[date]?.[key] ?? null;
+      if (!migrationSame(mv, tv) && !migrationSame(mv, bv) && !migrationSame(tv, bv)) items.push({date, key, mine: mv, theirs: tv});
+    }
+  }
+  return items;
+}
+// Called when a combine failed. Keeps earlier picks that still match.
+function noteSemesterReview(op, mine, prior) {
+  const shared = safeGetStorage(KEY_TERM_SHARED, null);
+  if (!op.base || shared?.token !== op.base || !termMap(shared.copy) || !termMap(prior?.copy)) return false;
+  const old = safeGetStorage(KEY_TERM_REVIEW, null);
+  const kept = reviewPicks(old?.term === op.id ? old : null);
+  const items = semesterReviewItems(shared.copy, mine, prior.copy).map(i => {
+    const p = kept.get(cellId(i.date, i.key));
+    return p && migrationSame(p.mine, i.mine) && migrationSame(p.theirs, i.theirs) ? {...i, pick: p.pick} : i;
+  });
+  // Only offered when picking every class would let the two copies combine.
+  const trial = new Map(items.map(i => [cellId(i.date, i.key), {...i, pick: i.theirs ?? i.mine}]));
+  if (!items.length || items.length > 200 || !mergeSemesterCopies(shared.copy, mine, prior.copy, trial)) { clearSemesterReview(); return false; }
+  return safeSetStorage(KEY_TERM_REVIEW, {term: op.id, items});
+}
+function clearSemesterReview() {
+  if (safeGetStorage(KEY_TERM_REVIEW, null) !== null) safeSetStorage(KEY_TERM_REVIEW, null);
+}
+// The review for the semester on screen, while this device still has edits to send.
+function semesterReview() {
+  const r = safeGetStorage(KEY_TERM_REVIEW, null);
+  return r && r.term === viewedTerm && Array.isArray(r.items) && r.items.length && deliveryState()?.pending ? r : null;
+}
+function semesterReviewItem(date, key) {
+  return semesterReview()?.items.find(i => i.date === date && i.key === key) || null;
+}
+function redrawAfterReview() {
+  try { if (typeof rerenderAttendancePages === 'function') rerenderAttendancePages(); } catch (_) { /* redraws on the next render */ }
+}
+window.pickSemesterAnswer = function (date, key, value) {
+  const r = semesterReview();
+  const it = r?.items.find(i => i.date === date && i.key === key);
+  if (!it || !(C2_PICKS.includes(value) || value === it.mine || value === it.theirs) || typeof value !== 'string') return false;
+  it.pick = value;
+  if (!safeSetStorage(KEY_TERM_REVIEW, r)) { showToast('No space to save your choice. Nothing changed.', 'error'); return false; }
+  const ch = semesterChannel;
+  if (r.items.every(i => i.pick) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
+  redrawAfterReview();
+  return true;
+};
 function enqueueSemester() {
   const ch = semesterChannel;
   if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
@@ -1059,16 +1144,24 @@ async function sendSemester(ch = semesterChannel) {
       if (result === 'landed') {
         // Already on the server and built upon: take the newer copy.
         setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+        clearSemesterReview();
         receiveSemester(ch, await ch.ref.get({source:'server'}));
         return;
       }
-      if (result === 'behind' && mergeBehind(ch, op, copy, behind)) return; // finally sends the merge
+      if (result === 'behind' && mergeBehind(ch, op, copy, behind)) { redrawAfterReview(); return; } // finally sends the merge
+      if (result === 'behind' && noteSemesterReview(op, copy, behind)) {
+        const open = semesterReview()?.items.filter(i => !i.pick).length || 0;
+        if (open) ch.notify(open === 1 ? 'Two answers for one class · choose on Today' : `Two answers for ${open} classes · choose on Today`);
+        redrawAfterReview();
+        return;
+      }
       if (result !== 'saved') {
         ch.notify('Conflicting semester · local changes retained');
         return;
       }
       setDelivery({uid:ch.uid,id:op.id,base:op.pending});
       rememberShared(op.pending, copy);
+      clearSemesterReview();
       ch.delay = 1000;
       ch.notify('Semester synced');
       ch.refresh?.();
@@ -11290,11 +11383,13 @@ function c2MarkKind(status) {
   if (status === 'attended' || status === 'od_pending' || status === 'od_accepted') return 'p';
   if (status === 'skipped' || status === 'od_rejected') return 'a';
   if (status === 'cancelled') return 'c';
+  if (status === 'two') return 'twice';
   return '';
 }
 const C2_STATUS_WORDS = { od_pending: 'On duty, waiting', od_accepted: 'On duty, accepted', od_rejected: 'On duty, rejected', cancelled: "Didn't happen" };
 
 function c2StatusHTML(x, currentMin, sameTime) {
+  if (x.status === 'two') return '<span class="c2-st twice"><i class="c2-split" aria-hidden="true"></i>Two answers</span>';
   if (x.status === 'attended') return `<span class="c2-st ok">${icons.check()}Present</span>`;
   if (x.status === 'skipped') return `<span class="c2-st bad">${icons.x()}Absent</span>`;
   if (C2_STATUS_WORDS[x.status]) return `<span class="c2-st">${C2_STATUS_WORDS[x.status]}</span>`;
@@ -11517,7 +11612,8 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       const from = timeToMinutes(c.time || '00:00');
       const to = c.end ? timeToMinutes(c.end) : null;
       const key = attendanceKeyFor(c);
-      const status = marks[key] || 'unset';
+      const rv = semesterReviewItem(dateStr, key);
+      const status = rv ? (rv.pick || 'two') : (marks[key] || 'unset');
       const ended = to !== null && currentMin >= to;
       const state = c === activeClass ? 'live' : c === nextClass ? 'next' : ended ? 'ended' : 'later';
       return { c, i, from, to, key, status, state, tomorrow };
@@ -11527,8 +11623,10 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
     if (c2OpenRowKey && !c2TaskId(c2OpenRowKey) && !all.some(x => x.key === c2OpenRowKey && x.status === 'unset' && x.state !== 'later' && x.state !== 'next')) c2OpenRowKey = null;
     // Up to six rows, most urgent first (ended but unmarked, now, next, later, then ended and marked), shown in
     // time order. Over-and-marked classes fold into one line and never count against the cap.
-    const rank = (x) => x.state === 'ended' ? (x.status === 'unset' ? 0 : 4) : x.state === 'live' ? 1 : x.state === 'next' ? 2 : 3;
-    const earlier = evening ? [] : all.filter(x => x.state === 'ended' && x.status !== 'unset');
+    // A class with two answers still needs the student, so it ranks and stays like an unmarked one.
+    const settled = (x) => x.status !== 'unset' && x.status !== 'two';
+    const rank = (x) => x.state === 'ended' ? (settled(x) ? 4 : 0) : x.state === 'live' ? 1 : x.state === 'next' ? 2 : 3;
+    const earlier = evening ? [] : all.filter(x => x.state === 'ended' && settled(x));
     const rest = all.filter(x => !earlier.includes(x));
     const shown = rest.slice().sort((a, b) => rank(a) - rank(b) || a.i - b.i).slice(0, evening ? Infinity : RAIL_MAX_ROWS)
       .sort((a, b) => a.from - b.from || a.i - b.i);
@@ -11649,6 +11747,8 @@ function c2SheetEls() {
   sheet.addEventListener('click', (e) => {
     const m = e.target.closest('[data-c2-mark]');
     if (m) { c2Mark(m.dataset.key, m.dataset.c2Mark); return; }
+    const pk = e.target.closest('[data-c2-pick]');
+    if (pk) { c2Pick(pk); return; }
     if (e.target.closest('[data-c2-keep], [data-c2-close]')) { closeSheet(); return; }
     const tk = e.target.closest('[data-c2-task]');
     if (tk) { c2TaskAct(tk); return; }
@@ -11720,6 +11820,8 @@ function c2SheetHTML(x) {
       h += `<p class="c2-sl">Can I skip this?</p><p class="c2-verdict">Add your attendance counts and this tells you what skipping would do.</p>`;
     }
     h += `${c2OpenSectionHTML(c)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
+  } else if (semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) {
+    h += c2ReviewOptsHTML(semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
   } else {
     // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
     const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
@@ -11729,6 +11831,51 @@ function c2SheetHTML(x) {
       ${c2OpenSectionHTML(c)}`;
   }
   return h + c2NameRowHTML(x);
+}
+
+// "Marked twice": the usual Mark this class choices, with each device's answer tagged on its row.
+const C2_ANSWER_WORDS = { attended: 'Present', skipped: 'Absent', cancelled: "Didn't happen", od_pending: 'On duty (OD)', leave: 'On leave', ...C2_STATUS_WORDS };
+function c2ReviewOptsHTML(it) {
+  const date = c2Attr(it.date), key = c2Attr(it.key);
+  const values = [...C2_PICKS, ...[it.mine, it.theirs].filter(v => typeof v === 'string' && !C2_PICKS.includes(v))];
+  const opt = (v) => {
+    const tag = v === it.mine ? 'This device' : v === it.theirs ? 'Your other device' : '';
+    const tone = tag ? ({ p: ' ok', a: ' bad' }[c2MarkKind(v)] || '') : '';
+    const on = it.pick === v;
+    return `<button type="button" class="c2-opt${tag ? ' c2-ans' + tone : ''}" data-c2-pick="${c2Attr(v)}" data-date="${date}" data-key="${key}"${on ? ' aria-current="true"' : ''}><span>${escHtml_cd(C2_ANSWER_WORDS[v] || v)}${tag ? `<small>${tag}</small>` : ''}</span>${on ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  };
+  return `<p class="c2-sl">Two answers</p>
+    <p class="c2-verdict">${it.pick ? "Saved here. Your other device gets it the next time this one syncs." : "Your two devices marked this class differently. Tap the one that's right."}</p>
+    ${values.map(opt).join('')}
+    ${it.pick ? '' : '<button type="button" class="c2-opt" data-c2-close><span>Decide later</span></button>'}`;
+}
+// A class with two answers on another day: its name from the mark, else the timetable.
+function c2ReviewName(it) {
+  const saved = markSubjectFor(it.date, it.key);
+  if (saved) return saved.name;
+  const c = Object.values(loadTimetable() || {}).flat().find(k => k && attendanceKeyFor(k) === it.key);
+  return c?.subject || 'A class';
+}
+function c2ReviewSheetHTML(it) {
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(c2ReviewName(it))}</h3>
+    <p class="c2-sheet-m">${escHtml_cd(formatDate(it.date))}</p>${c2ReviewOptsHTML(it)}`;
+}
+const c2ReviewKey = (key) => {
+  if (typeof key !== 'string' || !key.startsWith('review:')) return null;
+  const at = key.indexOf('|');
+  return at > 7 ? semesterReviewItem(key.slice(7, at), key.slice(at + 1)) : null;
+};
+// The first class with two answers that Today's rows don't show, for the smart line.
+function c2ReviewElsewhereHTML(dateStr = c2Day?.dateStr) {
+  const r = semesterReview();
+  if (!r) return '';
+  // Today's rows (tomorrow's at night) show their own; c2DayHTML has already drawn this render's day.
+  const rows = new Set((c2Day?.dateStr === dateStr ? c2Day.all : []).map(x => x.key));
+  const it = r.items.find(i => !i.pick && !(i.date === dateStr && rows.has(i.key)));
+  if (!it) return '';
+  const more = r.items.filter(i => !i.pick).length - 1;
+  return `Two answers for <button type="button" class="today-risk-subj" data-c2-open data-key="${c2Attr('review:' + it.date + '|' + it.key)}">${escHtml_cd(c2ReviewName(it))}</button> on ${escHtml_cd(formatDate(it.date))}${more > 0 ? `, and ${more} more` : ''}. Tap it to choose.`;
 }
 
 // "Short name": the subject's short name (also on the strip, Tasks and Subjects), where it came from, and a field to choose one.
@@ -11803,6 +11950,12 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-task="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey.startsWith('review:')) {
+    const it = c2ReviewKey(c2SheetKey);
+    if (!it) { closeSheet(true); return; }
+    sheet.innerHTML = c2ReviewSheetHTML(it);
+    return;
+  }
   const x = c2Day && c2Day.all.find(e => e.key === c2SheetKey);
   if (!x) { closeSheet(true); return; }
   const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-mark') || '') : '';
@@ -11816,7 +11969,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2PaintSheet();
@@ -11851,6 +12004,13 @@ function c2Mark(key, status) {
   closeSheet(true);
   todaySettle(key);
   setAttendance(date, key, status);
+}
+
+// A pick on the review card: kept on this device, sent with the combine. Picking again changes it.
+function c2Pick(btn) {
+  const { date, key } = btn.dataset, v = btn.dataset.c2Pick;
+  closeSheet(true);
+  if (pickSemesterAnswer(date, key, v)) showToast(`Kept ${C2_ANSWER_WORDS[v] || v}`, 'done');
 }
 
 // A swipe right on a task row is Done through the existing toggle (it saves, toasts with Undo and redraws).
@@ -14675,7 +14835,8 @@ function renderDashboard(opts) {
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
-  const smartHTML = askName ? '' : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
+  const reviewSmart = c2ReviewElsewhereHTML();
+  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
 
   el.innerHTML = `
     <!-- 1. ARCHITECTURAL MASTHEAD & GREETING -->

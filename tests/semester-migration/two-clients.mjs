@@ -35,10 +35,12 @@ const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('b
   return `${b({alg: 'none', typ: 'JWT'})}.${b({iss: 'e@demo', sub: 'e@demo', aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 3600, uid})}.`; };
 
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
-  'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs'];
+  'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
+  'semesterReview', 'semesterReviewItem'];
 async function client(name, uid, store = {}) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance; // window is shared; keep this instance's copy
+  const pickAnswer = window.pickSemesterAnswer;
   const notes = [];
   const fa = firebase.initializeApp({projectId: PROJECT, apiKey: 'demo-local', appId: '1:123:web:456'}, name);
   const auth = getAuth(fa._delegate); connectAuthEmulator(auth, 'http://127.0.0.1:19099', {disableWarnings: true});
@@ -47,7 +49,7 @@ async function client(name, uid, store = {}) {
   globalThis.__u = user; app.eval('currentUser = globalThis.__u');
   app.eval('state.currentPage = "none"');
   const marks = () => Object.values(app.termRecords().attendance).flatMap(v => Object.keys(v)).length;
-  const c = {name, app, db, notes, marks, setAttendance,
+  const c = {name, app, db, notes, marks, setAttendance, pickAnswer,
     start: () => app.startMigrationSession(db, uid, m => notes.push(m), async () => true),
     offline: async () => { await db.disableNetwork(); app.setSemesterOffline(true); },
     online: async () => { await db.enableNetwork(); app.setSemesterOffline(false); await app.sendSemester(); },
@@ -192,6 +194,18 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   const afterB = await A.active();
   check(afterB.token === afterA.token && afterB.copy.attendance['2026-11-02'][A.key(0)] === 'attended', 'S5 same class on both devices does not overwrite A');
   check(!!B.pending() && B.app.termRecords().attendance['2026-11-02'][B.key(0)] === 'skipped', 'S5 B keeps its own mark for review', B.notes.slice(-1)[0]);
+  const item = B.app.semesterReviewItem('2026-11-02', B.key(0));
+  check(item?.mine === 'skipped' && item?.theirs === 'attended' && !item.pick, 'S5 B offers both answers on the review card', JSON.stringify(item));
+  // The student picks a third answer: it goes to the server and to A.
+  check(B.pickAnswer('2026-11-02', B.key(0), 'cancelled') === true, 'S5 B takes the pick');
+  await B.app.sendSemester(); // combines with the pick
+  check(B.notes.slice(-1)[0] === 'Your choice is saved' && !B.app.semesterReview(), 'S5 the pick settles the class', B.notes.slice(-1)[0]);
+  await B.app.sendSemester(); // the app's retry timer is held by the harness
+  await until(async () => !B.pending(), 'B sends the pick');
+  const settled = await A.active();
+  check(settled.copy.attendance['2026-11-02'][A.key(0)] === 'cancelled', 'S5 server has the picked answer');
+  await until(() => A.app.termRecords().attendance['2026-11-02']?.[A.key(0)] === 'cancelled', 'A receives the pick');
+  check(!B.app.semesterReview() && B.app.termRecords().attendance['2026-11-02'][B.key(0)] === 'cancelled', 'S5 the review card is gone once settled');
   await A.stop(); await B.stop();
 }
 
