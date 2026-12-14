@@ -61,3 +61,15 @@ The prototype works end to end on the emulator and all repository suites pass. T
 ## Go / no-go
 
 Merge: D1 is built and the live app restores and syncs as before, so the remaining merge question is only Sanghpal's review and the laptop browser pass. No-go for live rollout until the same-class review card, D3 and step 2 are done and the open device tests pass.
+
+## Live sync gaps found 14 December 2026 (plan sent for sign-off)
+
+Checked against the code. None of these is built yet; no account is switched on until all are built and tested.
+
+- **G1** A timetable, group or other non-attendance field changed on both devices: `sendSemester` notifies "Conflicting semester · local changes retained" and the device stays pending, which also stops it receiving. Needs a keep-this/use-other sheet.
+- **G2** `sharedDelta` only carries tasks, links and delete markers from `users/{uid}`, so attendance marked on an older app version is ignored silently, and older versions stop seeing new marks. Needs an "Update your other phone" notice that keeps those marks on the device.
+- **G3** Rules let an account write all of `users/{uid}/**`, so a switch stored there is self-settable. Proposed: `semesterSwitch/{uid}`, owner read only, deployed with D3.
+- **G4** Switching off leaves marks made under the new sync out of `users/{uid}`. Proposed: one guarded write-back.
+- **G5** Undo leaves the device at phase `paused` with no resume path. Proposed: Undo counts as switch-off for that device.
+- **G6** `pushGuard` stops a copy over 900 KB, but the throw lands in the retry path and retries forever. Proposed: stop and tell the student.
+- Untested: two tabs sharing one queue, the live Firestore offline cache, a real app update with marks queued, backup restore with the switch on, rules with a second account.
