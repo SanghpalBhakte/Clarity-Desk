@@ -144,3 +144,9 @@ Emulator only, projects `demo-clarity-verification` and `demo-clarity-live`. Not
 After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 23/23 · `merge-copies.mjs` 22/22 · `ordinary-startup.mjs` pass · `two-clients.mjs` S1 to S9 all pass · `live-switch.mjs` L1 to L7 all pass · `rules-test.mjs` 25/25 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `lifecycle.cjs` PASS at 390 and 1366.
 
 Not covered: Firestore's persistent offline cache (scenario 22, browser only), a real app version change with marks queued (21), physical phones, power loss. No screenshot of the new sheet: no browser in this container. A phone that pressed Undo after other phones built on the move stays on the old sync until the switch goes off and on.
+
+### Laptop check (Sonu's Mac, Chromium, two 390 px phones)
+
+`laptop-check.mjs` run 5: the "Changed on both devices" sheet opened from Today, the pick left both phones on the same room, and an older-version mark showed "Update your other phone…". It showed only on the phone that recorded the change first, because `legacyBridge.marks` was the only record of what had been seen. Decided: every open device warns. Each phone now keeps the marks it last saw in `cos_semester_marks_seen` (device-only, cleared on switch-off); S8 runs two phones and fails without the change.
+
+After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 23/23 · `two-clients.mjs` S1 to S9 all pass · `live-switch.mjs` all pass · `rules-test.mjs` 25/25 · `migration-test.mjs` 11 PASS.

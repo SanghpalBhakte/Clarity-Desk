@@ -847,6 +847,7 @@ async function semesterOff(client,uid) {
   if(onMove) migrationSave(uid,{...(m?.uid===uid ? m : {uid}),phase:'off'});
   if(deliveryState()?.uid===uid) termPut(KEY_TERM_DELIVERY,null);
   safeSetStorage(KEY_TERM_SHARED,null);
+  safeSetStorage(KEY_TERM_MARKS_SEEN,null);
   clearSemesterReview();
   if(result==='review') unmarkSigninSeen(uid);
   if(!safeSetStorage(KEY_TERM_SWITCH,{uid,on:false})) throw Error('No space to save sync settings');
@@ -939,13 +940,16 @@ function sharedDelta(bridge,root,copy) {
   return {merged,bridge:retiredShared({...bridge,base:next},copy,merged)};
 }
 const OLD_APP_MARKS='Update your other phone. Marks made there aren\'t syncing.';
+// Old-record marks this device last saw (device-only), so every open device
+// warns once, not only the first one to record the change in the bridge.
+const KEY_TERM_MARKS_SEEN = 'cos_semester_marks_seen';
 async function reconcileLegacy(ch) {
   if(!validDelivery(ch) || ch.offline || deliveryState()?.pending || ch.busy) return 'waiting';
   const {client,uid}=ch, refs=migrationRefs(client,uid);
   migrationCheck(client,uid);
-  let oldMarks=false;
+  let oldMarks=false, sawMarks=null;
   const outcome=await client.runTransaction(async tx=>{
-    oldMarks=false;
+    oldMarks=false;sawMarks=null;
     const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
     migrationCheck(client,uid);
     if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
@@ -953,11 +957,13 @@ async function reconcileLegacy(ch) {
     if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
     if(!bridge) {
       if(!migrationSame(sharedFields(root),sharedFields(active.copy))) return 'review';
-      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});return 'unchanged';
+      sawMarks=legacyMarks(root);
+      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:sawMarks});return 'unchanged';
     }
     // An older version changed marks in the old record: note it once, never copy it.
     const marks=legacyMarks(root), seen=bridge.marks===marks ? bridge : {...bridge,marks};
-    oldMarks=!!bridge.marks && bridge.marks!==marks;
+    const mine=safeGetStorage(KEY_TERM_MARKS_SEEN,null), last=mine?.uid===uid ? mine.marks : bridge.marks;
+    oldMarks=!!last && last!==marks;sawMarks=marks;
     const delta=sharedDelta(seen,root,active.copy);
     const keepSeen=r=>{if(seen!==bridge && pushGuard(seen).ok) tx.set(refs.bridge,seen);return r;};
     if(!delta) return keepSeen('review');
@@ -968,7 +974,10 @@ async function reconcileLegacy(ch) {
     if(migrationSame(active.copy,delta.merged)) return 'unchanged';
     tx.set(refs.active,updated);return 'updated';
   });
-  if(oldMarks) ch.oldMarks=true;
+  if(sawMarks!==null && outcome!=='waiting') {
+    if(oldMarks) ch.oldMarks=true;
+    safeSetStorage(KEY_TERM_MARKS_SEEN,{uid,marks:sawMarks});
+  }
   return outcome;
 }
 

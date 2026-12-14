@@ -3,6 +3,7 @@
   "keys": {
     "cos_migration_owner": { "why": "Binds this local desk to one demo account and prevents replay under another account" },
     "cos_semester_delivery": { "why": "Device-only pending write and last acknowledged revision for the local emulator" },
+    "cos_semester_marks_seen": { "why": "Device-only fingerprint of the old record's marks this phone last saw, so every open device shows the update-your-other-phone notice once" },
     "cos_semester_shared": { "why": "Device-only copy this phone last agreed with the server on, used to combine two devices' offline edits on the local emulator" },
     "cos_semester_switch": { "why": "Device-only copy of this account's semester sync switch as last read (set from the console only), so a phone offline at startup uses the last value" },
   "cos_semester_review": { "why": "Device-only list of classes marked differently on two devices, with the answer the student picked, on the local emulator" },
