@@ -65,8 +65,9 @@ globalThis.window ??= globalThis;
 globalThis.requestAnimationFrame ??= () => 0;
 globalThis.cancelAnimationFrame ??= () => {};
 
-function makeStorage(initial) {
-  const store = { ...(initial || {}) };
+function makeStorage(initial, shared = null) {
+  // shared: one object for two app instances, like two tabs on one origin.
+  const store = shared || { ...(initial || {}) };
   const writes = [];
   const api = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
@@ -90,7 +91,7 @@ function fixedDate(now) {
 }
 
 export function loadApp(names = [], opts = {}) {
-  const { store, writes, api } = makeStorage(opts.store);
+  const { store, writes, api } = makeStorage(opts.store, opts.sharedStore);
   const session = makeStorage().api;
   const timers = [];
   let nextId = 0;

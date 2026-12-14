@@ -170,17 +170,20 @@ function safeGetStorage(key, fallback = null) {
 }
 
 function safeSetStorage(key, val) {
+  if (termLocked) return false;
   try {
     // eslint-disable-next-line no-restricted-syntax -- the storage helper itself
     localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
     return true;
   } catch (err) {
+    if (restoringTerm) throw err;
     console.warn(`localStorage write error for key [${key}]:`, err);
     return false;
   }
 }
 
 function safeRemoveStorage(key) {
+  if (termLocked) return;
   try {
     // eslint-disable-next-line no-restricted-syntax -- the storage helper itself
     localStorage.removeItem(key);
@@ -231,6 +234,1260 @@ function getDisplayName() {
 }
 
 // Mutable live profile — updated on settings save without page reload
+// Local integration only. The active maps keep their original shapes.
+// Past terms never enter the active calculations or the routine cloud document.
+const KEY_TERM = 'cos_semester';
+const KEY_TERM_JOURNAL = 'cos_semester_journal';
+const KEY_TERM_REV = 'cos_semester_revision';
+const termMaps = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS];
+let restoringTerm = false;
+const termKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
+  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH, KEY_PROFILE, KEY_HIDDEN_SUBJECTS,
+  KEY_STRIP_LABELS, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED,
+  KEY_AIMS, KEY_TOMBSTONES, KEY_HOLIDAY];
+let termChoice = '';
+let termLocked = false;
+const termId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+const termMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// eslint-disable-next-line no-restricted-syntax -- the recovery journal requires exact raw values
+const termRead = key => localStorage.getItem(key);
+function termPut(key, value) {
+  // eslint-disable-next-line no-restricted-syntax -- propagate write failures to the journal
+  if (value === null) localStorage.removeItem(key);
+  // eslint-disable-next-line no-restricted-syntax -- propagate write failures to the journal
+  else localStorage.setItem(key, value);
+}
+function termMeta() {
+  const raw = termRead(KEY_TERM);
+  if (!raw || raw === 'null') return null;
+  const m = JSON.parse(raw);
+  if (!validTerm(m)) throw Error('Cannot read semester history');
+  return m;
+}
+function validTerm(m) {
+  return m?.version === 1 && /^[a-f0-9]{32}$/.test(m.id) && Array.isArray(m.history) &&
+    m.history.every(h => termMap(h) && typeof h.date === 'string' && termMap(h.records) &&
+      termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
+    Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
+}
+// Dormant unless switched on (decision D1): the local demo, or the live app with
+// this account's switch on. Stored semester state alone never switches off account sync.
+function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterSwitchOn(); }
+// The account's switch at semesterSwitch/{uid}, as this phone last read it. Set
+// from the console only (no app can write it). Off until read. `undone`: the
+// student tapped Undo after the move, so this phone stays on the old sync until
+// the switch is turned off and on again.
+const KEY_TERM_SWITCH = 'cos_semester_switch';
+function semesterSwitchOn(uid) {
+  // currentUser is declared further down; recovery can run before that line.
+  if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
+  const s = safeGetStorage(KEY_TERM_SWITCH, null);
+  return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
+}
+function termOccupied() {
+  return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);
+}
+// Recovery runs before profile or timetable initialization. Keep the journal
+// until every old value is restored. Removing it last is the commit point.
+function recoverSemester() {
+  const raw = termRead(KEY_TERM_JOURNAL);
+  if (!raw) return;
+  const before = JSON.parse(raw);
+  if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
+  const allowed = [...termKeys, 'cos_semester_delivery', KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
+    KEY_NOTIF_PREFS, KEY_NOTICE_CHANNELS, KEY_THEME, KEY_ACCENT];
+  const keys = allowed.filter(k => Object.prototype.hasOwnProperty.call(before,k));
+  if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
+  for (const k of keys) if (termRead(k) !== before[k]) termPut(k, null);
+  for (const k of keys) if (termRead(k) !== before[k]) termPut(k, before[k]);
+  termPut(KEY_TERM_JOURNAL, null);
+}
+function termTransaction(updates) {
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload to finish recovery');
+  const before = Object.fromEntries(termKeys.map(k => [k, termRead(k)]));
+  termPut(KEY_TERM_JOURNAL, JSON.stringify(before));
+  try {
+    for (const [key, value] of Object.entries(updates)) {
+      if (!termKeys.includes(key)) throw Error('Unexpected semester field');
+      termPut(key, value === null || typeof value === 'string' ? value : JSON.stringify(value));
+    }
+    termPut(KEY_TERM_JOURNAL, null);
+  } catch (err) {
+    try { recoverSemester(); } catch { termLocked = true; }
+    throw err;
+  }
+  Object.assign(liveProfile, loadProfile());
+  attV2Cache = {sig: null, value: null};
+}
+function termRecords(d) {
+  const input = d || {
+    customTimetable: loadTimetable(), profile: loadProfile(), userBatch: safeGetStorage(KEY_USER_BATCH, ''),
+    attendance: safeGetStorage(KEY_ATTENDANCE, {}), attendanceBaseline: safeGetStorage(KEY_ATTENDANCE_BASELINE, {}),
+    attendanceLive: safeGetStorage(KEY_ATTENDANCE_LIVE, {}), markSubjects: loadMarkSubjects(),
+  };
+  const r = {group: String(input.profile?.batch || input.userBatch || ''), customTimetable: input.customTimetable ?? {},
+    attendance: input.attendance ?? {}, attendanceBaseline: input.attendanceBaseline ?? {},
+    attendanceLive: input.attendanceLive ?? {}, markSubjects: input.markSubjects ?? {}};
+  for (const k of ['customTimetable','attendance','attendanceBaseline','attendanceLive','markSubjects']) {
+    if (!termMap(r[k])) throw Error('Malformed semester field');
+  }
+  if (!Object.values(r.customTimetable).every(day => Array.isArray(day) && day.every(c => termMap(c) && typeof c.subject === 'string')) ||
+      !Object.values(r.attendance).every(termMap) || !Object.values(r.attendanceBaseline).every(termMap)) throw Error('Invalid semester data');
+  return r;
+}
+function termArchive(reason, records, id) {
+  return {reason, records, id: id || 'unassigned', date: todayStr()};
+}
+function addTermHistory(m, entry) {
+  // A stale device has no device-only undo log. Compare its academic
+  // records with the archived subset, retaining the richer original.
+  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
+    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
+  if (!m.history.some(h => h.id === entry.id && key(h.records) === key(entry.records))) m.history.unshift(entry);
+}
+function nextTerm() {
+  return {version: 1, id: termId(), history: [], priorSubjects: [], priorTasks: []};
+}
+function termStart(tt, batch) {
+  if (!currentSemesterView()) throw Error('Reload before starting a semester');
+  const old = termMeta(), m = nextTerm();
+  if (old) m.history = old.history;
+  for (const k of [...termMaps,KEY_CUSTOM_TIMETABLE]) {
+    const raw = termRead(k);
+    if (raw && raw !== 'null' && !termMap(JSON.parse(raw))) throw Error('Damaged prior records');
+  }
+  if (termOccupied()) {
+    const records = termRecords();
+    records.undo = safeGetStorage(KEY_ATT_REASSIGN_LOG, []);
+    records.storedAttendance = safeGetStorage(KEY_ATTENDANCE_V2, null);
+    addTermHistory(m, termArchive('Past semester', records, old?.id));
+  }
+  m.priorSubjects = [...new Set([...(old?.priorSubjects || []), ...getSubjectList().map(s => getCanonicalSubjectKey(s.name))])];
+  m.priorTasks = [...new Set([...(old?.priorTasks || []), ...allTasks().filter(t => t.id != null && t.subject).map(t => String(t.id))])];
+  const profile = {...safeGetStorage(KEY_PROFILE, {}), batch};
+  const changes = Object.fromEntries(termKeys.map(k => [k, null]));
+  Object.assign(changes, {[KEY_TERM]: m, [KEY_PROFILE]: profile, [KEY_USER_BATCH]: batch,
+    [KEY_TIMETABLE_CHOICE]: 'clean', [KEY_CUSTOM_TIMETABLE]: tt, [KEY_ATTENDANCE]: {},
+    [KEY_ATTENDANCE_BASELINE]: {}, [KEY_ATTENDANCE_LIVE]: {}, [KEY_MARK_SUBJECTS]: {},
+    [KEY_TOMBSTONES]: safeGetStorage(KEY_TOMBSTONES, []).filter(t => !String(t.id).startsWith(ERP_STONE))});
+  termTransaction(changes);
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+}
+function termNeedsChoice() { return semesterLocal() && (termOccupied() || !!termMeta()); }
+function semesterQuestion() {
+  const option = (v,label,desc) => `<label><input name="semester-action" type="radio" value="${v}" onchange="selectSemesterAction(this.value)" ${termChoice === v ? 'checked' : ''}><span><strong>${label}</strong><small>${desc}</small></span></label>`;
+  return `<fieldset class="semester-question"><legend>What are you saving?</legend>
+    ${option('update','Changes for this semester','Keep your attendance for room, time or lab group changes.')}
+    ${option('new','A timetable for a new semester','Start attendance fresh. Your old records stay in Past semesters.')}
+    <p data-term-error role="alert" hidden></p></fieldset>`;
+}
+window.selectSemesterAction = v => {
+  if (!['update','new'].includes(v)) return;
+  termChoice = v;
+  const button = document.querySelector('[data-term-save]');
+  if (button) { button.disabled = false; button.textContent = v === 'new' ? 'Start new semester' : 'Save timetable changes'; }
+};
+window.showSemesterHistory = () => {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'semester-history';
+  dlg.innerHTML = '<h2>Past semesters</h2><p>These records are excluded from current attendance.</p><form method="dialog"><button class="btn-secondary">Close</button></form>';
+  for (const h of termMeta()?.history || []) {
+    const box = document.createElement('details'), head = document.createElement('summary');
+    head.textContent = [h.reason, h.date, h.records.group].filter(Boolean).join(' · ');
+    box.appendChild(head);
+    const line = txt => { const p = document.createElement('p'); p.textContent = txt; box.appendChild(p); };
+    const records = h.records;
+    const classes = Object.values(records.customTimetable || {}).flat();
+    const title = key => records.attendanceBaseline[key]?.subjectName ||
+      classes.find(c => c.code === key)?.subject || key;
+    const counts = (values, fields) => fields
+      .filter(field => Number.isFinite(values?.[field]) && values[field] !== 0)
+      .map(field => values[field] + ' ' + ({leave:'on leave',notEntered:'not entered'}[field] || field)).join(', ');
+    line([...new Set(classes.map(c => c.subject))].join(', '));
+    for (const [key, baseline] of Object.entries(records.attendanceBaseline)) {
+      line(title(key) + ' · Starting counts · ' + (counts(baseline,['present','absent','leave','notEntered']) || 'No classes recorded'));
+    }
+    for (const [date,marks] of Object.entries(records.attendance)) {
+      for (const [key,status] of Object.entries(marks)) {
+        const saved = markSubjectFor(date,key,records.markSubjects || {});
+        const matched = classes.find(c => attendanceKeyFor(c) === key);
+        const subject = saved?.name || matched?.subject || 'Archived class';
+        const time = matched?.time ? formatDisplayTime(matched.time) : '';
+        const label = new Map([['attended','Present'],['skipped','Absent'],['cancelled','Cancelled'],
+          ['leave','On leave'],['present','Present'],['absent','Absent']]).get(status) || 'Recorded';
+        line([date,subject,time,label].filter(Boolean).join(' · '));
+      }
+    }
+    for (const [key,values] of Object.entries(records.attendanceLive || {})) {
+      const details = counts(values,['present','missed','leave']);
+      if (details) line(title(key) + ' · Manual adjustments · ' + details);
+    }
+    dlg.insertBefore(box, dlg.lastChild);
+  }
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg); dlg.showModal();
+};
+
+// An exported revision points to the previous snapshot. Only a direct
+// descendant of an unchanged local copy can automatically advance it.
+// Retain a bounded chain of predecessors. Never infer order from timestamps.
+function termAncestors(head) {
+  if (!head?.parent || !/^[0-9a-f]{32}$/.test(head.parent)) return [];
+  const list = Array.isArray(head.ancestors) && head.ancestors[0] === head.parent
+    ? head.ancestors.slice(0,64) : [head.parent];
+  return list.every(id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) && id !== head.revision)
+    && new Set(list).size === list.length ? list : [];
+}
+function termHeader(data) {
+  const m = termMeta();
+  if (!m) return;
+  const snapshot = stableStringify(termRecords(data));
+  let last = safeGetStorage(KEY_TERM_REV, null);
+  if (!last || last.snapshot !== snapshot) {
+    const ancestors = last ? [last.revision,...termAncestors(last)].slice(0,64) : [];
+    last = {revision: termId(), parent: last?.revision || null, ancestors, snapshot};
+    if (!safeSetStorage(KEY_TERM_REV, last)) throw Error('Could not save semester revision');
+  }
+  data.semesterHead = {version:1, id:m.id, revision:last.revision, parent:last.parent, ancestors:termAncestors(last)};
+}
+function guardTermCopy(data) {
+  const head = data?.semesterHead, m = termMeta();
+  if (!m && !head) return false;
+  if (data == null || typeof data !== 'object') return true;
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) return true;
+  let incoming;
+  try { incoming = termRecords(data); } catch { return true; }
+  const valid = head?.version === 1 && /^[0-9a-f]{32}$/.test(head.id) && /^[0-9a-f]{32}$/.test(head.revision);
+  const local = stableStringify(termRecords()), next = stableStringify(incoming);
+  // Preflight may run in sign-in, cache and listener paths before a single apply.
+  if (!m && valid && !termOccupied()) return false;
+  const last = safeGetStorage(KEY_TERM_REV,null);
+  if (valid && head.id === m?.id && (local === next || (last && termAncestors(head).includes(last.revision) && last.snapshot === local))) return false;
+  const keep = m || nextTerm();
+  addTermHistory(keep, termArchive(valid && head.id === m?.id ? 'Conflicting edits' : 'Other device',incoming,valid ? head.id : null));
+  if (!safeSetStorage(KEY_TERM,keep)) throw Error('No space for conflicting records. Current marks unchanged.');
+  return true;
+}
+function rememberTermCopy(data) {
+  const head = data?.semesterHead;
+  if (!head) return;
+  const m = termMeta();
+  const snapshot = stableStringify(termRecords());
+  if (snapshot !== stableStringify(termRecords(data))) {
+    if (!m) throw Error('Incomplete semester transfer');
+    return;
+  }
+  if (!m) termPut(KEY_TERM, JSON.stringify({...nextTerm(),id:head.id}));
+  const last = safeGetStorage(KEY_TERM_REV,null);
+  if (last && last.snapshot === snapshot && termAncestors(last).includes(head.revision)) return;
+  termPut(KEY_TERM_REV, JSON.stringify({revision:head.revision,parent:head.parent,ancestors:termAncestors(head),snapshot}));
+}
+function prepareSemesterImport(data, rollback) {
+  const old = termMeta();
+  if (data.semester != null && !validTerm(data.semester)) throw Error('Unreadable semester backup');
+  if (!semesterLocal()) {
+    // Live app: restore exactly as before. Past semesters stay on this device only.
+    if (!data.semester) return data;
+    const m = old ? JSON.parse(JSON.stringify(old)) : data.semester;
+    if (old) for (const h of data.semester.history) addTermHistory(m,h);
+    return {...data,semester:m};
+  }
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
+  const incoming = termRecords(data);
+  if (data.semester) {
+    for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
+    data.semester.history.forEach(h => termRecords(h.records));
+  }
+  if (!rollback && (old || termOccupied() || state.customTasks.length || loadCustomLinks().some(l=>l.resources?.length) || !data.semester)) {
+    const m = old || nextTerm();
+    for (const h of data.semester?.history || []) addTermHistory(m,h);
+    if (data.semester?.id !== m.id || stableStringify(incoming) !== stableStringify(termRecords()))
+      addTermHistory(m, termArchive('Imported backup',incoming,data.semester?.id));
+    termTransaction({[KEY_TERM]:m});
+    return null;
+  }
+  const m = JSON.parse(JSON.stringify(data.semester || nextTerm()));
+  if (rollback) {
+    for (const h of old?.history || []) addTermHistory(m,h);
+    if (termOccupied() || old) addTermHistory(m,termArchive('Before restore',termRecords(),old?.id));
+    m.id = termId();
+  }
+  if (!Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Incomplete backup');
+  return {...data,semester:m};
+}
+
+try { recoverSemester(); } catch (e) {
+  termLocked = true;
+  throw Error('Attendance recovery paused. Free up storage and reload before continuing.',{cause:e});
+}
+
+// Only the isolated browser harness injects this local emulator connection.
+// The live configuration and legacy user document are never used by this path.
+const KEY_TERM_DELIVERY = 'cos_semester_delivery';
+let semesterChannel = null;
+let viewedTerm = termMeta()?.id || null;
+function currentSemesterView() {
+  return !termLocked && !termRead(KEY_TERM_JOURNAL) && viewedTerm === (termMeta()?.id || null);
+}
+function allowSemesterEdit() {
+  if (currentSemesterView()) return true;
+  showToast('Semester changed in another tab. Reload before editing.', 'note');
+  return false;
+}
+// The old record is a source for the move. It is written only once, when the
+// account's switch goes off and this phone holds the newest copy (semesterOff).
+const migrationOwner = 'cos_migration_owner';
+const migrationSame = (a,b) => stableStringify(a) === stableStringify(b);
+const migrationKey = uid => 'cos_migration_v1_' + uid;
+const migrationState = uid => JSON.parse(termRead(migrationKey(uid)) || 'null');
+// The one gate for the new sync: the local demo with its own checks, or the
+// live project with this account's switch on.
+function semesterClientOk(client, uid) {
+  const pid = client?.app?.options?.projectId;
+  if (window.CD_SEMESTER_LOCAL === true) return location.origin === 'http://127.0.0.1:4199' && pid === 'demo-clarity-verification';
+  return !!pid && pid === getFirebaseConfig().projectId && semesterSwitchOn(uid);
+}
+function migrationCheck(client, uid) {
+  if (!semesterClientOk(client, uid)) throw Error('Sync paused. Your local changes are safe.');
+  accountCheck(client, uid);
+}
+// Same account everywhere, and no semester write in progress on this phone.
+function accountCheck(client, uid) {
+  if (!uid || uid !== currentUser?.uid ||
+      (client.app.auth && client.app.auth().currentUser?.uid !== uid) ||
+      termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Sync paused. Your local changes are safe.');
+  const syncOwner = JSON.parse(termRead(KEY_SYNC_BASE) || 'null')?.uid;
+  const owner = termRead(migrationOwner), op = JSON.parse(termRead(KEY_TERM_DELIVERY) || 'null');
+  if ((syncOwner && syncOwner !== uid) || (owner && owner !== uid) || (op && op.uid !== uid)) throw Error('Other account on this device. Sync paused.');
+}
+function migrationRefs(client,uid) {
+  const root = client.collection('users').doc(uid), sub = root.collection('semesterV1');
+  return {root,active:sub.doc('active'),bridge:sub.doc('legacyBridge'),backup:sub.doc('legacyOriginal')};
+}
+function verifiedSnapshot(s) {
+  if (!s || s.metadata?.fromCache || s.metadata?.hasPendingWrites) throw Error('Waiting for server confirmation');
+  return s.exists ? s.data() : null;
+}
+async function serverValue(r) { return verifiedSnapshot(await r.get({source:'server'})); }
+function migrationLocal() {
+  const keys = new Set([...termKeys,...DESK_DATASETS.map(d=>d.key).filter(Boolean),KEY_TERM_DELIVERY,KEY_SIGNIN_SEEN,
+    KEY_SYNC_CLOCK,KEY_ATT_DATEFIX_BACKUP,KEY_ATT_DATEFIX_CUTOFF]);
+  return Object.fromEntries([...keys].map(k=>[k,termRead(k)]));
+}
+function migrationSave(uid,v) {
+  const raw=JSON.stringify(v);
+  termPut(migrationKey(uid),raw);
+  if (termRead(migrationKey(uid))!==raw) throw Error('Backup verification failed');
+}
+// Marks an older app version writes to the old record. The new sync does not
+// read them, so a change here only tells this phone to ask for an update.
+function legacyMarks(d) {
+  return termSig(['attendance','attendanceLive','attendanceBaseline','markSubjects'].map(k=>d[k] || {}));
+}
+function sharedFields(d) {
+  return {customTasks:d.customTasks || [],customLinks:d.customLinks || [],
+    tombstones:(d.tombstones || []).filter(t=>!String(t.id).startsWith(ERP_STONE))};
+}
+function validMigrationCopy(d) {
+  try {
+    if (!termMap(d) || !termMap(d.profile) || !['customTimetable','attendance','markSubjects','attendanceLive','attendanceBaseline'].every(k=>termMap(d[k]))) return false;
+    termRecords(d);
+    if(!Object.entries(d.attendance).every(([date,day])=>/^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      Object.values(day).every(mark=>['attended','skipped',...ATT_V2_MARK_STATUSES].includes(mark)))) return false;
+    if(d.attSummary) {
+      const totals=migrationTotals(d);
+      if(totals.held!==d.attSummary.held || totals.attended!==d.attSummary.attended) return false;
+    }
+    if(d.customLinks?.some(s=>s.resources?.some(r=>r.url && !/^https?:\/\//i.test(r.url)))) return false;
+    if (!Object.values(d.attendanceBaseline).every(x=>[x.present,x.absent].every(n=>Number.isSafeInteger(n)&&n>=0))) return false;
+    if (!Object.values(d.attendanceLive).every(x=>termMap(x)&&Object.values(x).every(Number.isFinite))) return false;
+    if (!Object.values(d.markSubjects).every(termMap) || !Array.isArray(d.customTasks) ||
+      !d.customTasks.every(t=>t?.id && sanitizeTask(t)) || new Set(d.customTasks.map(taskKey)).size!==d.customTasks.length) return false;
+    const links=d.customLinks ?? [], stones=d.tombstones ?? [];
+    if (!Array.isArray(links) || !links.every(s=>(s?.code||s?.subject)&&Array.isArray(s.resources)&&s.resources.every(r=>r?.label&&(r.url||r.fileId)))) return false;
+    const ids=links.flatMap(s=>s.resources.map(r=>vaultKey(s,r)));
+    return new Set(ids).size===ids.length && Array.isArray(stones) && stones.every(t=>t?.id && Number.isFinite(t.deletedAt));
+  } catch { return false; }
+}
+function validActive(d) {
+  return d?.schema===1 && /^[a-f0-9]{32}$/.test(d.token) && /^[a-f0-9]{32}$/.test(d.term) &&
+    d.term===d.copy?.semesterHead?.id && d.copy.semesterHead.version===1 &&
+    /^[a-f0-9]{32}$/.test(d.copy.semesterHead.revision) && validMigrationCopy(d.copy);
+}
+async function reviewMigration(client,uid,confirmImport) {
+  migrationCheck(client,uid);
+  const refs=migrationRefs(client,uid);
+  const [root,active,backup]=await Promise.all([refs.root,refs.active,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  let prior=migrationState(uid);
+  // Switched off and on again (G4, G5): the old record holds the desk, so move again from it.
+  if(active?.retired && prior?.phase!=='prepared') {
+    if(prior) termPut(migrationKey(uid),null);
+    prior=null;
+    if(deliveryState()?.uid===uid && !deliveryState().pending) termPut(KEY_TERM_DELIVERY,null);
+    if(root?.semesterHead) return reactivateSemester(client,uid,refs,root,active);
+  }
+  // Switched off on this phone while other phones kept the move: join only a copy that matches.
+  if(prior?.phase==='off') {
+    if(active && !active.retired && !migrationSame(semesterBody(active.copy),semesterBody(deskCloudCopy()))) return 'review';
+    termPut(migrationKey(uid),null);
+    prior=null;
+  }
+  if(prior?.phase==='complete' && !termMeta() && migrationSame(prior.before,migrationLocal())) {
+    prior={...prior,phase:'prepared'};
+    migrationSave(uid,prior);
+  }
+  if(prior?.phase==='paused') return 'paused';
+  // Another device's import committed first, so this staged import never landed
+  // (the backup is theirs too). Nothing was installed here: drop the stage and join.
+  if(prior?.phase==='prepared' && active && backup && !migrationSame(active,prior.entry) &&
+      backup.token!==prior.entry?.token && !termMeta() && migrationSame(prior.before,migrationLocal())) {
+    termPut(migrationKey(uid),null);
+    prior=null;
+  }
+  if(active && !validActive(active)) return 'review';
+  if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
+  if(active && !active.retired && prior?.phase!=='prepared') return 'active';
+  if(!root && !active) {
+    if(backup || prior) return 'review';
+    if(localHasData() || termOccupied() || termMeta()) return 'review';
+    return 'empty';
+  }
+  if(!validMigrationCopy(root) || root.semesterHead || root.semester || termMeta()) return 'review';
+  const before=migrationLocal();
+  if(!prior && (termRead(KEY_TERM_DELIVERY) || root.mixed===true || root.migrationConflict)) return 'review';
+  const fields=DESK_DATASETS.filter(d=>d.cloud).map(d=>d.cloud);
+  const source=Object.fromEntries(fields.filter(k=>Object.hasOwn(root,k)).map(k=>[k,root[k]]));
+  const identical=migrationSame({...source,attSummary:null},{...deskCloudCopy(),attSummary:null});
+  const accountOnly = ['profile','assignmentStatuses','syllabus','tombstones','holiday','notificationPrefs','noticeChannels','hiddenSubjects','aims'];
+  const otherLocal = DESK_DATASETS.some(d=>accountOnly.includes(d.cloud) && ![null,'null','','{}','[]'].includes(before[d.key]) &&
+    !migrationSame((d.cloudRead||d.read)(),source[d.cloud]));
+  if(!identical && (otherLocal || localHasData() || termOccupied() || syncWaitingSaved())) return 'review';
+  let staged=prior;
+  if(!prior) {
+    if((backup || active) && !active?.retired) return 'review';
+    if(!identical && !await confirmImport(source)) return 'cancelled';
+    migrationCheck(client,uid);
+    if(!migrationSame(before,migrationLocal())) throw Error('Local edits detected');
+    const term=termId(), token=termId();
+    const copy={...source,semesterHead:{version:1,id:term,revision:termId(),parent:null,ancestors:[]}};
+    staged={uid,phase:'prepared',before,root,entry:{schema:1,term,token,copy},again:!!active?.retired};
+    if(!pushGuard(staged.entry).ok || !pushGuard({root,token}).ok) throw Error('Insufficient backup space');
+    termPut(migrationOwner,uid);
+    // Reserve enough room for the recovery journal and final desk before the transaction.
+    migrationSave(uid,{...staged,reserve:' '.repeat(16384+3*JSON.stringify(before).length+4*JSON.stringify(staged.entry).length)});
+    migrationSave(uid,staged);
+  }
+  const entry=staged.entry;
+  if(staged.reserve) {
+    const {reserve,...clean}=staged;
+    staged=clean;
+    migrationSave(uid,staged);
+  }
+  // A retired record is replaced by this move, so only a live one must already be this entry.
+  const live=active?.retired ? null : active;
+  if(!migrationSame({...entry?.copy,semesterHead:undefined},source)) return 'review';
+  if(staged.uid!==uid || !validActive(entry) || !migrationSame(staged.before,before) ||
+    !migrationSame(staged.root,root) || (live && !migrationSame(live,entry))) return 'review';
+  if(!live) await client.runTransaction(async tx=>{
+    const [src,dst,bak,bridge]=await Promise.all([refs.root,refs.active,refs.backup,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    // A fresh move after a switch-off replaces the retired record; the original backup never changes (D3).
+    if((staged.again ? !dst?.retired : dst || bak || bridge) || !migrationSame(src,root) || !migrationSame(migrationLocal(),before) ||
+        !migrationSame(migrationState(uid),staged)) throw Error('Desk changed. Review again.');
+    if(!bak) tx.set(refs.backup,{root,token:entry.token});
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
+    tx.set(refs.active,entry);
+  });
+  const [confirmed,saved]=await Promise.all([refs.active,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  if(!migrationSame(confirmed,entry)||!(staged.again ? !!saved : migrationSame(saved,{root,token:entry.token}))||
+      !migrationSame(migrationLocal(),before)) return 'review';
+  // Synchronous apply. The crash journal includes shared records and the delivery marker.
+  installMigration(uid,staged,identical);
+  return 'migrated';
+}
+function installMigration(uid,staged,identical) {
+  const {before,entry}=staged;
+  if(!migrationSame(migrationState(uid),staged)) throw Error('Migration changed in another window');
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(before));
+  try {
+    restoringTerm=true;
+    if(!identical) {
+      applyingCloudData=true;
+      deskRowsIn('apply').forEach(d=>d.apply(entry.copy[d.cloud],entry.copy));
+      if(mergeWriteFailed) throw Error('Could not save this desk');
+    }
+    if(entry.copy.profile.batch) termPut(KEY_USER_BATCH,entry.copy.profile.batch);
+    rememberTermCopy(entry.copy);
+    Object.assign(liveProfile,loadProfile());
+    attV2Cache={sig:null,value:null};
+    const observed=deskCloudCopy();
+    for (const k of ['customTasks','customLinks','assignmentStatuses','markSubjects','attendance','attendanceLive','attendanceBaseline','customTimetable']) {
+      if(!migrationSame(observed[k],entry.copy[k])) throw Error('Transfer verification failed for '+k);
+    }
+    // This owner just accepted the import. Keep the decision inside the
+    // rollback journal, without initiating a separate file upload sweep.
+    const seen=safeGetStorage(KEY_SIGNIN_SEEN,[]);
+    if(!Array.isArray(seen)) throw Error('Invalid sign-in history');
+    if(!seen.includes(uid)) termPut(KEY_SIGNIN_SEEN,JSON.stringify([...seen,uid]));
+    setDelivery({uid,id:entry.term,base:entry.token});
+    rememberShared(entry.token,entry.copy);
+    const after=migrationLocal();
+    migrationSave(uid,{...staged,phase:'complete',after});
+    termPut(KEY_TERM_JOURNAL,null);
+    viewedTerm=entry.term;
+  } catch(e) {
+    recoverSemester();
+    state.customTasks=loadCustomTasks();
+    state.assignments=loadAssignments();
+    Object.assign(liveProfile,loadProfile());
+    attV2Cache={sig:null,value:null};
+    throw e;
+  } finally { restoringTerm=false; applyingCloudData=false; }
+}
+async function rollbackMigration(client,uid) {
+  migrationCheck(client,uid);
+  const m=migrationState(uid), refs=migrationRefs(client,uid);
+  if(m?.uid!==uid || m.phase!=='complete') return 'review';
+  const [active,root,backup]=await Promise.all([refs.active,refs.root,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  if(!migrationSame(m.after,migrationLocal()) || !migrationSame(m.entry,active) || !migrationSame(root,m.root) ||
+    !(m.again ? !!backup : migrationSame(backup,{root:m.root,token:m.entry.token}))) return 'review';
+  // G5: Undo counts as switching off for this phone, until the switch is turned off and on again.
+  if(window.CD_SEMESTER_LOCAL!==true && !safeSetStorage(KEY_TERM_SWITCH,{uid,on:true,undone:true})) return 'review';
+  stopSemesterSession();
+  migrationSave(uid,{...m,phase:'paused'});
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(m.before));
+  recoverSemester();
+  viewedTerm=termMeta()?.id || null;
+  state.customTasks=loadCustomTasks(); state.assignments=loadAssignments();
+  Object.assign(liveProfile,loadProfile());attV2Cache={sig:null,value:null};
+  return 'paused';
+}
+function stopSemesterSession() {
+  const ch=semesterChannel;
+  semesterChannel=null;
+  if(ch){ch.stop();clearTimeout(ch.timer);}
+}
+// The desk fields of a cloud copy, without the per-phone header and summary.
+function semesterBody(d) {
+  const out = {};
+  for (const k of DESK_DATASETS.filter(r => r.cloud).map(r => r.cloud)) if (d && Object.hasOwn(d, k)) out[k] = d[k];
+  delete out.attSummary;
+  return out;
+}
+// Switched on again after this account's desk went back to the old record with
+// its semester (G4): the record becomes the new copy. The original backup stays.
+async function reactivateSemester(client,uid,refs,root,active) {
+  const term=root.semesterHead.id;
+  if(term!==active.term || termMeta()?.id!==term) return 'review';
+  const copy={...semesterBody(root),semesterHead:root.semesterHead};
+  if(!validMigrationCopy(copy) || !migrationSame(semesterBody(root),semesterBody(deskCloudCopy()))) return 'review';
+  const entry={schema:1,term,token:termId(),copy,landed:landedTokens(active)};
+  if(!validActive(entry) || !pushGuard(entry).ok) return 'review';
+  await client.runTransaction(async tx=>{
+    const [src,dst]=await Promise.all([refs.root,refs.active].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    if(!dst?.retired || !migrationSame(src,root)) throw Error('Desk changed. Review again.');
+    tx.set(refs.active,entry);
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
+  });
+  termPut(migrationOwner,uid);
+  const now=migrationLocal();
+  migrationSave(uid,{uid,phase:'complete',again:true,before:now,after:now,root,entry});
+  setDelivery({uid,id:term,base:entry.token});
+  rememberShared(entry.token,copy);
+  return 'active';
+}
+// G4: this account's switch was turned off, or another phone already handed the
+// desk back. Write this phone's desk to the old record once, only if nobody wrote
+// there since the move; otherwise keep both and let the student pick on the usual
+// sign-in question. The new record and the original backup stay on the server.
+async function semesterOff(client,uid) {
+  stopSemesterSession();
+  accountCheck(client,uid);
+  const refs=migrationRefs(client,uid), m=migrationState(uid);
+  const phase=m?.uid===uid ? m.phase : null;
+  let result='off';
+  // The phone that moved the desk, and any phone that joined it (those hold only a delivery marker).
+  const onMove=['complete','paused'].includes(phase) || (deliveryState()?.uid===uid && phase!=='off');
+  if(onMove) {
+    let op=deliveryState();
+    if(phase!=='paused' && op?.uid===uid && !op.pending) {
+      // Take the server's newest copy first, so the old record gets every mark.
+      const fresh=await serverValue(refs.active);
+      accountCheck(client,uid);
+      if(validActive(fresh) && !fresh.retired && fresh.token!==op.base && fresh.term===op.id) {
+        if(signinGate(uid,fresh.copy)) throw Error('Review required before switching semesters');
+        applyCloudDataToLocalState(fresh.copy,'server');
+        setDelivery({uid,id:fresh.term,base:fresh.token});
+        op=deliveryState();
+      }
+    }
+    const desk=JSON.parse(JSON.stringify(deskCloudCopy()));
+    result=await client.runTransaction(async tx=>{
+      const [root,active,backup]=await Promise.all([refs.root,refs.active,refs.backup].map(r=>tx.get(r).then(verifiedSnapshot)));
+      accountCheck(client,uid);
+      if(!validActive(active)) return 'off';
+      const retire=()=>{ if(!active.retired) tx.update(refs.active,{retired:true}); };
+      // Undo already gave the old record back to this phone: retire the move if nobody built on it.
+      if(phase==='paused') { if(active.token===m.entry?.token) retire(); return 'off'; }
+      if(active.retired) return migrationSame(semesterBody(root),semesterBody(desk)) ? 'off' : 'review';
+      const current=op?.uid===uid && (active.token===op.base || active.token===op.pending);
+      retire();
+      if(!current || !backup || !migrationSame(root,backup.root) || !pushGuard(desk).ok) return 'review';
+      tx.set(refs.root,desk);
+      return 'written';
+    });
+  }
+  // Leave the new sync on this phone. Its records stay; the old sync takes over.
+  if(onMove) migrationSave(uid,{...(m?.uid===uid ? m : {uid}),phase:'off'});
+  if(deliveryState()?.uid===uid) termPut(KEY_TERM_DELIVERY,null);
+  safeSetStorage(KEY_TERM_SHARED,null);
+  safeSetStorage(KEY_TERM_MARKS_SEEN,null);
+  clearSemesterReview();
+  if(result==='review') unmarkSigninSeen(uid);
+  if(!safeSetStorage(KEY_TERM_SWITCH,{uid,on:false})) throw Error('No space to save sync settings');
+  return result;
+}
+// Read this account's switch from the server. null: could not tell (offline).
+async function readSemesterSwitch(client,uid) {
+  try {
+    const snap=await client.collection('semesterSwitch').doc(uid).get({source:'server'});
+    return snap.exists && snap.data()?.on===true;
+  } catch (err) {
+    return err?.code==='permission-denied' ? false : null;
+  }
+}
+// Remember what the server says, and switch this phone off when it says off.
+async function applySemesterSwitch(client,uid,on) {
+  const s=safeGetStorage(KEY_TERM_SWITCH,null), mine=s?.uid===uid;
+  if(on===null) return;
+  if(on===false) {
+    const m=migrationState(uid);
+    if((mine && s.on) || (m?.uid===uid && ['complete','paused'].includes(m.phase))) await semesterOff(client,uid);
+    return;
+  }
+  // After Undo the phone stays on the old sync until the switch goes off and on again.
+  if(mine && (s.undone || s.on===true)) return;
+  safeSetStorage(KEY_TERM_SWITCH,{uid,on:true});
+}
+
+function indexedShared(d) {
+  const map=new Map();
+  for(const t of d.customTasks || []) map.set(taskKey(t),{item:t});
+  for(const s of d.customLinks || []) for(const r of s.resources || [])
+    map.set(vaultKey(s,r),{item:r,section:s.code || s.subject});
+  return map;
+}
+function retiredShared(bridge,prev,next) {
+  const current=indexedShared(next), blocked=new Set(bridge.blocked);
+  for(const key of indexedShared(prev).keys()) if(!current.has(key)) blocked.add(key);
+  for(const stone of sharedFields(next).tombstones) if(!current.has(String(stone.id))) blocked.add(String(stone.id));
+  return {...bridge,blocked:[...blocked]};
+}
+// Compare the last observed legacy records, the new legacy records and the
+// current desk. A missing record alone never authorizes a deletion.
+function sharedDelta(bridge,root,copy) {
+  if(!bridge || bridge.version!==1 || !Array.isArray(bridge.blocked)) return null;
+  const next=sharedFields(root), base=bridge.base;
+  if(migrationSame(base,next)) return {unchanged:true};
+  const was=indexedShared(base), incoming=indexedShared(next), live=indexedShared(copy);
+  const retired=new Set([...bridge.blocked,...base.tombstones.map(t=>String(t.id)),
+    ...sharedFields(copy).tombstones.map(t=>String(t.id))]);
+  const stones=new Map(next.tombstones.map(t=>[String(t.id),t]));
+  const tasks=[...copy.customTasks],links=structuredClone(copy.customLinks || []);
+  const deletes=[];
+  for(const k of new Set([...was.keys(),...incoming.keys()])) {
+    const b=was.get(k), n=incoming.get(k), a=live.get(k);
+    if(migrationSame(b,n) || migrationSame(a,n)) continue;
+    if(!migrationSame(b,a) || retired.has(k)) return null;
+    if(!b && n && (n.item.classId || n.item.timetableId || n.item.semesterId)) return null;
+    if(!n) {
+      const stone=stones.get(k);
+      if(!stone || !pruneTombstones([stone]).length || !(stone.deletedAt>(b.item.updatedAt||0)) || b.item.fileId) return null;
+      deletes.push(stone);
+      if(b.section) {
+        const sec=links.find(s=>(s.code||s.subject)===b.section);
+        sec.resources=sec.resources.filter(r=>vaultKey(sec,r)!==k);
+      } else tasks.splice(tasks.findIndex(t=>taskKey(t)===k),1);
+      continue;
+    }
+    if(stones.has(k) || (b && !(n.item.updatedAt>(b.item.updatedAt||0)))) return null;
+    if(n.section) {
+      const r=n.item;
+      if(r.fileId || r.isUpload || !/^https?:\/\//i.test(r.url) || !r.label) return null;
+      let sec=links.find(s=>(s.code||s.subject)===n.section);
+      if(!sec) {
+        const {code,subject}=next.customLinks.find(s=>(s.code||s.subject)===n.section);
+        sec={code:code||'',subject:subject||'',resources:[]}; links.push(sec);
+      }
+      const item={url:r.url,label:r.label,icon:r.icon||'link',updatedAt:r.updatedAt||0};
+      if(b) sec.resources[sec.resources.findIndex(x=>vaultKey(sec,x)===k)]=item;
+      else sec.resources.push(item);
+    } else {
+      const t=sanitizeTask(n.item);
+      if(!t || (b && (t.code!==b.item.code || t.subject!==b.item.subject))) return null;
+      if(b) tasks[tasks.findIndex(x=>taskKey(x)===k)]=t;
+      else tasks.push(t);
+    }
+  }
+  const merged={...copy,customTasks:tasks,customLinks:links,tombstones:mergeTombstones(copy.tombstones,deletes)};
+  if(deletes.some(t=>!pruneTombstones(merged.tombstones).some(item=>item.id===t.id))) return null;
+  return {merged,bridge:retiredShared({...bridge,base:next},copy,merged)};
+}
+const OLD_APP_MARKS='Update your other phone. Marks made there aren\'t syncing.';
+// Old-record marks this device last saw (device-only), so every open device
+// warns once, not only the first one to record the change in the bridge.
+const KEY_TERM_MARKS_SEEN = 'cos_semester_marks_seen';
+async function reconcileLegacy(ch) {
+  if(!validDelivery(ch) || ch.offline || deliveryState()?.pending || ch.busy) return 'waiting';
+  const {client,uid}=ch, refs=migrationRefs(client,uid);
+  migrationCheck(client,uid);
+  let oldMarks=false, sawMarks=null;
+  const outcome=await client.runTransaction(async tx=>{
+    oldMarks=false;sawMarks=null;
+    const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
+    if(!root || !active || active.retired) return 'unchanged';
+    if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
+    if(!bridge) {
+      if(!migrationSame(sharedFields(root),sharedFields(active.copy))) return 'review';
+      sawMarks=legacyMarks(root);
+      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:sawMarks});return 'unchanged';
+    }
+    // An older version changed marks in the old record: note it once, never copy it.
+    const marks=legacyMarks(root), seen=bridge.marks===marks ? bridge : {...bridge,marks};
+    const mine=safeGetStorage(KEY_TERM_MARKS_SEEN,null), last=mine?.uid===uid ? mine.marks : bridge.marks;
+    oldMarks=!!last && last!==marks;sawMarks=marks;
+    const delta=sharedDelta(seen,root,active.copy);
+    const keepSeen=r=>{if(seen!==bridge && pushGuard(seen).ok) tx.set(refs.bridge,seen);return r;};
+    if(!delta) return keepSeen('review');
+    if(delta.unchanged) return keepSeen('unchanged');
+    const updated={...active,token:termId(),copy:delta.merged,landed:landedTokens(active)};
+    if(!pushGuard(updated).ok || !pushGuard(delta.bridge).ok) return keepSeen('review');
+    tx.set(refs.bridge,delta.bridge);
+    if(migrationSame(active.copy,delta.merged)) return 'unchanged';
+    tx.set(refs.active,updated);return 'updated';
+  });
+  if(sawMarks!==null && outcome!=='waiting') {
+    if(oldMarks) ch.oldMarks=true;
+    safeSetStorage(KEY_TERM_MARKS_SEEN,{uid,marks:sawMarks});
+  }
+  return outcome;
+}
+
+// Start the bridge only after an authoritative migration decision. The
+// normal SDK regression harness can still exercise isolated delivery.
+async function startMigrationSession(client,uid,notify,ask) {
+  stopSemesterSession();
+  migrationCheck(client,uid);
+  const op=deliveryState();
+  if(navigator.onLine===false && termRead(migrationOwner)===uid && op?.uid===uid &&
+      op.id===termMeta()?.id && migrationState(uid)?.phase!=='paused'){
+    await connectSemesterEmulator(client,uid,notify,true);
+    notify('Offline. Changes stay on this device until reconnect.');
+    return 'offline';
+  }
+  const result=await reviewMigration(client,uid,ask);
+  migrationCheck(client,uid);
+  if(!['active','migrated','empty'].includes(result)) {
+    notify(result==='review'?'Review needed. Both desks were kept.':'Sync paused on this device.');
+    return result;
+  }
+  const ch=await connectSemesterEmulator(client,uid,notify);
+  const stop=ch.stop;
+  let running=false,again=false;
+  const refresh=async()=>{
+    if(running){again=true;return;}
+    running=true;
+    try {
+      do {
+        again=false;
+        const outcome=await reconcileLegacy(ch);
+        if(outcome==='review') notify('Older device conflict. Check the original and current desk before combining them.');
+        if(outcome==='updated') notify('Older device changes received.');
+        if(ch.oldMarks) {ch.oldMarks=false;notify(OLD_APP_MARKS);}
+      } while(again && validDelivery(ch));
+    } catch {notify('Older device check paused. Retry when connected.');}
+    finally {running=false;}
+  };
+  ch.refresh=refresh;
+  const unwatch=migrationRefs(client,uid).root.onSnapshot({includeMetadataChanges:true},snap=>{
+    if(snap.exists && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) refresh();
+  },()=>notify('Older device unavailable. Sync paused.'));
+  ch.stop=()=>{stop();unwatch();};
+  return result;
+}
+function finishRestoredWelcome() {
+  if (!window.cdLocalApp || !termMeta()) return;
+  const welcome=document.getElementById('onboarding-backdrop');
+  if (!welcome) return;
+  welcome.remove();
+  setAppBehindWelcomeInert(false);
+  if (updateBannerWaiting) { updateBannerWaiting=false;showUpdateAvailableBanner(); }
+  if (inAppBannerWaiting) { inAppBannerWaiting=false;showInAppBanner(); }
+}
+function migrationQuestion(copy) {
+  return new Promise(resolve=>{
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby','migration-title');
+    dialog.style.cssText='box-sizing:border-box;width:min(25rem,92vw);border:0;border-radius:16px;padding:1.4rem;background:var(--bg,#faf8f2);color:inherit;overflow-wrap:anywhere';
+    const title=document.createElement('h2');title.id='migration-title';title.textContent='Continue this semester?';
+    const summary=document.createElement('p');
+    const marks=migrationTotals(copy);
+    const files=copy.customLinks?.flatMap(s=>s.resources).filter(r=>r.onDevice).length||0;
+    summary.textContent='Group '+(copy.profile.batch||'not set')+' · '+marks.attended+'/'+marks.held+' classes attended · '+copy.customTasks.length+' tasks. Your timetable and attendance totals will carry over. The original desk stays saved.'+(files?' '+files+(files===1?' attachment may':' attachments may')+' only open on the original device.':'');
+    const cancel=document.createElement('button'),ok=document.createElement('button');
+    cancel.className='btn-secondary';cancel.textContent='Cancel';cancel.autofocus=true;
+    ok.className='btn-primary';ok.textContent='Continue semester';
+    cancel.onclick=()=>dialog.close('cancel');ok.onclick=()=>dialog.close('yes');
+    const welcome=document.getElementById('onboarding-backdrop');
+    const wasInert=welcome?.inert;
+    if(welcome) welcome.inert=true;
+    dialog.addEventListener('keydown',e=>{
+      if(e.key!=='Tab') return;
+      e.preventDefault();
+      (document.activeElement===ok ? cancel : ok).focus();
+    });
+    dialog.addEventListener('close',()=>{
+      if(welcome) welcome.inert=wasInert;
+      dialog.remove();resolve(dialog.returnValue==='yes');
+    },{once:true});
+    dialog.append(title,summary,cancel,ok);document.body.append(dialog);dialog.showModal();
+  });
+}
+
+function migrationTotals(d) {
+  const derived=buildAttendanceV2FromV1({attendance:d.attendance,baselines:d.attendanceBaseline,
+    live:d.attendanceLive,markSubjects:d.markSubjects},d.customTimetable,{now:'derived',targetPct:d.attTarget||75});
+  const hidden=new Set(d.hiddenSubjects||[]);
+  const rows=Object.values(derived.report.subjects).filter(r=>!hidden.has(r.subjectId.replace(/__lab$/,'')) &&
+    !isLikelyGarbledSubjectName(derived.store.subjects[r.subjectId].name));
+  return computeOverallErpPercent(rows,d.attTarget||75);
+}
+async function migrationComparison(client,uid) {
+  const refs=migrationRefs(client,uid);
+  const [root,active]=await Promise.all([refs.root,refs.active].map(serverValue));
+  migrationCheck(client,uid);
+  const dialog=document.createElement('dialog');
+  dialog.style.cssText='max-width:min(92vw,420px);box-sizing:border-box;border:none;border-radius:16px;padding:20px;overflow-wrap:anywhere';
+  const title=document.createElement('h2');title.textContent='Check your semester';title.id='migration-review';
+  dialog.setAttribute('aria-labelledby',title.id);dialog.append(title);
+  const describe=(name,d)=>{
+    const row=document.createElement('p');
+    try {
+      const t=migrationTotals(d);
+      row.textContent=name+' · '+t.attended+'/'+t.held+' · '+d.customTasks.length+' tasks · '+(d.profile.batch||'No group');
+    } catch {row.textContent=name+' · Incomplete records';}
+    dialog.append(row);
+  };
+  const local=Object.fromEntries(deskRowsIn('cloud').map(d=>[d.cloud,(d.cloudRead||d.read)()]));
+  describe('This device',local);
+  if(root) describe('Original desk',root);
+  if(active) describe('Active semester',active.copy);
+  const body=document.createElement('p');body.textContent='These copies need review. No records were combined. Keep your original backup before making changes.';
+  const close=document.createElement('button');close.className='btn-primary';close.textContent='Keep separate';close.onclick=()=>dialog.close();
+  dialog.append(body,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+}
+
+function deliveryState() { return safeGetStorage(KEY_TERM_DELIVERY, null); }
+function validDelivery(ch) {
+  return ch && ch === semesterChannel && currentUser?.uid === ch.uid && termRead(migrationOwner)===ch.uid && currentSemesterView();
+}
+function setDelivery(value) {
+  if (!safeSetStorage(KEY_TERM_DELIVERY, value)) throw Error('Cannot save pending semester. Free up storage.');
+}
+// Tokens of earlier accepted writes, newest first. A device whose acknowledgment
+// was lost finds its own pending token here once another device built on it.
+function landedTokens(prior) {
+  return [prior?.token,...(Array.isArray(prior?.landed) ? prior.landed : [])]
+    .filter(t => typeof t === 'string' && /^[a-f0-9]{32}$/.test(t)).slice(0,64);
+}
+// The copy this device last agreed with the server on, by token. Merging two
+// devices' offline edits needs it to tell which side changed what.
+const KEY_TERM_SHARED = 'cos_semester_shared';
+function rememberShared(token, copy) {
+  const rest = {...copy}; delete rest.semesterHead; delete rest.attSummary;
+  if (!safeSetStorage(KEY_TERM_SHARED, {token, copy: rest})) safeSetStorage(KEY_TERM_SHARED, null);
+}
+// Decision D2: edits to different classes (or dates) combine; the same class
+// changed on both devices, a timetable or group change on both, or any other
+// field changed on both stays a conflict for review.
+const TERM_CELLS = {attendance: 2, markSubjects: 2, attendanceLive: 1, attendanceBaseline: 1};
+// Fields whose own apply merges record by record (tasks, links, delete markers).
+const TERM_RECORD_MERGED = new Set(['customTasks','customLinks','tombstones']);
+// A cell both devices changed merges only through a student's pick (see the review card below).
+const NO_PICK = Symbol('no pick');
+function mergeCells(base, mine, theirs, depth, resolve = null, path = []) {
+  const out = {};
+  for (const k of new Set([...Object.keys(mine || {}),...Object.keys(theirs || {})])) {
+    const b = base?.[k], m = mine?.[k], t = theirs?.[k];
+    let v;
+    if (migrationSame(m,t) || migrationSame(t,b)) v = m;
+    else if (migrationSame(m,b)) v = t;
+    else if (depth > 1 && termMap(b ?? {}) && termMap(m ?? {}) && termMap(t ?? {})) v = mergeCells(b, m, t, depth - 1, resolve, [...path, k]);
+    else {
+      v = resolve ? resolve([...path, k], m, t) : NO_PICK;
+      if (v === NO_PICK) return null;
+    }
+    if (v === null) return null;
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+// One field of the copy. NO_PICK: changed on both devices and not chosen yet.
+// side ('mine' or 'theirs') is the student's choice for this field (G1).
+function mergeTermField(k, b, m, t, picks = null, side = null) {
+  if (migrationSame(m,t) || migrationSame(t,b)) return m;
+  if (migrationSame(m,b) || TERM_RECORD_MERGED.has(k)) return t;
+  const keep = side === 'mine' ? m : side === 'theirs' ? t : NO_PICK;
+  if (TERM_CELLS[k] && termMap(m) && termMap(t)) {
+    const marks = termResolver(picks, k);
+    // Only the parts changed on both follow the choice; other edits from each device combine.
+    const resolve = marks || side ? (path, pm, pt) => {
+      const v = marks ? marks(path, pm, pt) : NO_PICK;
+      return v !== NO_PICK || !side ? v : side === 'mine' ? pm : pt;
+    } : null;
+    return mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k], resolve) || NO_PICK;
+  }
+  return keep;
+}
+function mergeSemesterCopies(base, mine, theirs, picks = null, sides = null) {
+  const out = {};
+  for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
+    if (k === 'semesterHead' || k === 'attSummary') continue;
+    const v = mergeTermField(k, base[k], mine[k], theirs[k], picks, sides?.get(k) || null);
+    if (v === NO_PICK) return null;
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+// Fields changed on both devices that the marks review can't settle (timetable, group, counts...).
+function semesterClashFields(base, mine, theirs, picks) {
+  const out = [];
+  for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
+    if (k === 'semesterHead' || k === 'attSummary') continue;
+    if (mergeTermField(k, base[k], mine[k], theirs[k], picks) === NO_PICK) out.push(k);
+  }
+  return out;
+}
+// Another device advanced the server from our base. Combine both sets of edits
+// on this device, then send the result on top of theirs.
+function mergeBehind(ch, op, mine, prior) {
+  const shared = safeGetStorage(KEY_TERM_SHARED, null);
+  if (!op.base || shared?.token !== op.base || !termMap(shared.copy)) return false;
+  const review = safeGetStorage(KEY_TERM_REVIEW, null);
+  const mineReview = review?.term === op.id ? review : null;
+  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy, reviewPicks(mineReview), reviewSides(mineReview));
+  const last = safeGetStorage(KEY_TERM_REV, null), theirs = prior.copy?.semesterHead;
+  if (!merged || !last || theirs?.id !== op.id || !/^[0-9a-f]{32}$/.test(theirs.revision || '')) return false;
+  // Descends from both: their revision first, then this device's own.
+  const ancestors = [...new Set([theirs.revision, last.revision, ...termAncestors(last), ...termAncestors(theirs)])].slice(0,64);
+  merged.semesterHead = {version:1, id:op.id, revision:termId(), parent:theirs.revision, ancestors};
+  applyCloudDataToLocalState(merged, 'server');
+  if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
+  setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
+  rememberShared(prior.token, prior.copy);
+  const chose = !!review;
+  clearSemesterReview();
+  ch.notify(chose ? 'Your choice is saved' : 'Combined with your other device');
+  return true;
+}
+// Review card ("Marked twice"): the same class marked differently on two
+// devices. The two answers wait here, on this device only, until the
+// student picks one; nothing is applied before that, and the pick goes
+// through the same merge and send as any combine. Anything else changed on
+// both devices (timetable, group, counts) waits in fields, one choice each:
+// keep this device's version or use the other one's (G1).
+const KEY_TERM_REVIEW = 'cos_semester_review';
+const TERM_SIDES = ['mine', 'theirs'];
+// Short fingerprint of both versions of a field, so an old choice never applies to new versions.
+function termSig(v) {
+  const text = stableStringify(v);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return text.length.toString(36) + '.' + h.toString(36);
+}
+function reviewSides(r) {
+  const out = new Map();
+  for (const f of Array.isArray(r?.fields) ? r.fields : []) if (TERM_SIDES.includes(f?.pick)) out.set(f.field, f.pick);
+  return out;
+}
+const C2_PICKS = ['attended', 'skipped', 'cancelled', 'od_pending'];
+const cellId = (date, key) => date + '|' + key;
+function reviewPicks(r) {
+  const out = new Map();
+  for (const i of Array.isArray(r?.items) ? r.items : []) if (typeof i?.pick === 'string') out.set(cellId(i.date, i.key), i);
+  return out;
+}
+function termResolver(picks, field) {
+  if (!picks?.size || (field !== 'attendance' && field !== 'markSubjects')) return null;
+  return (path, m, t) => {
+    const it = path.length === 2 ? picks.get(cellId(path[0], path[1])) : null;
+    if (!it) return NO_PICK;
+    // The subject a mark was made for follows the answer that was kept.
+    if (field === 'markSubjects') return it.pick === it.theirs ? t : m;
+    return migrationSame(m ?? null, it.mine) && migrationSame(t ?? null, it.theirs) ? it.pick : NO_PICK;
+  };
+}
+// Marks both devices changed from the shared copy, to different answers.
+function semesterReviewItems(base, mine, theirs) {
+  const b = termMap(base?.attendance) ? base.attendance : {};
+  const m = termMap(mine?.attendance) ? mine.attendance : {}, t = termMap(theirs?.attendance) ? theirs.attendance : {};
+  const items = [];
+  for (const date of new Set([...Object.keys(m), ...Object.keys(t)])) {
+    for (const key of new Set([...Object.keys(m[date] || {}), ...Object.keys(t[date] || {})])) {
+      const bv = b[date]?.[key] ?? null, mv = m[date]?.[key] ?? null, tv = t[date]?.[key] ?? null;
+      if (!migrationSame(mv, tv) && !migrationSame(mv, bv) && !migrationSame(tv, bv)) items.push({date, key, mine: mv, theirs: tv});
+    }
+  }
+  return items;
+}
+// Called when a combine failed. Keeps earlier picks that still match.
+function noteSemesterReview(op, mine, prior) {
+  const shared = safeGetStorage(KEY_TERM_SHARED, null);
+  if (!op.base || shared?.token !== op.base || !termMap(shared.copy) || !termMap(prior?.copy)) return false;
+  const old = safeGetStorage(KEY_TERM_REVIEW, null);
+  const same = old?.term === op.id ? old : null;
+  const kept = reviewPicks(same);
+  const items = semesterReviewItems(shared.copy, mine, prior.copy).map(i => {
+    const p = kept.get(cellId(i.date, i.key));
+    return p && migrationSame(p.mine, i.mine) && migrationSame(p.theirs, i.theirs) ? {...i, pick: p.pick} : i;
+  });
+  // Only offered when picking every class and every field would let the two copies combine.
+  const trial = new Map(items.map(i => [cellId(i.date, i.key), {...i, pick: i.theirs ?? i.mine}]));
+  // A field keeps its earlier choice only while both versions are the ones the student saw.
+  const seen = new Map((Array.isArray(same?.fields) ? same.fields : []).map(f => [f.field, f]));
+  const fields = semesterClashFields(shared.copy, mine, prior.copy, trial).map(field => {
+    const f = seen.get(field), sig = termSig([mine[field] ?? null, prior.copy[field] ?? null]);
+    // Short words for each version, kept for the sheet (the other device's copy isn't stored).
+    const entry = {field, sig, mineText: semesterFieldSummary(field, mine[field], prior.copy[field]),
+      theirsText: semesterFieldSummary(field, prior.copy[field], mine[field])};
+    return f?.sig === sig && TERM_SIDES.includes(f.pick) ? {...entry, pick: f.pick} : entry;
+  });
+  const allTheirs = new Map(fields.map(f => [f.field, 'theirs']));
+  if ((!items.length && !fields.length) || items.length > 200 ||
+      !mergeSemesterCopies(shared.copy, mine, prior.copy, trial, allTheirs)) { clearSemesterReview(); return false; }
+  return safeSetStorage(KEY_TERM_REVIEW, {term: op.id, items, fields});
+}
+function clearSemesterReview() {
+  if (safeGetStorage(KEY_TERM_REVIEW, null) !== null) safeSetStorage(KEY_TERM_REVIEW, null);
+}
+// The review for the semester on screen, while this device still has edits to send.
+function semesterReview() {
+  const r = safeGetStorage(KEY_TERM_REVIEW, null);
+  if (!r || r.term !== viewedTerm || !deliveryState()?.pending || !Array.isArray(r.items)) return null;
+  if (!Array.isArray(r.fields)) r.fields = [];
+  return r.items.length || r.fields.length ? r : null;
+}
+function semesterReviewField(field) {
+  return semesterReview()?.fields.find(f => f.field === field) || null;
+}
+// Something still waiting for a choice.
+const reviewOpen = r => r.items.some(i => !i.pick) || r.fields.some(f => !f.pick);
+function semesterReviewItem(date, key) {
+  return semesterReview()?.items.find(i => i.date === date && i.key === key) || null;
+}
+function redrawAfterReview() {
+  try { if (typeof rerenderAttendancePages === 'function') rerenderAttendancePages(); } catch (_) { /* redraws on the next render */ }
+}
+window.pickSemesterAnswer = function (date, key, value) {
+  const r = semesterReview();
+  const it = r?.items.find(i => i.date === date && i.key === key);
+  if (!it || !(C2_PICKS.includes(value) || value === it.mine || value === it.theirs) || typeof value !== 'string') return false;
+  it.pick = value;
+  if (!safeSetStorage(KEY_TERM_REVIEW, r)) { showToast('No space to save your choice. Nothing changed.', 'error'); return false; }
+  const ch = semesterChannel;
+  if (!reviewOpen(r) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
+  redrawAfterReview();
+  return true;
+};
+window.pickSemesterField = function (field, side) {
+  const r = semesterReview();
+  const f = r?.fields.find(x => x.field === field);
+  if (!f || !TERM_SIDES.includes(side)) return false;
+  f.pick = side;
+  if (!safeSetStorage(KEY_TERM_REVIEW, r)) { showToast('No space to save your choice. Nothing changed.', 'error'); return false; }
+  const ch = semesterChannel;
+  if (!reviewOpen(r) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
+  redrawAfterReview();
+  return true;
+};
+function enqueueSemester() {
+  const ch = semesterChannel;
+  if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
+  const old = deliveryState();
+  if (old && old.uid !== ch.uid) { ch.notify('Account changed · sync paused'); return; }
+  const chain = old?.pending ? [old.pending,...(old.chain || [])].slice(0,64) : [];
+  setDelivery({uid:ch.uid, id:viewedTerm, base:old?.base || null, pending:termId(),chain});
+  ch.notify('Saved locally · waiting to sync');
+  retrySemester(ch, 80);
+}
+function retrySemester(ch, delay) {
+  clearTimeout(ch.timer);
+  ch.timer = setTimeout(() => sendSemester(ch),delay);
+}
+async function sendSemester(ch = semesterChannel) {
+  if (!validDelivery(ch) || ch.offline) return;
+  if (ch.busy) return ch.busy;
+  const op = deliveryState();
+  if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
+  clearTimeout(ch.timer);
+  const active = () => validDelivery(ch) && viewedTerm === op.id && deliveryState()?.pending === op.pending;
+  const copy = JSON.parse(JSON.stringify(deskCloudCopy()));
+  if (!pushGuard(copy).ok) {
+    // Retrying can't help until the desk shrinks; the next edit sends again.
+    ch.notify(`Cloud copy full · saved on ${THIS_PHONE}`);
+    if (!ch.fullShown) {
+      ch.fullShown = true;
+      showToast('Couldn’t sync: your cloud copy is full', 'fail', { key: 'fail:sync:full', detail: `Everything is safe on ${THIS_PHONE}. Remove large vault links or old tasks to sync again.` });
+    }
+    return;
+  }
+  ch.fullShown = false;
+  ch.busy = (async () => {
+    try {
+      let behind = null;
+      const result = await ch.client.runTransaction(async tx => {
+        behind = null;
+        const snap = await tx.get(ch.ref);
+        if (!active()) return 'superseded';
+        const prior = snap.exists ? snap.data() : null;
+        if (prior?.retired) return 'retired';
+        if (prior && prior.token === op.pending) return 'saved';
+        if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
+        if (prior?.schema === 1 && prior.term === op.id && prior.token && op.base &&
+            prior.token !== op.base && !op.chain.includes(prior.token)) { behind = prior; return 'behind'; }
+        // Reject stale work across devices even when the session was offline.
+        if (prior ? (prior.schema !== 1 || !prior.token ||
+          (prior.token !== op.base && !op.chain.includes(prior.token))) : !!op.base) return 'conflict';
+        const refs=migrationRefs(ch.client,ch.uid);
+        const bridge=verifiedSnapshot(await tx.get(refs.bridge));
+        if (!prior && verifiedSnapshot(await tx.get(refs.root))) return 'conflict';
+        migrationCheck(ch.client,ch.uid);
+        if (!active()) return 'superseded';
+        if (bridge && prior) {
+          const priorKeys=indexedShared(prior.copy);
+          if(bridge.blocked.some(k=>!priorKeys.has(k) && indexedShared(copy).has(k))) return 'conflict';
+          const saved=retiredShared(bridge,prior.copy,copy);
+          if(!pushGuard(saved).ok) return 'conflict';
+          if(!migrationSame(saved,bridge)) tx.set(refs.bridge,saved);
+        }
+        tx.set(ch.ref,{schema:1,token:op.pending,term:op.id,copy,landed:prior ? landedTokens(prior) : []});
+        return 'saved';
+      });
+      if (!active()) return;
+      if (result === 'retired') { semesterRetired(ch); return; }
+      if (result === 'landed') {
+        // Already on the server and built upon: take the newer copy.
+        setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+        clearSemesterReview();
+        receiveSemester(ch, await ch.ref.get({source:'server'}));
+        return;
+      }
+      if (result === 'behind' && mergeBehind(ch, op, copy, behind)) { redrawAfterReview(); return; } // finally sends the merge
+      if (result === 'behind' && noteSemesterReview(op, copy, behind)) {
+        const r = semesterReview();
+        const open = r?.items.filter(i => !i.pick).length || 0, other = r?.fields.filter(f => !f.pick).length || 0;
+        if (open) ch.notify(open === 1 ? 'Two answers for one class · choose on Today' : `Two answers for ${open} classes · choose on Today`);
+        else if (other) ch.notify(`Changed on both devices: ${semesterFieldWords(r.fields.find(f => !f.pick).field).toLowerCase()} · choose on Today`);
+        redrawAfterReview();
+        return;
+      }
+      if (result !== 'saved') {
+        ch.notify('Conflicting semester · local changes retained');
+        return;
+      }
+      setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+      rememberShared(op.pending, copy);
+      clearSemesterReview();
+      ch.delay = 1000;
+      ch.notify('Semester synced');
+      ch.refresh?.();
+    } catch (err) {
+      if (active()) {
+        ch.notify('Saved locally · retry pending');
+        retrySemester(ch, ch.delay);
+        ch.delay = Math.min(60000, ch.delay * 2);
+      }
+    } finally {
+      ch.busy = null;
+      const latest = deliveryState();
+      if (latest?.pending && latest.pending !== op.pending && validDelivery(ch)) retrySemester(ch,50);
+    }
+  })();
+  return ch.busy;
+}
+function receiveSemester(ch, snap) {
+  if (!validDelivery(ch) || !snap.exists || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+  const {schema,token,term,copy} = snap.data();
+  if (schema !== 1 || !/^[a-f0-9]{32}$/.test(token) || !term || copy?.semesterHead?.id !== term ||
+      !['attendance','attendanceBaseline','attendanceLive','markSubjects','customTimetable'].every(k=>termMap(copy[k]))) {
+    ch.notify('Unverified semester held for review'); return;
+  }
+  if (snap.data().retired) { semesterRetired(ch); return; }
+  const old = deliveryState();
+  if (old && old.uid !== ch.uid) return;
+  if (old?.pending) {
+    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); rememberShared(token,copy); ch.notify("Semester synced"); }
+    else if (!ch.busy && !ch.offline) retrySemester(ch,100);
+    return;
+  }
+  if (old?.base === token && viewedTerm === term) return;
+  if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
+  if (signinGate(ch.uid,copy)) { ch.notify('Review required before switching semesters'); return; }
+  applyCloudDataToLocalState(copy,'server');
+  if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
+    setDelivery({uid:ch.uid,id:term,base:token});
+    rememberShared(token, copy);
+    finishRestoredWelcome();
+    ch.notify('Semester received');
+  }
+}
+// Another phone handed the desk back to the old record (G4): follow it.
+function semesterRetired(ch) {
+  if (ch.retiring) return;
+  ch.retiring = true;
+  semesterOff(ch.client, ch.uid).then(result => {
+    ch.notify(result === 'review' ? 'Sync settings changed · choose which copy to keep' : 'Sync settings changed · your marks are kept');
+    if (currentUser?.uid === ch.uid && db === ch.client) subscribeUserCloudData(ch.uid);
+  }).catch(() => ch.notify('Sync paused. Your local changes are safe.'));
+}
+async function connectSemesterEmulator(client, uid, notify, offline = navigator.onLine === false) {
+  if (!semesterClientOk(client, uid) || !uid || currentUser?.uid !== uid) throw Error('Sync paused. Your local changes are safe.');
+  stopSemesterSession();
+  migrationCheck(client,uid);
+  if(migrationState(uid)?.phase==='paused') throw Error('Migration paused');
+  termPut(migrationOwner,uid);
+  const ch = {uid,client,notify,offline,delay:1000,ref:client.collection('users').doc(uid).collection('semesterV1').doc('active')};
+  semesterChannel = ch;
+  ch.stop = ch.ref.onSnapshot({includeMetadataChanges:true}, snap=>receiveSemester(ch,snap),()=>notify('Semester listener unavailable'));
+  if (deliveryState()?.pending && !offline) retrySemester(ch,0);
+  return ch;
+}
+// eslint-disable-next-line no-unused-vars -- called by the isolated harness in tests/semester-migration/cases.js
+async function enableSemesterCache(client) {
+  try { await client.enablePersistence({synchronizeTabs:true}); return true; }
+  catch { return false; } // The local delivery marker survives even with memory-only Firestore.
+}
+function setSemesterOffline(offline) {
+  const ch = semesterChannel;
+  if (!ch) return;
+  ch.offline = offline;
+  if (offline) clearTimeout(ch.timer);
+  else {retrySemester(ch,0);ch.refresh?.();}
+}
+window.addEventListener?.('offline',()=>setSemesterOffline(true));
+window.addEventListener?.('online',()=>{
+  if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
+  else setSemesterOffline(false);
+});
+
 let liveProfile = loadProfile();
 
 function getInitials(name) {
@@ -341,19 +1598,21 @@ function warmFirebaseSdk() {
 
 function initFirebase() {
   firebaseInitError = null;
-  const cfg = getFirebaseConfig();
+  if(window.CD_SEMESTER_LOCAL===true && (location.origin!=='http://127.0.0.1:4199' ||
+      !window.cdLocalApp || window.cdLocalApp.options.projectId!=='demo-clarity-verification')) return;
+  const cfg = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.options : getFirebaseConfig();
 
   if (typeof firebase !== 'undefined' && firebase.apps) {
     try {
       if (!firebase.apps.length) {
         firebase.initializeApp(cfg);
       }
-      auth = firebase.auth();
+      auth = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.auth() : firebase.auth();
 
       // Initialize Firestore with recommended cache settings (eliminates enableMultiTabIndexedDbPersistence deprecation)
-      db = firebase.firestore();
+      db = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.firestore() : firebase.firestore();
       try {
-        if (typeof firebase.firestore.persistentLocalCache === 'function') {
+        if (!window.CD_SEMESTER_LOCAL && typeof firebase.firestore.persistentLocalCache === 'function') {
           const tabManager = (typeof firebase.firestore.persistentMultipleTabManager === 'function')
             ? firebase.firestore.persistentMultipleTabManager()
             : undefined;
@@ -367,7 +1626,7 @@ function initFirebase() {
       }
 
       // Process redirect authentication result if Returning from redirect sign-in
-      auth.getRedirectResult().then(result => {
+      if (!window.CD_SEMESTER_LOCAL) auth.getRedirectResult().then(result => {
         try { sessionStorage.removeItem('cos_auth_redirect'); } catch (_) {}
         if (result && result.user) {
           trackUsage('signin_done', 'google');
@@ -382,9 +1641,10 @@ function initFirebase() {
       });
 
       // Opened from an email sign-in link: finish it, or ask first.
-      handleEmailLinkOnStartup();
+      if (!window.CD_SEMESTER_LOCAL) handleEmailLinkOnStartup();
 
       auth.onAuthStateChanged(user => {
+        stopSemesterSession();
         currentUser = user;
         bumpToastAuthGen();
         safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
@@ -393,6 +1653,7 @@ function initFirebase() {
           subscribeUserCloudData(user.uid);
         } else {
           if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+          semesterSwitchRead.clear(); // read the switch again at the next sign-in
           // Signed out: a first sign-in question for the old account no longer applies.
           signinHold = null; signinPushWaiting = false; lastSyncedAt = 0;
           closeSigninReviewModal();
@@ -3598,6 +4859,7 @@ let pendingExtractionNeedsReview = false;
 // opts.fromScan: a photo scan (its save offers "Send to your class").
 // opts.link: { date, groups } when the rows came from a Timetable link.
 function showTimetablePreviewModal(schedule, opts = {}) {
+  termChoice = '';
   pendingTimetableLink = opts.link || null;
   pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
@@ -3653,7 +4915,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     (item.batches || []).forEach(b => discoveredBatches.add(b));
   });
 
-  if (currentProfileBatch && (discoveredBatches.has(currentProfileBatch) || discoveredBatches.size > 0)) {
+  if (currentProfileBatch && (discoveredBatches.has(currentProfileBatch) || (!semesterLocal() && discoveredBatches.size > 0))) {
     selectedTimetablePreviewBatch = currentProfileBatch;
   } else {
     selectedTimetablePreviewBatch = 'all';
@@ -3959,6 +5221,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         </table>
       </div>`}
 
+      ${termNeedsChoice() ? semesterQuestion() : ''}
       <div class="ttp-actions" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <button class="btn-secondary" onclick="addPreviewEntry()" style="font-size:var(--text-sm);display:flex;align-items:center;gap:5px">
           ${icons.plus()} Add Class Row
@@ -3966,7 +5229,7 @@ function renderTimetablePreviewModalContent(backdrop) {
 
         <div style="display:flex;gap:10px">
           <button class="btn-secondary" onclick="document.getElementById('tt-preview-backdrop').remove()">Cancel</button>
-          <button class="btn-primary" onclick="confirmSaveExtractedTimetable()">Confirm &amp; Save Schedule</button>
+          <button class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Confirm &amp; Save Schedule'}</button>
         </div>
       </div>
     </div>
@@ -4057,6 +5320,7 @@ window.addPreviewEntry = function() {
 };
 
 window.confirmSaveExtractedTimetable = function() {
+  if (!allowSemesterEdit()) return false;
   const toSave = pendingExtractedSchedule.filter(item => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
 
   if (!toSave.length) {
@@ -4140,6 +5404,22 @@ window.confirmSaveExtractedTimetable = function() {
     newTT[d].sort((a,b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   });
 
+  if (termNeedsChoice() && !termChoice) return;
+  if (semesterLocal() && (termChoice === 'new' || !termNeedsChoice())) {
+    const group = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
+      : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
+    carryClassIds(newTT, null);
+    try { termStart(newTT, group); } catch {
+      const message = document.querySelector('[data-term-error]');
+      const text = termLocked ? 'Free up space and reload to recover the previous desk.' : 'Could not save. Your previous attendance is unchanged.';
+      if (message) { message.hidden = false; message.textContent = text; }
+      else showToast(text,'fail');
+      return;
+    }
+    commitExtractedTimetable(newTT, toSave, hadClasses, true);
+    return;
+  }
+
   // 3. Replacing a timetable that has classes: show what changes first.
   // Cancel leaves the saved timetable, its marks and this review as they are.
   if (hadClasses) {
@@ -4181,27 +5461,43 @@ function timetableChangeSummary(oldTT, newTT) {
   return `Replace your saved timetable?\n${list('Changed', changed)}${list('Removed', removed)}${list('Added', added)}\nA class at the same time keeps its marks. A class at a new time starts unmarked; its past marks stay in your history.`;
 }
 
-function commitExtractedTimetable(newTT, toSave, hadClasses) {
-  carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
+function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
+  if (!started) {
+    carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
-  saveTimetable(newTT);
+    if (semesterLocal()) {
+      const batch = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
+        : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
+      try {
+        termTransaction({[KEY_CUSTOM_TIMETABLE]:newTT, [KEY_USER_BATCH]:batch,
+          [KEY_PROFILE]:{...safeGetStorage(KEY_PROFILE,{}),batch}});
+      } catch {
+        showToast('Timetable not saved. Check available space.', 'fail');
+        return;
+      }
+      noteTimetableDay();
+    } else saveTimetable(newTT);
 
-  // Bug fix: attendance is stored per (calendar date, code+time) so the
-  // SAME recurring slot keeps its attendance history across weeks -- that's
-  // intentional. But a fresh scan/import can put a DIFFERENT class into a
-  // slot that previously had an attendance mark (e.g. an earlier scan/test,
-  // or a corrected timetable), and that old mark would silently reappear as
-  // already-answered on the new class with no way for the student to tell.
-  // Clear it so present/absent is always the student's own choice on a
-  // freshly confirmed schedule. Only future-facing (tomorrow onward) so
-  // real, already-happened attendance history is never touched.
-  clearUpcomingAttendanceForNewSchedule(newTT);
+    // Bug fix: attendance is stored per (calendar date, code+time) so the
+    // SAME recurring slot keeps its attendance history across weeks -- that's
+    // intentional. But a fresh scan/import can put a DIFFERENT class into a
+    // slot that previously had an attendance mark (e.g. an earlier scan/test,
+    // or a corrected timetable), and that old mark would silently reappear as
+    // already-answered on the new class with no way for the student to tell.
+    // Clear it so present/absent is always the student's own choice on a
+    // freshly confirmed schedule. Only future-facing (tomorrow onward) so
+    // real, already-happened attendance history is never touched.
+    clearUpcomingAttendanceForNewSchedule(newTT);
 
-  // If user chose a specific batch during preview, update profile batch
-  if (selectedTimetablePreviewBatch && selectedTimetablePreviewBatch !== 'all') {
-    liveProfile.batch = selectedTimetablePreviewBatch;
-    safeSetStorage(KEY_PROFILE, liveProfile);
-    syncToCloud();
+    // If user chose a specific batch during preview, update profile batch
+    if (!semesterLocal() && selectedTimetablePreviewBatch && selectedTimetablePreviewBatch !== 'all') {
+      liveProfile.batch = selectedTimetablePreviewBatch;
+      safeSetStorage(KEY_PROFILE, liveProfile);
+      syncToCloud();
+    }
+
+  } else {
+    noteTimetableDay();
   }
 
   const subjectSync = syncSubjectsAfterTimetableSave(newTT);
@@ -4214,12 +5510,12 @@ function commitExtractedTimetable(newTT, toSave, hadClasses) {
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
+  showToast(`${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
     where: true, key: 'done:timetable',
     action: lastScanLinkRows ? { label: 'Send to your class', fn: () => window.showSendTimetableSheet('scan') } : null
   });
   renderPage(state.currentPage);
-  if (subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
+  if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
   if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
@@ -5746,6 +7042,7 @@ function calculatePayloadHash(data) {
       const v = data[d.cloud];
       out[d.check] = d.checkValue ? d.checkValue(v) : (v || null);
     });
+    if (data.semesterHead) out.semesterHead = data.semesterHead;
     return stableStringify(out);
   } catch (e) {
     return null;
@@ -5816,11 +7113,12 @@ function saveSigninBackup(uid) {
   signinBackupKeys().forEach(k => { keys[k] = localStorage.getItem(k); });
   const links = safeGetStorage(KEY_CUSTOM_LINKS, null);
   if (Array.isArray(links)) keys[KEY_CUSTOM_LINKS] = JSON.stringify(linksForCloud(links));
-  return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys });
+  return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys, semesterId: termMeta()?.id });
 }
 
 // true = hold this cloud copy (review open or decided later); false = apply it.
 function signinGate(uid, data) {
+  if (guardTermCopy(data)) return true;
   signinLastCloud = data;
   if (signinHold && signinHold.uid === uid) {
     signinHold.data = data;
@@ -5905,6 +7203,7 @@ function closeSigninReviewModal() {
 function applySigninChoice(choice, cloudData) {
   const uid = (signinHold && signinHold.uid) || (currentUser && currentUser.uid) || null;
   const data = cloudData && typeof cloudData === 'object' ? cloudData : ((signinHold && signinHold.data) || {});
+  if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
   if (!backupOk) choice = 'both';
@@ -5988,7 +7287,9 @@ window.signinDecideLater = signinDecideLater;
 // (nothing is pushed until the student chooses). Returns false if there is
 // no safety copy or it could not be written back.
 function undoSignin() {
+  if (termLocked) return false;
   const b = safeGetStorage(KEY_SIGNIN_BACKUP, null);
+  if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
   if (b.uid) {
@@ -6033,7 +7334,38 @@ function settleSavedWaiting(uid, cloudHash) {
   pushLocalDataToCloud(uid);
 }
 
+// Accounts whose switch this app run has already read (one read per start).
+const semesterSwitchRead = new Set();
+function startSemesterSync(uid) {
+  const notify=message=>showToast(message,'note');
+  startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+    if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
+    if(result==='migrated' && currentUser?.uid===uid) {
+      finishRestoredWelcome();
+      renderPage(state.currentPage);
+      showUndoToast('Semester restored. Attendance unchanged.',async()=>{
+        try {
+          if(await rollbackMigration(db,uid)==='paused') {
+            renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');
+            if(!semesterLocal() && currentUser?.uid===uid) subscribeUserCloudData(uid); // G5: back on the old sync
+          }
+          else notify('New changes found. Both copies kept.');
+        } catch {notify('Could not verify the backup. Your desk is unchanged.');}
+      });
+    }
+  }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+}
 function subscribeUserCloudData(uid) {
+  if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
+  // Live app: read the account's switch once per start, before choosing a sync.
+  if (window.CD_SEMESTER_LOCAL!==true && db && uid && !semesterSwitchRead.has(uid)) {
+    semesterSwitchRead.add(uid);
+    const done=()=>{ if (currentUser?.uid===uid) subscribeUserCloudData(uid); };
+    readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
+    return;
+  }
+  if (semesterSwitchOn(uid)) { if (!semesterChannel) startSemesterSync(uid); return; }
+  if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
 
@@ -6161,6 +7493,7 @@ function locallyChangedWholeFields(uid) {
 let bootCloudSettled = false;
 let keepLocalWhole = null;   // Set of cloud field names that keep this phone's copy
 function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
+  if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
   syncUndoNew = 0;
@@ -6182,6 +7515,7 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
 }
 
 function applyCloudDataInner(data) {
+  if (guardTermCopy(data)) return;
   // The cloud copy may now differ from what this device last wrote.
   lastPushed = null;
   // Each dataset by its own rule (DESK_DATASETS): tasks, vault and delete
@@ -6204,6 +7538,7 @@ let lastPushed = null;
 let cloudFullWarned = false;
 
 function pushLocalDataToCloud(uid) {
+  if (semesterLocal() || termLocked) return; // No writes to the legacy cloud document.
   if (!db || !uid) return;
   // Waiting for the first sign-in choice, or for the first look at this
   // account's copy: never push over it (lists are written whole).
@@ -6324,6 +7659,7 @@ let vaultCloudLastSweep = { uid: '', sig: '', at: 0 };
 let vaultCloudFullToastShown = false;
 
 function vaultCloudReady() {
+  if (window.CD_SEMESTER_LOCAL===true) return false;
   return !!(currentUser && db && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
 }
 
@@ -7151,6 +8487,7 @@ function allowApplyPush(now = Date.now()) {
 }
 
 function syncToCloud() {
+  if (semesterLocal() || termLocked) return enqueueSemester();
   if (applyingCloudData) { if (!allowApplyPush()) return; }
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
@@ -10313,11 +11650,13 @@ function c2MarkKind(status) {
   if (status === 'attended' || status === 'od_pending' || status === 'od_accepted') return 'p';
   if (status === 'skipped' || status === 'od_rejected') return 'a';
   if (status === 'cancelled') return 'c';
+  if (status === 'two') return 'twice';
   return '';
 }
 const C2_STATUS_WORDS = { od_pending: 'On duty, waiting', od_accepted: 'On duty, accepted', od_rejected: 'On duty, rejected', cancelled: "Didn't happen" };
 
 function c2StatusHTML(x, currentMin, sameTime) {
+  if (x.status === 'two') return '<span class="c2-st twice"><i class="c2-split" aria-hidden="true"></i>Two answers</span>';
   if (x.status === 'attended') return `<span class="c2-st ok">${icons.check()}Present</span>`;
   if (x.status === 'skipped') return `<span class="c2-st bad">${icons.x()}Absent</span>`;
   if (C2_STATUS_WORDS[x.status]) return `<span class="c2-st">${C2_STATUS_WORDS[x.status]}</span>`;
@@ -10540,7 +11879,8 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       const from = timeToMinutes(c.time || '00:00');
       const to = c.end ? timeToMinutes(c.end) : null;
       const key = attendanceKeyFor(c);
-      const status = marks[key] || 'unset';
+      const rv = semesterReviewItem(dateStr, key);
+      const status = rv ? (rv.pick || 'two') : (marks[key] || 'unset');
       const ended = to !== null && currentMin >= to;
       const state = c === activeClass ? 'live' : c === nextClass ? 'next' : ended ? 'ended' : 'later';
       return { c, i, from, to, key, status, state, tomorrow };
@@ -10550,8 +11890,10 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
     if (c2OpenRowKey && !c2TaskId(c2OpenRowKey) && !all.some(x => x.key === c2OpenRowKey && x.status === 'unset' && x.state !== 'later' && x.state !== 'next')) c2OpenRowKey = null;
     // Up to six rows, most urgent first (ended but unmarked, now, next, later, then ended and marked), shown in
     // time order. Over-and-marked classes fold into one line and never count against the cap.
-    const rank = (x) => x.state === 'ended' ? (x.status === 'unset' ? 0 : 4) : x.state === 'live' ? 1 : x.state === 'next' ? 2 : 3;
-    const earlier = evening ? [] : all.filter(x => x.state === 'ended' && x.status !== 'unset');
+    // A class with two answers still needs the student, so it ranks and stays like an unmarked one.
+    const settled = (x) => x.status !== 'unset' && x.status !== 'two';
+    const rank = (x) => x.state === 'ended' ? (settled(x) ? 4 : 0) : x.state === 'live' ? 1 : x.state === 'next' ? 2 : 3;
+    const earlier = evening ? [] : all.filter(x => x.state === 'ended' && settled(x));
     const rest = all.filter(x => !earlier.includes(x));
     const shown = rest.slice().sort((a, b) => rank(a) - rank(b) || a.i - b.i).slice(0, evening ? Infinity : RAIL_MAX_ROWS)
       .sort((a, b) => a.from - b.from || a.i - b.i);
@@ -10672,6 +12014,10 @@ function c2SheetEls() {
   sheet.addEventListener('click', (e) => {
     const m = e.target.closest('[data-c2-mark]');
     if (m) { c2Mark(m.dataset.key, m.dataset.c2Mark); return; }
+    const pk = e.target.closest('[data-c2-pick]');
+    if (pk) { c2Pick(pk); return; }
+    const sd = e.target.closest('[data-c2-side]');
+    if (sd) { c2PickSide(sd); return; }
     if (e.target.closest('[data-c2-keep], [data-c2-close]')) { closeSheet(); return; }
     const tk = e.target.closest('[data-c2-task]');
     if (tk) { c2TaskAct(tk); return; }
@@ -10743,6 +12089,8 @@ function c2SheetHTML(x) {
       h += `<p class="c2-sl">Can I skip this?</p><p class="c2-verdict">Add your attendance counts and this tells you what skipping would do.</p>`;
     }
     h += `${c2OpenSectionHTML(c)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
+  } else if (semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) {
+    h += c2ReviewOptsHTML(semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
   } else {
     // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
     const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
@@ -10752,6 +12100,104 @@ function c2SheetHTML(x) {
       ${c2OpenSectionHTML(c)}`;
   }
   return h + c2NameRowHTML(x);
+}
+
+// "Marked twice": the usual Mark this class choices, with each device's answer tagged on its row.
+const C2_ANSWER_WORDS = { attended: 'Present', skipped: 'Absent', cancelled: "Didn't happen", od_pending: 'On duty (OD)', leave: 'On leave', ...C2_STATUS_WORDS };
+function c2ReviewOptsHTML(it) {
+  const date = c2Attr(it.date), key = c2Attr(it.key);
+  const values = [...C2_PICKS, ...[it.mine, it.theirs].filter(v => typeof v === 'string' && !C2_PICKS.includes(v))];
+  const opt = (v) => {
+    const tag = v === it.mine ? 'This device' : v === it.theirs ? 'Your other device' : '';
+    const tone = tag ? ({ p: ' ok', a: ' bad' }[c2MarkKind(v)] || '') : '';
+    const on = it.pick === v;
+    return `<button type="button" class="c2-opt${tag ? ' c2-ans' + tone : ''}" data-c2-pick="${c2Attr(v)}" data-date="${date}" data-key="${key}"${on ? ' aria-current="true"' : ''}><span>${escHtml_cd(C2_ANSWER_WORDS[v] || v)}${tag ? `<small>${tag}</small>` : ''}</span>${on ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  };
+  return `<p class="c2-sl">Two answers</p>
+    <p class="c2-verdict">${it.pick ? "Saved here. Your other device gets it the next time this one syncs." : "Your two devices marked this class differently. Tap the one that's right."}</p>
+    ${values.map(opt).join('')}
+    ${it.pick ? '' : '<button type="button" class="c2-opt" data-c2-close><span>Decide later</span></button>'}`;
+}
+// A class with two answers on another day: its name from the mark, else the timetable.
+function c2ReviewName(it) {
+  const saved = markSubjectFor(it.date, it.key);
+  if (saved) return saved.name;
+  const c = Object.values(loadTimetable() || {}).flat().find(k => k && attendanceKeyFor(k) === it.key);
+  return c?.subject || 'A class';
+}
+function c2ReviewSheetHTML(it) {
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(c2ReviewName(it))}</h3>
+    <p class="c2-sheet-m">${escHtml_cd(formatDate(it.date))}</p>${c2ReviewOptsHTML(it)}`;
+}
+// "Changed on both devices" (G1): a field both devices changed, in the Marked twice style.
+const TERM_FIELD_WORDS = {customTimetable: 'Timetable', timetableChoice: 'Timetable choice', profile: 'Profile and group',
+  attendanceBaseline: 'Starting attendance counts', attendanceLive: 'Attendance counts', attendance: 'Attendance marks',
+  markSubjects: 'Class names on marks', syllabus: 'Syllabus', hiddenSubjects: 'Hidden subjects', attTarget: 'Attendance aim',
+  aims: 'Aims', holiday: 'Holiday', notificationPrefs: 'Reminders', noticeChannels: 'Notice links', theme: 'Theme',
+  accent: 'Accent colour', assignmentStatuses: 'Task progress'};
+function semesterFieldWords(field) { return TERM_FIELD_WORDS[field] || 'A setting'; }
+// One line that tells the two versions apart, where a short one exists.
+function semesterFieldSummary(field, v, other) {
+  if (field === 'customTimetable' && termMap(v)) {
+    const n = Object.values(v).filter(Array.isArray).flat().length;
+    // The first class that differs, as this version has it, so two same-sized weeks still read apart.
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    let diff = '';
+    for (let d = 0; d < 7 && !diff; d++) {
+      const a = Array.isArray(v[d]) ? v[d] : [], b = Array.isArray(other?.[d]) ? other[d] : [];
+      for (let i = 0; i < Math.max(a.length, b.length) && !diff; i++) {
+        if (migrationSame(a[i], b[i])) continue;
+        const c = a[i];
+        diff = c ? `${days[d]} ${formatDisplayTime(c.time)} ${c.subject || 'class'}${c.room ? ', ' + c.room : ''}` : `${days[d]}: one class fewer`;
+      }
+    }
+    return `${n} class${n === 1 ? '' : 'es'} a week${diff ? ' · ' + diff : ''}`;
+  }
+  if (field === 'profile' && termMap(v)) return v.batch ? `Group ${v.batch}` : 'No group';
+  if (field === 'attTarget' && v != null) return `Aim ${v}%`;
+  if ((field === 'attendanceBaseline' || field === 'attendanceLive') && termMap(v)) {
+    const diff = Object.keys(v).filter(k => !migrationSame(v[k], other?.[k]));
+    const show = diff.slice(0, 2).map(k => {
+      const c = v[k] || {};
+      return `${k}: ${c.present ?? 0} present${c.absent != null ? `, ${c.absent} absent` : ''}`;
+    });
+    return show.length ? show.join(' · ') + (diff.length > 2 ? ` and ${diff.length - 2} more` : '') : '';
+  }
+  return '';
+}
+function c2FieldSheetHTML(f) {
+  const opt = (side, label, sum) => {
+    const on = f.pick === side;
+    return `<button type="button" class="c2-opt c2-ans" data-c2-side="${side}" data-field="${c2Attr(f.field)}"${on ? ' aria-current="true"' : ''}><span>${label}${sum ? `<small>${escHtml_cd(sum)}</small>` : ''}</span>${on ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  };
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(semesterFieldWords(f.field))}</h3>
+    <p class="c2-sheet-m">Changed on both devices</p>
+    <p class="c2-sl">Two versions</p>
+    <p class="c2-verdict">${f.pick ? 'Saved here. Your other device gets it the next time this one syncs.' : 'Your two devices changed this differently. Tap the version to keep. Other changes from both devices stay.'}</p>
+    ${opt('mine', 'This device', f.mineText)}${opt('theirs', 'Your other device', f.theirsText)}
+    ${f.pick ? '' : '<button type="button" class="c2-opt" data-c2-close><span>Decide later</span></button>'}`;
+}
+const c2FieldKey = (key) => typeof key === 'string' && key.startsWith('review-field:') ? semesterReviewField(key.slice(13)) : null;
+const c2ReviewKey = (key) => {
+  if (typeof key !== 'string' || !key.startsWith('review:')) return null;
+  const at = key.indexOf('|');
+  return at > 7 ? semesterReviewItem(key.slice(7, at), key.slice(at + 1)) : null;
+};
+// The first class with two answers that Today's rows don't show, for the smart line.
+function c2ReviewElsewhereHTML(dateStr = c2Day?.dateStr) {
+  const r = semesterReview();
+  if (!r) return '';
+  // Today's rows (tomorrow's at night) show their own; c2DayHTML has already drawn this render's day.
+  const rows = new Set((c2Day?.dateStr === dateStr ? c2Day.all : []).map(x => x.key));
+  const it = r.items.find(i => !i.pick && !(i.date === dateStr && rows.has(i.key)));
+  if (!it) {
+    const f = r.fields.find(x => !x.pick);
+    return f ? `Your <button type="button" class="today-risk-subj" data-c2-open data-key="${c2Attr('review-field:' + f.field)}">${escHtml_cd(semesterFieldWords(f.field).toLowerCase())}</button> changed on both devices. Tap it to choose.` : '';
+  }
+  const more = r.items.filter(i => !i.pick).length - 1;
+  return `Two answers for <button type="button" class="today-risk-subj" data-c2-open data-key="${c2Attr('review:' + it.date + '|' + it.key)}">${escHtml_cd(c2ReviewName(it))}</button> on ${escHtml_cd(formatDate(it.date))}${more > 0 ? `, and ${more} more` : ''}. Tap it to choose.`;
 }
 
 // "Short name": the subject's short name (also on the strip, Tasks and Subjects), where it came from, and a field to choose one.
@@ -10826,6 +12272,18 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-task="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey.startsWith('review-field:')) {
+    const f = c2FieldKey(c2SheetKey);
+    if (!f) { closeSheet(true); return; }
+    sheet.innerHTML = c2FieldSheetHTML(f);
+    return;
+  }
+  if (c2SheetKey.startsWith('review:')) {
+    const it = c2ReviewKey(c2SheetKey);
+    if (!it) { closeSheet(true); return; }
+    sheet.innerHTML = c2ReviewSheetHTML(it);
+    return;
+  }
   const x = c2Day && c2Day.all.find(e => e.key === c2SheetKey);
   if (!x) { closeSheet(true); return; }
   const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-mark') || '') : '';
@@ -10839,7 +12297,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2PaintSheet();
@@ -10874,6 +12332,20 @@ function c2Mark(key, status) {
   closeSheet(true);
   todaySettle(key);
   setAttendance(date, key, status);
+}
+
+// A pick on the review card: kept on this device, sent with the combine. Picking again changes it.
+function c2Pick(btn) {
+  const { date, key } = btn.dataset, v = btn.dataset.c2Pick;
+  closeSheet(true);
+  if (pickSemesterAnswer(date, key, v)) showToast(`Kept ${C2_ANSWER_WORDS[v] || v}`, 'done');
+}
+
+// A choice on the changed-on-both sheet, kept and sent the same way as a pick.
+function c2PickSide(btn) {
+  const field = btn.dataset.field, side = btn.dataset.c2Side;
+  closeSheet(true);
+  if (pickSemesterField(field, side)) showToast(side === 'mine' ? "Kept this device's version" : "Kept your other device's version", 'done');
 }
 
 // A swipe right on a task row is Done through the existing toggle (it saves, toasts with Undo and redraws).
@@ -11265,12 +12737,34 @@ function appConfirm(msg, okLabel, onYes) {
       </div>
     </div>`;
   backdrop.querySelector('[data-msg]').textContent = msg;   // text only: messages carry subject/task names
+  const review = document.getElementById('tt-preview-backdrop');
+  const opener = review?.querySelector?.('[data-term-save]');
+  const wasInert = review?.inert;
+  const dismiss = () => {
+    backdrop.remove();
+    if (opener && review.isConnected) {
+      review.inert = wasInert;
+      opener.focus();
+    }
+  };
   backdrop.addEventListener('click', (e) => {
     const act = e.target.closest && e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'yes') { backdrop.remove(); if (onYes) onYes(); }
-    else if (act === 'no' || e.target === backdrop) backdrop.remove();
+    if (act === 'yes') { dismiss(); if (onYes) onYes(); }
+    else if (act === 'no' || e.target === backdrop) dismiss();
   });
   document.body.appendChild(backdrop);
+  if (opener && review.isConnected) {
+    enhanceModalA11y(backdrop);
+    const modal = backdrop.querySelector('.modal');
+    modal.setAttribute('aria-label',okLabel);
+    modal.querySelector('[data-msg]').id = 'tt-replacement-message';
+    modal.setAttribute('aria-describedby','tt-replacement-message');
+    backdrop.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); }
+    });
+    review.inert = true;
+    backdrop.querySelector('[data-act]').focus();
+  }
 }
 
 function resetTimetableToDefault() {
@@ -12122,8 +13616,12 @@ window.setAttendanceWeekOffset = function(offset) {
 };
 
 window.setAttendance = function(dateStr, classKey, status) {
+  if (!allowSemesterEdit()) return false;
   const wasOnTarget = isOverallAttendanceOnTarget();
   const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  if (viewedTerm && !data[dateStr]?.[classKey] && !classesForMarkKeys(dateStr,[classKey])[0]) {
+    showToast('This class is no longer on your timetable.', 'note'); return false;
+  }
   if (!data[dateStr]) data[dateStr] = {};
   const prev = data[dateStr][classKey];
   // A mis-tap is one tap to take back: Undo puts the earlier mark (or none) back.
@@ -12223,6 +13721,7 @@ function alreadyInScanText(hit, total = hit.covered) {
 // One tap for the usual day: every ended, unmarked class becomes Present.
 // Undo puts all of them back to unmarked.
 window.markEndedPresent = function(dateStr) {
+  if (!allowSemesterEdit()) return false;
   const keys = endedUnmarkedClassKeys(dateStr);
   if (!keys.length) { showToast('Nothing left to mark', 'note'); return; }
   const wasOnTarget = isOverallAttendanceOnTarget();
@@ -12846,6 +14345,7 @@ function setAppBehindWelcomeInert(on) {
 }
 
 window.showOnboardingModal = function() {
+  if (window.cdLocalApp && termMeta()) return;
   if (document.getElementById('onboarding-backdrop')) return;
   // An update strip already up waits too, instead of covering the welcome.
   const strip = document.getElementById('update-available-banner');
@@ -13670,7 +15170,8 @@ function renderDashboard(opts) {
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
-  const smartHTML = askName ? '' : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
+  const reviewSmart = c2ReviewElsewhereHTML();
+  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
 
   el.innerHTML = `
     <!-- 1. ARCHITECTURAL MASTHEAD & GREETING -->
@@ -14444,6 +15945,11 @@ function getSubjectList(options = {}) {
   const hiddenKeys = safeGetStorage(KEY_HIDDEN_SUBJECTS, []) || [];
   hiddenKeys.forEach(k => map.delete(k));
 
+  const previous = termMeta()?.priorSubjects;
+  if (previous?.length) {
+    const active = getTimetableSubjectMap(liveTT);
+    previous.forEach(k => { if (!active.has(k)) map.delete(k); });
+  }
   return Array.from(map.values());
 }
 
@@ -14520,6 +16026,7 @@ function loadAttendanceBaselines() {
 }
 
 function saveAttendanceBaselines(baselines) {
+  if (!allowSemesterEdit()) return false;
   // A subject removed here leaves a tombstone (put back if the write fails).
   writeStamped(KEY_ATTENDANCE_BASELINE, () => { stampErpFigureRemovals(loadAttendanceBaselines(), baselines); return baselines; });
   syncToCloud();
@@ -14599,6 +16106,7 @@ function loadLiveAttendanceActions() {
 }
 
 function saveLiveAttendanceActions(actions) {
+  if (!allowSemesterEdit()) return false;
   safeSetStorage(KEY_ATTENDANCE_LIVE, actions);
   syncToCloud();
 }
@@ -14817,6 +16325,7 @@ function getSubjectLiveActions(subjItem) {
 }
 
 function logSubjectAttendanceAction(subjectKey, action) {
+  if (!allowSemesterEdit()) return false;
   const subjects = getSubjectList();
   const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
   const storageKey = (subj.code || subj.name).trim();
@@ -14854,6 +16363,7 @@ function logSubjectAttendanceAction(subjectKey, action) {
 }
 
 function undoSubjectAttendanceAction(subjectKey) {
+  if (!allowSemesterEdit()) return false;
   const subjects = getSubjectList();
   const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
   const storageKey = (subj.code || subj.name).trim();
@@ -15823,6 +17333,7 @@ function extraClassKey(subjectName, time) {
 }
 
 function addExtraClassMark(dateStr, subjectName, time, status) {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || !/^\d{1,2}:\d{2}$/.test(time || '') || !subjectName) {
     return { ok: false, reason: 'Pick a date and a time.' };
   }
@@ -15854,6 +17365,7 @@ function listUnmatchedAttendanceMarks() {
 // Moves one old mark to the chosen subject by renaming its key; refuses
 // rather than overwrite a mark that subject already has for that class.
 function reassignAttendanceMark(dateStr, oldKey, subjectId) {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   const subject = getAttendanceV2Derived().store.subjects[subjectId];
   const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   if (!subject) return { ok: false, reason: 'Subject not found.' };
@@ -15874,6 +17386,7 @@ function reassignAttendanceMark(dateStr, oldKey, subjectId) {
 }
 
 function undoLastAttendanceReassign() {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   const log = loadReassignLog();
   const last = log[log.length - 1];
   if (!last) return { ok: false, reason: 'Nothing to undo.' };
@@ -17844,11 +19357,12 @@ function renderSubjectsOverview(el, subjects) {
     <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap">
       <div style="flex:1;min-width:0">
         <div class="page-title">Subjects</div>
-        <div class="page-subtitle sj-sum">${noneYet ? `${summaryLine}. Mark classes and each one shows its %. <button type="button" class="sj-mark-link" onclick="navigateTo('dashboard')">Mark today →</button>` : summaryLine}</div>
+        <div class="page-subtitle sj-sum">${noneYet && termMeta() ? 'No attendance marked yet' : noneYet ? `${summaryLine}. Mark classes and each one shows its %. <button type="button" class="sj-mark-link" onclick="navigateTo('dashboard')">Mark today →</button>` : summaryLine}</div>
       </div>
       <details class="tk-more sj-manage">
         <summary aria-label="Edit subjects">Edit</summary>
         <div class="tk-more-menu">
+          ${termMeta()?.history.length ? '<button type="button" onclick="showSemesterHistory()">Past semesters</button>' : ''}
           <button type="button" onclick="showAddSyllabusSubjectModal()">+ Add a subject</button>
           <button type="button" onclick="showBaselineModal(null, 'manual')">${icons.chartLine()} Set attendance baseline</button>
           <button type="button" onclick="showBaselineModal(null, 'scan')">${icons.camera()} Scan from photo</button>
@@ -17988,7 +19502,8 @@ function subjectPaneHTML(subj, att) {
 
 // A subject's tasks, matched by its name or code: the Subject page and the laptop subject sheet list the same ones.
 function subjectTasks(subj) {
-  return allTasks().filter(t => (t.subject || '').toLowerCase() === subj.name.toLowerCase() || (t.subject || '').toLowerCase() === subj.code.toLowerCase());
+  const old = new Set(termMeta()?.priorTasks || []);
+  return allTasks().filter(t => !old.has(String(t.id)) && ((t.subject || '').toLowerCase() === subj.name.toLowerCase() || (t.subject || '').toLowerCase() === subj.code.toLowerCase()));
 }
 
 function renderSingleSubjectHub(el, subj, allSubjects) {
@@ -19330,7 +20845,11 @@ function haptic(ms = 10) {
 }
 
 function showUndoToast(msg, onUndo, type = 'done', opts = {}) {
-  return showToast(msg, type, { ...opts, action: { label: 'Undo', fn: onUndo } });
+  const initialTerm = termMeta()?.id;
+  return showToast(msg, type, { ...opts, action: { label: 'Undo', fn: () => {
+    if (initialTerm === termMeta()?.id && currentSemesterView()) return onUndo();
+    showToast('This action belongs to a previous semester.', 'note');
+  } } });
 }
 window.showUndoToast = showUndoToast;
 window.showCelebration = showCelebration;
@@ -19977,6 +21496,7 @@ function renderSettings() {
       <button class="btn-secondary" onclick="showBaselineModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:7px 14px">
         ${icons.chartLine()} Enter starting counts →
       </button>
+      ${termMeta()?.history.length ? '<button class="btn-secondary" onclick="showSemesterHistory()">Past semesters</button>' : ''}
       ${attUnmatchedMarksHTML()}
     </div>
 
@@ -20982,6 +22502,9 @@ const DESK_DATASETS = [
         initAccent();
       }
     } },
+  // Full history is backup-only. Legacy snapshots omit an absent row in JSON.
+  { key: KEY_TERM, backup: 'semester', at: {restore: 23}, read: () => termMeta() || undefined,
+    restore: v => { if (v && validTerm(v)) safeSetStorage(KEY_TERM,v); } },
   // Cloud only, built when sent (null unless attendance v2 is on); never stored or applied.
   { key: null, backup: null, at: { cloud: 17 }, cloud: 'attSummary', cloudRead: () => buildAttendanceCloudSummary() },
 ];
@@ -21003,6 +22526,7 @@ function deskBackupSnapshot() {
 function deskCloudCopy() {
   const data = {};
   deskRowsIn('cloud').forEach(d => { data[d.cloud] = (d.cloudRead || d.read)(); });
+  termHeader(data);
   return data;
 }
 
@@ -21011,19 +22535,68 @@ function deskCloudCopy() {
 // not yet in the account); per-record merges still run. Returns true when this
 // phone kept something the cloud lacks, so one push is due.
 function applyDeskFromCloud(data, { keepLocal = null } = {}) {
-  let needsPush = false;
-  deskRowsIn('apply').forEach(d => {
-    if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
-    if (d.apply(data[d.cloud], data)) needsPush = true;
-  });
-  return needsPush;
+  if (guardTermCopy(data)) return false;
+  const guarded = !!data.semesterHead;
+  if (guarded) {
+    const keys = [...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_SYNC_CLOCK, ...deskRowsIn('restore').map(d=>d.key)];
+    const before = Object.fromEntries(keys.map(k => [k,termRead(k)]));
+    termPut(KEY_TERM_JOURNAL, JSON.stringify(before));
+    restoringTerm = true;
+  }
+  try {
+    let needsPush = false;
+    deskRowsIn('apply').forEach(d => {
+      if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
+      if (d.apply(data[d.cloud], data)) needsPush = true;
+    });
+    rememberTermCopy(data);
+    if (guarded) {
+      termPut(KEY_TERM_JOURNAL, null);
+      viewedTerm = termMeta()?.id || null;
+    }
+    return needsPush;
+  } catch (err) {
+    if (guarded) {
+      try { recoverSemester(); } catch { termLocked = true; }
+      Object.assign(liveProfile,loadProfile());
+      attV2Cache = {sig:null,value:null};
+    }
+    throw err;
+  } finally {
+    if (guarded) restoringTerm = false;
+  }
 }
 
 // Puts a backup file's datasets back, in restore order. Resolves to the vault
 // file names that didn't fit this phone (still in the backup file). Every row
 // is written at once; only a row whose restore returns a promise (the vault,
 // moving files into IndexedDB) is waited for.
-async function restoreDeskFromBackup(data) {
+async function restoreDeskFromBackup(data, rollback = false) {
+  const prepared = prepareSemesterImport(data, rollback);
+  if (!prepared) { const result = []; result.archived = true; return result; }
+  if (!prepared.semester || !semesterLocal()) return restoreDeskRows(prepared);
+  const keys = [...new Set([...termKeys,KEY_SYNC_CLOCK,KEY_ATT_DATEFIX_CUTOFF,KEY_ATT_DATEFIX_BACKUP,...deskRowsIn('restore').map(d => d.key)])];
+  if (termRead(KEY_TERM_JOURNAL) || termLocked) throw Error('Recovery pending');
+  const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(original));
+  try {
+    for (const key of termKeys) termPut(key,null);
+    restoringTerm = true;
+    const dropped = await restoreDeskRows(prepared);
+    restoringTerm = false;
+    termPut(KEY_TERM_JOURNAL,null);
+    Object.assign(liveProfile,loadProfile());
+    viewedTerm = termMeta()?.id || null;
+    enqueueSemester();
+    return dropped;
+  } catch (err) {
+    restoringTerm = false;
+    try { recoverSemester(); } catch { termLocked = true; }
+    Object.assign(liveProfile,loadProfile()); state.customTasks = loadCustomTasks(); state.assignments = loadAssignments();
+    throw err;
+  }
+}
+async function restoreDeskRows(data) {
   const done = {};
   for (const d of deskRowsIn('restore')) {
     const r = d.restore(data[d.backup]);
@@ -21180,6 +22753,14 @@ function importData(event) {
       if (!data || typeof data !== 'object') throw new Error('Invalid JSON format');
 
       const vaultDropped = await restoreDeskFromBackup(data);
+      if (vaultDropped.archived) {
+        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
+          try { await restoreDeskFromBackup(data,true); location.reload(); }
+          catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }
+        });
+        renderSettings();
+        return;
+      }
 
       updateTopbarProfile();
       setupFABDrag();

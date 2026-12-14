@@ -1,0 +1,233 @@
+// The live branch of the semester sync gate (plan G3, G4, G5): not the demo, a
+// project that matches the app's config, and the account's switch on the server.
+// Emulator only: project demo-clarity-live, 127.0.0.1 ports 19099/18080.
+//   FIREBASE_SDK_DIR=/tmp/fbsdk/node_modules npx firebase-tools@15.35.0 emulators:exec \
+//     --project demo-clarity-live --config tests/semester-migration/firebase.json \
+//     "node tests/semester-migration/live-switch.mjs"
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {loadApp} from '../app-loader.mjs';
+import {SAMPLE_DESK} from '../sample-desk.mjs';
+
+const sdkDir = process.env.FIREBASE_SDK_DIR;
+if (!sdkDir) throw Error('Set FIREBASE_SDK_DIR to a node_modules folder holding firebase@10.8.0');
+const req = createRequire(sdkDir.replace(/\/?$/, '/'));
+const firebase = req('firebase/compat/app').default;
+req('firebase/compat/firestore');
+const {getAuth, connectAuthEmulator, signInWithCustomToken} = req('firebase/auth');
+assert.equal(firebase.SDK_VERSION, '10.8.0');
+
+const PROJECT = 'demo-clarity-live';
+// A live-looking page: not the demo origin, and the demo flag off.
+globalThis.location = {origin: 'https://desk.example', search: '', href: 'https://desk.example/'};
+window.CD_SEMESTER_LOCAL = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, what, ms = 8000) => { for (let t = 0; t < ms; t += 50) { if (await fn()) return; await sleep(50); } throw Error('Timed out: ' + what); };
+let failed = 0;
+const check = (ok, msg, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}${detail ? ' · ' + detail : ''}`); };
+const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'); const now = Math.floor(Date.now() / 1000);
+  return `${b({alg: 'none', typ: 'JWT'})}.${b({iss: 'e@demo', sub: 'e@demo', aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 3600, uid})}.`; };
+
+// The console: the emulator's admin bypass writes the switch.
+const DOCS = `http://127.0.0.1:18080/v1/projects/${PROJECT}/databases/(default)/documents`;
+const console_ = async (uid, on) => {
+  const r = await fetch(`${DOCS}/semesterSwitch/${uid}`, {method: 'PATCH', headers: {'content-type': 'application/json', authorization: 'Bearer owner'},
+    body: JSON.stringify({fields: {on: {booleanValue: on}}})});
+  if (r.status !== 200) throw Error('console write failed ' + r.status);
+};
+
+const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
+  'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
+  'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn',
+  'deskBackupSnapshot', 'restoreDeskFromBackup'];
+async function client(name, uid, store = {}, config = PROJECT) {
+  const app = loadApp(NAMES, {store});
+  const setAttendance = window.setAttendance;
+  const notes = [];
+  const fa = firebase.initializeApp({projectId: PROJECT, apiKey: 'demo-local', appId: '1:123:web:456'}, name);
+  const auth = getAuth(fa._delegate); connectAuthEmulator(auth, 'http://127.0.0.1:19099', {disableWarnings: true});
+  const user = (await signInWithCustomToken(auth, token(uid))).user;
+  const db = fa.firestore(); db.useEmulator('127.0.0.1', 18080);
+  globalThis.__u = user; app.eval('currentUser = globalThis.__u');
+  globalThis.__pid = config; app.eval('{ const pid = globalThis.__pid; getFirebaseConfig = () => ({projectId: pid}); }');
+  app.eval('state.currentPage = "none"');
+  const marks = () => Object.values(app.termRecords()?.attendance || {}).flatMap(v => Object.keys(v)).length;
+  const c = {name, app, db, notes, marks, setAttendance,
+    // What a start does: read the switch, act on it, then begin the new sync if it is on.
+    boot: async () => { await app.applySemesterSwitch(db, uid, await app.readSemesterSwitch(db, uid)); return app.semesterSwitchOn(uid); },
+    start: () => app.startMigrationSession(db, uid, m => notes.push(m), async () => true),
+    offline: async () => { await db.disableNetwork(); app.setSemesterOffline(true); },
+    online: async () => { await db.enableNetwork(); app.setSemesterOffline(false); await app.sendSemester(); },
+    pending: () => app.deliveryState()?.pending || null,
+    base: () => app.deliveryState()?.base || null,
+    key: i => app.attendanceKeyFor(app.loadTimetable()[1][i]),
+    phase: () => app.migrationState(uid)?.phase,
+    sw: () => JSON.parse(app.store.cos_semester_switch || 'null'),
+    refs: () => app.migrationRefs(db, uid),
+    get: async ref => (await ref.get({source: 'server'})).data(),
+    // Let a send already under way finish before the app is deleted.
+    stop: async () => { app.stopSemesterSession(); await sleep(1000); await fa.delete(); }};
+  return c;
+}
+const copyMarks = d => Object.values(d?.attendance || {}).flatMap(v => Object.keys(v)).length;
+const json = o => JSON.parse(JSON.stringify(o));
+const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+const fails = async p => { try { await p; return ''; } catch (e) { return e.message; } };
+
+// ---- L1: no switch on the server: nothing changes, the new sync stays closed ----
+{
+  const uid = 'live1';
+  const A = await client('l1a', uid, structuredClone(SAMPLE_DESK));
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  const before = structuredClone(A.app.store);
+  check(await A.boot() === false, 'L1 no switch reads as off');
+  assert.deepEqual(A.app.store, before);
+  check(true, 'L1 reading the switch writes nothing on the phone');
+  check(/Sync paused/.test(await fails(A.start())), 'L1 the new sync refuses to start');
+  check(!(await A.get(A.refs().active)), 'L1 nothing written to the new record');
+  await A.stop();
+}
+
+// ---- L2-L4: switch on, move, mark; switch off (write-back); switch on again (reactivate) ----
+{
+  const uid = 'live2';
+  const A = await client('l2a', uid), B = await client('l2b', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  check(await A.boot() && await B.boot(), 'L2 both phones read the switch as on');
+  const wrong = await client('l2w', uid, {}, 'campusos-83365');
+  await wrong.boot();
+  check(/Sync paused/.test(await fails(wrong.start())), 'L2 a client for another project is refused even with the switch on');
+  await wrong.stop();
+  check(await A.start() === 'migrated', 'L2 A moves the desk');
+  const r = await B.start();
+  check(['active', 'migrated'].includes(r), 'L2 B joins', r);
+  await until(() => B.base() && B.base() === A.base(), 'B on the same copy');
+  const backup0 = await A.get(A.refs().backup);
+  const m0 = A.marks();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  await A.app.sendSemester();
+  await until(async () => !A.pending(), 'A sends');
+  await until(() => B.marks() === m0 + 1, 'B receives A\'s mark');
+  check(true, 'L2 a mark syncs through the live gate');
+
+  // L3: the console turns the switch off; A starts again.
+  await console_(uid, false);
+  A.app.stopSemesterSession();
+  check(await A.boot() === false, 'L3 A reads the switch as off');
+  const root = await A.get(A.refs().root), active = await A.get(A.refs().active);
+  check(active?.retired === true, 'L3 the new record is retired');
+  check(copyMarks(root) === m0 + 1 && root.semesterHead?.id === A.app.termMeta().id, 'L3 the old record gets every mark', `${copyMarks(root)} marks`);
+  check(JSON.stringify(await A.get(A.refs().backup)) === JSON.stringify(backup0), 'L3 the original backup is untouched');
+  check(A.phase() === 'off' && A.sw()?.on === false && !A.app.deliveryState(), 'L3 A is back on the old sync');
+  await until(() => B.notes.some(n => n.startsWith('Sync settings changed')), 'B follows');
+  check(B.notes.includes('Sync settings changed · your marks are kept') && B.phase() === 'off' && B.marks() === m0 + 1,
+    'L3 B follows without a question and keeps its marks', B.notes.slice(-1)[0]);
+
+  // L4: the switch goes on again; A starts again.
+  await console_(uid, true);
+  check(await A.boot(), 'L4 A reads the switch as on again');
+  check(await A.start() === 'active', 'L4 A picks the semester up from the old record');
+  const again = await A.get(A.refs().active);
+  check(!again.retired && again.token !== active.token && copyMarks(again.copy) === m0 + 1, 'L4 the new record is live with every mark');
+  check(JSON.stringify(await A.get(A.refs().backup)) === JSON.stringify(backup0), 'L4 the original backup is still the first one');
+  B.app.stopSemesterSession();
+  await B.boot();
+  const rb = await B.start();
+  check(rb === 'active', 'L4 B joins again without a question', rb);
+  await until(() => B.base() === again.token || B.base() === A.base(), 'B on the copy');
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  await B.app.sendSemester();
+  await until(async () => !B.pending(), 'B sends');
+  await until(() => A.marks() === m0 + 2, 'A receives B\'s mark');
+  check(true, 'L4 marks sync again in both directions');
+  await A.stop(); await B.stop();
+}
+
+// ---- L5: Undo, then off and on again ----
+{
+  const uid = 'live5';
+  const A = await client('l5a', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await A.boot();
+  check(await A.start() === 'migrated', 'L5 A moves the desk');
+  const backup0 = await A.get(A.refs().backup);
+  check(await A.app.rollbackMigration(A.db, uid) === 'paused', 'L5 Undo works');
+  check(A.sw()?.undone === true && !A.app.semesterSwitchOn(uid), 'L5 after Undo the phone counts as switched off');
+  check(await A.boot() === false && /Sync paused|paused/.test(await fails(A.start())), 'L5 the switch still on does not restart the new sync');
+  await console_(uid, false);
+  await A.boot();
+  const root = await A.get(A.refs().root), active = await A.get(A.refs().active);
+  check(active?.retired === true, 'L5 switching off retires the move nobody built on');
+  check(JSON.stringify(root) === JSON.stringify(json(legacy)), 'L5 the old record is unchanged');
+  await console_(uid, true);
+  check(await A.boot(), 'L5 off and on again clears Undo');
+  const r = await A.start();
+  check(r === 'migrated', 'L5 A moves again', r);
+  const now = await A.get(A.refs().active);
+  check(!now.retired && JSON.stringify(await A.get(A.refs().backup)) === JSON.stringify(backup0), 'L5 a new live record, the first backup kept');
+  await A.stop();
+}
+
+// ---- L6: a phone with an unsent mark when the switch goes off ----
+{
+  const uid = 'live6';
+  const A = await client('l6a', uid), B = await client('l6b', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await A.boot(); await B.boot();
+  check(await A.start() === 'migrated', 'L6 A moves the desk');
+  await B.start();
+  await until(() => B.base() && B.base() === A.base(), 'B on the same copy');
+  const m0 = B.marks();
+  await B.offline();
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  check(!!B.pending(), 'L6 B holds an unsent mark');
+  await console_(uid, false);
+  A.app.stopSemesterSession();
+  await A.boot();
+  check((await A.get(A.refs().active))?.retired === true, 'L6 A switches off and retires the record');
+  await B.db.enableNetwork(); B.app.setSemesterOffline(false); await B.app.sendSemester().catch(() => {});
+  await until(() => B.notes.some(n => n.startsWith('Sync settings changed')), 'B notices', 10000);
+  check(B.notes.includes('Sync settings changed · choose which copy to keep'), 'L6 B asks which copy to keep', B.notes.slice(-1)[0]);
+  check(B.marks() === m0 + 1 && B.phase() === 'off' && B.sw()?.on === false, 'L6 B keeps its unsent mark on the phone');
+  check(copyMarks(await A.get(A.refs().root)) === m0, 'L6 B did not overwrite the old record');
+  check(B.app.eval(`signinSeen('${uid}')`) === false, 'L6 the sign-in question is armed for B');
+  await A.stop(); await B.stop();
+}
+
+// ---- L7 (scenario 12): a backup file restored with the switch on ----
+{
+  const uid = 'live7';
+  const A = await client('l7a', uid), B = await client('l7b', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await A.boot(); await B.boot();
+  check(await A.start() === 'migrated', 'L7 A moves the desk');
+  await B.start();
+  await until(() => B.base() && B.base() === A.base(), 'B on the same copy');
+  const file = json(A.app.deskBackupSnapshot());
+  A.setAttendance('2026-11-04', A.key(0), 'attended');
+  await A.app.sendSemester();
+  await until(() => !A.pending(), 'A sends a mark made after the backup');
+  const m1 = A.marks();
+  let result = null;
+  const err = await fails(A.app.restoreDeskFromBackup(file).then(r => { result = r; }));
+  check(!err, 'L7 the restore finishes', err);
+  const past = A.app.termMeta()?.history || [];
+  check(result?.archived === true && past.some(h => h.label === 'Imported backup' || JSON.stringify(h).includes('Imported backup')),
+    'L7 the backup is kept as a past semester, as in the test setup', `archived ${result?.archived}, history ${past.length}`);
+  check(A.marks() === m1 && !!A.app.termRecords().attendance['2026-11-04'], 'L7 the current marks stay as they are');
+  await A.app.sendSemester().catch(() => {});
+  await sleep(1500);
+  const server = await A.get(A.refs().active);
+  check(copyMarks(server?.copy) === A.marks() && !A.pending(), 'L7 sync carries on after the restore', `server ${copyMarks(server?.copy)}, phone ${A.marks()}`);
+  await until(() => B.marks() === A.marks(), 'B on the same marks', 8000).catch(() => {});
+  check(B.marks() === A.marks(), 'L7 the other phone stays on the same marks', `B ${B.marks()}`);
+  check(copyMarks(await A.get(A.refs().root)) === copyMarks(legacy), 'L7 the old record is untouched by the restore');
+  await A.stop(); await B.stop();
+}
+
+console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
+process.exit(failed ? 1 : 0);

@@ -11,6 +11,7 @@ export const OS = { subject: 'Operating Systems', code: 'OS', time: '11:15', end
 export const task = (id, over) => ({ id, subject: 'Data Structures', code: 'DS', title: `Task ${id}`, taskType: 'assignment', noDeadline: false, description: '—', dueDate: '2026-11-14', priority: 'medium', status: 'pending', marks: 0, isCustom: true, updatedAt: 1794200000000, ...over });
 
 export const SAMPLE_DESK = {
+  cos_semester: 'null', // Legacy sample, never rolled over.
   cos_profile: J({ name: 'Riya', college: 'Sample College', branch: 'CSE', year: 'SE', rollNo: '42', batch: 'A2', examDate: '2026-12-01', examLabel: 'End-Sem', studyMode: '' }),
   cos_custom_tasks: J([
     task('t-lab', { title: 'DS lab record', firstStep: 'Print the first two programs' }),
