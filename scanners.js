@@ -1145,12 +1145,27 @@ function parseAttendanceFromText(rawText, existingSubjects = []) {
 // The table readers find no column headings there, and the line reader named
 // every course "classes". Each card ends on its count line, so read up from
 // it: faculty, then the code, then the name (which can wrap onto 2-3 lines).
-const CARD_COUNTS = /\bP\s*[:;.]?\s*(\d{1,3})\b.*?\bA\s*[:;.]?\s*(\d{1,3})\b(?:.*?\b(\d{1,3})\s*c[l1I|]asses?\b)?/i;
+// On real phone screenshots Tesseract often loses the "P: 18" chip and
+// reads only "A: l 19 classes", so P is optional and present comes from
+// the total. Digits can come back as l, I, | (1) or o, O (0).
+const CARD_NUM = '([0-9lIoO|]{1,3})';
+const CARD_COUNTS = new RegExp(`(?:\\bP\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$).*?)?\\bA\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$)(?:.*?\\b(\\d{1,3})\\s*c[l1I|]asses?\\b)?`, 'i');
 const CARD_PERSON = /^(dr|mr|ms|mrs|prof)\b\.?/i;
 const CARD_PCT = /(\d{1,3}(?:\.\d+)?)\s*%/;
+const cardNum = (t) => (t == null ? null : parseInt(String(t).replace(/[lI|]/g, '1').replace(/[oO]/g, '0'), 10));
 function isCardCourseCode(line) {
   const t = line.replace(/\s+/g, '');
   return /^[A-Z0-9]{8,14}$/i.test(t) && (t.match(/[A-Z]/gi) || []).length >= 3 && (t.match(/\d/g) || []).length >= 3;
+}
+// JUNO codes are 3 letters, 2 digits, 3 letters, 3 digits (MGM51OEL115).
+// OCR swaps O and 0 there, which breaks the exact code match, so put each
+// character back in its slot. Codes of any other shape are left alone.
+function fixCardCourseCode(code) {
+  if (code.length !== 11) return code;
+  const toLetter = { 0: 'O', 1: 'I', 5: 'S', 8: 'B' };
+  const toDigit = { O: '0', D: '0', I: '1', L: '1', S: '5', B: '8' };
+  const fixed = [...code].map((c, i) => ((i < 3 || (i >= 5 && i < 8)) ? (toLetter[c] || c) : (toDigit[c] || c))).join('');
+  return /^[A-Z]{3}\d{2}[A-Z]{3}\d{3}$/.test(fixed) ? fixed : code;
 }
 
 function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
@@ -1161,7 +1176,12 @@ function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
   let top = 0; // lines above this belong to the card before
   for (let i = 0; i < lines.length; i++) {
     const counts = lines[i].match(CARD_COUNTS);
-    if (!counts) continue;
+    // "A" alone could be a word; a count line has a P or a class total.
+    if (!counts || (counts[1] == null && counts[3] == null)) continue;
+    const absent = cardNum(counts[2]);
+    const total = counts[3] != null ? parseInt(counts[3], 10) : null;
+    const present = counts[1] != null ? cardNum(counts[1]) : total - absent;
+    if (!Number.isFinite(absent) || !Number.isFinite(present) || present < 0) continue;
     const cardTop = top;
     top = i + 1;
     // Up past the faculty line (it can wrap) to the course code.
@@ -1184,13 +1204,13 @@ function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
     }
     const entry = {
       subject: nameLines.join(' ').replace(/\s+/g, ' ').trim(),
-      code: lines[j].replace(/\s+/g, '').toUpperCase(),
-      present: counts[1],
-      absent: counts[2],
+      code: fixCardCourseCode(lines[j].replace(/\s+/g, '').toUpperCase()),
+      present,
+      absent,
       leave: 0,
       notEntered: 0,
       totalSessions: 0,
-      totalCount: counts[3] ?? null,
+      totalCount: total,
       percentage: pct,
       isUncertain: nameLines.length === 0
     };

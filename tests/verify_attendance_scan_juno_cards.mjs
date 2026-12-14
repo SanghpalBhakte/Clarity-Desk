@@ -206,6 +206,37 @@ await check('I. The ERP website\'s table text is left to the existing readers', 
   if (mod.parseAttendanceCardsFromText(text, []).length !== 0) return 'card reader claimed a table row';
 });
 
+await check('J. Real phone OCR: the P chip is lost, 1 reads as "l", O and 0 swap in the code, junk lines between', async () => {
+  // Shaped like Tesseract's text from real JUNO screenshots (Dec 2026):
+  // the status bar on top, "& " before the teacher, stray "CE" and ". |"
+  // from the card icons, and only "A: n  total classes" on the count line.
+  const mod = createSandbox();
+  const text = `7:27 ®85 ID Claude Duet 2% 8 44%
+< Attendance
+A: 3 12 classes
+Technical Writing
+XYZ510EL201
+& Dr.Asha Ramesh Kale
+A: l 19 classes
+Business Economics and 62.5%
+Cost Accounting
+XYZ21HSL305
+& Mr.Rohan Vijay Deshmukh
+CE
+. |
+A:6 16 classes
+Soft Skills 0.0%
+XYZ320EL129
+& Ms.Neha Suresh Patil
+A: 0 0 classes
+< Oo —`;
+  const rows = mod.parseAttendanceCardsFromText(text, []);
+  const want = 'Technical Writing|XYZ51OEL201|18/1,Business Economics and Cost Accounting|XYZ21HSL305|10/6,Soft Skills|XYZ32OEL129|0/0?'; // 0 of 0 is flagged for a look
+  if (rows.map(brief).join() !== want) return `got ${rows.map(brief)}`;
+  const viaScan = await mod.extractAttendanceRowsFromOCR({ text, words: [] }, '', 'image/png', 'device');
+  if (viaScan.length !== 3 || viaScan.some(r => /classes|claude/i.test(r.subject))) return `scan got ${viaScan.map(brief)}`;
+});
+
 setTimeout(() => {
   console.log(`\n${passed}/${total} checks passed`);
   if (errors.length) process.exit(1);
