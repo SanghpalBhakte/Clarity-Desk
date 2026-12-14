@@ -1202,6 +1202,10 @@ function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
       // The percentage sits beside the first line of the name.
       if (p && text) break;
     }
+    // Next to the % pill OCR can glue the last word of a wrapped name to
+    // "and" ("Digital Electronicsand" / "Microprocessors"). Split it only
+    // there, and only after a plural-looking word, so "Brand" stays whole.
+    if (nameLines.length > 1) nameLines[0] = nameLines[0].replace(/\b([A-Za-z]{3,}s)and$/, '$1 and');
     const entry = {
       subject: nameLines.join(' ').replace(/\s+/g, ' ').trim(),
       code: fixCardCourseCode(lines[j].replace(/\s+/g, '').toUpperCase()),

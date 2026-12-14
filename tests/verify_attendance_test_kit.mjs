@@ -46,6 +46,14 @@ const AI_MODE = !!PROXY;
 const FLOORS = AI_MODE
   ? { 'sample-01': { found: 0.9, fields: 0.9, extra: 1 } }     // measured 100% / 100% / 0 (Gemini flash-lite, Workers AI Mistral)
   : { 'sample-01': { found: 0.0, fields: 0.0, extra: 99 } };   // measured 0%: on-device OCR can't read this photo -- a crash check only
+// A kit can carry its own floors.json ({"device": {...}, "ai": {...}}, keyed
+// by sample id like FLOORS). Without one, every sample's floor is 0 and only
+// a crash fails, so a kit with real answers should ship floors.
+const KIT_FLOORS_FILE = path.join(KIT, 'floors.json');
+if (fs.existsSync(KIT_FLOORS_FILE)) {
+  const kitFloors = JSON.parse(fs.readFileSync(KIT_FLOORS_FILE, 'utf8'))[AI_MODE ? 'ai' : 'device'];
+  if (kitFloors) { for (const k of Object.keys(FLOORS)) delete FLOORS[k]; Object.assign(FLOORS, kitFloors); }
+}
 
 // The kit is gitignored (real student data), so a fresh clone or a lost
 // folder has none: explain how to rebuild it instead of reporting a pass.
@@ -55,7 +63,7 @@ const kitSamples = () => fs.existsSync(path.join(KIT, 'expected-output'))
   : [];
 if (!kitSamples().length) {
   console.log([
-    '⏭  Skipped: no attendance test kit found (attendance-practice-kit/ is kept off git because it holds real student data).',
+    `⏭  Skipped: no attendance test kit found at ${path.relative(ROOT, KIT) || KIT} (kits are kept off git because they hold real student data).`,
     '',
     '   To rebuild it, create this layout in the project folder:',
     '     attendance-practice-kit/',

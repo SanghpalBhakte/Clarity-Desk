@@ -247,6 +247,22 @@ A: 2 l9 classes`;
   if (rows.map(brief).join() !== 'Technical Writing|XYZ51OEL201|17/2') return `got ${rows.map(brief)}`;
 });
 
+await check('L. A wrapped name glued to "and" beside the % pill is split back, single-line names are left alone', () => {
+  const mod = createSandbox();
+  const text = `Applied Mathematicsand 73.5%
+Statistics
+XYZ21PCL401
+& Ms.Neha Suresh Patil
+A: 9 34 classes
+Brand Strategy 80.0%
+XYZ21PCL402
+& Mr.Rohan Vijay Deshmukh
+A: 2 10 classes`;
+  const rows = mod.parseAttendanceCardsFromText(text, []);
+  const want = 'Applied Mathematics and Statistics|XYZ21PCL401|25/9,Brand Strategy|XYZ21PCL402|8/2';
+  if (rows.map(brief).join() !== want) return `got ${rows.map(brief)}`;
+});
+
 setTimeout(() => {
   console.log(`\n${passed}/${total} checks passed`);
   if (errors.length) process.exit(1);
