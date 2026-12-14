@@ -38,7 +38,8 @@ const console_ = async (uid, on) => {
 
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
-  'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn'];
+  'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn',
+  'deskBackupSnapshot', 'restoreDeskFromBackup'];
 async function client(name, uid, store = {}, config = PROJECT) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance;
@@ -193,6 +194,38 @@ const fails = async p => { try { await p; return ''; } catch (e) { return e.mess
   check(B.marks() === m0 + 1 && B.phase() === 'off' && B.sw()?.on === false, 'L6 B keeps its unsent mark on the phone');
   check(copyMarks(await A.get(A.refs().root)) === m0, 'L6 B did not overwrite the old record');
   check(B.app.eval(`signinSeen('${uid}')`) === false, 'L6 the sign-in question is armed for B');
+  await A.stop(); await B.stop();
+}
+
+// ---- L7 (scenario 12): a backup file restored with the switch on ----
+{
+  const uid = 'live7';
+  const A = await client('l7a', uid), B = await client('l7b', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await A.boot(); await B.boot();
+  check(await A.start() === 'migrated', 'L7 A moves the desk');
+  await B.start();
+  await until(() => B.base() && B.base() === A.base(), 'B on the same copy');
+  const file = json(A.app.deskBackupSnapshot());
+  A.setAttendance('2026-11-04', A.key(0), 'attended');
+  await A.app.sendSemester();
+  await until(() => !A.pending(), 'A sends a mark made after the backup');
+  const m1 = A.marks();
+  let result = null;
+  const err = await fails(A.app.restoreDeskFromBackup(file).then(r => { result = r; }));
+  check(!err, 'L7 the restore finishes', err);
+  const past = A.app.termMeta()?.history || [];
+  check(result?.archived === true && past.some(h => h.label === 'Imported backup' || JSON.stringify(h).includes('Imported backup')),
+    'L7 the backup is kept as a past semester, as in the test setup', `archived ${result?.archived}, history ${past.length}`);
+  check(A.marks() === m1 && !!A.app.termRecords().attendance['2026-11-04'], 'L7 the current marks stay as they are');
+  await A.app.sendSemester().catch(() => {});
+  await sleep(1500);
+  const server = await A.get(A.refs().active);
+  check(copyMarks(server?.copy) === A.marks() && !A.pending(), 'L7 sync carries on after the restore', `server ${copyMarks(server?.copy)}, phone ${A.marks()}`);
+  await until(() => B.marks() === A.marks(), 'B on the same marks', 8000).catch(() => {});
+  check(B.marks() === A.marks(), 'L7 the other phone stays on the same marks', `B ${B.marks()}`);
+  check(copyMarks(await A.get(A.refs().root)) === copyMarks(legacy), 'L7 the old record is untouched by the restore');
   await A.stop(); await B.stop();
 }
 

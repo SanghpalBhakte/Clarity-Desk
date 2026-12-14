@@ -37,8 +37,8 @@ const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('b
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
   'semesterReview', 'semesterReviewItem', 'saveTimetable', 'c2FieldSheetHTML', 'c2ReviewElsewhereHTML'];
-async function client(name, uid, store = {}) {
-  const app = loadApp(NAMES, {store});
+async function client(name, uid, store = {}, sharedStore = null) {
+  const app = loadApp(NAMES, {store, sharedStore});
   const setAttendance = window.setAttendance; // window is shared; keep this instance's copy
   const pickAnswer = window.pickSemesterAnswer;
   const pickField = window.pickSemesterField;
@@ -302,6 +302,35 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   await until(() => A.notes.length > m, 'second notice');
   check(A.notes.slice(m).join('|') === OLD, 'S8 a later old-version mark shows the notice again', A.notes.slice(m).join(' | '));
   await A.stop();
+}
+
+// ---- S9 (scenario 16): the app open in two tabs, sharing one phone's storage ----
+{
+  const uid = 'student9';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const shared = {};
+  const T1 = await client('t1', uid, {}, shared);
+  await T1.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  check(await T1.start() === 'migrated', 'S9 tab 1 moves the account');
+  const T2 = await client('t2', uid, {}, shared);
+  const r = await T2.start();
+  check(['active', 'migrated'].includes(r), 'S9 tab 2 joins the same copy', r);
+  const m0 = serverMarks(await T1.active());
+  T1.setAttendance('2026-11-02', T1.key(0), 'attended');
+  // Both tabs see the same queued save and send it at the same moment.
+  await Promise.all([T1.app.sendSemester(), T2.app.sendSemester()]).catch(() => {});
+  await until(async () => !T1.pending() && serverMarks(await T1.active()) === m0 + 1, 'mark sent', 10000).catch(() => {});
+  const after = await T1.active();
+  check(serverMarks(after) === m0 + 1 && !T1.pending(), 'S9 a save sent by both tabs lands once', `server ${serverMarks(after)} of ${m0 + 1}`);
+  check(![...T1.notes, ...T2.notes].some(n => /Conflict|Changed on both|choose/i.test(n)) && !T1.app.semesterReview(),
+    'S9 no conflict or review card from the two tabs', [...T1.notes, ...T2.notes].slice(-3).join(' | '));
+  T2.setAttendance('2026-11-02', T2.key(1), 'attended');
+  await Promise.all([T1.app.sendSemester(), T2.app.sendSemester()]).catch(() => {});
+  await until(async () => !T2.pending() && serverMarks(await T1.active()) === m0 + 2, 'second mark', 10000).catch(() => {});
+  const end = await T1.active();
+  check(serverMarks(end) === m0 + 2 && end.copy.attendance['2026-11-02']?.[T1.key(0)] === 'attended' && end.copy.attendance['2026-11-02']?.[T1.key(1)] === 'attended',
+    'S9 marks from each tab both reach the server', `server ${serverMarks(end)}`);
+  await T1.stop(); await T2.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
