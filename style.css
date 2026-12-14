@@ -9061,6 +9061,9 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   --c2-dock: rgba(255, 255, 255, 0.84); --c2-sheet: #ffffff; --c2-scrim: rgba(12, 14, 13, 0.32);
 }
 
+/* Today's agreed type sizes (the list in tests/polish.spec.ts) */
+:root { --c2-fs-12: 12px; --c2-fs-14: 14px; --c2-fs-16: 16px; }
+
 /* Shared dark values */
 :root[data-theme="midnight-ink"] {
   --c2-s1: #17191e; --c2-ink: #f1f2f4; --c2-mut: #a3a8b0; --c2-line: #25282f; --c2-acc-ink: #1c1406;
@@ -9364,14 +9367,14 @@ html body .bottom-nav, html body .sidebar {
 .c2-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The way back: on the now card in place of the ring, and its own sheet. */
 .c2-wb { display: block; width: 100%; margin: 4px 0 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.c2-wb-h { margin: 4px 0 8px; font-size: var(--text-md); font-weight: 500; }
+.c2-wb-h { margin: 4px 0 8px; font-size: var(--c2-fs-16); font-weight: 500; }
 .c2-wb-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .c2-wb-tile { display: grid; place-items: center; align-content: center; min-height: 44px; border-radius: 10px; border: 1px dashed var(--c2-now-mut); color: var(--c2-now-mut); line-height: 1.2; }
-.c2-wb-tile small { font-size: var(--text-xs); letter-spacing: 0.04em; text-transform: uppercase; }
-.c2-wb-tile b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.c2-wb-tile small { font-size: var(--c2-fs-12); letter-spacing: 0.04em; text-transform: uppercase; }
+.c2-wb-tile b { font-size: var(--c2-fs-14); font-weight: 600; font-variant-numeric: tabular-nums; }
 .c2-wb-tile.now { border: 0; background: var(--c2-now-ink); color: var(--c2-now); }
 .c2-wb-tile.back { border: 1.5px solid var(--c2-acc); background: var(--c2-acc-soft); color: var(--c2-ink); }
-.c2-wb-line, .c2-wb-more { display: block; margin-top: 8px; font-size: var(--text-sm); color: var(--c2-now-mut); }
+.c2-wb-line, .c2-wb-more { display: block; margin-top: 8px; font-size: var(--c2-fs-14); color: var(--c2-now-mut); }
 .c2-wb-more { margin-top: 0; text-decoration: underline; text-underline-offset: 3px; }
 .c2-wb-lead { margin: 2px 0; font-size: var(--text-sm); color: var(--c2-mut); }
 .c2-wb-big { margin: 0; font-size: var(--text-xl); font-weight: 700; line-height: 1.15; color: var(--c2-ink); }
