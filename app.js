@@ -591,6 +591,13 @@ async function reviewMigration(client,uid,confirmImport) {
     migrationSave(uid,prior);
   }
   if(prior?.phase==='paused') return 'paused';
+  // Another device's import committed first, so this staged import never landed
+  // (the backup is theirs too). Nothing was installed here: drop the stage and join.
+  if(prior?.phase==='prepared' && active && backup && !migrationSame(active,prior.entry) &&
+      backup.token!==prior.entry?.token && !termMeta() && migrationSame(prior.before,migrationLocal())) {
+    termPut(migrationKey(uid),null);
+    prior=null;
+  }
   if(active && !validActive(active)) return 'review';
   if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
   if(active && prior?.phase!=='prepared') return 'active';
@@ -791,7 +798,7 @@ async function reconcileLegacy(ch) {
     const delta=sharedDelta(bridge,root,active.copy);
     if(!delta) return 'review';
     if(delta.unchanged) return 'unchanged';
-    const updated={...active,token:termId(),copy:delta.merged};
+    const updated={...active,token:termId(),copy:delta.merged,landed:landedTokens(active)};
     if(!pushGuard(updated).ok || !pushGuard(delta.bridge).ok) return 'review';
     tx.set(refs.bridge,delta.bridge);
     if(migrationSame(active.copy,delta.merged)) return 'unchanged';
@@ -919,6 +926,12 @@ function validDelivery(ch) {
 function setDelivery(value) {
   if (!safeSetStorage(KEY_TERM_DELIVERY, value)) throw Error('Cannot save pending semester. Free up storage.');
 }
+// Tokens of earlier accepted writes, newest first. A device whose acknowledgment
+// was lost finds its own pending token here once another device built on it.
+function landedTokens(prior) {
+  return [prior?.token,...(Array.isArray(prior?.landed) ? prior.landed : [])]
+    .filter(t => typeof t === 'string' && /^[a-f0-9]{32}$/.test(t)).slice(0,64);
+}
 function enqueueSemester() {
   const ch = semesterChannel;
   if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
@@ -949,6 +962,7 @@ async function sendSemester(ch = semesterChannel) {
         if (!active()) return 'superseded';
         const prior = snap.exists ? snap.data() : null;
         if (prior && prior.token === op.pending) return 'saved';
+        if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
         // Reject stale work across devices even when the session was offline.
         if (prior ? (prior.schema !== 1 || !prior.token ||
           (prior.token !== op.base && !op.chain.includes(prior.token))) : !!op.base) return 'conflict';
@@ -964,10 +978,16 @@ async function sendSemester(ch = semesterChannel) {
           if(!pushGuard(saved).ok) return 'conflict';
           if(!migrationSame(saved,bridge)) tx.set(refs.bridge,saved);
         }
-        tx.set(ch.ref,{schema:1,token:op.pending,term:op.id,copy});
+        tx.set(ch.ref,{schema:1,token:op.pending,term:op.id,copy,landed:prior ? landedTokens(prior) : []});
         return 'saved';
       });
       if (!active()) return;
+      if (result === 'landed') {
+        // Already on the server and built upon: take the newer copy.
+        setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+        receiveSemester(ch, await ch.ref.get({source:'server'}));
+        return;
+      }
       if (result !== 'saved') {
         ch.notify('Conflicting semester · local changes retained');
         return;
