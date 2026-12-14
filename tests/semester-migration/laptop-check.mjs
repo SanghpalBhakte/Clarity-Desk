@@ -17,6 +17,8 @@ const logFile = join(out, 'log.txt');
 writeFileSync(logFile, '');
 const log = (...a) => { const line = a.join(' '); console.log(line); appendFileSync(logFile, line + '\n'); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// The demo buttons sit over the bottom of a phone-sized window, so app buttons are pressed directly.
+const press = loc => loc.dispatchEvent('click');
 let shot = 0;
 const snap = async (page, name) => {
   const file = `${String(++shot).padStart(2, '0')}-${name}.png`;
@@ -49,7 +51,7 @@ const status = async (p) => {
 const continueIfAsked = async (p) => {
   const ok = p.page.getByRole('button', {name: 'Continue semester'});
   for (let i = 0; i < 20; i++) {
-    if (await ok.isVisible().catch(() => false)) { await snap(p.page, `${p.name}-continue-semester`); await ok.click(); log(p.name, 'answered Continue semester'); return; }
+    if (await ok.isVisible().catch(() => false)) { await snap(p.page, `${p.name}-continue-semester`); await press(ok); log(p.name, 'answered Continue semester'); return; }
     await sleep(500);
   }
 };
@@ -68,11 +70,11 @@ const room = async (p, value) => {
   await input.waitFor({timeout: 10000});
   if (value === null) {
     const v = await input.inputValue();
-    await p.page.locator('#tt-entry-modal-backdrop button', {hasText: 'Cancel'}).click();
+    await press(p.page.locator('#tt-entry-modal-backdrop button', {hasText: 'Cancel'}));
     return v;
   }
   await input.fill(value);
-  await p.page.getByRole('button', {name: 'Save Class'}).click();
+  await press(p.page.getByRole('button', {name: 'Save Class'}));
   log(p.name, 'Monday first class room set to', value);
 };
 const today = (p) => p.page.evaluate(() => window.navigateTo('dashboard'));
@@ -115,7 +117,7 @@ try {
 
   const line = B.page.locator('[data-key="review-field:customTimetable"]');
   if (await line.isVisible().catch(() => false)) {
-    await line.click(); log('phoneb opened the choice from Today');
+    await press(line); log('phoneb opened the choice from Today');
   } else {
     log('phoneb: no Today line for the timetable; opening the sheet directly');
     await B.page.evaluate(() => window.openClassSheet('review-field:customTimetable'));
@@ -123,7 +125,7 @@ try {
   await sleep(1200); await snap(B.page, 'phoneb-changed-on-both-devices');
   const theirs = B.page.locator('[data-c2-side="theirs"]');
   if (await theirs.isVisible().catch(() => false)) {
-    await theirs.click(); log('phoneb picked Your other device'); await sleep(1000); await snap(B.page, 'phoneb-after-pick');
+    await press(theirs); log('phoneb picked Your other device'); await sleep(1000); await snap(B.page, 'phoneb-after-pick');
   } else log('phoneb: the sheet did not show the two versions');
   await sleep(6000);
   log('room on phone A:', await room(A, null), '· room on phone B:', await room(B, null), '(both should be LT-1)');
