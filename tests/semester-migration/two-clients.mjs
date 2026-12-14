@@ -209,5 +209,28 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   await A.stop(); await B.stop();
 }
 
+// ---- S6 (G6): the desk grows past the cloud size limit, then shrinks ----
+{
+  const uid = 'student6';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a6', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.start();
+  const m0 = serverMarks(await A.active());
+  A.app.eval(`state.customTasks.push(...Array.from({length: 5000}, (_, i) => ({id: 'big' + i, title: 'Big ' + i, notes: 'x'.repeat(1000), subject: 'General', done: false})))`);
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  const delay0 = A.app.eval('semesterChannel.delay');
+  await A.app.sendSemester();
+  check(A.notes.slice(-1)[0]?.startsWith('Cloud copy full') && !!A.pending(), 'S6 a desk too large to sync stays on the phone, marked unsent', A.notes.slice(-1)[0]);
+  check(A.app.eval('semesterChannel.delay') === delay0, 'S6 no retry loop while the desk is too large', `delay ${delay0}→${A.app.eval('semesterChannel.delay')}`);
+  check(serverMarks(await A.active()) === m0, 'S6 nothing reaches the server while too large');
+  A.app.eval(`state.customTasks = state.customTasks.filter(t => !String(t.id).startsWith('big'))`);
+  A.setAttendance('2026-11-02', A.key(1), 'attended'); // the next edit sends again
+  await A.app.sendSemester();
+  await until(async () => !A.pending(), 'A sends once the desk fits');
+  check(serverMarks(await A.active()) === m0 + 2, 'S6 both marks sync once the desk fits', A.notes.slice(-1)[0]);
+  await A.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

@@ -1108,10 +1108,19 @@ async function sendSemester(ch = semesterChannel) {
   if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
   clearTimeout(ch.timer);
   const active = () => validDelivery(ch) && viewedTerm === op.id && deliveryState()?.pending === op.pending;
+  const copy = JSON.parse(JSON.stringify(deskCloudCopy()));
+  if (!pushGuard(copy).ok) {
+    // Retrying can't help until the desk shrinks; the next edit sends again.
+    ch.notify(`Cloud copy full · saved on ${THIS_PHONE}`);
+    if (!ch.fullShown) {
+      ch.fullShown = true;
+      showToast('Couldn’t sync: your cloud copy is full', 'fail', { key: 'fail:sync:full', detail: `Everything is safe on ${THIS_PHONE}. Remove large vault links or old tasks to sync again.` });
+    }
+    return;
+  }
+  ch.fullShown = false;
   ch.busy = (async () => {
     try {
-      const copy = JSON.parse(JSON.stringify(deskCloudCopy()));
-      if (!pushGuard(copy).ok) throw Error('Semester backup too large');
       let behind = null;
       const result = await ch.client.runTransaction(async tx => {
         behind = null;
