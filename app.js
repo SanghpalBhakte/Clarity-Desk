@@ -318,6 +318,7 @@ function termTransaction(updates) {
   }
   Object.assign(liveProfile, loadProfile());
   attV2Cache = {sig: null, value: null};
+  return before;
 }
 function termRecords(d) {
   const input = d || {
@@ -370,8 +371,84 @@ function termStart(tt, batch) {
     [KEY_TIMETABLE_CHOICE]: 'clean', [KEY_CUSTOM_TIMETABLE]: tt, [KEY_ATTENDANCE]: {},
     [KEY_ATTENDANCE_BASELINE]: {}, [KEY_ATTENDANCE_LIVE]: {}, [KEY_MARK_SUBJECTS]: {},
     [KEY_TOMBSTONES]: safeGetStorage(KEY_TOMBSTONES, []).filter(t => !String(t.id).startsWith(ERP_STONE))});
-  termTransaction(changes);
+  const before = termTransaction(changes);
   viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+  return before;
+}
+// Undo a semester start or split made just now: every semester field back to
+// what it was before, as a new revision with a new id (the way a full restore
+// moves forward), so the account's other devices take it like any other change.
+function termUndo(before) {
+  if (!currentSemesterView()) throw Error('Reload before undoing');
+  let old;
+  try { old = before[KEY_TERM] ? JSON.parse(before[KEY_TERM]) : null; } catch { old = null; }
+  const m = old && validTerm(old) ? old : nextTerm();
+  m.id = termId();
+  termTransaction({...before, [KEY_TERM]: m, [KEY_TERM_REV]: null});
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+}
+function undoTermToast(before, kind) {
+  return () => {
+    try { if (kind === 'split') termUnsplit(before); else termUndo(before); } catch { showToast('Could not undo. Reload and check Past semesters.', 'fail'); return; }
+    trackUsage('semester_undo', kind);
+    renderPage(state.currentPage);
+    showToast('Undone. Your earlier attendance is back.', 'done');
+  };
+}
+// "When did this semester start?": what moves to Past semesters for a start
+// day. Marks and their subjects by date; an ERP scan by its Figures up to day,
+// else the day it was saved, and one with neither moves. Manual adjustments
+// have no date and stay.
+function termSplitPlan(start, records = termRecords()) {
+  const moved = {attendance: {}, markSubjects: {}, attendanceBaseline: {}};
+  const kept = {attendance: {}, markSubjects: {}, attendanceBaseline: {}};
+  for (const k of ['attendance', 'markSubjects']) {
+    for (const [day, v] of Object.entries(records[k])) (day < start ? moved : kept)[k][day] = v;
+  }
+  for (const [key, b] of Object.entries(records.attendanceBaseline)) {
+    const at = Date.parse(b?.updatedAt || '');
+    const day = isFiguresUpTo(b?.figuresUpTo) ? b.figuresUpTo : Number.isFinite(at) ? localDateKey(new Date(at)) : '';
+    (!day || day < start ? moved : kept).attendanceBaseline[key] = b;
+  }
+  const marks = Object.values(moved.attendance).reduce((n, day) => n + Object.keys(day || {}).length, 0);
+  return {moved, kept, marks, scans: Object.keys(moved.attendanceBaseline).length};
+}
+// Moves what came before `start` into one Past semesters entry. The timetable,
+// group, manual adjustments and everything from `start` on stay. Returns the
+// entry for Undo, or null when nothing is that old.
+function termSplit(start) {
+  if (!currentSemesterView()) throw Error('Reload before moving');
+  const records = termRecords(), plan = termSplitPlan(start, records);
+  if (!plan.marks && !plan.scans) return null;
+  const old = termMeta(), m = old ? JSON.parse(JSON.stringify(old)) : nextTerm();
+  const entry = termArchive('Past semester', {...records, ...plan.moved, attendanceLive: {}}, old?.id);
+  m.history.unshift(entry);
+  termTransaction({[KEY_TERM]: m, [KEY_ATTENDANCE]: plan.kept.attendance,
+    [KEY_MARK_SUBJECTS]: plan.kept.markSubjects, [KEY_ATTENDANCE_BASELINE]: plan.kept.attendanceBaseline});
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+  return entry;
+}
+// Puts a split's entry back. Anything marked since stays (on the same class
+// and day, the newer mark wins).
+function termUnsplit(entry) {
+  if (!currentSemesterView()) throw Error('Reload before undoing');
+  const m = termMeta(), at = m?.history.findIndex(h => stableStringify(h) === stableStringify(entry));
+  if (!m || at < 0) throw Error('Already changed');
+  m.history.splice(at, 1);
+  const back = (key, field) => {
+    const now = safeGetStorage(key, {}) || {}, out = {...entry.records[field]};
+    for (const [k, v] of Object.entries(now)) out[k] = field === 'attendanceBaseline' ? v : {...(out[k] || {}), ...v};
+    return out;
+  };
+  termTransaction({[KEY_TERM]: m, [KEY_ATTENDANCE]: back(KEY_ATTENDANCE, 'attendance'),
+    [KEY_MARK_SUBJECTS]: back(KEY_MARK_SUBJECTS, 'markSubjects'),
+    [KEY_ATTENDANCE_BASELINE]: back(KEY_ATTENDANCE_BASELINE, 'attendanceBaseline')});
   clearTimeout(syncDebounceTimer);
   enqueueSemester();
 }
@@ -500,7 +577,10 @@ function prepareSemesterImport(data, rollback) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
     data.semester.history.forEach(h => termRecords(h.records));
   }
-  if (!rollback && (old || termOccupied() || state.customTasks.length || loadCustomLinks().some(l=>l.resources?.length) || !data.semester)) {
+  // An empty desk takes the backup as it is, with or without a semester in it
+  // (backups from before the semester flow have none): nothing to keep apart.
+  const deskEmpty = !old && !termOccupied() && !state.customTasks.length && !loadCustomLinks().some(l=>l.resources?.length);
+  if (!rollback && !deskEmpty) {
     const m = old || nextTerm();
     for (const h of data.semester?.history || []) addTermHistory(m,h);
     if (data.semester?.id !== m.id || stableStringify(incoming) !== stableStringify(termRecords()))
@@ -5413,14 +5493,15 @@ window.confirmSaveExtractedTimetable = function() {
     const group = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
       : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
     carryClassIds(newTT, null);
-    try { termStart(newTT, group); } catch {
+    let before;
+    try { before = termStart(newTT, group); } catch {
       const message = document.querySelector('[data-term-error]');
       const text = termLocked ? 'Free up space and reload to recover the previous desk.' : 'Could not save. Your previous attendance is unchanged.';
       if (message) { message.hidden = false; message.textContent = text; }
       else showToast(text,'fail');
       return;
     }
-    commitExtractedTimetable(newTT, toSave, hadClasses, true);
+    commitExtractedTimetable(newTT, toSave, hadClasses, true, before);
     return;
   }
 
@@ -5465,7 +5546,8 @@ function timetableChangeSummary(oldTT, newTT) {
   return `Replace your saved timetable?\n${list('Changed', changed)}${list('Removed', removed)}${list('Added', added)}\nA class at the same time keeps its marks. A class at a new time starts unmarked; its past marks stay in your history.`;
 }
 
-function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
+function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, termBefore = null) {
+  if (termChoice) trackUsage('semester_choice', termChoice);
   if (!started) {
     carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
@@ -5514,7 +5596,11 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
+  const savedMsg = `${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`;
+  // A new semester over an old one offers Undo first: a wrong pick would
+  // otherwise leave this semester at zero ("Send to your class" stays on the timetable page).
+  if (started && hadClasses && termBefore) showUndoToast(savedMsg, undoTermToast(termBefore, 'start'), 'done', { where: true, key: 'done:timetable' });
+  else showToast(savedMsg, 'done', {
     where: true, key: 'done:timetable',
     action: lastScanLinkRows ? { label: 'Send to your class', fn: () => window.showSendTimetableSheet('scan') } : null
   });
@@ -9088,7 +9174,8 @@ const USAGE_HOSTS = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'camp
 const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_started', 'scan_review_shown', 'scan_failed',
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
-  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened'];
+  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
+  'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -17689,9 +17776,41 @@ function attUnmatchedMarksHTML() {
       ${marks.length ? `<div style="font-weight:600">${marks.length} old mark${marks.length !== 1 ? 's' : ''} need${marks.length === 1 ? 's' : ''} a subject</div>
       <div style="font-size:var(--text-sm);color:var(--text-muted)">These couldn't be matched to a subject, so they aren't counted. Pick the subject each one belongs to.</div>
       <ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>` : ''}
+      ${marks.length && semesterLocal() ? termSplitHTML(marks) : ''}
       ${canUndo ? `<button type="button" class="btn-secondary" onclick="undoAttendanceReassign()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">Undo last assignment</button>` : ''}
     </div>`;
 }
+
+// The other way out for old marks: they are last semester's.
+function termSplitHTML(marks) {
+  const newest = marks.reduce((d, m) => m.date > d ? m.date : d, '');
+  const next = new Date(`${newest}T00:00:00`); next.setDate(next.getDate() + 1);
+  const start = localDateKey(next) > todayStr() ? todayStr() : localDateKey(next);
+  return `<div class="term-split" style="margin-top:14px">
+      <div style="font-weight:600">From last semester?</div>
+      <div style="font-size:var(--text-sm);color:var(--text-muted)">Move every mark and ERP scan from before this semester to Past semesters. Manual adjustments stay.</div>
+      <label class="form-label" for="term-split-start" style="margin-top:8px">This semester started on</label>
+      <input type="date" class="form-input" id="term-split-start" value="${start}" max="${todayStr()}" style="max-width:220px">
+      <button type="button" class="btn-secondary" onclick="confirmTermSplit()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">Move to Past semesters</button>
+    </div>`;
+}
+
+window.confirmTermSplit = function() {
+  const start = document.getElementById('term-split-start')?.value || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start > todayStr()) { showToast('Pick the day this semester started.', 'note'); return; }
+  if (!allowSemesterEdit()) return;
+  const plan = termSplitPlan(start);
+  if (!plan.marks && !plan.scans) { showToast(`Nothing is from before ${formatDate(start)}.`, 'note'); return; }
+  const what = [plan.marks && `${plan.marks} mark${plan.marks !== 1 ? 's' : ''}`, plan.scans && `${plan.scans} ERP scan${plan.scans !== 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+  appConfirm(`Move ${what} from before ${formatDate(start)} to Past semesters? They stop counting. Manual adjustments stay.`, 'Move', () => {
+    let entry;
+    try { entry = termSplit(start); } catch { showToast('Could not move them. Nothing changed.', 'fail'); return; }
+    if (!entry) return;
+    trackUsage('semester_split');
+    renderPage(state.currentPage);
+    showUndoToast(`Moved ${what} to Past semesters`, undoTermToast(entry, 'split'), 'done');
+  });
+};
 
 window.assignUnmatchedMark = function(dateStr, key, selectId) {
   const subjectId = document.getElementById(selectId)?.value;
@@ -22949,6 +23068,7 @@ function importData(event) {
 
       const vaultDropped = await restoreDeskFromBackup(data);
       if (vaultDropped.archived) {
+        trackUsage('semester_restore_archived');
         appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
           try { await restoreDeskFromBackup(data,true); location.reload(); }
           catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }
