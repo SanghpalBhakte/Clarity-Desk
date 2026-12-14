@@ -270,9 +270,20 @@ function validTerm(m) {
       termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
     Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
 }
-// Dormant outside the local demo (decision D1): the live app has no semester
-// transport yet, so stored semester state must never switch off account sync.
-function semesterLocal() { return window.CD_SEMESTER_LOCAL === true; }
+// Dormant unless switched on (decision D1): the local demo, or the live app with
+// this account's switch on. Stored semester state alone never switches off account sync.
+function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterSwitchOn(); }
+// The account's switch at semesterSwitch/{uid}, as this phone last read it. Set
+// from the console only (no app can write it). Off until read. `undone`: the
+// student tapped Undo after the move, so this phone stays on the old sync until
+// the switch is turned off and on again.
+const KEY_TERM_SWITCH = 'cos_semester_switch';
+function semesterSwitchOn(uid) {
+  // currentUser is declared further down; recovery can run before that line.
+  if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
+  const s = safeGetStorage(KEY_TERM_SWITCH, null);
+  return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
+}
 function termOccupied() {
   return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);
 }
@@ -525,16 +536,28 @@ function allowSemesterEdit() {
   showToast('Semester changed in another tab. Reload before editing.', 'note');
   return false;
 }
-// Local demo only. A legacy document is a source, never a write target.
+// The old record is a source for the move. It is written only once, when the
+// account's switch goes off and this phone holds the newest copy (semesterOff).
 const migrationOwner = 'cos_migration_owner';
 const migrationSame = (a,b) => stableStringify(a) === stableStringify(b);
 const migrationKey = uid => 'cos_migration_v1_' + uid;
 const migrationState = uid => JSON.parse(termRead(migrationKey(uid)) || 'null');
+// The one gate for the new sync: the local demo with its own checks, or the
+// live project with this account's switch on.
+function semesterClientOk(client, uid) {
+  const pid = client?.app?.options?.projectId;
+  if (window.CD_SEMESTER_LOCAL === true) return location.origin === 'http://127.0.0.1:4199' && pid === 'demo-clarity-verification';
+  return !!pid && pid === getFirebaseConfig().projectId && semesterSwitchOn(uid);
+}
 function migrationCheck(client, uid) {
-  if (window.CD_SEMESTER_LOCAL !== true || location.origin !== 'http://127.0.0.1:4199' ||
-      client.app.options.projectId !== 'demo-clarity-verification' || !uid || uid !== currentUser?.uid ||
+  if (!semesterClientOk(client, uid)) throw Error('Sync paused. Your local changes are safe.');
+  accountCheck(client, uid);
+}
+// Same account everywhere, and no semester write in progress on this phone.
+function accountCheck(client, uid) {
+  if (!uid || uid !== currentUser?.uid ||
       (client.app.auth && client.app.auth().currentUser?.uid !== uid) ||
-      termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Local demo session required');
+      termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Sync paused. Your local changes are safe.');
   const syncOwner = JSON.parse(termRead(KEY_SYNC_BASE) || 'null')?.uid;
   const owner = termRead(migrationOwner), op = JSON.parse(termRead(KEY_TERM_DELIVERY) || 'null');
   if ((syncOwner && syncOwner !== uid) || (owner && owner !== uid) || (op && op.uid !== uid)) throw Error('Other account on this device. Sync paused.');
@@ -594,6 +617,19 @@ async function reviewMigration(client,uid,confirmImport) {
   const [root,active,backup]=await Promise.all([refs.root,refs.active,refs.backup].map(serverValue));
   migrationCheck(client,uid);
   let prior=migrationState(uid);
+  // Switched off and on again (G4, G5): the old record holds the desk, so move again from it.
+  if(active?.retired && prior?.phase!=='prepared') {
+    if(prior) termPut(migrationKey(uid),null);
+    prior=null;
+    if(deliveryState()?.uid===uid && !deliveryState().pending) termPut(KEY_TERM_DELIVERY,null);
+    if(root?.semesterHead) return reactivateSemester(client,uid,refs,root,active);
+  }
+  // Switched off on this phone while other phones kept the move: join only a copy that matches.
+  if(prior?.phase==='off') {
+    if(active && !active.retired && !migrationSame(semesterBody(active.copy),semesterBody(deskCloudCopy()))) return 'review';
+    termPut(migrationKey(uid),null);
+    prior=null;
+  }
   if(prior?.phase==='complete' && !termMeta() && migrationSame(prior.before,migrationLocal())) {
     prior={...prior,phase:'prepared'};
     migrationSave(uid,prior);
@@ -608,7 +644,7 @@ async function reviewMigration(client,uid,confirmImport) {
   }
   if(active && !validActive(active)) return 'review';
   if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
-  if(active && prior?.phase!=='prepared') return 'active';
+  if(active && !active.retired && prior?.phase!=='prepared') return 'active';
   if(!root && !active) {
     if(backup || prior) return 'review';
     if(localHasData() || termOccupied() || termMeta()) return 'review';
@@ -626,13 +662,13 @@ async function reviewMigration(client,uid,confirmImport) {
   if(!identical && (otherLocal || localHasData() || termOccupied() || syncWaitingSaved())) return 'review';
   let staged=prior;
   if(!prior) {
-    if(backup || active) return 'review';
+    if((backup || active) && !active?.retired) return 'review';
     if(!identical && !await confirmImport(source)) return 'cancelled';
     migrationCheck(client,uid);
     if(!migrationSame(before,migrationLocal())) throw Error('Local edits detected');
     const term=termId(), token=termId();
     const copy={...source,semesterHead:{version:1,id:term,revision:termId(),parent:null,ancestors:[]}};
-    staged={uid,phase:'prepared',before,root,entry:{schema:1,term,token,copy}};
+    staged={uid,phase:'prepared',before,root,entry:{schema:1,term,token,copy},again:!!active?.retired};
     if(!pushGuard(staged.entry).ok || !pushGuard({root,token}).ok) throw Error('Insufficient backup space');
     termPut(migrationOwner,uid);
     // Reserve enough room for the recovery journal and final desk before the transaction.
@@ -645,21 +681,24 @@ async function reviewMigration(client,uid,confirmImport) {
     staged=clean;
     migrationSave(uid,staged);
   }
+  // A retired record is replaced by this move, so only a live one must already be this entry.
+  const live=active?.retired ? null : active;
   if(!migrationSame({...entry?.copy,semesterHead:undefined},source)) return 'review';
   if(staged.uid!==uid || !validActive(entry) || !migrationSame(staged.before,before) ||
-    !migrationSame(staged.root,root) || (active && !migrationSame(active,entry))) return 'review';
-  if(!active) await client.runTransaction(async tx=>{
+    !migrationSame(staged.root,root) || (live && !migrationSame(live,entry))) return 'review';
+  if(!live) await client.runTransaction(async tx=>{
     const [src,dst,bak,bridge]=await Promise.all([refs.root,refs.active,refs.backup,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
     migrationCheck(client,uid);
-    if(dst || bak || bridge || !migrationSame(src,root) || !migrationSame(migrationLocal(),before) ||
+    // A fresh move after a switch-off replaces the retired record; the original backup never changes (D3).
+    if((staged.again ? !dst?.retired : dst || bak || bridge) || !migrationSame(src,root) || !migrationSame(migrationLocal(),before) ||
         !migrationSame(migrationState(uid),staged)) throw Error('Desk changed. Review again.');
-    tx.set(refs.backup,{root,token:entry.token});
+    if(!bak) tx.set(refs.backup,{root,token:entry.token});
     tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});
     tx.set(refs.active,entry);
   });
   const [confirmed,saved]=await Promise.all([refs.active,refs.backup].map(serverValue));
   migrationCheck(client,uid);
-  if(!migrationSame(confirmed,entry)||!migrationSame(saved,{root,token:entry.token})||
+  if(!migrationSame(confirmed,entry)||!(staged.again ? !!saved : migrationSame(saved,{root,token:entry.token}))||
       !migrationSame(migrationLocal(),before)) return 'review';
   // Synchronous apply. The crash journal includes shared records and the delivery marker.
   installMigration(uid,staged,identical);
@@ -710,8 +749,10 @@ async function rollbackMigration(client,uid) {
   if(m?.uid!==uid || m.phase!=='complete') return 'review';
   const [active,root,backup]=await Promise.all([refs.active,refs.root,refs.backup].map(serverValue));
   migrationCheck(client,uid);
-  if(!migrationSame(m.after,migrationLocal()) || !migrationSame(m.entry,active) ||
-    !migrationSame(root,m.root) || !migrationSame(backup,{root:m.root,token:m.entry.token})) return 'review';
+  if(!migrationSame(m.after,migrationLocal()) || !migrationSame(m.entry,active) || !migrationSame(root,m.root) ||
+    !(m.again ? !!backup : migrationSame(backup,{root:m.root,token:m.entry.token}))) return 'review';
+  // G5: Undo counts as switching off for this phone, until the switch is turned off and on again.
+  if(window.CD_SEMESTER_LOCAL!==true && !safeSetStorage(KEY_TERM_SWITCH,{uid,on:true,undone:true})) return 'review';
   stopSemesterSession();
   migrationSave(uid,{...m,phase:'paused'});
   termPut(KEY_TERM_JOURNAL,JSON.stringify(m.before));
@@ -725,6 +766,108 @@ function stopSemesterSession() {
   const ch=semesterChannel;
   semesterChannel=null;
   if(ch){ch.stop();clearTimeout(ch.timer);}
+}
+// The desk fields of a cloud copy, without the per-phone header and summary.
+function semesterBody(d) {
+  const out = {};
+  for (const k of DESK_DATASETS.filter(r => r.cloud).map(r => r.cloud)) if (d && Object.hasOwn(d, k)) out[k] = d[k];
+  delete out.attSummary;
+  return out;
+}
+// Switched on again after this account's desk went back to the old record with
+// its semester (G4): the record becomes the new copy. The original backup stays.
+async function reactivateSemester(client,uid,refs,root,active) {
+  const term=root.semesterHead.id;
+  if(term!==active.term || termMeta()?.id!==term) return 'review';
+  const copy={...semesterBody(root),semesterHead:root.semesterHead};
+  if(!validMigrationCopy(copy) || !migrationSame(semesterBody(root),semesterBody(deskCloudCopy()))) return 'review';
+  const entry={schema:1,term,token:termId(),copy,landed:landedTokens(active)};
+  if(!validActive(entry) || !pushGuard(entry).ok) return 'review';
+  await client.runTransaction(async tx=>{
+    const [src,dst]=await Promise.all([refs.root,refs.active].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    if(!dst?.retired || !migrationSame(src,root)) throw Error('Desk changed. Review again.');
+    tx.set(refs.active,entry);
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});
+  });
+  termPut(migrationOwner,uid);
+  const now=migrationLocal();
+  migrationSave(uid,{uid,phase:'complete',again:true,before:now,after:now,root,entry});
+  setDelivery({uid,id:term,base:entry.token});
+  rememberShared(entry.token,copy);
+  return 'active';
+}
+// G4: this account's switch was turned off, or another phone already handed the
+// desk back. Write this phone's desk to the old record once, only if nobody wrote
+// there since the move; otherwise keep both and let the student pick on the usual
+// sign-in question. The new record and the original backup stay on the server.
+async function semesterOff(client,uid) {
+  stopSemesterSession();
+  accountCheck(client,uid);
+  const refs=migrationRefs(client,uid), m=migrationState(uid);
+  const phase=m?.uid===uid ? m.phase : null;
+  let result='off';
+  // The phone that moved the desk, and any phone that joined it (those hold only a delivery marker).
+  const onMove=['complete','paused'].includes(phase) || (deliveryState()?.uid===uid && phase!=='off');
+  if(onMove) {
+    let op=deliveryState();
+    if(phase!=='paused' && op?.uid===uid && !op.pending) {
+      // Take the server's newest copy first, so the old record gets every mark.
+      const fresh=await serverValue(refs.active);
+      accountCheck(client,uid);
+      if(validActive(fresh) && !fresh.retired && fresh.token!==op.base && fresh.term===op.id) {
+        if(signinGate(uid,fresh.copy)) throw Error('Review required before switching semesters');
+        applyCloudDataToLocalState(fresh.copy,'server');
+        setDelivery({uid,id:fresh.term,base:fresh.token});
+        op=deliveryState();
+      }
+    }
+    const desk=JSON.parse(JSON.stringify(deskCloudCopy()));
+    result=await client.runTransaction(async tx=>{
+      const [root,active,backup]=await Promise.all([refs.root,refs.active,refs.backup].map(r=>tx.get(r).then(verifiedSnapshot)));
+      accountCheck(client,uid);
+      if(!validActive(active)) return 'off';
+      const retire=()=>{ if(!active.retired) tx.update(refs.active,{retired:true}); };
+      // Undo already gave the old record back to this phone: retire the move if nobody built on it.
+      if(phase==='paused') { if(active.token===m.entry?.token) retire(); return 'off'; }
+      if(active.retired) return migrationSame(semesterBody(root),semesterBody(desk)) ? 'off' : 'review';
+      const current=op?.uid===uid && (active.token===op.base || active.token===op.pending);
+      retire();
+      if(!current || !backup || !migrationSame(root,backup.root) || !pushGuard(desk).ok) return 'review';
+      tx.set(refs.root,desk);
+      return 'written';
+    });
+  }
+  // Leave the new sync on this phone. Its records stay; the old sync takes over.
+  if(onMove) migrationSave(uid,{...(m?.uid===uid ? m : {uid}),phase:'off'});
+  if(deliveryState()?.uid===uid) termPut(KEY_TERM_DELIVERY,null);
+  safeSetStorage(KEY_TERM_SHARED,null);
+  clearSemesterReview();
+  if(result==='review') unmarkSigninSeen(uid);
+  if(!safeSetStorage(KEY_TERM_SWITCH,{uid,on:false})) throw Error('No space to save sync settings');
+  return result;
+}
+// Read this account's switch from the server. null: could not tell (offline).
+async function readSemesterSwitch(client,uid) {
+  try {
+    const snap=await client.collection('semesterSwitch').doc(uid).get({source:'server'});
+    return snap.exists && snap.data()?.on===true;
+  } catch (err) {
+    return err?.code==='permission-denied' ? false : null;
+  }
+}
+// Remember what the server says, and switch this phone off when it says off.
+async function applySemesterSwitch(client,uid,on) {
+  const s=safeGetStorage(KEY_TERM_SWITCH,null), mine=s?.uid===uid;
+  if(on===null) return;
+  if(on===false) {
+    const m=migrationState(uid);
+    if((mine && s.on) || (m?.uid===uid && ['complete','paused'].includes(m.phase))) await semesterOff(client,uid);
+    return;
+  }
+  // After Undo the phone stays on the old sync until the switch goes off and on again.
+  if(mine && (s.undone || s.on===true)) return;
+  safeSetStorage(KEY_TERM_SWITCH,{uid,on:true});
 }
 
 function indexedShared(d) {
@@ -798,7 +941,7 @@ async function reconcileLegacy(ch) {
     const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
     migrationCheck(client,uid);
     if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
-    if(!root || !active) return 'unchanged';
+    if(!root || !active || active.retired) return 'unchanged';
     if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
     if(!bridge) {
       if(!migrationSame(sharedFields(root),sharedFields(active.copy))) return 'review';
@@ -1127,6 +1270,7 @@ async function sendSemester(ch = semesterChannel) {
         const snap = await tx.get(ch.ref);
         if (!active()) return 'superseded';
         const prior = snap.exists ? snap.data() : null;
+        if (prior?.retired) return 'retired';
         if (prior && prior.token === op.pending) return 'saved';
         if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
         if (prior?.schema === 1 && prior.term === op.id && prior.token && op.base &&
@@ -1150,6 +1294,7 @@ async function sendSemester(ch = semesterChannel) {
         return 'saved';
       });
       if (!active()) return;
+      if (result === 'retired') { semesterRetired(ch); return; }
       if (result === 'landed') {
         // Already on the server and built upon: take the newer copy.
         setDelivery({uid:ch.uid,id:op.id,base:op.pending});
@@ -1195,6 +1340,7 @@ function receiveSemester(ch, snap) {
       !['attendance','attendanceBaseline','attendanceLive','markSubjects','customTimetable'].every(k=>termMap(copy[k]))) {
     ch.notify('Unverified semester held for review'); return;
   }
+  if (snap.data().retired) { semesterRetired(ch); return; }
   const old = deliveryState();
   if (old && old.uid !== ch.uid) return;
   if (old?.pending) {
@@ -1213,9 +1359,17 @@ function receiveSemester(ch, snap) {
     ch.notify('Semester received');
   }
 }
+// Another phone handed the desk back to the old record (G4): follow it.
+function semesterRetired(ch) {
+  if (ch.retiring) return;
+  ch.retiring = true;
+  semesterOff(ch.client, ch.uid).then(result => {
+    ch.notify(result === 'review' ? 'Sync settings changed · choose which copy to keep' : 'Sync settings changed · your marks are kept');
+    if (currentUser?.uid === ch.uid && db === ch.client) subscribeUserCloudData(ch.uid);
+  }).catch(() => ch.notify('Sync paused. Your local changes are safe.'));
+}
 async function connectSemesterEmulator(client, uid, notify, offline = navigator.onLine === false) {
-  if (window.CD_SEMESTER_LOCAL !== true || location.origin !== 'http://127.0.0.1:4199' ||
-      client.app.options.projectId !== 'demo-clarity-verification' || !uid || currentUser?.uid !== uid) throw Error('Demo connection required');
+  if (!semesterClientOk(client, uid) || !uid || currentUser?.uid !== uid) throw Error('Sync paused. Your local changes are safe.');
   stopSemesterSession();
   migrationCheck(client,uid);
   if(migrationState(uid)?.phase==='paused') throw Error('Migration paused');
@@ -1400,7 +1554,7 @@ function initFirebase() {
       if (!window.CD_SEMESTER_LOCAL) handleEmailLinkOnStartup();
 
       auth.onAuthStateChanged(user => {
-        if(window.CD_SEMESTER_LOCAL===true) stopSemesterSession();
+        stopSemesterSession();
         currentUser = user;
         bumpToastAuthGen();
         safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
@@ -1409,6 +1563,7 @@ function initFirebase() {
           subscribeUserCloudData(user.uid);
         } else {
           if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+          semesterSwitchRead.clear(); // read the switch again at the next sign-in
           // Signed out: a first sign-in question for the old account no longer applies.
           signinHold = null; signinPushWaiting = false; lastSyncedAt = 0;
           closeSigninReviewModal();
@@ -7089,24 +7244,37 @@ function settleSavedWaiting(uid, cloudHash) {
   pushLocalDataToCloud(uid);
 }
 
+// Accounts whose switch this app run has already read (one read per start).
+const semesterSwitchRead = new Set();
+function startSemesterSync(uid) {
+  const notify=message=>showToast(message,'note');
+  startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+    if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
+    if(result==='migrated' && currentUser?.uid===uid) {
+      finishRestoredWelcome();
+      renderPage(state.currentPage);
+      showUndoToast('Semester restored. Attendance unchanged.',async()=>{
+        try {
+          if(await rollbackMigration(db,uid)==='paused') {
+            renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');
+            if(!semesterLocal() && currentUser?.uid===uid) subscribeUserCloudData(uid); // G5: back on the old sync
+          }
+          else notify('New changes found. Both copies kept.');
+        } catch {notify('Could not verify the backup. Your desk is unchanged.');}
+      });
+    }
+  }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+}
 function subscribeUserCloudData(uid) {
-  if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') {
-    const notify=message=>showToast(message,'note');
-    startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
-      if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
-      if(result==='migrated' && currentUser?.uid===uid) {
-        finishRestoredWelcome();
-        renderPage(state.currentPage);
-        showUndoToast('Semester restored. Attendance unchanged.',async()=>{
-          try {
-            if(await rollbackMigration(db,uid)==='paused') {renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');}
-            else notify('New changes found. Both copies kept.');
-          } catch {notify('Could not verify the backup. Your desk is unchanged.');}
-        });
-      }
-    }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+  if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
+  // Live app: read the account's switch once per start, before choosing a sync.
+  if (window.CD_SEMESTER_LOCAL!==true && db && uid && !semesterSwitchRead.has(uid)) {
+    semesterSwitchRead.add(uid);
+    const done=()=>{ if (currentUser?.uid===uid) subscribeUserCloudData(uid); };
+    readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
     return;
   }
+  if (semesterSwitchOn(uid)) { if (!semesterChannel) startSemesterSync(uid); return; }
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
