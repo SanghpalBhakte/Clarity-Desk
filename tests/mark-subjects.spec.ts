@@ -120,6 +120,10 @@ test('Backup → restore keeps the stored subject', async ({ page }) => {
 
   await page.evaluate(() => ['cos_mark_subjects', 'cos_attendance', 'cos_custom_timetable'].forEach((k) => localStorage.removeItem(k)));
   await page.setInputFiles('#import-file-input', file!);
+  // With the semester flow on, a backup first lands in Past semesters and the
+  // student picks "Restore entire desk" to put it back.
+  const replace = page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Restore entire desk' });
+  await Promise.race([replace.click().catch(() => {}), page.waitForFunction(() => !!localStorage.getItem('cos_mark_subjects'))]);
   await page.waitForFunction(() => !!localStorage.getItem('cos_mark_subjects'));
   expect(await page.evaluate(() => localStorage.getItem('cos_mark_subjects'))).toBe(stored);
 });
