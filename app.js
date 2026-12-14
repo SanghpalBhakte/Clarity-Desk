@@ -690,6 +690,7 @@ function installMigration(uid,staged,identical) {
     if(!Array.isArray(seen)) throw Error('Invalid sign-in history');
     if(!seen.includes(uid)) termPut(KEY_SIGNIN_SEEN,JSON.stringify([...seen,uid]));
     setDelivery({uid,id:entry.term,base:entry.token});
+    rememberShared(entry.token,entry.copy);
     const after=migrationLocal();
     migrationSave(uid,{...staged,phase:'complete',after});
     termPut(KEY_TERM_JOURNAL,null);
@@ -940,6 +941,67 @@ function landedTokens(prior) {
   return [prior?.token,...(Array.isArray(prior?.landed) ? prior.landed : [])]
     .filter(t => typeof t === 'string' && /^[a-f0-9]{32}$/.test(t)).slice(0,64);
 }
+// The copy this device last agreed with the server on, by token. Merging two
+// devices' offline edits needs it to tell which side changed what.
+const KEY_TERM_SHARED = 'cos_semester_shared';
+function rememberShared(token, copy) {
+  const rest = {...copy}; delete rest.semesterHead; delete rest.attSummary;
+  if (!safeSetStorage(KEY_TERM_SHARED, {token, copy: rest})) safeSetStorage(KEY_TERM_SHARED, null);
+}
+// Decision D2: edits to different classes (or dates) combine; the same class
+// changed on both devices, a timetable or group change on both, or any other
+// field changed on both stays a conflict for review.
+const TERM_CELLS = {attendance: 2, markSubjects: 2, attendanceLive: 1, attendanceBaseline: 1};
+// Fields whose own apply merges record by record (tasks, links, delete markers).
+const TERM_RECORD_MERGED = new Set(['customTasks','customLinks','tombstones']);
+function mergeCells(base, mine, theirs, depth) {
+  const out = {};
+  for (const k of new Set([...Object.keys(mine || {}),...Object.keys(theirs || {})])) {
+    const b = base?.[k], m = mine?.[k], t = theirs?.[k];
+    let v;
+    if (migrationSame(m,t) || migrationSame(t,b)) v = m;
+    else if (migrationSame(m,b)) v = t;
+    else if (depth > 1 && termMap(b ?? {}) && termMap(m ?? {}) && termMap(t ?? {})) v = mergeCells(b, m, t, depth - 1);
+    else return null;
+    if (v === null) return null;
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+function mergeSemesterCopies(base, mine, theirs) {
+  const out = {};
+  for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
+    if (k === 'semesterHead' || k === 'attSummary') continue;
+    const b = base[k], m = mine[k], t = theirs[k];
+    if (migrationSame(m,t) || migrationSame(t,b)) out[k] = m;
+    else if (migrationSame(m,b) || TERM_RECORD_MERGED.has(k)) out[k] = t;
+    else if (TERM_CELLS[k] && termMap(m) && termMap(t)) {
+      const v = mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k]);
+      if (!v) return null;
+      out[k] = v;
+    } else return null;
+    if (out[k] === undefined) delete out[k];
+  }
+  return out;
+}
+// Another device advanced the server from our base. Combine both sets of edits
+// on this device, then send the result on top of theirs.
+function mergeBehind(ch, op, mine, prior) {
+  const shared = safeGetStorage(KEY_TERM_SHARED, null);
+  if (!op.base || shared?.token !== op.base || !termMap(shared.copy)) return false;
+  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy);
+  const last = safeGetStorage(KEY_TERM_REV, null), theirs = prior.copy?.semesterHead;
+  if (!merged || !last || theirs?.id !== op.id || !/^[0-9a-f]{32}$/.test(theirs.revision || '')) return false;
+  // Descends from both: their revision first, then this device's own.
+  const ancestors = [...new Set([theirs.revision, last.revision, ...termAncestors(last), ...termAncestors(theirs)])].slice(0,64);
+  merged.semesterHead = {version:1, id:op.id, revision:termId(), parent:theirs.revision, ancestors};
+  applyCloudDataToLocalState(merged, 'server');
+  if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
+  setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
+  rememberShared(prior.token, prior.copy);
+  ch.notify('Combined with your other device');
+  return true;
+}
 function enqueueSemester() {
   const ch = semesterChannel;
   if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
@@ -965,12 +1027,16 @@ async function sendSemester(ch = semesterChannel) {
     try {
       const copy = JSON.parse(JSON.stringify(deskCloudCopy()));
       if (!pushGuard(copy).ok) throw Error('Semester backup too large');
+      let behind = null;
       const result = await ch.client.runTransaction(async tx => {
+        behind = null;
         const snap = await tx.get(ch.ref);
         if (!active()) return 'superseded';
         const prior = snap.exists ? snap.data() : null;
         if (prior && prior.token === op.pending) return 'saved';
         if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
+        if (prior?.schema === 1 && prior.term === op.id && prior.token && op.base &&
+            prior.token !== op.base && !op.chain.includes(prior.token)) { behind = prior; return 'behind'; }
         // Reject stale work across devices even when the session was offline.
         if (prior ? (prior.schema !== 1 || !prior.token ||
           (prior.token !== op.base && !op.chain.includes(prior.token))) : !!op.base) return 'conflict';
@@ -996,11 +1062,13 @@ async function sendSemester(ch = semesterChannel) {
         receiveSemester(ch, await ch.ref.get({source:'server'}));
         return;
       }
+      if (result === 'behind' && mergeBehind(ch, op, copy, behind)) return; // finally sends the merge
       if (result !== 'saved') {
         ch.notify('Conflicting semester · local changes retained');
         return;
       }
       setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+      rememberShared(op.pending, copy);
       ch.delay = 1000;
       ch.notify('Semester synced');
       ch.refresh?.();
@@ -1028,7 +1096,7 @@ function receiveSemester(ch, snap) {
   const old = deliveryState();
   if (old && old.uid !== ch.uid) return;
   if (old?.pending) {
-    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); ch.notify("Semester synced"); }
+    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); rememberShared(token,copy); ch.notify("Semester synced"); }
     else if (!ch.busy && !ch.offline) retrySemester(ch,100);
     return;
   }
@@ -1038,6 +1106,7 @@ function receiveSemester(ch, snap) {
   applyCloudDataToLocalState(copy,'server');
   if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
+    rememberShared(token, copy);
     finishRestoredWelcome();
     ch.notify('Semester received');
   }

@@ -60,7 +60,7 @@ async function client(name, uid, store = {}) {
 }
 const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => Object.keys(v)).length;
 
-// ---- S1: both clients synced, both offline, both edit, reconnect in turn ----
+// ---- S1: both clients synced, both offline, each marks a different class, reconnect in turn (D2: combine) ----
 {
   const uid = 'student1';
   const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
@@ -81,17 +81,15 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   await until(async () => !A.pending(), 'A acknowledged');
   const afterA = await A.active();
   check(serverMarks(afterA) === m0 + 1 && afterA.token !== before.token, 'S1 first reconnect (A) is accepted', `server marks ${m0}→${serverMarks(afterA)}`);
-  await B.online();
-  await sleep(1500);
+  await B.online(); // combines on this device and queues the combined copy
+  await B.app.sendSemester(); // the app's retry timer is held by the harness
+  await until(async () => !B.pending(), 'B merges and is acknowledged');
   const afterB = await A.active();
-  check(afterB.token === afterA.token, 'S1 second reconnect (B) does not overwrite A', `B notes: ${B.notes.slice(-2).join(' | ')}`);
-  check(!!B.pending() && B.marks() === m0 + 1, 'S1 B keeps its own offline mark locally and stays pending');
-  const bHasA = !!B.app.termRecords().attendance['2026-11-02']?.[A.key(0)];
-  console.log(`INFO S1 after reconnect: server marks ${serverMarks(afterB)}, A local ${A.marks()}, B local ${B.marks()}, B has A's mark ${bHasA}, B pending ${!!B.pending()}`);
-  await sleep(3000); await B.app.sendSemester();
-  const later = await A.active();
-  console.log(`INFO S1 after 3s and another retry: server token unchanged ${later.token === afterA.token}, B pending ${!!B.pending()}, B has A's mark ${!!B.app.termRecords().attendance['2026-11-02']?.[A.key(0)]}`);
-  check(later.token === afterA.token, 'S1 no stale overwrite after retry');
+  check(afterB.token !== afterA.token && serverMarks(afterB) === m0 + 2, 'S1 second reconnect (B) combines both marks on the server', `server marks ${serverMarks(afterB)} · B notes: ${B.notes.slice(-2).join(' | ')}`);
+  check(B.marks() === m0 + 2 && !!B.app.termRecords().attendance['2026-11-02']?.[A.key(0)], 'S1 B has A\'s mark and its own');
+  await until(() => A.marks() === m0 + 2, 'A receives the combined semester');
+  check(A.base() === afterB.token && !A.pending(), 'S1 A receives the combined semester without a conflict', A.notes.slice(-1)[0]);
+  check(A.app.termMeta().history.length === B.app.termMeta().history.length, 'S1 no conflict archive on either device');
   await A.stop(); await B.stop();
 }
 
@@ -173,6 +171,28 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   const d = await A2.active();
   check(serverMarks(d) === m0 + 1, 'S4 mark reaches the server once after reconnect', `${m0}→${serverMarks(d)}`);
   await A2.stop();
+}
+
+// ---- S5: both offline, both change the SAME class differently (D2: keep for review) ----
+{
+  const uid = 'student5';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a5', uid), B = await client('b5', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.start(); await B.start();
+  await until(() => B.app.termMeta()?.id === A.app.termMeta()?.id && B.base(), 'B receives active');
+  await A.offline(); await B.offline();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  B.setAttendance('2026-11-02', B.key(0), 'skipped');
+  await A.online();
+  await until(async () => !A.pending(), 'A acknowledged');
+  const afterA = await A.active();
+  await B.online();
+  await sleep(1500);
+  const afterB = await A.active();
+  check(afterB.token === afterA.token && afterB.copy.attendance['2026-11-02'][A.key(0)] === 'attended', 'S5 same class on both devices does not overwrite A');
+  check(!!B.pending() && B.app.termRecords().attendance['2026-11-02'][B.key(0)] === 'skipped', 'S5 B keeps its own mark for review', B.notes.slice(-1)[0]);
+  await A.stop(); await B.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');

@@ -98,3 +98,18 @@ Decision: keep the semester path dormant outside the local demo. `semesterLocal(
 After the change: `npm run lint` clean · `npm test` 111/111 · `verify_semester_local.mjs` 22/22 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `restore-check.mjs` PASS · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` 17/17 PASS.
 
 Still open: the recovery error at startup (`recoverSemester` failure stops `app.js`) only reaches a device that already has a semester journal, which the live app no longer writes. Kept as is.
+
+### D2 built · 14 December 2026
+
+Decision: combine two devices' offline edits when they touch different classes or dates. Emulator transport only, behind the same demo guards.
+
+| Case | Before | After |
+| --- | --- | --- |
+| S1 different classes, both offline | B refused, kept its mark locally forever, never got A's | B combines, server has both marks (3→5), A receives it with no conflict archive on either device |
+| S5 same class, different marks | (new) | Server keeps A's mark, B keeps its own and stays pending for review |
+
+`merge-copies.mjs` (11 checks, in `npm test`) covers the merge rules: same date different classes, different dates, unmark plus mark, same class differently (conflict), same change on both (fine), timetable on both (conflict), group on both (conflict), timetable on one side with marks on the other (combine), tasks (record merge), assignment statuses on both (conflict), revision header never merged.
+
+After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 22/22 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `restore-check.mjs` PASS · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` S1 to S5 all pass.
+
+Not built: the review card for a same-class conflict. Today B shows "Conflicting semester · local changes retained" and keeps its mark.

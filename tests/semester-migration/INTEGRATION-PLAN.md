@@ -16,7 +16,7 @@ The prototype works end to end on the emulator and all repository suites pass. T
 - Recommended: keep the semester path dormant in the live app. `semesterLocal()` is true only with the demo flag. Such a backup restores the records and keeps the archive on the device, and account sync carries on as today.
 - Alternative: refuse such backups in the live app with a short message.
 
-**D2 · Two devices edit while offline (S1).** Today the second device keeps its change on the device indefinitely and shows one toast.
+**D2 · Two devices edit while offline (S1). Decided 14 December 2026: combine edits to different classes. Built in this PR for the emulator transport.** Before this, the second device kept its change on the device indefinitely and showed one toast. Now each device keeps the copy it last agreed with the server on (`cos_semester_shared`, device only) and does a three-way merge cell by cell for attendance and mark subjects, and per class for manual adjustments and starting counts. Tasks, links and delete markers go to their existing record-by-record merge. The same class changed differently, a timetable or group changed on both, or any other field changed on both stays a conflict, kept on that device for review. Storage cost: up to one extra copy of the desk on each device.
 - Recommended: merge automatically when the edits touch different records (different class or date marks, different tasks). Keep both and show one review card only when the same record changed on both.
 - Alternatives: a review card for every conflict, or last writer wins (loses marks, not recommended).
 
@@ -29,7 +29,7 @@ The prototype works end to end on the emulator and all repository suites pass. T
 ## Rollout, each step stops for approval
 
 1. Done: D1 is built, so the merged code is dormant in the live app. `ordinary-startup.mjs` now runs in `npm test`.
-2. Build D2 and a live transport behind a per-account switch that is off by default. Test authenticated startup, authorization and rollback against the emulator with the production rules file.
+2. D2 is built for the emulator. Build the review card for same-class conflicts and a live transport behind a per-account switch that is off by default. Test authenticated startup, authorization and rollback against the emulator with the production rules file.
 3. Rules change for D3, tested on the emulator. Deploy only on approval.
 4. Ship with `npm run ship` (bumps the service worker cache and the jsDelivr pin; `sw.js`, `index.html`, `manifest.json` and `firestore.rules` are unchanged in this PR). Check `sw-update` and the live smoke run.
 5. Switch on for Sanghpal's own account, then a few classmates, then everyone.
@@ -50,7 +50,7 @@ The prototype works end to end on the emulator and all repository suites pass. T
 | M05–M08 | Browser pass 1, `migration-test.mjs` | Consistent mixed records cannot be detected by totals |
 | M09 | Node tombstone replay | Renames, large and unavailable files |
 | M10 | `two-clients.mjs` S2 offline start, Node quota and denial | Device storage exhaustion, blocked IndexedDB |
-| M11 | `two-clients.mjs` S2, fixed in pass 2 | Physical phones |
+| M11 | `two-clients.mjs` S1 (combine), S2, S5 (same class kept for review), `merge-copies.mjs` | Physical phones, review card UI |
 | M12 | `two-clients.mjs` S3 and S4, 36 Node cuts, fixed in pass 2 | Physical power loss |
 | M13 | Browser pass 1 | Account chooser flow, change mid-transaction with real SDK |
 | M14–M16 | Browser pass 1, Node | |
@@ -60,4 +60,4 @@ The prototype works end to end on the emulator and all repository suites pass. T
 
 ## Go / no-go
 
-Merge: D1 is built and the live app restores and syncs as before, so the remaining merge question is only Sanghpal's review and the laptop browser pass. No-go for live rollout until D2, D3 and step 2 are done and the open device tests pass.
+Merge: D1 is built and the live app restores and syncs as before, so the remaining merge question is only Sanghpal's review and the laptop browser pass. No-go for live rollout until the same-class review card, D3 and step 2 are done and the open device tests pass.
