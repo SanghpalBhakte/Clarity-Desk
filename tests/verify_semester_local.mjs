@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {loadApp} from './app-loader.mjs';
 import {SAMPLE_DESK,DS,LAB} from './sample-desk.mjs';
 const json=JSON.stringify, clone=structuredClone;
@@ -56,4 +57,6 @@ const fail=make(a.store),before=clone(fail.store);fail.eval("const prevWrite=loc
 await assert.rejects(fail.restoreDeskFromBackup(saved,true));eq(percent(fail),[35,46]);eq(fail.store.cos_semester,before.cos_semester);pass('failed full restore preserves marks and archive');
 const broken=clone(saved);broken.semester.history[0].records=null;await assert.rejects(b.restoreDeskFromBackup(broken));eq(b.termRecords(),first);pass('invalid archive refused');
 const spy=make(a.store);spy.eval("db={collection(){throw Error('unexpected remote call')}};currentUser={uid:'fake'};signinSeen=()=>true");spy.pushLocalDataToCloud('fake');pass('no legacy cloud writes');
+const rules=f=>readFileSync(new URL(f,import.meta.url),'utf8');
+assert.equal(rules('./semester-migration/firestore.rules'),rules('../firestore.rules'),'emulator rules must match firestore.rules');pass('emulator tests use the real rules');
 console.log('DONE',count);
