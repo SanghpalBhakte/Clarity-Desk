@@ -1149,7 +1149,7 @@ function parseAttendanceFromText(rawText, existingSubjects = []) {
 // reads only "A: l 19 classes", so P is optional and present comes from
 // the total. Digits can come back as l, I, | (1) or o, O (0).
 const CARD_NUM = '([0-9lIoO|]{1,3})';
-const CARD_COUNTS = new RegExp(`(?:\\bP\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$).*?)?\\bA\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$)(?:.*?\\b(\\d{1,3})\\s*c[l1I|]asses?\\b)?`, 'i');
+const CARD_COUNTS = new RegExp(`(?:\\bP\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$).*?)?\\bA\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$)(?:.*?\\b${CARD_NUM}\\s*c[l1I|]asses?\\b)?`, 'i');
 const CARD_PERSON = /^(dr|mr|ms|mrs|prof)\b\.?/i;
 const CARD_PCT = /(\d{1,3}(?:\.\d+)?)\s*%/;
 const cardNum = (t) => (t == null ? null : parseInt(String(t).replace(/[lI|]/g, '1').replace(/[oO]/g, '0'), 10));
@@ -1179,7 +1179,7 @@ function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
     // "A" alone could be a word; a count line has a P or a class total.
     if (!counts || (counts[1] == null && counts[3] == null)) continue;
     const absent = cardNum(counts[2]);
-    const total = counts[3] != null ? parseInt(counts[3], 10) : null;
+    const total = cardNum(counts[3]);
     const present = counts[1] != null ? cardNum(counts[1]) : total - absent;
     if (!Number.isFinite(absent) || !Number.isFinite(present) || present < 0) continue;
     const cardTop = top;

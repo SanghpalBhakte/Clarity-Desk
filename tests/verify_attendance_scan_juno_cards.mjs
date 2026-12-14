@@ -237,6 +237,16 @@ A: 0 0 classes
   if (viaScan.length !== 3 || viaScan.some(r => /classes|claude/i.test(r.subject))) return `scan got ${viaScan.map(brief)}`;
 });
 
+await check('K. A class total read with a letter for a digit ("l9 classes") still gives the present count', () => {
+  const mod = createSandbox();
+  const text = `Technical Writing
+XYZ51OEL201
+& Dr.Asha Ramesh Kale
+A: 2 l9 classes`;
+  const rows = mod.parseAttendanceCardsFromText(text, []);
+  if (rows.map(brief).join() !== 'Technical Writing|XYZ51OEL201|17/2') return `got ${rows.map(brief)}`;
+});
+
 setTimeout(() => {
   console.log(`\n${passed}/${total} checks passed`);
   if (errors.length) process.exit(1);
