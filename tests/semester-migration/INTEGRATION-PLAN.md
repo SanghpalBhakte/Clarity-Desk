@@ -1,0 +1,63 @@
+# Semester migration · production integration plan
+
+Draft for Sanghpal's sign-off · 14 December 2026 · Nothing here is built for production yet.
+
+## Goal
+
+Existing students keep their current semester when they move to the new semester sync, can start a new semester on purpose, and can always get their old desk back. Nothing changes for anyone until each step below is approved.
+
+## Where it stands
+
+The prototype works end to end on the emulator and all repository suites pass. The live app is unchanged except for one gap that must close before merge (D1). Today the new transport only runs on the demo origin with the demo project.
+
+## Decisions needed
+
+**D1 · Live app before the new sync ships (blocks merge).** A backup containing `semester` currently switches a live device onto the semester path, which has no live transport, so account sync stops with no message.
+- Recommended: keep the semester path dormant in the live app. `semesterLocal()` is true only with the demo flag. Such a backup restores the records and keeps the archive on the device, and account sync carries on as today.
+- Alternative: refuse such backups in the live app with a short message.
+
+**D2 · Two devices edit while offline (S1).** Today the second device keeps its change on the device indefinitely and shows one toast.
+- Recommended: merge automatically when the edits touch different records (different class or date marks, different tasks). Keep both and show one review card only when the same record changed on both.
+- Alternatives: a review card for every conflict, or last writer wins (loses marks, not recommended).
+
+**D3 · Immutable backup.** Production rules allow the owner to overwrite `semesterV1/legacyOriginal`. Recommended rule: create once, never update or delete. This is a Firestore rules deploy and needs separate approval.
+
+**D4 · Retention.** How long to keep `legacyOriginal` and the per-account recovery image on the device. Suggested: until the end of the following semester.
+
+**D5 · Ending legacy compatibility.** Older app versions keep writing `users/{uid}`. The bridge only takes their task and Vault link changes. Suggested: keep the bridge for one semester, show "Update your other device" when an older write arrives, then retire it.
+
+## Rollout, each step stops for approval
+
+1. Build D1 in this PR so the merged code is dormant in the live app. Emulator and CI only.
+2. Build D2 and a live transport behind a per-account switch that is off by default. Test authenticated startup, authorization and rollback against the emulator with the production rules file.
+3. Rules change for D3, tested on the emulator. Deploy only on approval.
+4. Ship with `npm run ship` (bumps the service worker cache and the jsDelivr pin; `sw.js`, `index.html`, `manifest.json` and `firestore.rules` are unchanged in this PR). Check `sw-update` and the live smoke run.
+5. Switch on for Sanghpal's own account, then a few classmates, then everyone.
+
+**Rollback:** turn the switch off. Devices return to legacy sync, the active document and the original backup stay on the server, and Undo still restores the device's earlier desk.
+
+## Active document (`users/{uid}/semesterV1/active`)
+
+`{schema:1, token, term, copy, landed}`. `landed` (added in this pass) lists up to 64 earlier accepted tokens, newest first, so a device whose acknowledgment was lost can tell its write already arrived. Document `docs/ARCHITECTURE.md` when step 2 lands.
+
+## Evidence by matrix ID
+
+| ID | Evidence | Open |
+| --- | --- | --- |
+| M01 | Browser pass 1 (VERIFICATION.md) | Full first setup |
+| M02–M03 | Browser pass 1, `migration-test.mjs` | |
+| M04 | Browser pass 1 | Record-by-record resolution (D2) |
+| M05–M08 | Browser pass 1, `migration-test.mjs` | Consistent mixed records cannot be detected by totals |
+| M09 | Node tombstone replay | Renames, large and unavailable files |
+| M10 | `two-clients.mjs` S2 offline start, Node quota and denial | Device storage exhaustion, blocked IndexedDB |
+| M11 | `two-clients.mjs` S2, fixed in pass 2 | Physical phones |
+| M12 | `two-clients.mjs` S3 and S4, 36 Node cuts, fixed in pass 2 | Physical power loss |
+| M13 | Browser pass 1 | Account chooser flow, change mid-transaction with real SDK |
+| M14–M16 | Browser pass 1, Node | |
+| M17 | Browser pass 1, `lifecycle.cjs` | Live providers |
+| M18 | Browser pass 1 | ERP notice shows behind History |
+| Gap | `ordinary-startup.mjs` reproduces it | D1 |
+
+## Go / no-go
+
+No-go for merge until D1 is built. No-go for live rollout until D2, D3 and step 2 are done and the open device tests pass.

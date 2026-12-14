@@ -57,3 +57,36 @@ Keep this candidate local. Next verify genuinely simultaneous first sign-ins on 
 - A consistent but already mixed record can look like legitimate attendance. Do not auto-subtract marks. Confirm using a trusted earlier backup.
 - Backups are protected by client checks and the original demo owner rules. Server-enforced immutability, retention and any production rules review remain separate decisions.
 - Local storage recovery and Firestore commits cannot be one atomic operation. The retained images, transaction checks and restart paths reduce the risk. Physical-device, cross-tab and storage-exhaustion races still require independent verification.
+
+## Second pass · Claude Code · 14 December 2026
+
+Branch `codex/semester-migration`, PR head before this pass `25c6842`. `main` had not moved from the base `61572f0`, so there was no drift to reconcile. This environment has no browser, so the browser, mobile, accessibility and visual suites were judged by CI only. Emulator checks used the real Firebase JS SDK 10.8.0 (compat Firestore, modular Node Auth) against the Auth and Firestore emulators from Firebase CLI 15.35.0, in Node with memory cache. IndexedDB persistence was not exercised here.
+
+### Fixed in this pass
+
+| Fix | Before | After |
+| --- | --- | --- |
+| CI lint (`quick` job) | 2 errors: missing `cause` on the recovery-paused error, `enableSemesterCache` flagged unused (it is called by the harness) | `npm run lint` clean, all three Tests jobs green on `9f2459a` |
+| M11 · device that loses a simultaneous first migration | `two-clients.mjs` S2: loser kept its own staged import and every later start returned review ("Review needed. Both desks were kept.") on an empty browser | Loser drops a stage that never landed (active and backup both belong to the winner, nothing installed locally) and joins: "Semester received" |
+| M12 · lost acknowledgment, then a newer edit from the other device | S3: restarted device stayed pending forever, "Conflicting semester", never received the newer copy, although its write was already on the server | Active document keeps `landed`, the last 64 accepted tokens. A pending token found there is treated as delivered and the newer copy is received. B's newer edit is never overwritten |
+
+### Two clients, one identity, real SDK (`tests/semester-migration/two-clients.mjs`)
+
+| Case | Result |
+| --- | --- |
+| S1 both synced, both offline, each marks a different class, reconnect A then B | A accepted (server 3→4 marks). B refused without overwriting A, keeps its own mark locally and stays pending. **B never receives A's mark and never sends its own.** Only signal is one toast. Needs decision D2 |
+| S2 both start migration offline, then at the same moment | Offline: both refuse ("client is offline"), nothing treated as empty. Online: one transaction wins, the other now converges. Legacy document unchanged |
+| S3 kill after commit, before acknowledgment, other device edits on top | Fixed as above |
+| S4 kill while offline with a pending mark, restart offline, reconnect | Pending survives restart, reaches the server exactly once (3→4) |
+
+### Critical integration gap reproduced (`tests/semester-migration/ordinary-startup.mjs`)
+
+Ordinary startup without the demo flag: legacy push writes `users/{uid}` before the restore. After restoring a backup that contains `semester`, `semesterLocal()` is true and every push stops (0 writes), with no transport to replace it and no message. Live backups do not contain `semester` today, so only a backup made by the prototype triggers it, but it must be closed before merge. Decision D1.
+
+### Regression suite after the fixes
+
+`npm run lint` clean · `npm test` 110/110 · `tests/verify_semester_local.mjs` 22/22 · `migration-test.mjs` 11 PASS lines, no failures · `run.mjs` 53 restore faults 0 anomalies, 27 first-sync interruptions · `restore-check.mjs` PASS · `lifecycle.cjs` (jsdom 27.4.0) PASS at 390 and 1366 · `two-clients.mjs` all pass.
+
+### Not covered in this pass
+
+Physical phones, real browser IndexedDB, blocked IndexedDB, storage exhaustion on a device, account change mid-transaction with the real SDK, M09 renames, large and unavailable attachments, expired deletion markers, and the ERP notice behind History (needs a browser). These stay open in the integration plan.

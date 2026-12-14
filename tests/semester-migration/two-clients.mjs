@@ -1,0 +1,179 @@
+// Two independently stored clients, one synthetic emulator identity, real
+// Firebase JS SDK 10.8.0 (compat) against the Auth and Firestore emulators.
+// Each client is its own app.js instance with its own localStorage.
+// Emulator only: project demo-clarity-verification, 127.0.0.1 ports 19099/18080.
+//
+// Run from the repository root (the SDK is not a repo dependency):
+//   npm i --prefix /tmp/fbsdk firebase@10.8.0
+//   FIREBASE_SDK_DIR=/tmp/fbsdk/node_modules npx firebase-tools@15.35.0 emulators:exec \
+//     --project demo-clarity-verification --config tests/semester-migration/firebase.json \
+//     "node tests/semester-migration/two-clients.mjs"
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {loadApp} from '../app-loader.mjs';
+import {SAMPLE_DESK} from '../sample-desk.mjs';
+
+const sdkDir = process.env.FIREBASE_SDK_DIR;
+if (!sdkDir) throw Error('Set FIREBASE_SDK_DIR to a node_modules folder holding firebase@10.8.0');
+const req = createRequire(sdkDir.replace(/\/?$/, '/'));
+const firebase = req('firebase/compat/app').default;
+req('firebase/compat/firestore');
+// Modular Node auth on the same app: compat auth assumes a browser once app-loader defines window.
+const {getAuth, connectAuthEmulator, signInWithCustomToken} = req('firebase/auth');
+assert.equal(firebase.SDK_VERSION, '10.8.0');
+
+const PROJECT = 'demo-clarity-verification';
+globalThis.location = {origin: 'http://127.0.0.1:4199', search: '', href: 'http://127.0.0.1:4199/'};
+window.CD_SEMESTER_LOCAL = true;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, what, ms = 8000) => { for (let t = 0; t < ms; t += 50) { if (await fn()) return; await sleep(50); } throw Error('Timed out: ' + what); };
+let failed = 0;
+const check = (ok, msg, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}${detail ? ' · ' + detail : ''}`); };
+
+// Unsigned custom token: accepted by the Auth emulator only.
+const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('base64url'); const now = Math.floor(Date.now() / 1000);
+  return `${b({alg: 'none', typ: 'JWT'})}.${b({iss: 'e@demo', sub: 'e@demo', aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 3600, uid})}.`; };
+
+const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
+  'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs'];
+async function client(name, uid, store = {}) {
+  const app = loadApp(NAMES, {store});
+  const setAttendance = window.setAttendance; // window is shared; keep this instance's copy
+  const notes = [];
+  const fa = firebase.initializeApp({projectId: PROJECT, apiKey: 'demo-local', appId: '1:123:web:456'}, name);
+  const auth = getAuth(fa._delegate); connectAuthEmulator(auth, 'http://127.0.0.1:19099', {disableWarnings: true});
+  const user = (await signInWithCustomToken(auth, token(uid))).user;
+  const db = fa.firestore(); db.useEmulator('127.0.0.1', 18080);
+  globalThis.__u = user; app.eval('currentUser = globalThis.__u');
+  app.eval('state.currentPage = "none"');
+  const marks = () => Object.values(app.termRecords().attendance).flatMap(v => Object.keys(v)).length;
+  const c = {name, app, db, notes, marks, setAttendance,
+    start: () => app.startMigrationSession(db, uid, m => notes.push(m), async () => true),
+    offline: async () => { await db.disableNetwork(); app.setSemesterOffline(true); },
+    online: async () => { await db.enableNetwork(); app.setSemesterOffline(false); await app.sendSemester(); },
+    pending: () => app.deliveryState()?.pending || null,
+    base: () => app.deliveryState()?.base || null,
+    key: i => app.attendanceKeyFor(app.loadTimetable()[1][i]),
+    active: async () => (await app.migrationRefs(db, uid).active.get({source: 'server'})).data(),
+    stop: async () => { app.stopSemesterSession(); await fa.delete(); }};
+  return c;
+}
+const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => Object.keys(v)).length;
+
+// ---- S1: both clients synced, both offline, both edit, reconnect in turn ----
+{
+  const uid = 'student1';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a1', uid), B = await client('b1', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  check(await A.start() === 'migrated', 'S1 A migrates the legacy desk');
+  const r = await B.start();
+  check(['active', 'migrated'].includes(r), 'S1 B joins the active semester', r);
+  await until(() => B.app.termMeta()?.id === A.app.termMeta()?.id && B.base(), 'B receives active');
+  const before = await A.active();
+  check(B.base() === before.token && A.base() === before.token, 'S1 both clients share the server token');
+  const m0 = serverMarks(before);
+  await A.offline(); await B.offline();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  check(!!A.pending() && !!B.pending(), 'S1 both offline edits hold a durable pending marker');
+  await A.online();
+  await until(async () => !A.pending(), 'A acknowledged');
+  const afterA = await A.active();
+  check(serverMarks(afterA) === m0 + 1 && afterA.token !== before.token, 'S1 first reconnect (A) is accepted', `server marks ${m0}→${serverMarks(afterA)}`);
+  await B.online();
+  await sleep(1500);
+  const afterB = await A.active();
+  check(afterB.token === afterA.token, 'S1 second reconnect (B) does not overwrite A', `B notes: ${B.notes.slice(-2).join(' | ')}`);
+  check(!!B.pending() && B.marks() === m0 + 1, 'S1 B keeps its own offline mark locally and stays pending');
+  const bHasA = !!B.app.termRecords().attendance['2026-11-02']?.[A.key(0)];
+  console.log(`INFO S1 after reconnect: server marks ${serverMarks(afterB)}, A local ${A.marks()}, B local ${B.marks()}, B has A's mark ${bHasA}, B pending ${!!B.pending()}`);
+  await sleep(3000); await B.app.sendSemester();
+  const later = await A.active();
+  console.log(`INFO S1 after 3s and another retry: server token unchanged ${later.token === afterA.token}, B pending ${!!B.pending()}, B has A's mark ${!!B.app.termRecords().attendance['2026-11-02']?.[A.key(0)]}`);
+  check(later.token === afterA.token, 'S1 no stale overwrite after retry');
+  await A.stop(); await B.stop();
+}
+
+// ---- S2: both migrate from legacy while offline, then at the same moment ----
+{
+  const uid = 'student2';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a2', uid), B = await client('b2', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.db.disableNetwork(); await B.db.disableNetwork();
+  const off = await Promise.allSettled([A.start(), B.start()]);
+  check(off.every(o => o.status === 'rejected' || !['migrated'].includes(o.value)) && !A.app.termMeta() && !B.app.termMeta(),
+    'S2 offline start never migrates or treats the cache as empty', off.map(o => o.status === 'rejected' ? o.reason.message : o.value).join(' | '));
+  await A.db.enableNetwork(); await B.db.enableNetwork();
+  const both = await Promise.allSettled([A.start(), B.start()]);
+  const res = both.map(o => o.status === 'rejected' ? 'error:' + o.reason.message : o.value);
+  const active = await A.active();
+  console.log(`INFO S2 simultaneous start: A=${res[0]} B=${res[1]}`);
+  check(!!active && res.includes('migrated'), 'S2 one client wins the simultaneous migration');
+  await sleep(1500);
+  const loser = res[0] === 'migrated' ? B : A;
+  if (!loser.app.termMeta()) await loser.start().catch(e => console.log('INFO S2 loser restart', e.message));
+  await until(() => loser.base() === active.token || loser.app.termMeta()?.id === active.term, 'loser converges', 8000).catch(() => {});
+  check(loser.app.termMeta()?.id === active.term, 'S2 the other client converges on the accepted semester', `loser notes: ${loser.notes.slice(-2).join(' | ')}`);
+  const legacyNow = (await A.db.collection('users').doc(uid).get({source: 'server'})).data();
+  check(JSON.stringify(legacyNow) === JSON.stringify(JSON.parse(JSON.stringify(legacy))), 'S2 legacy document unchanged');
+  await A.stop(); await B.stop();
+}
+
+// ---- S3: lost acknowledgment, then a newer edit from the other device ----
+// A's write commits but A dies before recording it; B then edits on top.
+{
+  const uid = 'student3';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a3', uid), B = await client('b3', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.start(); await B.start();
+  await until(() => B.base() && B.base() === A.base(), 'B joins');
+  await A.offline();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  const unacked = A.app.store.cos_semester_delivery;
+  await A.online(); await until(() => !A.pending(), 'A commit');
+  // Storage as it was when the app died after the commit, before recording the acknowledgment.
+  const killed = {...structuredClone(A.app.store), cos_semester_delivery: unacked};
+  await until(() => !!B.app.termRecords().attendance['2026-11-02']?.[B.key(0)], 'B receives A');
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  await B.app.sendSemester(); await until(() => !B.pending(), 'B commit');
+  const newer = await B.active();
+  await A.stop();
+  const A2 = await client('a3r', uid, killed);
+  check(!!A2.pending(), 'S3 restarted A still holds the pending write it already committed');
+  const r = await A2.start(); await A2.app.sendSemester(); await sleep(1500);
+  const now = await B.active();
+  check(now.token === newer.token, 'S3 restarted A does not overwrite B\'s newer edit', r);
+  console.log(`INFO S3 restarted A: pending ${!!A2.pending()}, has B's mark ${!!A2.app.termRecords().attendance['2026-11-02']?.[A2.key(1)]}, notes: ${A2.notes.slice(-2).join(' | ')}`);
+  check(!A2.pending() && !!A2.app.termRecords().attendance['2026-11-02']?.[A2.key(1)], 'S3 restarted A converges (its write is already on the server)');
+  await A2.stop(); await B.stop();
+}
+
+// ---- S4: offline restart with the app killed, then reconnect ----
+{
+  const uid = 'student4';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a4', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.start();
+  await A.offline();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  const killed = structuredClone(A.app.store);
+  const m0 = serverMarks(await (async () => { await A.db.enableNetwork(); const d = await A.active(); return d; })());
+  await A.stop();
+  Object.defineProperty(globalThis.navigator, 'onLine', {value: false, configurable: true});
+  const A2 = await client('a4r', uid, killed);
+  await A2.db.disableNetwork();
+  const r = await A2.start();
+  check(r === 'offline' && !!A2.pending(), 'S4 restart while offline keeps the pending mark', r);
+  Object.defineProperty(globalThis.navigator, 'onLine', {value: true, configurable: true});
+  await A2.online(); await until(() => !A2.pending(), 'A2 commit');
+  const d = await A2.active();
+  check(serverMarks(d) === m0 + 1, 'S4 mark reaches the server once after reconnect', `${m0}→${serverMarks(d)}`);
+  await A2.stop();
+}
+
+console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
+process.exit(failed ? 1 : 0);
