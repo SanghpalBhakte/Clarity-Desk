@@ -36,6 +36,9 @@ const PROXY = argAfter('--proxy');
 const FORCE_PROVIDER = argAfter('--provider');
 const FORCE_MODELS = argAfter('--models') ? argAfter('--models').split(',') : null;
 const VERBOSE = process.argv.includes('--verbose');
+// --dump-ocr prints what Tesseract read from each image and saves it to
+// <kit>/ocr-text/, so a misread can be traced to the OCR or to the parser.
+const DUMP_OCR = process.argv.includes('--dump-ocr');
 const AI_MODE = !!PROXY;
 
 // Regression floors, set just under what was measured when this test was
@@ -84,6 +87,7 @@ const pipelineJs = [
      const preprocessed = await preprocessAttendanceImageForOCR(base64Data, mimeType);
      const worker = await getTesseractWorker();
      const ocr = await worker.recognize(preprocessed);
+     window.__lastOcrText = ocr?.data?.text || '';
      const visionDataUrl = await reencodeDataUrl(preprocessed, mimeType, 0.92);
      return await extractAttendanceRowsFromOCR(ocr?.data, visionDataUrl.split(',')[1], mimeType, 'online');
    };
@@ -221,6 +225,12 @@ for (const file of samples) {
   if (s.missing.length) console.log(`   missing: ${s.missing.join(', ')}`);
   if (s.wrong.length) console.log(`   wrong: ${s.wrong.slice(0, 12).join('; ')}${s.wrong.length > 12 ? ' …' : ''}`);
   if (s.extraRows.length) console.log(`   extra: ${s.extraRows.slice(0, 8).join('; ')}`);
+  if (DUMP_OCR) {
+    const text = await page.evaluate(() => window.__lastOcrText || '');
+    fs.mkdirSync(path.join(KIT, 'ocr-text'), { recursive: true });
+    fs.writeFileSync(path.join(KIT, 'ocr-text', `${id}.txt`), text);
+    console.log(`   ---- OCR text for ${id} ----\n${text.split('\n').map(l => '   | ' + l).join('\n')}`);
+  }
 }
 
 await browser.close();
