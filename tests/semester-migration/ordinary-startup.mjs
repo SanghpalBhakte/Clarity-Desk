@@ -1,7 +1,8 @@
 // Ordinary startup (no CD_SEMESTER_LOCAL, no demo project): restoring a backup
 // that carries semester state must not silently stop syncing to the account.
-// Handoff "Critical integration gap" (decision D1 in INTEGRATION-PLAN.md). Expected to
-// FAIL its last check until D1 is decided and built. Not in tests/unit-tests.json.
+// Handoff "Critical integration gap", decision D1 in INTEGRATION-PLAN.md: the semester
+// path stays dormant outside the local demo, a restore works as it always has, and
+// past semesters stay on this device.
 import fs from 'node:fs';
 import { loadApp } from '../app-loader.mjs';
 
@@ -13,7 +14,7 @@ const fakeDb = { collection: (k) => ref(k), batch: () => ({ set: (r) => writes.p
 class FieldPath { constructor(...p) { this.p = p; } }
 globalThis.firebase = { firestore: { FieldValue: { delete: () => null, serverTimestamp: () => 'ts', arrayUnion: (...a) => a }, FieldPath } };
 
-const app = loadApp(['semesterLocal', 'pushLocalDataToCloud', 'restoreDeskFromBackup', 'termMeta']);
+const app = loadApp(['semesterLocal', 'pushLocalDataToCloud', 'restoreDeskFromBackup', 'termMeta', 'safeGetStorage', 'KEY_ATTENDANCE']);
 app.eval('window.CD_SEMESTER_LOCAL = undefined');
 app.eval('signinSeen = () => true; signinHeld = () => false');
 globalThis.__fakeDb = fakeDb;
@@ -34,4 +35,16 @@ const local = app.semesterLocal();
 app.pushLocalDataToCloud('A');
 await new Promise((r) => setTimeout(r, 0));
 check('legacy push still writes users/A after restore', writes.includes('users/A'), `semesterLocal=${local} writes=${writes.length}`);
+check('restored attendance is the backup\'s, not archived', JSON.stringify(app.safeGetStorage(app.KEY_ATTENDANCE, {})) === JSON.stringify(sample.attendance));
+check('past semesters kept on this device', app.termMeta()?.history.length === sample.semester.history.length);
+
+// A plain backup later still restores in place and keeps the past semesters.
+const plain = structuredClone(sample); delete plain.semester; plain.attendance = {};
+writes.length = 0;
+const dropped = await app.restoreDeskFromBackup(plain);
+check('plain backup restores instead of being archived', !dropped.archived && Object.keys(app.safeGetStorage(app.KEY_ATTENDANCE, {})).length === 0);
+check('past semesters still kept', app.termMeta()?.history.length === sample.semester.history.length);
+app.pushLocalDataToCloud('A');
+await new Promise((r) => setTimeout(r, 0));
+check('legacy push writes users/A after plain restore', writes.includes('users/A'), `writes=${writes.length}`);
 if (results.includes(false)) process.exitCode = 1;

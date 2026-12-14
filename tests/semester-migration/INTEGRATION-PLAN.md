@@ -8,11 +8,11 @@ Existing students keep their current semester when they move to the new semester
 
 ## Where it stands
 
-The prototype works end to end on the emulator and all repository suites pass. The live app is unchanged except for one gap that must close before merge (D1). Today the new transport only runs on the demo origin with the demo project.
+The prototype works end to end on the emulator and all repository suites pass. The live app keeps its current restore and sync behaviour (D1, built). Today the new transport only runs on the demo origin with the demo project.
 
 ## Decisions needed
 
-**D1 · Live app before the new sync ships (blocks merge).** A backup containing `semester` currently switches a live device onto the semester path, which has no live transport, so account sync stops with no message.
+**D1 · Live app before the new sync ships. Decided 14 December 2026: keep it dormant. Built in this PR.** A backup containing `semester` currently switches a live device onto the semester path, which has no live transport, so account sync stops with no message.
 - Recommended: keep the semester path dormant in the live app. `semesterLocal()` is true only with the demo flag. Such a backup restores the records and keeps the archive on the device, and account sync carries on as today.
 - Alternative: refuse such backups in the live app with a short message.
 
@@ -28,7 +28,7 @@ The prototype works end to end on the emulator and all repository suites pass. T
 
 ## Rollout, each step stops for approval
 
-1. Build D1 in this PR so the merged code is dormant in the live app. Emulator and CI only.
+1. Done: D1 is built, so the merged code is dormant in the live app. `ordinary-startup.mjs` now runs in `npm test`.
 2. Build D2 and a live transport behind a per-account switch that is off by default. Test authenticated startup, authorization and rollback against the emulator with the production rules file.
 3. Rules change for D3, tested on the emulator. Deploy only on approval.
 4. Ship with `npm run ship` (bumps the service worker cache and the jsDelivr pin; `sw.js`, `index.html`, `manifest.json` and `firestore.rules` are unchanged in this PR). Check `sw-update` and the live smoke run.
@@ -56,8 +56,8 @@ The prototype works end to end on the emulator and all repository suites pass. T
 | M14–M16 | Browser pass 1, Node | |
 | M17 | Browser pass 1, `lifecycle.cjs` | Live providers |
 | M18 | Browser pass 1 | ERP notice shows behind History |
-| Gap | `ordinary-startup.mjs` reproduces it | D1 |
+| Gap | Closed by D1, `ordinary-startup.mjs` passes in `npm test` | |
 
 ## Go / no-go
 
-No-go for merge until D1 is built. No-go for live rollout until D2, D3 and step 2 are done and the open device tests pass.
+Merge: D1 is built and the live app restores and syncs as before, so the remaining merge question is only Sanghpal's review and the laptop browser pass. No-go for live rollout until D2, D3 and step 2 are done and the open device tests pass.

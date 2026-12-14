@@ -90,3 +90,11 @@ Ordinary startup without the demo flag: legacy push writes `users/{uid}` before 
 ### Not covered in this pass
 
 Physical phones, real browser IndexedDB, blocked IndexedDB, storage exhaustion on a device, account change mid-transaction with the real SDK, M09 renames, large and unavailable attachments, expired deletion markers, and the ERP notice behind History (needs a browser). These stay open in the integration plan.
+
+### D1 built · 14 December 2026
+
+Decision: keep the semester path dormant outside the local demo. `semesterLocal()` is now true only with `CD_SEMESTER_LOCAL`, so stored semester state no longer stops account sync. In the live app a backup restores its records in place, as before this PR, and any past semesters it carries are kept on the device only (merged into existing ones). `ordinary-startup.mjs` checks this (9/9 pass, last check failed before the change) and now runs in `npm test`.
+
+After the change: `npm run lint` clean · `npm test` 111/111 · `verify_semester_local.mjs` 22/22 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `restore-check.mjs` PASS · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` 17/17 PASS.
+
+Still open: the recovery error at startup (`recoverSemester` failure stops `app.js`) only reaches a device that already has a semester journal, which the live app no longer writes. Kept as is.

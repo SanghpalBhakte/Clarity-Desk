@@ -108,5 +108,6 @@
   "tests/verify_mark_subjects.mjs",
   "tests/verify_attendance_figures_up_to.mjs",
   "tests/verify_ship_workers.mjs",
-  "tests/verify_ship_live_check.mjs"
+  "tests/verify_ship_live_check.mjs",
+  "tests/semester-migration/ordinary-startup.mjs"
 ]

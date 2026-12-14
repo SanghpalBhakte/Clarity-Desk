@@ -270,7 +270,9 @@ function validTerm(m) {
       termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
     Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
 }
-function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || !!safeGetStorage(KEY_TERM,null); }
+// Dormant outside the local demo (decision D1): the live app has no semester
+// transport yet, so stored semester state must never switch off account sync.
+function semesterLocal() { return window.CD_SEMESTER_LOCAL === true; }
 function termOccupied() {
   return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);
 }
@@ -473,8 +475,14 @@ function rememberTermCopy(data) {
 }
 function prepareSemesterImport(data, rollback) {
   const old = termMeta();
-  if (!old && !data.semester && !semesterLocal()) return data;
   if (data.semester != null && !validTerm(data.semester)) throw Error('Unreadable semester backup');
+  if (!semesterLocal()) {
+    // Live app: restore exactly as before. Past semesters stay on this device only.
+    if (!data.semester) return data;
+    const m = old ? JSON.parse(JSON.stringify(old)) : data.semester;
+    if (old) for (const h of data.semester.history) addTermHistory(m,h);
+    return {...data,semester:m};
+  }
   if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
   const incoming = termRecords(data);
   if (data.semester) {
@@ -22001,7 +22009,7 @@ function applyDeskFromCloud(data, { keepLocal = null } = {}) {
 async function restoreDeskFromBackup(data, rollback = false) {
   const prepared = prepareSemesterImport(data, rollback);
   if (!prepared) { const result = []; result.archived = true; return result; }
-  if (!prepared.semester) return restoreDeskRows(prepared);
+  if (!prepared.semester || !semesterLocal()) return restoreDeskRows(prepared);
   const keys = [...new Set([...termKeys,KEY_SYNC_CLOCK,KEY_ATT_DATEFIX_CUTOFF,KEY_ATT_DATEFIX_BACKUP,...deskRowsIn('restore').map(d => d.key)])];
   if (termRead(KEY_TERM_JOURNAL) || termLocked) throw Error('Recovery pending');
   const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
