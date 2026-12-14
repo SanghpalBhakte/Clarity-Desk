@@ -170,6 +170,222 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u478",
+    date: "2026-12-14",
+    title: "Today's way back card uses the same text sizes as the rest of Today",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today's way back card uses the same text sizes as the rest of Today",
+    points: [
+
+    ]
+  },
+  {
+    id: "u477",
+    date: "2026-12-14",
+    title: "Today shows the classes that get you back to 75%, with dates, in place of the ring",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a lecture is under 75%, the class card on Today now lists your next classes for that subject and the day you are back above 75% if you go to them.",
+    points: [
+      "Tap it to see your next 10 classes, the percent after each one, and what skipping any of them would cost. Nothing you try there is saved."
+    ]
+  },
+  {
+    id: "u476",
+    date: "2026-12-14",
+    title: "Card reader: split names glued to \"and\"; kits can set their own floors",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "OCR glued \"Digital Electronicsand\" next to the % pill on real JUNO screenshots.",
+    points: [
+      "The kit test now reads an optional floors.json from the kit, so a kit with real answers fails on a regression instead of passing at 0%."
+    ]
+  },
+  {
+    id: "u475",
+    date: "2026-12-14",
+    title: "Every open phone now shows the update-your-other-phone notice, not just the first one",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Every open phone now shows the update-your-other-phone notice, not just the first one",
+    points: [
+
+    ]
+  },
+  {
+    id: "u474",
+    date: "2026-12-14",
+    title: "Card reader: a class total read as \"l9\" still counts",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Card reader: a class total read as \"l9\" still counts",
+    points: [
+
+    ]
+  },
+  {
+    id: "u473",
+    date: "2026-12-14",
+    title: "Card reader: read JUNO cards from real phone OCR",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Tesseract on real screenshots drops the \"P: 18\" chip and reads only \"A: l 19 classes\", swaps O and 0 in course codes, and leaves stray lines from the card icons.",
+    points: [
+      "Present now comes from the class total when P is missing, l/I/| read as 1, and 11-character JUNO codes get each character put back in its letter or digit slot."
+    ]
+  },
+  {
+    id: "u472",
+    date: "2026-12-14",
+    title: "Kit test: --dump-ocr shows what Tesseract read from each image",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Kit test: --dump-ocr shows what Tesseract read from each image",
+    points: [
+
+    ]
+  },
+  {
+    id: "u471",
+    date: "2026-12-14",
+    title: "Tell students to update their other phone when an older app version there makes marks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Marks made by an older version are left where they are and never copied into the new sync.",
+    points: [
+      "Tasks and links from it still arrive as before."
+    ]
+  },
+  {
+    id: "u470",
+    date: "2026-12-14",
+    title: "Let students choose which device's timetable or settings to keep when both changed",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When the timetable, group, counts or another setting changed differently on two devices while offline, Today now says so and a sheet offers this device's version or the other device's.",
+    points: [
+      "Only the parts changed on both follow the choice; every other change from both devices is kept."
+    ]
+  },
+  {
+    id: "u469",
+    date: "2026-12-14",
+    title: "Let each account's new sync be switched on and off safely, keeping every mark",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The new semester sync stays off unless this account is switched on.",
+    points: [
+      "Switching it off hands the newest desk back to the old record once, or asks which copy to keep when a phone still has unsent marks. Undo keeps a phone on the old sync. The first backup of the old record can be made once and never changed."
+    ]
+  },
+  {
+    id: "u468",
+    date: "2026-12-14",
+    title: "Attendance scan reads JUNO's new course cards",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "JUNO's app now shows each course as a card instead of a table.",
+    points: [
+      "Scanned on the phone, every course came out named \"classes\" and the \"attend the next N classes\" line turned into a fake course. The scan now reads each card's name, code and counts, and skips a card cut off at the top of the screenshot."
+    ]
+  },
+  {
+    id: "u467",
+    date: "2026-12-14",
+    title: "Stop retrying sync when the desk is too big for the cloud, and send again once it fits",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Stop retrying sync when the desk is too big for the cloud, and send again once it fits",
+    points: [
+
+    ]
+  },
+  {
+    id: "u466",
+    date: "2026-12-14",
+    title: "Let students pick the right answer when two devices mark the same class differently",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When the same class was marked differently on two devices while offline, Today now shows it as \"Two answers\" and the class sheet lets the student keep one of them, or a different answer.",
+    points: [
+      "The pick then syncs like any other combined change. Only on the local test setup for now; nothing changes for students yet."
+    ]
+  },
+  {
+    id: "u465",
+    date: "2026-12-14",
+    title: "Combine two devices' offline attendance when they marked different classes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Each device keeps the copy it last agreed with the server on and does a three-way merge per class and date.",
+    points: [
+      "The same class changed differently on both, or a timetable or group changed on both, still stays on the device for review. Emulator transport only."
+    ]
+  },
+  {
+    id: "u464",
+    date: "2026-12-14",
+    title: "Keep the semester path dormant in the live app so a restored backup never stops account sync",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "semesterLocal() is now true only in the local demo.",
+    points: [
+      "Outside it a backup restores in place exactly as before this PR, and any past semesters it carries stay on the device. ordinary-startup.mjs covers this and runs in npm test."
+    ]
+  },
+  {
+    id: "u463",
+    date: "2026-12-14",
+    title: "Second device joins the semester after a simultaneous first sync, and a device whose save already landed stops showing a false conflict",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The device that loses a simultaneous first migration now drops its staged import (it never landed) and receives the winner's semester.",
+    points: [
+      "The active document keeps the last 64 accepted tokens in 'landed', so a device whose acknowledgment was lost sees its write already arrived and takes the newer copy instead of staying pending. Emulator-only path; live app unchanged."
+    ]
+  },
+  {
+    id: "u462",
+    date: "2026-12-14",
+    title: "Document draft PR #636 verification, reproduction and remaining release gates for Claude Code",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Document draft PR #636 verification, reproduction and remaining release gates for Claude Code",
+    points: [
+
+    ]
+  },
+  {
+    id: "u461",
+    date: "2026-12-14",
+    title: "Checkpoint semester rollover, recoverable migration and emulator-only compatibility tests",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Checkpoint semester rollover, recoverable migration and emulator-only compatibility tests",
+    points: [
+
+    ]
+  },
+  {
     id: "u460",
     date: "2026-12-13",
     title: "Keep flash-lite-latest as main, add Gemini 3.5 Flash-Lite as first fallback",
