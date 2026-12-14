@@ -170,17 +170,20 @@ function safeGetStorage(key, fallback = null) {
 }
 
 function safeSetStorage(key, val) {
+  if (termLocked) return false;
   try {
     // eslint-disable-next-line no-restricted-syntax -- the storage helper itself
     localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
     return true;
   } catch (err) {
+    if (restoringTerm) throw err;
     console.warn(`localStorage write error for key [${key}]:`, err);
     return false;
   }
 }
 
 function safeRemoveStorage(key) {
+  if (termLocked) return;
   try {
     // eslint-disable-next-line no-restricted-syntax -- the storage helper itself
     localStorage.removeItem(key);
@@ -231,6 +234,816 @@ function getDisplayName() {
 }
 
 // Mutable live profile — updated on settings save without page reload
+// Local integration only. The active maps keep their original shapes.
+// Past terms never enter the active calculations or the routine cloud document.
+const KEY_TERM = 'cos_semester';
+const KEY_TERM_JOURNAL = 'cos_semester_journal';
+const KEY_TERM_REV = 'cos_semester_revision';
+const termMaps = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS];
+let restoringTerm = false;
+const termKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
+  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH, KEY_PROFILE, KEY_HIDDEN_SUBJECTS,
+  KEY_STRIP_LABELS, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED,
+  KEY_AIMS, KEY_TOMBSTONES, KEY_HOLIDAY];
+let termChoice = '';
+let termLocked = false;
+const termId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+const termMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// eslint-disable-next-line no-restricted-syntax -- the recovery journal requires exact raw values
+const termRead = key => localStorage.getItem(key);
+function termPut(key, value) {
+  // eslint-disable-next-line no-restricted-syntax -- propagate write failures to the journal
+  if (value === null) localStorage.removeItem(key);
+  // eslint-disable-next-line no-restricted-syntax -- propagate write failures to the journal
+  else localStorage.setItem(key, value);
+}
+function termMeta() {
+  const raw = termRead(KEY_TERM);
+  if (!raw || raw === 'null') return null;
+  const m = JSON.parse(raw);
+  if (!validTerm(m)) throw Error('Cannot read semester history');
+  return m;
+}
+function validTerm(m) {
+  return m?.version === 1 && /^[a-f0-9]{32}$/.test(m.id) && Array.isArray(m.history) &&
+    m.history.every(h => termMap(h) && typeof h.date === 'string' && termMap(h.records) &&
+      termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
+    Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
+}
+function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || !!safeGetStorage(KEY_TERM,null); }
+function termOccupied() {
+  return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);
+}
+// Recovery runs before profile or timetable initialization. Keep the journal
+// until every old value is restored. Removing it last is the commit point.
+function recoverSemester() {
+  const raw = termRead(KEY_TERM_JOURNAL);
+  if (!raw) return;
+  const before = JSON.parse(raw);
+  if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
+  const allowed = [...termKeys, 'cos_semester_delivery', KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
+    KEY_NOTIF_PREFS, KEY_NOTICE_CHANNELS, KEY_THEME, KEY_ACCENT];
+  const keys = allowed.filter(k => Object.prototype.hasOwnProperty.call(before,k));
+  if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
+  for (const k of keys) if (termRead(k) !== before[k]) termPut(k, null);
+  for (const k of keys) if (termRead(k) !== before[k]) termPut(k, before[k]);
+  termPut(KEY_TERM_JOURNAL, null);
+}
+function termTransaction(updates) {
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload to finish recovery');
+  const before = Object.fromEntries(termKeys.map(k => [k, termRead(k)]));
+  termPut(KEY_TERM_JOURNAL, JSON.stringify(before));
+  try {
+    for (const [key, value] of Object.entries(updates)) {
+      if (!termKeys.includes(key)) throw Error('Unexpected semester field');
+      termPut(key, value === null || typeof value === 'string' ? value : JSON.stringify(value));
+    }
+    termPut(KEY_TERM_JOURNAL, null);
+  } catch (err) {
+    try { recoverSemester(); } catch { termLocked = true; }
+    throw err;
+  }
+  Object.assign(liveProfile, loadProfile());
+  attV2Cache = {sig: null, value: null};
+}
+function termRecords(d) {
+  const input = d || {
+    customTimetable: loadTimetable(), profile: loadProfile(), userBatch: safeGetStorage(KEY_USER_BATCH, ''),
+    attendance: safeGetStorage(KEY_ATTENDANCE, {}), attendanceBaseline: safeGetStorage(KEY_ATTENDANCE_BASELINE, {}),
+    attendanceLive: safeGetStorage(KEY_ATTENDANCE_LIVE, {}), markSubjects: loadMarkSubjects(),
+  };
+  const r = {group: String(input.profile?.batch || input.userBatch || ''), customTimetable: input.customTimetable ?? {},
+    attendance: input.attendance ?? {}, attendanceBaseline: input.attendanceBaseline ?? {},
+    attendanceLive: input.attendanceLive ?? {}, markSubjects: input.markSubjects ?? {}};
+  for (const k of ['customTimetable','attendance','attendanceBaseline','attendanceLive','markSubjects']) {
+    if (!termMap(r[k])) throw Error('Malformed semester field');
+  }
+  if (!Object.values(r.customTimetable).every(day => Array.isArray(day) && day.every(c => termMap(c) && typeof c.subject === 'string')) ||
+      !Object.values(r.attendance).every(termMap) || !Object.values(r.attendanceBaseline).every(termMap)) throw Error('Invalid semester data');
+  return r;
+}
+function termArchive(reason, records, id) {
+  return {reason, records, id: id || 'unassigned', date: todayStr()};
+}
+function addTermHistory(m, entry) {
+  // A stale device has no device-only undo log. Compare its academic
+  // records with the archived subset, retaining the richer original.
+  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
+    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
+  if (!m.history.some(h => h.id === entry.id && key(h.records) === key(entry.records))) m.history.unshift(entry);
+}
+function nextTerm() {
+  return {version: 1, id: termId(), history: [], priorSubjects: [], priorTasks: []};
+}
+function termStart(tt, batch) {
+  if (!currentSemesterView()) throw Error('Reload before starting a semester');
+  const old = termMeta(), m = nextTerm();
+  if (old) m.history = old.history;
+  for (const k of [...termMaps,KEY_CUSTOM_TIMETABLE]) {
+    const raw = termRead(k);
+    if (raw && raw !== 'null' && !termMap(JSON.parse(raw))) throw Error('Damaged prior records');
+  }
+  if (termOccupied()) {
+    const records = termRecords();
+    records.undo = safeGetStorage(KEY_ATT_REASSIGN_LOG, []);
+    records.storedAttendance = safeGetStorage(KEY_ATTENDANCE_V2, null);
+    addTermHistory(m, termArchive('Past semester', records, old?.id));
+  }
+  m.priorSubjects = [...new Set([...(old?.priorSubjects || []), ...getSubjectList().map(s => getCanonicalSubjectKey(s.name))])];
+  m.priorTasks = [...new Set([...(old?.priorTasks || []), ...allTasks().filter(t => t.id != null && t.subject).map(t => String(t.id))])];
+  const profile = {...safeGetStorage(KEY_PROFILE, {}), batch};
+  const changes = Object.fromEntries(termKeys.map(k => [k, null]));
+  Object.assign(changes, {[KEY_TERM]: m, [KEY_PROFILE]: profile, [KEY_USER_BATCH]: batch,
+    [KEY_TIMETABLE_CHOICE]: 'clean', [KEY_CUSTOM_TIMETABLE]: tt, [KEY_ATTENDANCE]: {},
+    [KEY_ATTENDANCE_BASELINE]: {}, [KEY_ATTENDANCE_LIVE]: {}, [KEY_MARK_SUBJECTS]: {},
+    [KEY_TOMBSTONES]: safeGetStorage(KEY_TOMBSTONES, []).filter(t => !String(t.id).startsWith(ERP_STONE))});
+  termTransaction(changes);
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+}
+function termNeedsChoice() { return semesterLocal() && (termOccupied() || !!termMeta()); }
+function semesterQuestion() {
+  const option = (v,label,desc) => `<label><input name="semester-action" type="radio" value="${v}" onchange="selectSemesterAction(this.value)" ${termChoice === v ? 'checked' : ''}><span><strong>${label}</strong><small>${desc}</small></span></label>`;
+  return `<fieldset class="semester-question"><legend>What are you saving?</legend>
+    ${option('update','Changes for this semester','Keep your attendance for room, time or lab group changes.')}
+    ${option('new','A timetable for a new semester','Start attendance fresh. Your old records stay in Past semesters.')}
+    <p data-term-error role="alert" hidden></p></fieldset>`;
+}
+window.selectSemesterAction = v => {
+  if (!['update','new'].includes(v)) return;
+  termChoice = v;
+  const button = document.querySelector('[data-term-save]');
+  if (button) { button.disabled = false; button.textContent = v === 'new' ? 'Start new semester' : 'Save timetable changes'; }
+};
+window.showSemesterHistory = () => {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'semester-history';
+  dlg.innerHTML = '<h2>Past semesters</h2><p>These records are excluded from current attendance.</p><form method="dialog"><button class="btn-secondary">Close</button></form>';
+  for (const h of termMeta()?.history || []) {
+    const box = document.createElement('details'), head = document.createElement('summary');
+    head.textContent = [h.reason, h.date, h.records.group].filter(Boolean).join(' · ');
+    box.appendChild(head);
+    const line = txt => { const p = document.createElement('p'); p.textContent = txt; box.appendChild(p); };
+    const records = h.records;
+    const classes = Object.values(records.customTimetable || {}).flat();
+    const title = key => records.attendanceBaseline[key]?.subjectName ||
+      classes.find(c => c.code === key)?.subject || key;
+    const counts = (values, fields) => fields
+      .filter(field => Number.isFinite(values?.[field]) && values[field] !== 0)
+      .map(field => values[field] + ' ' + ({leave:'on leave',notEntered:'not entered'}[field] || field)).join(', ');
+    line([...new Set(classes.map(c => c.subject))].join(', '));
+    for (const [key, baseline] of Object.entries(records.attendanceBaseline)) {
+      line(title(key) + ' · Starting counts · ' + (counts(baseline,['present','absent','leave','notEntered']) || 'No classes recorded'));
+    }
+    for (const [date,marks] of Object.entries(records.attendance)) {
+      for (const [key,status] of Object.entries(marks)) {
+        const saved = markSubjectFor(date,key,records.markSubjects || {});
+        const matched = classes.find(c => attendanceKeyFor(c) === key);
+        const subject = saved?.name || matched?.subject || 'Archived class';
+        const time = matched?.time ? formatDisplayTime(matched.time) : '';
+        const label = new Map([['attended','Present'],['skipped','Absent'],['cancelled','Cancelled'],
+          ['leave','On leave'],['present','Present'],['absent','Absent']]).get(status) || 'Recorded';
+        line([date,subject,time,label].filter(Boolean).join(' · '));
+      }
+    }
+    for (const [key,values] of Object.entries(records.attendanceLive || {})) {
+      const details = counts(values,['present','missed','leave']);
+      if (details) line(title(key) + ' · Manual adjustments · ' + details);
+    }
+    dlg.insertBefore(box, dlg.lastChild);
+  }
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg); dlg.showModal();
+};
+
+// An exported revision points to the previous snapshot. Only a direct
+// descendant of an unchanged local copy can automatically advance it.
+// Retain a bounded chain of predecessors. Never infer order from timestamps.
+function termAncestors(head) {
+  if (!head?.parent || !/^[0-9a-f]{32}$/.test(head.parent)) return [];
+  const list = Array.isArray(head.ancestors) && head.ancestors[0] === head.parent
+    ? head.ancestors.slice(0,64) : [head.parent];
+  return list.every(id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) && id !== head.revision)
+    && new Set(list).size === list.length ? list : [];
+}
+function termHeader(data) {
+  const m = termMeta();
+  if (!m) return;
+  const snapshot = stableStringify(termRecords(data));
+  let last = safeGetStorage(KEY_TERM_REV, null);
+  if (!last || last.snapshot !== snapshot) {
+    const ancestors = last ? [last.revision,...termAncestors(last)].slice(0,64) : [];
+    last = {revision: termId(), parent: last?.revision || null, ancestors, snapshot};
+    if (!safeSetStorage(KEY_TERM_REV, last)) throw Error('Could not save semester revision');
+  }
+  data.semesterHead = {version:1, id:m.id, revision:last.revision, parent:last.parent, ancestors:termAncestors(last)};
+}
+function guardTermCopy(data) {
+  const head = data?.semesterHead, m = termMeta();
+  if (!m && !head) return false;
+  if (data == null || typeof data !== 'object') return true;
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) return true;
+  let incoming;
+  try { incoming = termRecords(data); } catch { return true; }
+  const valid = head?.version === 1 && /^[0-9a-f]{32}$/.test(head.id) && /^[0-9a-f]{32}$/.test(head.revision);
+  const local = stableStringify(termRecords()), next = stableStringify(incoming);
+  // Preflight may run in sign-in, cache and listener paths before a single apply.
+  if (!m && valid && !termOccupied()) return false;
+  const last = safeGetStorage(KEY_TERM_REV,null);
+  if (valid && head.id === m?.id && (local === next || (last && termAncestors(head).includes(last.revision) && last.snapshot === local))) return false;
+  const keep = m || nextTerm();
+  addTermHistory(keep, termArchive(valid && head.id === m?.id ? 'Conflicting edits' : 'Other device',incoming,valid ? head.id : null));
+  if (!safeSetStorage(KEY_TERM,keep)) throw Error('No space for conflicting records. Current marks unchanged.');
+  return true;
+}
+function rememberTermCopy(data) {
+  const head = data?.semesterHead;
+  if (!head) return;
+  const m = termMeta();
+  const snapshot = stableStringify(termRecords());
+  if (snapshot !== stableStringify(termRecords(data))) {
+    if (!m) throw Error('Incomplete semester transfer');
+    return;
+  }
+  if (!m) termPut(KEY_TERM, JSON.stringify({...nextTerm(),id:head.id}));
+  const last = safeGetStorage(KEY_TERM_REV,null);
+  if (last && last.snapshot === snapshot && termAncestors(last).includes(head.revision)) return;
+  termPut(KEY_TERM_REV, JSON.stringify({revision:head.revision,parent:head.parent,ancestors:termAncestors(head),snapshot}));
+}
+function prepareSemesterImport(data, rollback) {
+  const old = termMeta();
+  if (!old && !data.semester && !semesterLocal()) return data;
+  if (data.semester != null && !validTerm(data.semester)) throw Error('Unreadable semester backup');
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
+  const incoming = termRecords(data);
+  if (data.semester) {
+    for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
+    data.semester.history.forEach(h => termRecords(h.records));
+  }
+  if (!rollback && (old || termOccupied() || state.customTasks.length || loadCustomLinks().some(l=>l.resources?.length) || !data.semester)) {
+    const m = old || nextTerm();
+    for (const h of data.semester?.history || []) addTermHistory(m,h);
+    if (data.semester?.id !== m.id || stableStringify(incoming) !== stableStringify(termRecords()))
+      addTermHistory(m, termArchive('Imported backup',incoming,data.semester?.id));
+    termTransaction({[KEY_TERM]:m});
+    return null;
+  }
+  const m = JSON.parse(JSON.stringify(data.semester || nextTerm()));
+  if (rollback) {
+    for (const h of old?.history || []) addTermHistory(m,h);
+    if (termOccupied() || old) addTermHistory(m,termArchive('Before restore',termRecords(),old?.id));
+    m.id = termId();
+  }
+  if (!Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Incomplete backup');
+  return {...data,semester:m};
+}
+
+try { recoverSemester(); } catch (e) {
+  termLocked = true;
+  throw Error('Attendance recovery paused. Free up storage and reload before continuing.');
+}
+
+// Only the isolated browser harness injects this local emulator connection.
+// The live configuration and legacy user document are never used by this path.
+const KEY_TERM_DELIVERY = 'cos_semester_delivery';
+let semesterChannel = null;
+let viewedTerm = termMeta()?.id || null;
+function currentSemesterView() {
+  return !termLocked && !termRead(KEY_TERM_JOURNAL) && viewedTerm === (termMeta()?.id || null);
+}
+function allowSemesterEdit() {
+  if (currentSemesterView()) return true;
+  showToast('Semester changed in another tab. Reload before editing.', 'note');
+  return false;
+}
+// Local demo only. A legacy document is a source, never a write target.
+const migrationOwner = 'cos_migration_owner';
+const migrationSame = (a,b) => stableStringify(a) === stableStringify(b);
+const migrationKey = uid => 'cos_migration_v1_' + uid;
+const migrationState = uid => JSON.parse(termRead(migrationKey(uid)) || 'null');
+function migrationCheck(client, uid) {
+  if (window.CD_SEMESTER_LOCAL !== true || location.origin !== 'http://127.0.0.1:4199' ||
+      client.app.options.projectId !== 'demo-clarity-verification' || !uid || uid !== currentUser?.uid ||
+      (client.app.auth && client.app.auth().currentUser?.uid !== uid) ||
+      termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Local demo session required');
+  const syncOwner = JSON.parse(termRead(KEY_SYNC_BASE) || 'null')?.uid;
+  const owner = termRead(migrationOwner), op = JSON.parse(termRead(KEY_TERM_DELIVERY) || 'null');
+  if ((syncOwner && syncOwner !== uid) || (owner && owner !== uid) || (op && op.uid !== uid)) throw Error('Other account on this device. Sync paused.');
+}
+function migrationRefs(client,uid) {
+  const root = client.collection('users').doc(uid), sub = root.collection('semesterV1');
+  return {root,active:sub.doc('active'),bridge:sub.doc('legacyBridge'),backup:sub.doc('legacyOriginal')};
+}
+function verifiedSnapshot(s) {
+  if (!s || s.metadata?.fromCache || s.metadata?.hasPendingWrites) throw Error('Waiting for server confirmation');
+  return s.exists ? s.data() : null;
+}
+async function serverValue(r) { return verifiedSnapshot(await r.get({source:'server'})); }
+function migrationLocal() {
+  const keys = new Set([...termKeys,...DESK_DATASETS.map(d=>d.key).filter(Boolean),KEY_TERM_DELIVERY,KEY_SIGNIN_SEEN,
+    KEY_SYNC_CLOCK,KEY_ATT_DATEFIX_BACKUP,KEY_ATT_DATEFIX_CUTOFF]);
+  return Object.fromEntries([...keys].map(k=>[k,termRead(k)]));
+}
+function migrationSave(uid,v) {
+  const raw=JSON.stringify(v);
+  termPut(migrationKey(uid),raw);
+  if (termRead(migrationKey(uid))!==raw) throw Error('Backup verification failed');
+}
+function sharedFields(d) {
+  return {customTasks:d.customTasks || [],customLinks:d.customLinks || [],
+    tombstones:(d.tombstones || []).filter(t=>!String(t.id).startsWith(ERP_STONE))};
+}
+function validMigrationCopy(d) {
+  try {
+    if (!termMap(d) || !termMap(d.profile) || !['customTimetable','attendance','markSubjects','attendanceLive','attendanceBaseline'].every(k=>termMap(d[k]))) return false;
+    termRecords(d);
+    if(!Object.entries(d.attendance).every(([date,day])=>/^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      Object.values(day).every(mark=>['attended','skipped',...ATT_V2_MARK_STATUSES].includes(mark)))) return false;
+    if(d.attSummary) {
+      const totals=migrationTotals(d);
+      if(totals.held!==d.attSummary.held || totals.attended!==d.attSummary.attended) return false;
+    }
+    if(d.customLinks?.some(s=>s.resources?.some(r=>r.url && !/^https?:\/\//i.test(r.url)))) return false;
+    if (!Object.values(d.attendanceBaseline).every(x=>[x.present,x.absent].every(n=>Number.isSafeInteger(n)&&n>=0))) return false;
+    if (!Object.values(d.attendanceLive).every(x=>termMap(x)&&Object.values(x).every(Number.isFinite))) return false;
+    if (!Object.values(d.markSubjects).every(termMap) || !Array.isArray(d.customTasks) ||
+      !d.customTasks.every(t=>t?.id && sanitizeTask(t)) || new Set(d.customTasks.map(taskKey)).size!==d.customTasks.length) return false;
+    const links=d.customLinks ?? [], stones=d.tombstones ?? [];
+    if (!Array.isArray(links) || !links.every(s=>(s?.code||s?.subject)&&Array.isArray(s.resources)&&s.resources.every(r=>r?.label&&(r.url||r.fileId)))) return false;
+    const ids=links.flatMap(s=>s.resources.map(r=>vaultKey(s,r)));
+    return new Set(ids).size===ids.length && Array.isArray(stones) && stones.every(t=>t?.id && Number.isFinite(t.deletedAt));
+  } catch { return false; }
+}
+function validActive(d) {
+  return d?.schema===1 && /^[a-f0-9]{32}$/.test(d.token) && /^[a-f0-9]{32}$/.test(d.term) &&
+    d.term===d.copy?.semesterHead?.id && d.copy.semesterHead.version===1 &&
+    /^[a-f0-9]{32}$/.test(d.copy.semesterHead.revision) && validMigrationCopy(d.copy);
+}
+async function reviewMigration(client,uid,confirmImport) {
+  migrationCheck(client,uid);
+  const refs=migrationRefs(client,uid);
+  const [root,active,backup]=await Promise.all([refs.root,refs.active,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  let prior=migrationState(uid);
+  if(prior?.phase==='complete' && !termMeta() && migrationSame(prior.before,migrationLocal())) {
+    prior={...prior,phase:'prepared'};
+    migrationSave(uid,prior);
+  }
+  if(prior?.phase==='paused') return 'paused';
+  if(active && !validActive(active)) return 'review';
+  if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
+  if(active && prior?.phase!=='prepared') return 'active';
+  if(!root && !active) {
+    if(backup || prior) return 'review';
+    if(localHasData() || termOccupied() || termMeta()) return 'review';
+    return 'empty';
+  }
+  if(!validMigrationCopy(root) || root.semesterHead || root.semester || termMeta()) return 'review';
+  const before=migrationLocal();
+  if(!prior && (termRead(KEY_TERM_DELIVERY) || root.mixed===true || root.migrationConflict)) return 'review';
+  const fields=DESK_DATASETS.filter(d=>d.cloud).map(d=>d.cloud);
+  const source=Object.fromEntries(fields.filter(k=>Object.hasOwn(root,k)).map(k=>[k,root[k]]));
+  const identical=migrationSame({...source,attSummary:null},{...deskCloudCopy(),attSummary:null});
+  const accountOnly = ['profile','assignmentStatuses','syllabus','tombstones','holiday','notificationPrefs','noticeChannels','hiddenSubjects','aims'];
+  const otherLocal = DESK_DATASETS.some(d=>accountOnly.includes(d.cloud) && ![null,'null','','{}','[]'].includes(before[d.key]) &&
+    !migrationSame((d.cloudRead||d.read)(),source[d.cloud]));
+  if(!identical && (otherLocal || localHasData() || termOccupied() || syncWaitingSaved())) return 'review';
+  let staged=prior;
+  if(!prior) {
+    if(backup || active) return 'review';
+    if(!identical && !await confirmImport(source)) return 'cancelled';
+    migrationCheck(client,uid);
+    if(!migrationSame(before,migrationLocal())) throw Error('Local edits detected');
+    const term=termId(), token=termId();
+    const copy={...source,semesterHead:{version:1,id:term,revision:termId(),parent:null,ancestors:[]}};
+    staged={uid,phase:'prepared',before,root,entry:{schema:1,term,token,copy}};
+    if(!pushGuard(staged.entry).ok || !pushGuard({root,token}).ok) throw Error('Insufficient backup space');
+    termPut(migrationOwner,uid);
+    // Reserve enough room for the recovery journal and final desk before the transaction.
+    migrationSave(uid,{...staged,reserve:' '.repeat(16384+3*JSON.stringify(before).length+4*JSON.stringify(staged.entry).length)});
+    migrationSave(uid,staged);
+  }
+  const entry=staged.entry;
+  if(staged.reserve) {
+    const {reserve,...clean}=staged;
+    staged=clean;
+    migrationSave(uid,staged);
+  }
+  if(!migrationSame({...entry?.copy,semesterHead:undefined},source)) return 'review';
+  if(staged.uid!==uid || !validActive(entry) || !migrationSame(staged.before,before) ||
+    !migrationSame(staged.root,root) || (active && !migrationSame(active,entry))) return 'review';
+  if(!active) await client.runTransaction(async tx=>{
+    const [src,dst,bak,bridge]=await Promise.all([refs.root,refs.active,refs.backup,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    if(dst || bak || bridge || !migrationSame(src,root) || !migrationSame(migrationLocal(),before) ||
+        !migrationSame(migrationState(uid),staged)) throw Error('Desk changed. Review again.');
+    tx.set(refs.backup,{root,token:entry.token});
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});
+    tx.set(refs.active,entry);
+  });
+  const [confirmed,saved]=await Promise.all([refs.active,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  if(!migrationSame(confirmed,entry)||!migrationSame(saved,{root,token:entry.token})||
+      !migrationSame(migrationLocal(),before)) return 'review';
+  // Synchronous apply. The crash journal includes shared records and the delivery marker.
+  installMigration(uid,staged,identical);
+  return 'migrated';
+}
+function installMigration(uid,staged,identical) {
+  const {before,entry}=staged;
+  if(!migrationSame(migrationState(uid),staged)) throw Error('Migration changed in another window');
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(before));
+  try {
+    restoringTerm=true;
+    if(!identical) {
+      applyingCloudData=true;
+      deskRowsIn('apply').forEach(d=>d.apply(entry.copy[d.cloud],entry.copy));
+      if(mergeWriteFailed) throw Error('Could not save this desk');
+    }
+    if(entry.copy.profile.batch) termPut(KEY_USER_BATCH,entry.copy.profile.batch);
+    rememberTermCopy(entry.copy);
+    Object.assign(liveProfile,loadProfile());
+    attV2Cache={sig:null,value:null};
+    const observed=deskCloudCopy();
+    for (const k of ['customTasks','customLinks','assignmentStatuses','markSubjects','attendance','attendanceLive','attendanceBaseline','customTimetable']) {
+      if(!migrationSame(observed[k],entry.copy[k])) throw Error('Transfer verification failed for '+k);
+    }
+    // This owner just accepted the import. Keep the decision inside the
+    // rollback journal, without initiating a separate file upload sweep.
+    const seen=safeGetStorage(KEY_SIGNIN_SEEN,[]);
+    if(!Array.isArray(seen)) throw Error('Invalid sign-in history');
+    if(!seen.includes(uid)) termPut(KEY_SIGNIN_SEEN,JSON.stringify([...seen,uid]));
+    setDelivery({uid,id:entry.term,base:entry.token});
+    const after=migrationLocal();
+    migrationSave(uid,{...staged,phase:'complete',after});
+    termPut(KEY_TERM_JOURNAL,null);
+    viewedTerm=entry.term;
+  } catch(e) {
+    recoverSemester();
+    state.customTasks=loadCustomTasks();
+    state.assignments=loadAssignments();
+    Object.assign(liveProfile,loadProfile());
+    attV2Cache={sig:null,value:null};
+    throw e;
+  } finally { restoringTerm=false; applyingCloudData=false; }
+}
+async function rollbackMigration(client,uid) {
+  migrationCheck(client,uid);
+  const m=migrationState(uid), refs=migrationRefs(client,uid);
+  if(m?.uid!==uid || m.phase!=='complete') return 'review';
+  const [active,root,backup]=await Promise.all([refs.active,refs.root,refs.backup].map(serverValue));
+  migrationCheck(client,uid);
+  if(!migrationSame(m.after,migrationLocal()) || !migrationSame(m.entry,active) ||
+    !migrationSame(root,m.root) || !migrationSame(backup,{root:m.root,token:m.entry.token})) return 'review';
+  stopSemesterSession();
+  migrationSave(uid,{...m,phase:'paused'});
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(m.before));
+  recoverSemester();
+  viewedTerm=termMeta()?.id || null;
+  state.customTasks=loadCustomTasks(); state.assignments=loadAssignments();
+  Object.assign(liveProfile,loadProfile());attV2Cache={sig:null,value:null};
+  return 'paused';
+}
+function stopSemesterSession() {
+  const ch=semesterChannel;
+  semesterChannel=null;
+  if(ch){ch.stop();clearTimeout(ch.timer);}
+}
+
+function indexedShared(d) {
+  const map=new Map();
+  for(const t of d.customTasks || []) map.set(taskKey(t),{item:t});
+  for(const s of d.customLinks || []) for(const r of s.resources || [])
+    map.set(vaultKey(s,r),{item:r,section:s.code || s.subject});
+  return map;
+}
+function retiredShared(bridge,prev,next) {
+  const current=indexedShared(next), blocked=new Set(bridge.blocked);
+  for(const key of indexedShared(prev).keys()) if(!current.has(key)) blocked.add(key);
+  for(const stone of sharedFields(next).tombstones) if(!current.has(String(stone.id))) blocked.add(String(stone.id));
+  return {...bridge,blocked:[...blocked]};
+}
+// Compare the last observed legacy records, the new legacy records and the
+// current desk. A missing record alone never authorizes a deletion.
+function sharedDelta(bridge,root,copy) {
+  if(!bridge || bridge.version!==1 || !Array.isArray(bridge.blocked)) return null;
+  const next=sharedFields(root), base=bridge.base;
+  if(migrationSame(base,next)) return {unchanged:true};
+  const was=indexedShared(base), incoming=indexedShared(next), live=indexedShared(copy);
+  const retired=new Set([...bridge.blocked,...base.tombstones.map(t=>String(t.id)),
+    ...sharedFields(copy).tombstones.map(t=>String(t.id))]);
+  const stones=new Map(next.tombstones.map(t=>[String(t.id),t]));
+  const tasks=[...copy.customTasks],links=structuredClone(copy.customLinks || []);
+  const deletes=[];
+  for(const k of new Set([...was.keys(),...incoming.keys()])) {
+    const b=was.get(k), n=incoming.get(k), a=live.get(k);
+    if(migrationSame(b,n) || migrationSame(a,n)) continue;
+    if(!migrationSame(b,a) || retired.has(k)) return null;
+    if(!b && n && (n.item.classId || n.item.timetableId || n.item.semesterId)) return null;
+    if(!n) {
+      const stone=stones.get(k);
+      if(!stone || !pruneTombstones([stone]).length || !(stone.deletedAt>(b.item.updatedAt||0)) || b.item.fileId) return null;
+      deletes.push(stone);
+      if(b.section) {
+        const sec=links.find(s=>(s.code||s.subject)===b.section);
+        sec.resources=sec.resources.filter(r=>vaultKey(sec,r)!==k);
+      } else tasks.splice(tasks.findIndex(t=>taskKey(t)===k),1);
+      continue;
+    }
+    if(stones.has(k) || (b && !(n.item.updatedAt>(b.item.updatedAt||0)))) return null;
+    if(n.section) {
+      const r=n.item;
+      if(r.fileId || r.isUpload || !/^https?:\/\//i.test(r.url) || !r.label) return null;
+      let sec=links.find(s=>(s.code||s.subject)===n.section);
+      if(!sec) {
+        const {code,subject}=next.customLinks.find(s=>(s.code||s.subject)===n.section);
+        sec={code:code||'',subject:subject||'',resources:[]}; links.push(sec);
+      }
+      const item={url:r.url,label:r.label,icon:r.icon||'link',updatedAt:r.updatedAt||0};
+      if(b) sec.resources[sec.resources.findIndex(x=>vaultKey(sec,x)===k)]=item;
+      else sec.resources.push(item);
+    } else {
+      const t=sanitizeTask(n.item);
+      if(!t || (b && (t.code!==b.item.code || t.subject!==b.item.subject))) return null;
+      if(b) tasks[tasks.findIndex(x=>taskKey(x)===k)]=t;
+      else tasks.push(t);
+    }
+  }
+  const merged={...copy,customTasks:tasks,customLinks:links,tombstones:mergeTombstones(copy.tombstones,deletes)};
+  if(deletes.some(t=>!pruneTombstones(merged.tombstones).some(item=>item.id===t.id))) return null;
+  return {merged,bridge:retiredShared({...bridge,base:next},copy,merged)};
+}
+async function reconcileLegacy(ch) {
+  if(!validDelivery(ch) || ch.offline || deliveryState()?.pending || ch.busy) return 'waiting';
+  const {client,uid}=ch, refs=migrationRefs(client,uid);
+  migrationCheck(client,uid);
+  return client.runTransaction(async tx=>{
+    const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
+    migrationCheck(client,uid);
+    if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
+    if(!root || !active) return 'unchanged';
+    if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
+    if(!bridge) {
+      if(!migrationSame(sharedFields(root),sharedFields(active.copy))) return 'review';
+      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});return 'unchanged';
+    }
+    const delta=sharedDelta(bridge,root,active.copy);
+    if(!delta) return 'review';
+    if(delta.unchanged) return 'unchanged';
+    const updated={...active,token:termId(),copy:delta.merged};
+    if(!pushGuard(updated).ok || !pushGuard(delta.bridge).ok) return 'review';
+    tx.set(refs.bridge,delta.bridge);
+    if(migrationSame(active.copy,delta.merged)) return 'unchanged';
+    tx.set(refs.active,updated);return 'updated';
+  });
+}
+
+// Start the bridge only after an authoritative migration decision. The
+// normal SDK regression harness can still exercise isolated delivery.
+async function startMigrationSession(client,uid,notify,ask) {
+  stopSemesterSession();
+  migrationCheck(client,uid);
+  const op=deliveryState();
+  if(navigator.onLine===false && termRead(migrationOwner)===uid && op?.uid===uid &&
+      op.id===termMeta()?.id && migrationState(uid)?.phase!=='paused'){
+    await connectSemesterEmulator(client,uid,notify,true);
+    notify('Offline. Changes stay on this device until reconnect.');
+    return 'offline';
+  }
+  const result=await reviewMigration(client,uid,ask);
+  migrationCheck(client,uid);
+  if(!['active','migrated','empty'].includes(result)) {
+    notify(result==='review'?'Review needed. Both desks were kept.':'Sync paused on this device.');
+    return result;
+  }
+  const ch=await connectSemesterEmulator(client,uid,notify);
+  const stop=ch.stop;
+  let running=false,again=false;
+  const refresh=async()=>{
+    if(running){again=true;return;}
+    running=true;
+    try {
+      do {
+        again=false;
+        const outcome=await reconcileLegacy(ch);
+        if(outcome==='review') notify('Older device conflict. Check the original and current desk before combining them.');
+        if(outcome==='updated') notify('Older device changes received.');
+      } while(again && validDelivery(ch));
+    } catch {notify('Older device check paused. Retry when connected.');}
+    finally {running=false;}
+  };
+  ch.refresh=refresh;
+  const unwatch=migrationRefs(client,uid).root.onSnapshot({includeMetadataChanges:true},snap=>{
+    if(snap.exists && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) refresh();
+  },()=>notify('Older device unavailable. Sync paused.'));
+  ch.stop=()=>{stop();unwatch();};
+  return result;
+}
+function finishRestoredWelcome() {
+  if (!window.cdLocalApp || !termMeta()) return;
+  const welcome=document.getElementById('onboarding-backdrop');
+  if (!welcome) return;
+  welcome.remove();
+  setAppBehindWelcomeInert(false);
+  if (updateBannerWaiting) { updateBannerWaiting=false;showUpdateAvailableBanner(); }
+  if (inAppBannerWaiting) { inAppBannerWaiting=false;showInAppBanner(); }
+}
+function migrationQuestion(copy) {
+  return new Promise(resolve=>{
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby','migration-title');
+    dialog.style.cssText='box-sizing:border-box;width:min(25rem,92vw);border:0;border-radius:16px;padding:1.4rem;background:var(--bg,#faf8f2);color:inherit;overflow-wrap:anywhere';
+    const title=document.createElement('h2');title.id='migration-title';title.textContent='Continue this semester?';
+    const summary=document.createElement('p');
+    const marks=migrationTotals(copy);
+    const files=copy.customLinks?.flatMap(s=>s.resources).filter(r=>r.onDevice).length||0;
+    summary.textContent='Group '+(copy.profile.batch||'not set')+' · '+marks.attended+'/'+marks.held+' classes attended · '+copy.customTasks.length+' tasks. Your timetable and attendance totals will carry over. The original desk stays saved.'+(files?' '+files+(files===1?' attachment may':' attachments may')+' only open on the original device.':'');
+    const cancel=document.createElement('button'),ok=document.createElement('button');
+    cancel.className='btn-secondary';cancel.textContent='Cancel';cancel.autofocus=true;
+    ok.className='btn-primary';ok.textContent='Continue semester';
+    cancel.onclick=()=>dialog.close('cancel');ok.onclick=()=>dialog.close('yes');
+    const welcome=document.getElementById('onboarding-backdrop');
+    const wasInert=welcome?.inert;
+    if(welcome) welcome.inert=true;
+    dialog.addEventListener('keydown',e=>{
+      if(e.key!=='Tab') return;
+      e.preventDefault();
+      (document.activeElement===ok ? cancel : ok).focus();
+    });
+    dialog.addEventListener('close',()=>{
+      if(welcome) welcome.inert=wasInert;
+      dialog.remove();resolve(dialog.returnValue==='yes');
+    },{once:true});
+    dialog.append(title,summary,cancel,ok);document.body.append(dialog);dialog.showModal();
+  });
+}
+
+function migrationTotals(d) {
+  const derived=buildAttendanceV2FromV1({attendance:d.attendance,baselines:d.attendanceBaseline,
+    live:d.attendanceLive,markSubjects:d.markSubjects},d.customTimetable,{now:'derived',targetPct:d.attTarget||75});
+  const hidden=new Set(d.hiddenSubjects||[]);
+  const rows=Object.values(derived.report.subjects).filter(r=>!hidden.has(r.subjectId.replace(/__lab$/,'')) &&
+    !isLikelyGarbledSubjectName(derived.store.subjects[r.subjectId].name));
+  return computeOverallErpPercent(rows,d.attTarget||75);
+}
+async function migrationComparison(client,uid) {
+  const refs=migrationRefs(client,uid);
+  const [root,active]=await Promise.all([refs.root,refs.active].map(serverValue));
+  migrationCheck(client,uid);
+  const dialog=document.createElement('dialog');
+  dialog.style.cssText='max-width:min(92vw,420px);box-sizing:border-box;border:none;border-radius:16px;padding:20px;overflow-wrap:anywhere';
+  const title=document.createElement('h2');title.textContent='Check your semester';title.id='migration-review';
+  dialog.setAttribute('aria-labelledby',title.id);dialog.append(title);
+  const describe=(name,d)=>{
+    const row=document.createElement('p');
+    try {
+      const t=migrationTotals(d);
+      row.textContent=name+' · '+t.attended+'/'+t.held+' · '+d.customTasks.length+' tasks · '+(d.profile.batch||'No group');
+    } catch {row.textContent=name+' · Incomplete records';}
+    dialog.append(row);
+  };
+  const local=Object.fromEntries(deskRowsIn('cloud').map(d=>[d.cloud,(d.cloudRead||d.read)()]));
+  describe('This device',local);
+  if(root) describe('Original desk',root);
+  if(active) describe('Active semester',active.copy);
+  const body=document.createElement('p');body.textContent='These copies need review. No records were combined. Keep your original backup before making changes.';
+  const close=document.createElement('button');close.className='btn-primary';close.textContent='Keep separate';close.onclick=()=>dialog.close();
+  dialog.append(body,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+}
+
+function deliveryState() { return safeGetStorage(KEY_TERM_DELIVERY, null); }
+function validDelivery(ch) {
+  return ch && ch === semesterChannel && currentUser?.uid === ch.uid && termRead(migrationOwner)===ch.uid && currentSemesterView();
+}
+function setDelivery(value) {
+  if (!safeSetStorage(KEY_TERM_DELIVERY, value)) throw Error('Cannot save pending semester. Free up storage.');
+}
+function enqueueSemester() {
+  const ch = semesterChannel;
+  if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
+  const old = deliveryState();
+  if (old && old.uid !== ch.uid) { ch.notify('Account changed · sync paused'); return; }
+  const chain = old?.pending ? [old.pending,...(old.chain || [])].slice(0,64) : [];
+  setDelivery({uid:ch.uid, id:viewedTerm, base:old?.base || null, pending:termId(),chain});
+  ch.notify('Saved locally · waiting to sync');
+  retrySemester(ch, 80);
+}
+function retrySemester(ch, delay) {
+  clearTimeout(ch.timer);
+  ch.timer = setTimeout(() => sendSemester(ch),delay);
+}
+async function sendSemester(ch = semesterChannel) {
+  if (!validDelivery(ch) || ch.offline) return;
+  if (ch.busy) return ch.busy;
+  const op = deliveryState();
+  if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
+  clearTimeout(ch.timer);
+  const active = () => validDelivery(ch) && viewedTerm === op.id && deliveryState()?.pending === op.pending;
+  ch.busy = (async () => {
+    try {
+      const copy = JSON.parse(JSON.stringify(deskCloudCopy()));
+      if (!pushGuard(copy).ok) throw Error('Semester backup too large');
+      const result = await ch.client.runTransaction(async tx => {
+        const snap = await tx.get(ch.ref);
+        if (!active()) return 'superseded';
+        const prior = snap.exists ? snap.data() : null;
+        if (prior && prior.token === op.pending) return 'saved';
+        // Reject stale work across devices even when the session was offline.
+        if (prior ? (prior.schema !== 1 || !prior.token ||
+          (prior.token !== op.base && !op.chain.includes(prior.token))) : !!op.base) return 'conflict';
+        const refs=migrationRefs(ch.client,ch.uid);
+        const bridge=verifiedSnapshot(await tx.get(refs.bridge));
+        if (!prior && verifiedSnapshot(await tx.get(refs.root))) return 'conflict';
+        migrationCheck(ch.client,ch.uid);
+        if (!active()) return 'superseded';
+        if (bridge && prior) {
+          const priorKeys=indexedShared(prior.copy);
+          if(bridge.blocked.some(k=>!priorKeys.has(k) && indexedShared(copy).has(k))) return 'conflict';
+          const saved=retiredShared(bridge,prior.copy,copy);
+          if(!pushGuard(saved).ok) return 'conflict';
+          if(!migrationSame(saved,bridge)) tx.set(refs.bridge,saved);
+        }
+        tx.set(ch.ref,{schema:1,token:op.pending,term:op.id,copy});
+        return 'saved';
+      });
+      if (!active()) return;
+      if (result !== 'saved') {
+        ch.notify('Conflicting semester · local changes retained');
+        return;
+      }
+      setDelivery({uid:ch.uid,id:op.id,base:op.pending});
+      ch.delay = 1000;
+      ch.notify('Semester synced');
+      ch.refresh?.();
+    } catch (err) {
+      if (active()) {
+        ch.notify('Saved locally · retry pending');
+        retrySemester(ch, ch.delay);
+        ch.delay = Math.min(60000, ch.delay * 2);
+      }
+    } finally {
+      ch.busy = null;
+      const latest = deliveryState();
+      if (latest?.pending && latest.pending !== op.pending && validDelivery(ch)) retrySemester(ch,50);
+    }
+  })();
+  return ch.busy;
+}
+function receiveSemester(ch, snap) {
+  if (!validDelivery(ch) || !snap.exists || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+  const {schema,token,term,copy} = snap.data();
+  if (schema !== 1 || !/^[a-f0-9]{32}$/.test(token) || !term || copy?.semesterHead?.id !== term ||
+      !['attendance','attendanceBaseline','attendanceLive','markSubjects','customTimetable'].every(k=>termMap(copy[k]))) {
+    ch.notify('Unverified semester held for review'); return;
+  }
+  const old = deliveryState();
+  if (old && old.uid !== ch.uid) return;
+  if (old?.pending) {
+    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); ch.notify("Semester synced"); }
+    else if (!ch.busy && !ch.offline) retrySemester(ch,100);
+    return;
+  }
+  if (old?.base === token && viewedTerm === term) return;
+  if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
+  if (signinGate(ch.uid,copy)) { ch.notify('Review required before switching semesters'); return; }
+  applyCloudDataToLocalState(copy,'server');
+  if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
+    setDelivery({uid:ch.uid,id:term,base:token});
+    finishRestoredWelcome();
+    ch.notify('Semester received');
+  }
+}
+async function connectSemesterEmulator(client, uid, notify, offline = navigator.onLine === false) {
+  if (window.CD_SEMESTER_LOCAL !== true || location.origin !== 'http://127.0.0.1:4199' ||
+      client.app.options.projectId !== 'demo-clarity-verification' || !uid || currentUser?.uid !== uid) throw Error('Demo connection required');
+  stopSemesterSession();
+  migrationCheck(client,uid);
+  if(migrationState(uid)?.phase==='paused') throw Error('Migration paused');
+  termPut(migrationOwner,uid);
+  const ch = {uid,client,notify,offline,delay:1000,ref:client.collection('users').doc(uid).collection('semesterV1').doc('active')};
+  semesterChannel = ch;
+  ch.stop = ch.ref.onSnapshot({includeMetadataChanges:true}, snap=>receiveSemester(ch,snap),()=>notify('Semester listener unavailable'));
+  if (deliveryState()?.pending && !offline) retrySemester(ch,0);
+  return ch;
+}
+async function enableSemesterCache(client) {
+  try { await client.enablePersistence({synchronizeTabs:true}); return true; }
+  catch { return false; } // The local delivery marker survives even with memory-only Firestore.
+}
+function setSemesterOffline(offline) {
+  const ch = semesterChannel;
+  if (!ch) return;
+  ch.offline = offline;
+  if (offline) clearTimeout(ch.timer);
+  else {retrySemester(ch,0);ch.refresh?.();}
+}
+window.addEventListener?.('offline',()=>setSemesterOffline(true));
+window.addEventListener?.('online',()=>{
+  if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
+  else setSemesterOffline(false);
+});
+
 let liveProfile = loadProfile();
 
 function getInitials(name) {
@@ -341,19 +1154,21 @@ function warmFirebaseSdk() {
 
 function initFirebase() {
   firebaseInitError = null;
-  const cfg = getFirebaseConfig();
+  if(window.CD_SEMESTER_LOCAL===true && (location.origin!=='http://127.0.0.1:4199' ||
+      !window.cdLocalApp || window.cdLocalApp.options.projectId!=='demo-clarity-verification')) return;
+  const cfg = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.options : getFirebaseConfig();
 
   if (typeof firebase !== 'undefined' && firebase.apps) {
     try {
       if (!firebase.apps.length) {
         firebase.initializeApp(cfg);
       }
-      auth = firebase.auth();
+      auth = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.auth() : firebase.auth();
 
       // Initialize Firestore with recommended cache settings (eliminates enableMultiTabIndexedDbPersistence deprecation)
-      db = firebase.firestore();
+      db = window.CD_SEMESTER_LOCAL===true ? window.cdLocalApp.firestore() : firebase.firestore();
       try {
-        if (typeof firebase.firestore.persistentLocalCache === 'function') {
+        if (!window.CD_SEMESTER_LOCAL && typeof firebase.firestore.persistentLocalCache === 'function') {
           const tabManager = (typeof firebase.firestore.persistentMultipleTabManager === 'function')
             ? firebase.firestore.persistentMultipleTabManager()
             : undefined;
@@ -367,7 +1182,7 @@ function initFirebase() {
       }
 
       // Process redirect authentication result if Returning from redirect sign-in
-      auth.getRedirectResult().then(result => {
+      if (!window.CD_SEMESTER_LOCAL) auth.getRedirectResult().then(result => {
         try { sessionStorage.removeItem('cos_auth_redirect'); } catch (_) {}
         if (result && result.user) {
           trackUsage('signin_done', 'google');
@@ -382,9 +1197,10 @@ function initFirebase() {
       });
 
       // Opened from an email sign-in link: finish it, or ask first.
-      handleEmailLinkOnStartup();
+      if (!window.CD_SEMESTER_LOCAL) handleEmailLinkOnStartup();
 
       auth.onAuthStateChanged(user => {
+        if(window.CD_SEMESTER_LOCAL===true) stopSemesterSession();
         currentUser = user;
         bumpToastAuthGen();
         safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
@@ -3598,6 +4414,7 @@ let pendingExtractionNeedsReview = false;
 // opts.fromScan: a photo scan (its save offers "Send to your class").
 // opts.link: { date, groups } when the rows came from a Timetable link.
 function showTimetablePreviewModal(schedule, opts = {}) {
+  termChoice = '';
   pendingTimetableLink = opts.link || null;
   pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
@@ -3653,7 +4470,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     (item.batches || []).forEach(b => discoveredBatches.add(b));
   });
 
-  if (currentProfileBatch && (discoveredBatches.has(currentProfileBatch) || discoveredBatches.size > 0)) {
+  if (currentProfileBatch && (discoveredBatches.has(currentProfileBatch) || (!semesterLocal() && discoveredBatches.size > 0))) {
     selectedTimetablePreviewBatch = currentProfileBatch;
   } else {
     selectedTimetablePreviewBatch = 'all';
@@ -3959,6 +4776,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         </table>
       </div>`}
 
+      ${termNeedsChoice() ? semesterQuestion() : ''}
       <div class="ttp-actions" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <button class="btn-secondary" onclick="addPreviewEntry()" style="font-size:var(--text-sm);display:flex;align-items:center;gap:5px">
           ${icons.plus()} Add Class Row
@@ -3966,7 +4784,7 @@ function renderTimetablePreviewModalContent(backdrop) {
 
         <div style="display:flex;gap:10px">
           <button class="btn-secondary" onclick="document.getElementById('tt-preview-backdrop').remove()">Cancel</button>
-          <button class="btn-primary" onclick="confirmSaveExtractedTimetable()">Confirm &amp; Save Schedule</button>
+          <button class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Confirm &amp; Save Schedule'}</button>
         </div>
       </div>
     </div>
@@ -4057,6 +4875,7 @@ window.addPreviewEntry = function() {
 };
 
 window.confirmSaveExtractedTimetable = function() {
+  if (!allowSemesterEdit()) return false;
   const toSave = pendingExtractedSchedule.filter(item => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
 
   if (!toSave.length) {
@@ -4140,6 +4959,22 @@ window.confirmSaveExtractedTimetable = function() {
     newTT[d].sort((a,b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   });
 
+  if (termNeedsChoice() && !termChoice) return;
+  if (semesterLocal() && (termChoice === 'new' || !termNeedsChoice())) {
+    const group = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
+      : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
+    carryClassIds(newTT, null);
+    try { termStart(newTT, group); } catch {
+      const message = document.querySelector('[data-term-error]');
+      const text = termLocked ? 'Free up space and reload to recover the previous desk.' : 'Could not save. Your previous attendance is unchanged.';
+      if (message) { message.hidden = false; message.textContent = text; }
+      else showToast(text,'fail');
+      return;
+    }
+    commitExtractedTimetable(newTT, toSave, hadClasses, true);
+    return;
+  }
+
   // 3. Replacing a timetable that has classes: show what changes first.
   // Cancel leaves the saved timetable, its marks and this review as they are.
   if (hadClasses) {
@@ -4181,27 +5016,43 @@ function timetableChangeSummary(oldTT, newTT) {
   return `Replace your saved timetable?\n${list('Changed', changed)}${list('Removed', removed)}${list('Added', added)}\nA class at the same time keeps its marks. A class at a new time starts unmarked; its past marks stay in your history.`;
 }
 
-function commitExtractedTimetable(newTT, toSave, hadClasses) {
-  carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
+function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
+  if (!started) {
+    carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
-  saveTimetable(newTT);
+    if (semesterLocal()) {
+      const batch = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
+        : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
+      try {
+        termTransaction({[KEY_CUSTOM_TIMETABLE]:newTT, [KEY_USER_BATCH]:batch,
+          [KEY_PROFILE]:{...safeGetStorage(KEY_PROFILE,{}),batch}});
+      } catch {
+        showToast('Timetable not saved. Check available space.', 'fail');
+        return;
+      }
+      noteTimetableDay();
+    } else saveTimetable(newTT);
 
-  // Bug fix: attendance is stored per (calendar date, code+time) so the
-  // SAME recurring slot keeps its attendance history across weeks -- that's
-  // intentional. But a fresh scan/import can put a DIFFERENT class into a
-  // slot that previously had an attendance mark (e.g. an earlier scan/test,
-  // or a corrected timetable), and that old mark would silently reappear as
-  // already-answered on the new class with no way for the student to tell.
-  // Clear it so present/absent is always the student's own choice on a
-  // freshly confirmed schedule. Only future-facing (tomorrow onward) so
-  // real, already-happened attendance history is never touched.
-  clearUpcomingAttendanceForNewSchedule(newTT);
+    // Bug fix: attendance is stored per (calendar date, code+time) so the
+    // SAME recurring slot keeps its attendance history across weeks -- that's
+    // intentional. But a fresh scan/import can put a DIFFERENT class into a
+    // slot that previously had an attendance mark (e.g. an earlier scan/test,
+    // or a corrected timetable), and that old mark would silently reappear as
+    // already-answered on the new class with no way for the student to tell.
+    // Clear it so present/absent is always the student's own choice on a
+    // freshly confirmed schedule. Only future-facing (tomorrow onward) so
+    // real, already-happened attendance history is never touched.
+    clearUpcomingAttendanceForNewSchedule(newTT);
 
-  // If user chose a specific batch during preview, update profile batch
-  if (selectedTimetablePreviewBatch && selectedTimetablePreviewBatch !== 'all') {
-    liveProfile.batch = selectedTimetablePreviewBatch;
-    safeSetStorage(KEY_PROFILE, liveProfile);
-    syncToCloud();
+    // If user chose a specific batch during preview, update profile batch
+    if (!semesterLocal() && selectedTimetablePreviewBatch && selectedTimetablePreviewBatch !== 'all') {
+      liveProfile.batch = selectedTimetablePreviewBatch;
+      safeSetStorage(KEY_PROFILE, liveProfile);
+      syncToCloud();
+    }
+
+  } else {
+    noteTimetableDay();
   }
 
   const subjectSync = syncSubjectsAfterTimetableSave(newTT);
@@ -4214,12 +5065,12 @@ function commitExtractedTimetable(newTT, toSave, hadClasses) {
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
+  showToast(`${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
     where: true, key: 'done:timetable',
     action: lastScanLinkRows ? { label: 'Send to your class', fn: () => window.showSendTimetableSheet('scan') } : null
   });
   renderPage(state.currentPage);
-  if (subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
+  if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
   if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
@@ -5746,6 +6597,7 @@ function calculatePayloadHash(data) {
       const v = data[d.cloud];
       out[d.check] = d.checkValue ? d.checkValue(v) : (v || null);
     });
+    if (data.semesterHead) out.semesterHead = data.semesterHead;
     return stableStringify(out);
   } catch (e) {
     return null;
@@ -5816,11 +6668,12 @@ function saveSigninBackup(uid) {
   signinBackupKeys().forEach(k => { keys[k] = localStorage.getItem(k); });
   const links = safeGetStorage(KEY_CUSTOM_LINKS, null);
   if (Array.isArray(links)) keys[KEY_CUSTOM_LINKS] = JSON.stringify(linksForCloud(links));
-  return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys });
+  return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys, semesterId: termMeta()?.id });
 }
 
 // true = hold this cloud copy (review open or decided later); false = apply it.
 function signinGate(uid, data) {
+  if (guardTermCopy(data)) return true;
   signinLastCloud = data;
   if (signinHold && signinHold.uid === uid) {
     signinHold.data = data;
@@ -5905,6 +6758,7 @@ function closeSigninReviewModal() {
 function applySigninChoice(choice, cloudData) {
   const uid = (signinHold && signinHold.uid) || (currentUser && currentUser.uid) || null;
   const data = cloudData && typeof cloudData === 'object' ? cloudData : ((signinHold && signinHold.data) || {});
+  if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
   if (!backupOk) choice = 'both';
@@ -5988,7 +6842,9 @@ window.signinDecideLater = signinDecideLater;
 // (nothing is pushed until the student chooses). Returns false if there is
 // no safety copy or it could not be written back.
 function undoSignin() {
+  if (termLocked) return false;
   const b = safeGetStorage(KEY_SIGNIN_BACKUP, null);
+  if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
   if (b.uid) {
@@ -6034,6 +6890,24 @@ function settleSavedWaiting(uid, cloudHash) {
 }
 
 function subscribeUserCloudData(uid) {
+  if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') {
+    const notify=message=>showToast(message,'note');
+    startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+      if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
+      if(result==='migrated' && currentUser?.uid===uid) {
+        finishRestoredWelcome();
+        renderPage(state.currentPage);
+        showUndoToast('Semester restored. Attendance unchanged.',async()=>{
+          try {
+            if(await rollbackMigration(db,uid)==='paused') {renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');}
+            else notify('New changes found. Both copies kept.');
+          } catch {notify('Could not verify the backup. Your desk is unchanged.');}
+        });
+      }
+    }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+    return;
+  }
+  if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
 
@@ -6161,6 +7035,7 @@ function locallyChangedWholeFields(uid) {
 let bootCloudSettled = false;
 let keepLocalWhole = null;   // Set of cloud field names that keep this phone's copy
 function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
+  if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
   syncUndoNew = 0;
@@ -6182,6 +7057,7 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
 }
 
 function applyCloudDataInner(data) {
+  if (guardTermCopy(data)) return;
   // The cloud copy may now differ from what this device last wrote.
   lastPushed = null;
   // Each dataset by its own rule (DESK_DATASETS): tasks, vault and delete
@@ -6204,6 +7080,7 @@ let lastPushed = null;
 let cloudFullWarned = false;
 
 function pushLocalDataToCloud(uid) {
+  if (semesterLocal() || termLocked) return; // No writes to the legacy cloud document.
   if (!db || !uid) return;
   // Waiting for the first sign-in choice, or for the first look at this
   // account's copy: never push over it (lists are written whole).
@@ -6324,6 +7201,7 @@ let vaultCloudLastSweep = { uid: '', sig: '', at: 0 };
 let vaultCloudFullToastShown = false;
 
 function vaultCloudReady() {
+  if (window.CD_SEMESTER_LOCAL===true) return false;
   return !!(currentUser && db && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
 }
 
@@ -7151,6 +8029,7 @@ function allowApplyPush(now = Date.now()) {
 }
 
 function syncToCloud() {
+  if (semesterLocal() || termLocked) return enqueueSemester();
   if (applyingCloudData) { if (!allowApplyPush()) return; }
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
@@ -11265,12 +12144,34 @@ function appConfirm(msg, okLabel, onYes) {
       </div>
     </div>`;
   backdrop.querySelector('[data-msg]').textContent = msg;   // text only: messages carry subject/task names
+  const review = document.getElementById('tt-preview-backdrop');
+  const opener = review?.querySelector?.('[data-term-save]');
+  const wasInert = review?.inert;
+  const dismiss = () => {
+    backdrop.remove();
+    if (opener && review.isConnected) {
+      review.inert = wasInert;
+      opener.focus();
+    }
+  };
   backdrop.addEventListener('click', (e) => {
     const act = e.target.closest && e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'yes') { backdrop.remove(); if (onYes) onYes(); }
-    else if (act === 'no' || e.target === backdrop) backdrop.remove();
+    if (act === 'yes') { dismiss(); if (onYes) onYes(); }
+    else if (act === 'no' || e.target === backdrop) dismiss();
   });
   document.body.appendChild(backdrop);
+  if (opener && review.isConnected) {
+    enhanceModalA11y(backdrop);
+    const modal = backdrop.querySelector('.modal');
+    modal.setAttribute('aria-label',okLabel);
+    modal.querySelector('[data-msg]').id = 'tt-replacement-message';
+    modal.setAttribute('aria-describedby','tt-replacement-message');
+    backdrop.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); }
+    });
+    review.inert = true;
+    backdrop.querySelector('[data-act]').focus();
+  }
 }
 
 function resetTimetableToDefault() {
@@ -12122,8 +13023,12 @@ window.setAttendanceWeekOffset = function(offset) {
 };
 
 window.setAttendance = function(dateStr, classKey, status) {
+  if (!allowSemesterEdit()) return false;
   const wasOnTarget = isOverallAttendanceOnTarget();
   const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  if (viewedTerm && !data[dateStr]?.[classKey] && !classesForMarkKeys(dateStr,[classKey])[0]) {
+    showToast('This class is no longer on your timetable.', 'note'); return false;
+  }
   if (!data[dateStr]) data[dateStr] = {};
   const prev = data[dateStr][classKey];
   // A mis-tap is one tap to take back: Undo puts the earlier mark (or none) back.
@@ -12223,6 +13128,7 @@ function alreadyInScanText(hit, total = hit.covered) {
 // One tap for the usual day: every ended, unmarked class becomes Present.
 // Undo puts all of them back to unmarked.
 window.markEndedPresent = function(dateStr) {
+  if (!allowSemesterEdit()) return false;
   const keys = endedUnmarkedClassKeys(dateStr);
   if (!keys.length) { showToast('Nothing left to mark', 'note'); return; }
   const wasOnTarget = isOverallAttendanceOnTarget();
@@ -12846,6 +13752,7 @@ function setAppBehindWelcomeInert(on) {
 }
 
 window.showOnboardingModal = function() {
+  if (window.cdLocalApp && termMeta()) return;
   if (document.getElementById('onboarding-backdrop')) return;
   // An update strip already up waits too, instead of covering the welcome.
   const strip = document.getElementById('update-available-banner');
@@ -14444,6 +15351,11 @@ function getSubjectList(options = {}) {
   const hiddenKeys = safeGetStorage(KEY_HIDDEN_SUBJECTS, []) || [];
   hiddenKeys.forEach(k => map.delete(k));
 
+  const previous = termMeta()?.priorSubjects;
+  if (previous?.length) {
+    const active = getTimetableSubjectMap(liveTT);
+    previous.forEach(k => { if (!active.has(k)) map.delete(k); });
+  }
   return Array.from(map.values());
 }
 
@@ -14520,6 +15432,7 @@ function loadAttendanceBaselines() {
 }
 
 function saveAttendanceBaselines(baselines) {
+  if (!allowSemesterEdit()) return false;
   // A subject removed here leaves a tombstone (put back if the write fails).
   writeStamped(KEY_ATTENDANCE_BASELINE, () => { stampErpFigureRemovals(loadAttendanceBaselines(), baselines); return baselines; });
   syncToCloud();
@@ -14599,6 +15512,7 @@ function loadLiveAttendanceActions() {
 }
 
 function saveLiveAttendanceActions(actions) {
+  if (!allowSemesterEdit()) return false;
   safeSetStorage(KEY_ATTENDANCE_LIVE, actions);
   syncToCloud();
 }
@@ -14817,6 +15731,7 @@ function getSubjectLiveActions(subjItem) {
 }
 
 function logSubjectAttendanceAction(subjectKey, action) {
+  if (!allowSemesterEdit()) return false;
   const subjects = getSubjectList();
   const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
   const storageKey = (subj.code || subj.name).trim();
@@ -14854,6 +15769,7 @@ function logSubjectAttendanceAction(subjectKey, action) {
 }
 
 function undoSubjectAttendanceAction(subjectKey) {
+  if (!allowSemesterEdit()) return false;
   const subjects = getSubjectList();
   const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
   const storageKey = (subj.code || subj.name).trim();
@@ -15823,6 +16739,7 @@ function extraClassKey(subjectName, time) {
 }
 
 function addExtraClassMark(dateStr, subjectName, time, status) {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || !/^\d{1,2}:\d{2}$/.test(time || '') || !subjectName) {
     return { ok: false, reason: 'Pick a date and a time.' };
   }
@@ -15854,6 +16771,7 @@ function listUnmatchedAttendanceMarks() {
 // Moves one old mark to the chosen subject by renaming its key; refuses
 // rather than overwrite a mark that subject already has for that class.
 function reassignAttendanceMark(dateStr, oldKey, subjectId) {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   const subject = getAttendanceV2Derived().store.subjects[subjectId];
   const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   if (!subject) return { ok: false, reason: 'Subject not found.' };
@@ -15874,6 +16792,7 @@ function reassignAttendanceMark(dateStr, oldKey, subjectId) {
 }
 
 function undoLastAttendanceReassign() {
+  if (!allowSemesterEdit()) return {ok:false,reason:'Reload the current semester.'};
   const log = loadReassignLog();
   const last = log[log.length - 1];
   if (!last) return { ok: false, reason: 'Nothing to undo.' };
@@ -17844,11 +18763,12 @@ function renderSubjectsOverview(el, subjects) {
     <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap">
       <div style="flex:1;min-width:0">
         <div class="page-title">Subjects</div>
-        <div class="page-subtitle sj-sum">${noneYet ? `${summaryLine}. Mark classes and each one shows its %. <button type="button" class="sj-mark-link" onclick="navigateTo('dashboard')">Mark today →</button>` : summaryLine}</div>
+        <div class="page-subtitle sj-sum">${noneYet && termMeta() ? 'No attendance marked yet' : noneYet ? `${summaryLine}. Mark classes and each one shows its %. <button type="button" class="sj-mark-link" onclick="navigateTo('dashboard')">Mark today →</button>` : summaryLine}</div>
       </div>
       <details class="tk-more sj-manage">
         <summary aria-label="Edit subjects">Edit</summary>
         <div class="tk-more-menu">
+          ${termMeta()?.history.length ? '<button type="button" onclick="showSemesterHistory()">Past semesters</button>' : ''}
           <button type="button" onclick="showAddSyllabusSubjectModal()">+ Add a subject</button>
           <button type="button" onclick="showBaselineModal(null, 'manual')">${icons.chartLine()} Set attendance baseline</button>
           <button type="button" onclick="showBaselineModal(null, 'scan')">${icons.camera()} Scan from photo</button>
@@ -17988,7 +18908,8 @@ function subjectPaneHTML(subj, att) {
 
 // A subject's tasks, matched by its name or code: the Subject page and the laptop subject sheet list the same ones.
 function subjectTasks(subj) {
-  return allTasks().filter(t => (t.subject || '').toLowerCase() === subj.name.toLowerCase() || (t.subject || '').toLowerCase() === subj.code.toLowerCase());
+  const old = new Set(termMeta()?.priorTasks || []);
+  return allTasks().filter(t => !old.has(String(t.id)) && ((t.subject || '').toLowerCase() === subj.name.toLowerCase() || (t.subject || '').toLowerCase() === subj.code.toLowerCase()));
 }
 
 function renderSingleSubjectHub(el, subj, allSubjects) {
@@ -19330,7 +20251,11 @@ function haptic(ms = 10) {
 }
 
 function showUndoToast(msg, onUndo, type = 'done', opts = {}) {
-  return showToast(msg, type, { ...opts, action: { label: 'Undo', fn: onUndo } });
+  const initialTerm = termMeta()?.id;
+  return showToast(msg, type, { ...opts, action: { label: 'Undo', fn: () => {
+    if (initialTerm === termMeta()?.id && currentSemesterView()) return onUndo();
+    showToast('This action belongs to a previous semester.', 'note');
+  } } });
 }
 window.showUndoToast = showUndoToast;
 window.showCelebration = showCelebration;
@@ -19977,6 +20902,7 @@ function renderSettings() {
       <button class="btn-secondary" onclick="showBaselineModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:7px 14px">
         ${icons.chartLine()} Enter starting counts →
       </button>
+      ${termMeta()?.history.length ? '<button class="btn-secondary" onclick="showSemesterHistory()">Past semesters</button>' : ''}
       ${attUnmatchedMarksHTML()}
     </div>
 
@@ -20982,6 +21908,9 @@ const DESK_DATASETS = [
         initAccent();
       }
     } },
+  // Full history is backup-only. Legacy snapshots omit an absent row in JSON.
+  { key: KEY_TERM, backup: 'semester', at: {restore: 23}, read: () => termMeta() || undefined,
+    restore: v => { if (v && validTerm(v)) safeSetStorage(KEY_TERM,v); } },
   // Cloud only, built when sent (null unless attendance v2 is on); never stored or applied.
   { key: null, backup: null, at: { cloud: 17 }, cloud: 'attSummary', cloudRead: () => buildAttendanceCloudSummary() },
 ];
@@ -21003,6 +21932,7 @@ function deskBackupSnapshot() {
 function deskCloudCopy() {
   const data = {};
   deskRowsIn('cloud').forEach(d => { data[d.cloud] = (d.cloudRead || d.read)(); });
+  termHeader(data);
   return data;
 }
 
@@ -21011,19 +21941,68 @@ function deskCloudCopy() {
 // not yet in the account); per-record merges still run. Returns true when this
 // phone kept something the cloud lacks, so one push is due.
 function applyDeskFromCloud(data, { keepLocal = null } = {}) {
-  let needsPush = false;
-  deskRowsIn('apply').forEach(d => {
-    if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
-    if (d.apply(data[d.cloud], data)) needsPush = true;
-  });
-  return needsPush;
+  if (guardTermCopy(data)) return false;
+  const guarded = !!data.semesterHead;
+  if (guarded) {
+    const keys = [...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_SYNC_CLOCK, ...deskRowsIn('restore').map(d=>d.key)];
+    const before = Object.fromEntries(keys.map(k => [k,termRead(k)]));
+    termPut(KEY_TERM_JOURNAL, JSON.stringify(before));
+    restoringTerm = true;
+  }
+  try {
+    let needsPush = false;
+    deskRowsIn('apply').forEach(d => {
+      if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
+      if (d.apply(data[d.cloud], data)) needsPush = true;
+    });
+    rememberTermCopy(data);
+    if (guarded) {
+      termPut(KEY_TERM_JOURNAL, null);
+      viewedTerm = termMeta()?.id || null;
+    }
+    return needsPush;
+  } catch (err) {
+    if (guarded) {
+      try { recoverSemester(); } catch { termLocked = true; }
+      Object.assign(liveProfile,loadProfile());
+      attV2Cache = {sig:null,value:null};
+    }
+    throw err;
+  } finally {
+    if (guarded) restoringTerm = false;
+  }
 }
 
 // Puts a backup file's datasets back, in restore order. Resolves to the vault
 // file names that didn't fit this phone (still in the backup file). Every row
 // is written at once; only a row whose restore returns a promise (the vault,
 // moving files into IndexedDB) is waited for.
-async function restoreDeskFromBackup(data) {
+async function restoreDeskFromBackup(data, rollback = false) {
+  const prepared = prepareSemesterImport(data, rollback);
+  if (!prepared) { const result = []; result.archived = true; return result; }
+  if (!prepared.semester) return restoreDeskRows(prepared);
+  const keys = [...new Set([...termKeys,KEY_SYNC_CLOCK,KEY_ATT_DATEFIX_CUTOFF,KEY_ATT_DATEFIX_BACKUP,...deskRowsIn('restore').map(d => d.key)])];
+  if (termRead(KEY_TERM_JOURNAL) || termLocked) throw Error('Recovery pending');
+  const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
+  termPut(KEY_TERM_JOURNAL,JSON.stringify(original));
+  try {
+    for (const key of termKeys) termPut(key,null);
+    restoringTerm = true;
+    const dropped = await restoreDeskRows(prepared);
+    restoringTerm = false;
+    termPut(KEY_TERM_JOURNAL,null);
+    Object.assign(liveProfile,loadProfile());
+    viewedTerm = termMeta()?.id || null;
+    enqueueSemester();
+    return dropped;
+  } catch (err) {
+    restoringTerm = false;
+    try { recoverSemester(); } catch { termLocked = true; }
+    Object.assign(liveProfile,loadProfile()); state.customTasks = loadCustomTasks(); state.assignments = loadAssignments();
+    throw err;
+  }
+}
+async function restoreDeskRows(data) {
   const done = {};
   for (const d of deskRowsIn('restore')) {
     const r = d.restore(data[d.backup]);
@@ -21180,6 +22159,14 @@ function importData(event) {
       if (!data || typeof data !== 'object') throw new Error('Invalid JSON format');
 
       const vaultDropped = await restoreDeskFromBackup(data);
+      if (vaultDropped.archived) {
+        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
+          try { await restoreDeskFromBackup(data,true); location.reload(); }
+          catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }
+        });
+        renderSettings();
+        return;
+      }
 
       updateTopbarProfile();
       setupFABDrag();

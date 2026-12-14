@@ -1,0 +1,3 @@
+94842f6f47f9077e6eec909936bac5924ad95bca8db73425dd48715f47a9d5b6  sdk/firebase-app-compat.js
+3adf710ab8cffed4e8afc1e4368e636d8f97633409291c39f83500516526a524  sdk/firebase-auth-compat.js
+1b122566975332a8b7059e1b435df73122b6e4947b312360b518936be219b6fc  sdk/firebase-firestore-compat.js

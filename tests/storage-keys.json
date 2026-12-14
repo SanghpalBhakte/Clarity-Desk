@@ -1,6 +1,10 @@
 {
   "_about": "The device-only storage keys (localStorage unless `store` says otherwise), each with why it never leaves this device in a backup or the cloud copy. Every key that does is a DESK_DATASETS row in app.js instead (backup and cloud field names, sign-in safety copy, change check), so each key is listed in exactly one place. Checked by tests/verify_storage_keys.mjs: a key the app uses that is in neither fails.",
   "keys": {
+    "cos_migration_owner": { "why": "Binds this local desk to one demo account and prevents replay under another account" },
+    "cos_semester_delivery": { "why": "Device-only pending write and last acknowledged revision for the local emulator" },
+    "cos_semester_journal": { "why": "Device recovery journal, removed after commit" },
+    "cos_semester_revision": { "why": "Last local semester snapshot used to detect conflicting changes" },
     "cos_attendance_v2": {
       "why": "reserved: attendance v2 store, nothing reads or writes it yet; add to backups before it goes live"
     },
@@ -104,6 +108,7 @@
     }
   },
   "prefixes": {
+    "cos_migration_v1_": { "why": "Account-scoped device rollback image and local migration phase, never sent to cloud" },
     "cos_corrupt_": {
       "why": "a damaged saved value kept once by safeGetStorage, for repair; Settings → Backup offers Download or Clear"
     }

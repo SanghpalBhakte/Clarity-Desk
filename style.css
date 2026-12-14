@@ -9662,3 +9662,13 @@ body:has(section[data-page="dashboard"].c2-lamp.active)::before {
   .cd-mark-draw .ob-arc { stroke-dasharray: 1; animation: ob-draw 0.6s cubic-bezier(0.65, 0, 0.35, 1) 0.2s backwards; }
   .cd-mark-draw .ob-dot { transform-box: fill-box; transform-origin: center; animation: ob-drop 0.32s cubic-bezier(0.3, 0.7, 0.3, 1) 0.62s backwards; }
 }
+
+.semester-question,.semester-history{color:var(--text-primary);border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:14px;min-width:0}
+.semester-question{margin:14px 0}
+.semester-question legend,.semester-history summary{font-weight:600}
+.semester-question label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:10px 4px}
+.semester-question input{width:18px;height:18px;accent-color:var(--accent);flex:none;margin:2px 0}
+.semester-question small,.semester-history p{display:block;line-height:1.5;color:var(--text-muted);margin-top:4px}
+.semester-history{width:min(92vw,460px);max-height:80vh;overflow:auto;overflow-wrap:anywhere}
+.semester-history details{border-top:1px solid var(--border);padding:14px 0}
+.semester-history::backdrop{background:color-mix(in srgb,var(--text-primary) 35%,transparent)}

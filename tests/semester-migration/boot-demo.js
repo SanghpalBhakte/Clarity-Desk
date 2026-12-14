@@ -1,0 +1,16 @@
+const demo=firebase.initializeApp({projectId:'demo-clarity-verification',apiKey:'demo-local',appId:'1:123:web:456'},'qa'+runId);
+demo.auth().useEmulator('http://127.0.0.1:19099',{disableWarnings:true});
+demo.firestore().useEmulator('127.0.0.1',18080);
+window.cdLocalApp=demo;
+const styles=document.createElement('style'); styles.textContent=deskStyle;document.head.append(styles);
+document.body.innerHTML=deskBody.replace(/^<body>/,'');
+const controls=document.createElement('div');
+controls.style.cssText='position:fixed;bottom:0;right:0;background:white;color:#183a35;font-size:12px;z-index:100000;max-width:100vw';
+const info=document.createElement('span');
+const action=(label,fn)=>{const el=document.createElement('button');el.textContent=label;el.onclick=()=>Promise.resolve(fn()).catch(e=>{info.textContent=e.message});controls.append(el)};
+action('Demo sign in',()=>demo.auth().signInAnonymously());
+action('Demo sign out',()=>demo.auth().signOut());
+action('History',()=>window.showSemesterHistory());
+action('Inspect',()=>{info.textContent=[currentUser?'signed in':'signed out',semesterChannel?'connected':'paused',getOverallAttendance().attended+'/'+getOverallAttendance().total,innerWidth+' px',Math.max(0,document.documentElement.scrollWidth-innerWidth)+' px overflow'].join(' · ')});
+controls.append(info);document.body.append(controls);
+init();
