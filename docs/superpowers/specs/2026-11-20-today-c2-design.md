@@ -40,7 +40,7 @@ One column on phone. Two columns on laptop (section 7). From top to bottom:
 | Smart line | One fact plus one suggestion, at most 2 lines at 390 px. It comes from the existing `chooseTodayBanner` priority, so risk, holiday and welcome-back still win |
 | Strip | Section 4 |
 | Attendance line | "Overall 84%, you can miss 12 more". Below 75% it says "below the 75% rule", and the smart line explains the risk |
-| Now card | **In class only.** It is the only card on the screen: name, time, room, progress, subject ring, and Present / More. Swipe right marks Present, swipe left marks Absent |
+| Now card | **In class only.** It is the only card on the screen: name, time, room, progress, the way back (below), and Present / More. Swipe right marks Present, swipe left marks Absent |
 | Your day / Rest of today | Class rows (section 5) |
 | Due | Task rows, "+N more in Tasks", quick-add line |
 | Study links | Not a section: the next class row has one quiet link to its subject's top resource, and the class sheet lists all of them (#391) |
@@ -290,3 +290,13 @@ Approved on the #458 board; checked by `tests/polish.spec.ts` with the messy des
 - **Now card:** "In class now · 40 min left" on top; time and room on one line.
 - **Overall line:** "Overall 76% · can miss 3". On a phone the large attendance panel is hidden (the line says it); laptops keep it.
 - **Type scale:** 12, 14, 16, 20, 22, 34 at every width.
+
+## The way back (Dec 2026, replaces the ring on the now card)
+
+JUNO's app now shows a ring and an "attend the next N" count, so the ring stopped being ours. The now card shows dates instead:
+
+- **Under the rule:** "This class is 1 of 4 on your way back to 75%", up to four tiles (today's class, the next ones, and the one that gets you back as "Back"), and "Now 72%. Back above 75% after Monday's 9:15 AM." One class: "This class gets you back to 75%".
+- **At or above:** "85% in DBMS · can miss 5". Not back within the next 10 classes: "72% in DBMS · back above 75% takes 12 in a row".
+- **Labs** keep the plain line ("72% in DBMS · 26 of 36 classes so far"): their counts can be the lecture's.
+- Tapping it, or "Your next DBMS classes" in the class sheet, opens the **way back sheet**: the date you're back, the next 10 classes of that subject from the timetable as dated rows (break days and marked classes left out), the % after each, and Go / Spare / "This one gets you back". Skip / Undo on a row shows what a miss moves ("Skipping 1 class moves your date from Monday 21 Dec to Monday 28 Dec"). Nothing is saved; skips reset when the sheet closes.
+- Math: `wayBackPlan` in app.js, from the exact counts, rounded down like everything else. Checked by `tests/verify_way_back.mjs`.

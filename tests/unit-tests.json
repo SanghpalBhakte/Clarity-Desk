@@ -55,6 +55,7 @@
   "tests/verify_canonical_origin.mjs",
   "tests/verify_usage_events.mjs",
   "tests/verify_bunk_calc.mjs",
+  "tests/verify_way_back.mjs",
   "tests/verify_vault_uploads.mjs",
   "tests/verify_vault_phase1.mjs",
   "tests/verify_vault_idb.mjs",
