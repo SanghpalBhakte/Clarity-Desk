@@ -11702,12 +11702,190 @@ function c2NowHTML(x, currentMin) {
         <h2>${name}</h2>
         <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? ` · ${escHtml_cd(c.room)}` : ''}</p>
         ${x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}
-        ${st ? `<div class="c2-fx">${c2RingHTML(st)}<div class="c2-fx-t"><b>${st.pct}% in ${escHtml_cd(classShortName(c))}</b><span>${st.attended} of ${st.held} classes so far</span></div></div>` : ''}
+        ${st ? c2WayBackNowHTML(x, st) : ''}
         <div class="c2-acts">${x.status === 'unset'
           ? `<span class="c2-hint">Swipe right to mark</span><button type="button" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${c2Attr(c.subject)} as attended">Present</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${c2Attr(c.subject)}">More</button>`
           : `${done}<button type="button" data-c2-open data-key="${key}" aria-label="Change the mark for ${c2Attr(c.subject)}">Change</button>`}</div>
       </div>
     </section>`;
+}
+
+// ── The way back ─────────────────────────────────────────────
+// A subject's next classes from the timetable, as dates, and what each one
+// does to its %. Display only: reads the timetable, marks and counts, saves
+// nothing. "Skip" in the sheet is a what-if that lives until the sheet closes.
+const C2_WB_MAX = 10, C2_WB_DAYS = 28;
+let c2WbSkips = new Set();
+
+// The subject's next classes (lectures with lectures, labs with labs), from
+// the one in progress if it is not marked yet. Skips break days and any
+// class already marked. [{ c, date, dateStr, key }]
+function c2UpcomingFor(c, from = new Date(), max = C2_WB_MAX) {
+  const subj = subjectItemForClass(c);
+  if (!subj) return [];
+  const lab = attV2IsLab(c.subject, c.type);
+  const tt = loadTimetable() || {};
+  const byDay = {};
+  for (let w = 0; w < 7; w++) {
+    byDay[w] = (tt[w] || []).filter(isTeachingClass).filter(x => {
+      const s = subjectItemForClass(x);
+      return !!s && s.name === subj.name && attV2IsLab(x.subject, x.type) === lab;
+    }).sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+  }
+  const marks = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  const nowMin = from.getHours() * 60 + from.getMinutes();
+  const out = [];
+  for (let d = 0; d < C2_WB_DAYS && out.length < max; d++) {
+    const date = new Date(from.getFullYear(), from.getMonth(), from.getDate() + d);
+    const dateStr = localDateKey(date);
+    if (isHolidayActive(dateStr)) continue;
+    for (const x of byDay[date.getDay()]) {
+      if (d === 0 && timeToMinutes(x.end || '23:59') <= nowMin) continue;
+      const key = attendanceKeyFor(x);
+      const m = marks[dateStr] && marks[dateStr][key];
+      if (m && m !== 'unset') continue;
+      out.push({ c: x, date, dateStr, key });
+      if (out.length >= max) break;
+    }
+  }
+  return out;
+}
+
+// What going to (or skipping) each of the next n classes does, from the exact
+// counts. goal: the class after which the subject is at the rule and stays
+// there for the rest of the list (-1 when it already is the whole way, or
+// never gets there). Percentages round down, as everywhere else.
+function wayBackPlan(attended, held, target, n, skips = new Set()) {
+  let a = attV2Int(attended), h = attV2Int(held);
+  const t = attV2Int(target);
+  const ok = (a2, h2) => a2 * 100 >= t * h2;
+  const ok0 = ok(a, h);
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const skip = skips.has(i);
+    const spare = ok(a, h + 1);
+    h++;
+    if (!skip) a++;
+    rows.push({ skip, spare, pct: Math.floor((a * 100) / h), ok: ok(a, h) });
+  }
+  const last = rows[rows.length - 1];
+  let goal = -1;
+  if (last && last.ok && (!ok0 || rows.some(r => !r.ok))) {
+    goal = rows.length - 1;
+    while (goal > 0 && rows[goal - 1].ok) goal--;
+  }
+  let step = 0;
+  rows.forEach((r, i) => {
+    r.tag = r.skip ? 'skip' : i === goal ? 'goal' : (goal >= 0 && i < goal) ? 'go' : r.spare ? 'spare' : 'go';
+    if (!r.skip && goal >= 0 && i <= goal) r.step = ++step;
+  });
+  return { rows, goal, need: step, below: !ok0, lost: !!last && !last.ok, skipped: rows.filter(r => r.skip).length };
+}
+
+function c2WbDay(date, today = new Date()) {
+  const d0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const diff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - d0) / 86400000);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  if (diff < 7) return DAY_NAMES[date.getDay()];
+  return `${DAY_SHORT[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
+}
+const c2WbDate = (date) => `${DAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
+
+// Today's now card: in place of the ring, the classes that get the subject back
+// to the rule (or what it can spare). Tapping it opens the way back sheet.
+function c2WayBackNowHTML(x, st) {
+  const c = x.c, short = escHtml_cd(classShortName(c)), t = st.target;
+  const open = `data-c2-open data-key="${c2Attr('wayback:' + x.key)}"`;
+  const plain = (line) => `<p class="c2-wb-h">${line}</p>`;
+  if (attV2IsLab(c.subject, c.type)) return plain(`${st.pct}% in ${short} · ${st.attended} of ${st.held} classes so far`);
+  const up = c2UpcomingFor(c);
+  const g = computeNowGuidance(st.attended, st.held, t);
+  if (!st.low) {
+    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : `right on ${t}%`}`;
+    return up.length ? `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${st.pct}% in ${classShortName(c)}. See your next classes`)}">${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
+  }
+  const plan = wayBackPlan(st.attended, st.held, t, up.length);
+  if (plan.goal < 0) {
+    const line = `${st.pct}% in ${short} · ${g.reachable ? `back above ${t}% takes ${g.classesToAttend} in a row` : `under ${t}%`}`;
+    return up.length ? `<button type="button" class="c2-wb" ${open}>${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
+  }
+  const goal = up[plan.goal];
+  const first = up[0].dateStr === todayStr() && up[0].key === x.key;
+  const head = first ? (plan.need === 1 ? `This class gets you back to ${t}%` : `This class is 1 of ${plan.need} on your way back to ${t}%`)
+    : `${plan.need} more ${short} ${plan.need === 1 ? 'class' : 'classes'} to get back to ${t}%`;
+  const idx = plan.goal < 4 ? up.slice(0, plan.goal + 1).map((_, i) => i) : [0, 1, 2, plan.goal];
+  const tiles = idx.map(i => {
+    const u = up[i], isGoal = i === plan.goal;
+    const day = u.dateStr === todayStr() ? 'Today' : DAY_SHORT[u.date.getDay()];
+    return `<span class="c2-wb-tile${i === 0 && first ? ' now' : ''}${isGoal ? ' back' : ''}"><small>${day}</small><b>${isGoal ? 'Back' : escHtml_cd(formatDisplayTime(u.c.time))}</b></span>`;
+  }).join('');
+  const when = `${c2WbDay(goal.date)}'s ${formatDisplayTime(goal.c.time)}`;
+  const line = `Now ${st.pct}%. Back above ${t}% after ${when}.`;
+  return `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${head}. ${line} See all`)}">
+    ${plain(head)}<span class="c2-wb-tiles" aria-hidden="true">${tiles}</span><span class="c2-wb-line">${line}</span></button>`;
+}
+
+// The way back sheet for one subject: the next classes as dated rows, the %
+// after each, and Skip / Undo to see what a miss moves.
+// The class sheet's way in: lectures with counts and a later class in the timetable.
+function c2WayBackOptHTML(x, st) {
+  if (!st || attV2IsLab(x.c.subject, x.c.type) || !c2UpcomingFor(x.c).length) return '';
+  return `<button type="button" class="c2-opt" data-c2-open data-key="${c2Attr('wayback:' + x.key)}"><span>Your next ${escHtml_cd(classShortName(x.c))} classes<small>What going or skipping each one does</small></span></button>`;
+}
+function c2WayBackItem(key) {
+  if (!String(key).startsWith('wayback:')) return null;
+  const k = String(key).slice(8);
+  return (c2Day && c2Day.all.find(e => e.key === k)) || null;
+}
+function c2WayBackSheetHTML(x) {
+  const c = x.c, st = c2Standing(c), short = escHtml_cd(classShortName(c));
+  let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(c.subject)}</h3>`;
+  if (!st) return h + `<p class="c2-verdict">Add your attendance counts and this shows the classes that keep you above the rule.</p><button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
+  const t = st.target;
+  h += `<p class="c2-sheet-m">${st.attended} of ${st.held} classes · ${st.pct}%</p>`;
+  const up = c2UpcomingFor(c);
+  if (!up.length) return h + `<p class="c2-verdict">No ${short} classes in your timetable in the next four weeks.</p><button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
+  const skips = new Set([...c2WbSkips].filter(i => i < up.length));
+  const plan = wayBackPlan(st.attended, st.held, t, up.length, skips);
+  const base = skips.size ? wayBackPlan(st.attended, st.held, t, up.length) : plan;
+  const g = computeNowGuidance(st.attended, st.held, t);
+  let lead, big, sub, low = false;
+  if (plan.goal >= 0) {
+    const u = up[plan.goal];
+    lead = `Back above ${t}% on`;
+    big = c2WbDate(u.date);
+    sub = `After the ${formatDisplayTime(u.c.time)} class, if you go to ${plan.need === 1 ? 'it' : `all ${plan.need} marked Go`}.`;
+  } else if (!plan.lost) {
+    lead = `Above ${t}% now`;
+    big = `Can miss ${Math.max(0, g.safeSkips - plan.skipped)}`;
+    sub = `more and stay above ${t}%.`;
+  } else {
+    low = true;
+    lead = `Not back above ${t}%`;
+    big = `in the next ${up.length} ${up.length === 1 ? 'class' : 'classes'}`;
+    sub = plan.skipped ? 'Undo a skip to see a date again.' : (g.reachable ? `It takes ${g.classesToAttend} classes in a row.` : '');
+  }
+  h += `<p class="c2-wb-lead">${lead}</p><p class="c2-wb-big${low ? ' low' : ''}">${escHtml_cd(big)}</p><p class="c2-wb-lead">${sub}</p>
+    <p class="c2-sl c2-wb-cols"><span>Your next ${short} classes</span><span>% after each</span></p><ol class="c2-wb-list">`;
+  plan.rows.forEach((r, i) => {
+    const u = up[i];
+    const tag = r.tag === 'skip' ? 'Skipping' : r.tag === 'goal' ? 'This one gets you back' : r.tag === 'spare' ? 'Spare' : r.step && plan.goal >= 0 ? `Go · ${r.step} of ${plan.need}` : 'Go';
+    const when = c2WbDate(u.date);
+    h += `<li class="c2-wb-row ${r.tag}"><span class="d"><small>${DAY_SHORT[u.date.getDay()].toUpperCase()}</small><b>${u.date.getDate()}</b></span>
+      <span class="m"><b>${escHtml_cd(formatDisplayTime(u.c.time))}${u.c.room ? ` · ${escHtml_cd(u.c.room)}` : ''}</b><small>${tag}</small></span>
+      <span class="p${r.ok ? '' : ' low'}">${r.pct}%</span>
+      <button type="button" data-c2-wb-skip="${i}" aria-pressed="${r.skip}" aria-label="${c2Attr((r.skip ? 'Undo skip on ' : 'What if I skip ') + when)}">${r.skip ? 'Undo' : 'Skip'}</button></li>`;
+  });
+  h += '</ol>';
+  let foot;
+  if (!skips.size) foot = 'Tap Skip on any class to see what it costs. Nothing is saved.';
+  else if (plan.goal >= 0 && base.goal >= 0 && base.goal !== plan.goal) foot = `Skipping ${skips.size} ${skips.size === 1 ? 'class moves' : 'classes move'} your date from ${c2WbDate(up[base.goal].date)} to ${c2WbDate(up[plan.goal].date)}.`;
+  else if (plan.goal >= 0 && base.goal < 0) foot = `Skipping ${skips.size === 1 ? 'that class' : `those ${skips.size}`} puts you under ${t}% until ${c2WbDate(up[plan.goal].date)}.`;
+  else if (plan.lost) foot = `With ${skips.size === 1 ? 'that skip' : 'these skips'} you stay under ${t}% for the next ${up.length} classes.`;
+  else foot = `You stay above ${t}% with ${skips.size === 1 ? 'that skip' : 'these skips'}.`;
+  return h + `<p class="c2-verdict">${foot}</p><button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
 }
 
 // Study shortcuts on a class: the Vault resources saved for the class' subject, in saved order.
@@ -12023,6 +12201,10 @@ function c2SheetEls() {
     if (tk) { c2TaskAct(tk); return; }
     const rs = e.target.closest('[data-c2-res]');
     if (rs) { const [si, ri] = rs.dataset.c2Res.split(':').map(Number); c2OpenResource(si, ri); return; }
+    const wb = e.target.closest('[data-c2-wb-skip]');
+    if (wb) { const i = Number(wb.dataset.c2WbSkip); if (!c2WbSkips.delete(i)) c2WbSkips.add(i); c2PaintSheet(); return; }
+    const wbo = e.target.closest('[data-c2-open]');
+    if (wbo) { openClassSheet(wbo.dataset.key); return; }
     const sub = e.target.closest('[data-c2-subject]');
     if (sub) { const name = sub.dataset.c2Subject; closeSheet(true); openSubjectHub(name); return; }
     const nm = e.target.closest('[data-c2-name]');
@@ -12088,7 +12270,7 @@ function c2SheetHTML(x) {
     } else {
       h += `<p class="c2-sl">Can I skip this?</p><p class="c2-verdict">Add your attendance counts and this tells you what skipping would do.</p>`;
     }
-    h += `${c2OpenSectionHTML(c)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
+    h += `${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
   } else if (semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) {
     h += c2ReviewOptsHTML(semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
   } else {
@@ -12097,7 +12279,7 @@ function c2SheetHTML(x) {
     h += `<p class="c2-sl">Mark this class</p>
       ${opt('attended', 'Present')}${opt('skipped', 'Absent')}${opt('cancelled', "Didn't happen", 'Not counted, as if it was never held')}${opt('od_pending', 'On duty (OD)', 'Excused by college; counts as present once approved')}
       ${x.status !== 'unset' ? `<button type="button" class="c2-opt" data-c2-mark="${x.status}" data-key="${key}">${icons.x()}Clear mark</button>` : ''}
-      ${c2OpenSectionHTML(c)}`;
+      ${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}`;
   }
   return h + c2NameRowHTML(x);
 }
@@ -12272,6 +12454,14 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-task="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey.startsWith('wayback:')) {
+    const x = c2WayBackItem(c2SheetKey);
+    if (!x) { closeSheet(true); return; }
+    const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-wb-skip') || '') : '';
+    sheet.innerHTML = c2WayBackSheetHTML(x);
+    if (had) { const again = sheet.querySelector(`[data-c2-wb-skip="${had}"]`); if (again) again.focus(); }
+    return;
+  }
   if (c2SheetKey.startsWith('review-field:')) {
     const f = c2FieldKey(c2SheetKey);
     if (!f) { closeSheet(true); return; }
@@ -12297,9 +12487,10 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
+  c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('c2-sheeted');

@@ -142,11 +142,21 @@ test.describe('class sheet', () => {
     expect(await sheetOpen(page)).toBe(false);
   });
 
-  test('the ring and its figure never round up to the rule: 50 of 67 (74.6%) shows 74% and is low', async ({ page }) => {
+  test('the now card shows the way back from exact counts: 50 of 67 (74.6%) is 74% and under the rule', async ({ page }) => {
     const today = await open(page, '2026-09-24T11:30:00', { cos_attendance_baseline: { DBMS: { ...BASE.DBMS, present: 50, absent: 17 } } });
-    const ring = today.locator('.c2-now .c2-ring');
-    await expect(ring).toHaveClass(/\blow\b/);
-    await expect(ring).toContainText('74%');
+    await expect(today.locator('.c2-now .c2-ring')).toHaveCount(0);
+    const wb = today.locator('.c2-now .c2-wb');
+    await expect(wb).toContainText('This class gets you back to 75%');
+    await expect(wb).toContainText('Now 74%.');
+    await wb.click();
+    const sheet = page.locator('.c2-sheet');
+    await expect(sheet).toContainText('Back above 75% on');
+    const skips = sheet.getByRole('button', { name: /^What if I skip/ });
+    await expect(skips).toHaveCount(10);
+    await skips.first().click();
+    await expect(sheet).toContainText('moves your date from Thursday 24 Sep to Monday 28 Sep');
+    await expect(sheet.getByRole('button', { name: /^Undo skip on/ })).toHaveCount(1);
+    expect(JSON.parse((await marks(page)) || '{}')['2026-09-24'] || {}).toEqual({});
   });
 
   test('a later class shows "Can I skip this?" instead of marks', async ({ page }) => {
