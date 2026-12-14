@@ -62,14 +62,15 @@ The prototype works end to end on the emulator and all repository suites pass. T
 
 Merge: D1 is built and the live app restores and syncs as before, so the remaining merge question is only Sanghpal's review and the laptop browser pass. No-go for live rollout until the same-class review card, D3 and step 2 are done and the open device tests pass.
 
-## Live sync gaps found 14 December 2026 (plan sent for sign-off)
+## Live sync gaps found 14 December 2026 (signed off as is, all built)
 
-Checked against the code. None of these is built yet; no account is switched on until all are built and tested.
+Built on PR 636 and tested on the emulator only. No account is switched on and the rules are not deployed.
 
-- **G1** A timetable, group or other non-attendance field changed on both devices: `sendSemester` notifies "Conflicting semester · local changes retained" and the device stays pending, which also stops it receiving. Needs a keep-this/use-other sheet.
-- **G2** `sharedDelta` only carries tasks, links and delete markers from `users/{uid}`, so attendance marked on an older app version is ignored silently, and older versions stop seeing new marks. Needs an "Update your other phone" notice that keeps those marks on the device.
-- **G3** Rules let an account write all of `users/{uid}/**`, so a switch stored there is self-settable. Proposed: `semesterSwitch/{uid}`, owner read only, deployed with D3.
-- **G4** Switching off leaves marks made under the new sync out of `users/{uid}`. Proposed: one guarded write-back.
-- **G5** Undo leaves the device at phase `paused` with no resume path. Proposed: Undo counts as switch-off for that device.
-- **G6** `pushGuard` stops a copy over 900 KB, but the throw lands in the retry path and retries forever. Proposed: stop and tell the student.
-- Untested: two tabs sharing one queue, the live Firestore offline cache, a real app update with marks queued, backup restore with the switch on, rules with a second account.
+- **G1 built.** A timetable, group or other setting changed on both devices goes into `cos_semester_review.fields` and Today points to a "Changed on both devices" sheet: "This device" or "Your other device", each with a one-line summary. The pick goes through the same three-way merge (`two-clients.mjs` S7, `merge-copies.mjs`).
+- **G2 built.** An older app version's marks in `users/{uid}` are left there and never copied; the new phone says "Update your other phone. Marks made there aren't syncing." once per change. Its tasks and links still arrive (S8).
+- **G3 built.** `semesterSwitch/{uid}`, owner read only, no app writes; `legacyOriginal` create once (D3). Tested with the real rules file (`rules-test.mjs`, 25 checks). Deploy needs approval.
+- **G4 built.** Switch-off retires the active record and writes the desk back to `users/{uid}` once, only when nobody wrote there since the move (`live-switch.mjs` L3, L6).
+- **G5 built.** Undo counts as switch-off for that phone; turning the switch off and on again starts a fresh move that keeps the first backup (L5).
+- **G6 built.** A desk over 900 KB stops retrying, says so, and sends once it fits (S6).
+- Scenario 12 (backup restored with the switch on): L7. Scenario 16 (two tabs): S9.
+- Still untested: the live Firestore offline cache (22, Node cannot run it), a real app update with marks queued (21: the queue survives reloads, S3 and M15, but not a real version change), physical phones and power loss.

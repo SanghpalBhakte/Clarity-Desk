@@ -125,3 +125,22 @@ Differences from the mockup: marks carry no time or device name, so the tags say
 `merge-copies.mjs` now has 16 checks: the review lists only the class marked twice, a pick of the other device keeps its mark and its subject, a third answer wins, a pick made for different answers does not apply, and a pick never settles a timetable changed on both.
 
 After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 22/22 · `merge-copies.mjs` 16/16 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `lifecycle.cjs` PASS at 390 and 1366 · `two-clients.mjs` S1 to S5 all pass (S5 now 7 checks).
+
+### Gaps G1 to G6 built · 14 December 2026 (plan signed off as is)
+
+Emulator only, projects `demo-clarity-verification` and `demo-clarity-live`. Nothing touched live Firebase; rules not deployed; no account switched on.
+
+| Scenario | Before | After |
+|---|---|---|
+| 6 timetable or group changed on both | second phone stuck, stops receiving | "Changed on both devices" sheet; pick merges and syncs (S7) |
+| 10, 11 older app version marks | ignored with no message | "Update your other phone…" once per change; old record untouched (S8) |
+| 12 backup restored, switch on | untested | kept as a past semester, sync carries on, other phone unchanged (L7) |
+| 13 Undo | paused for good | counts as switch-off; off and on again moves afresh, first backup kept (L5) |
+| 16 two tabs | untested | a save sent by both tabs lands once, no conflict (S9) |
+| 17 desk over 900 KB | retried forever | stops, tells the student, sends once it fits (S6) |
+| 18 switch off | marks missing from the old record | written back once if nobody wrote there (L3, L6) |
+| 19, 20 rules | self-settable switch | switch read-only, backup create-once, other accounts refused (`rules-test.mjs`) |
+
+After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 23/23 · `merge-copies.mjs` 22/22 · `ordinary-startup.mjs` pass · `two-clients.mjs` S1 to S9 all pass · `live-switch.mjs` L1 to L7 all pass · `rules-test.mjs` 25/25 · `migration-test.mjs` 11 PASS · `run.mjs` 53 faults 0 anomalies, 27 interruptions · `lifecycle.cjs` PASS at 390 and 1366.
+
+Not covered: Firestore's persistent offline cache (scenario 22, browser only), a real app version change with marks queued (21), physical phones, power loss. No screenshot of the new sheet: no browser in this container. A phone that pressed Undo after other phones built on the move stays on the old sync until the switch goes off and on.
