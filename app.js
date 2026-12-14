@@ -501,7 +501,7 @@ function prepareSemesterImport(data, rollback) {
 
 try { recoverSemester(); } catch (e) {
   termLocked = true;
-  throw Error('Attendance recovery paused. Free up storage and reload before continuing.');
+  throw Error('Attendance recovery paused. Free up storage and reload before continuing.',{cause:e});
 }
 
 // Only the isolated browser harness injects this local emulator connection.
@@ -1027,6 +1027,7 @@ async function connectSemesterEmulator(client, uid, notify, offline = navigator.
   if (deliveryState()?.pending && !offline) retrySemester(ch,0);
   return ch;
 }
+// eslint-disable-next-line no-unused-vars -- called by the isolated harness in tests/semester-migration/cases.js
 async function enableSemesterCache(client) {
   try { await client.enablePersistence({synchronizeTabs:true}); return true; }
   catch { return false; } // The local delivery marker survives even with memory-only Firestore.
