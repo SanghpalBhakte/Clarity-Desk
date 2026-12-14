@@ -35,6 +35,14 @@ const legacy = JSON.parse(JSON.stringify(loadApp(['deskCloudCopy'], {store: SAMP
 const browser = await chromium.launch({headless: false, slowMo: 60});
 const phone = async (name) => {
   const context = await browser.newContext({viewport: {width: 390, height: 844}, bypassCSP: true});
+  // Keeps every pop-up text this phone shows, so the log can list them.
+  await context.addInitScript(() => {
+    window.__toasts = [];
+    setInterval(() => {
+      const t = document.getElementById('toast-container')?.textContent.trim();
+      if (t && window.__toasts[window.__toasts.length - 1] !== t) window.__toasts.push(t);
+    }, 250);
+  });
   const page = await context.newPage();
   page.on('pageerror', e => log(name, 'page error:', e.message));
   await page.goto(`${HOST}/?run=${name}&boot=1`);
@@ -143,6 +151,10 @@ try {
     if (seen || i % 5 === 0) await snap(A.page, 'phonea-old-app-notice');
   }
   log(seen ? 'phonea showed the update notice' : 'phonea: no update notice within 25 seconds');
+  for (const p of [A, B]) log(p.name, 'pop-ups shown:', JSON.stringify(await p.page.evaluate(() => window.__toasts.slice(-12))));
+  await A.page.getByRole('button', {name: 'Diag'}).click();
+  await sleep(4000);
+  log('phonea', await A.page.getByRole('button', {name: 'Inspect'}).locator('xpath=..').locator('span').last().textContent());
   await status(A); await status(B);
 } catch (e) {
   log('Stopped:', e.message);

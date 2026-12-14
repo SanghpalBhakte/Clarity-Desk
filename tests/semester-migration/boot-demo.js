@@ -29,6 +29,13 @@ action('Old app mark',async()=>{
   d.attendance={...d.attendance,[todayStr()]:{...(d.attendance?.[todayStr()]||{}),[attendanceKeyFor(cls)]:d.attendance?.[todayStr()]?.[attendanceKeyFor(cls)]==='attended'?'skipped':'attended'}};
   await ref.set(d);info.textContent='Old app mark written to the old record';
 });
+// Diagnostics for the laptop check: why the old-phone notice did or didn't show.
+action('Diag',async()=>{
+  const ch=semesterChannel;
+  const before={pending:!!deliveryState()?.pending,offline:!!ch?.offline,busy:!!ch?.busy,valid:!!ch&&validDelivery(ch),phase:currentUser?migrationState(currentUser.uid)?.phase||null:null};
+  let outcome;try{outcome=ch?await reconcileLegacy(ch):'no channel'}catch(e){outcome='error '+e.message}
+  info.textContent='diag '+JSON.stringify({...before,outcome,oldMarks:!!ch?.oldMarks});
+});
 action('History',()=>window.showSemesterHistory());
 action('Inspect',()=>{info.textContent=[currentUser?'signed in':'signed out',semesterChannel?'connected':'paused',getOverallAttendance().attended+'/'+getOverallAttendance().total,innerWidth+' px',Math.max(0,document.documentElement.scrollWidth-innerWidth)+' px overflow'].join(' · ')});
 controls.append(info);document.body.append(controls);
