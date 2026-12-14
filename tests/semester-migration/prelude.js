@@ -1,0 +1,11 @@
+if(location.origin!=='http://127.0.0.1:4199')throw Error('Local test only');
+const result=document.getElementById('log'), record=(...a)=>{result.textContent+=a.join(' ')+'\n'};
+const options=new URLSearchParams(location.search),runId=options.get('run')||'test';
+if(!/^[a-z0-9]+$/.test(runId))throw Error('Unknown run');
+const prefix='sdk-'+runId+'-',store=window.localStorage;
+const localStorage={getItem:k=>store.getItem(prefix+k),setItem:(k,v)=>store.setItem(prefix+k,v),removeItem:k=>store.removeItem(prefix+k)};
+window.CD_SEMESTER_LOCAL=true;
+const TestDate=window.Date,started=TestDate.now();
+const Date=class extends TestDate{static now(){return new TestDate(2026,10,10,10,30).getTime()+TestDate.now()-started}constructor(...a){super(...(a.length?a:[2026,10,10,10,30]))}};
+window.addEventListener('error',e=>record('ERROR',e.message));
+window.addEventListener('unhandledrejection',e=>record('REJECT',e.reason?.message));
