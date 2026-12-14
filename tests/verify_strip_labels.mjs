@@ -30,7 +30,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
   const NOTICES = [];
 `);
-const app = new Function(`${code}\n deviceOnly = () => false; // an account phone, so the old sync path runs\n return { deriveShortForms, stripLabelCandidates, layoutStrip, getCanonicalSubjectCode, subjectShortName, classShortName };`)();
+const app = new Function(`${code}\n return { deriveShortForms, stripLabelCandidates, layoutStrip, getCanonicalSubjectCode, subjectShortName, classShortName };`)();
 let fails = 0;
 const check = (name, ok) => { if (!ok) { fails++; console.error('FAIL', name); } else console.log('ok  ', name); };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -129,7 +129,7 @@ check('a sliver never gets a negative width', tiny.blocks.every(b => b.width >= 
 check('not an array', eq(app.layoutStrip(null, { width: 340, measure }).blocks, []));
 
 // ── Own strip names: cos_strip_labels (Task 8) ──
-const own = new Function(`${code}\n deviceOnly = () => false; // an account phone, so the old sync path runs\n showToast = () => {}; // toasts need a real DOM; this file checks storage only\n return { loadStripLabels, saveStripLabel, KEY_STRIP_LABELS, signinBackupKeys, exportData, importData };`)();
+const own = new Function(`${code}\n showToast = () => {}; // toasts need a real DOM; this file checks storage only\n return { loadStripLabels, saveStripLabel, KEY_STRIP_LABELS, signinBackupKeys, exportData, importData };`)();
 localStorage.clear();
 check('key is cos_strip_labels', own.KEY_STRIP_LABELS === 'cos_strip_labels');
 check('nothing saved: loadStripLabels is {}', eq(own.loadStripLabels(), {}));

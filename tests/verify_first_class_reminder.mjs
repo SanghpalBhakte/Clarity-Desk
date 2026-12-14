@@ -54,7 +54,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const makeApp = () => new Function(`${code}\n deviceOnly = () => false; // an account phone, so the old sync path runs\n return { saveTimetableEntry, confirmSaveExtractedTimetable: window.confirmSaveExtractedTimetable, setPending: (s) => { pendingExtractedSchedule = s; selectedTimetablePreviewBatch = 'all'; } };`)();
+const makeApp = () => new Function(`${code}\n return { saveTimetableEntry, confirmSaveExtractedTimetable: window.confirmSaveExtractedTimetable, setPending: (s) => { pendingExtractedSchedule = s; selectedTimetablePreviewBatch = 'all'; } };`)();
 
 const CLASS = { subject: 'Data Structures', code: 'DS', time: '10:00', end: '11:00', room: 'SF-31', teacher: 'Dr. Rao', type: 'lecture' };
 const ONE_CLASS_TT = JSON.stringify({ 0: [], 1: [CLASS], 2: [], 3: [], 4: [], 5: [], 6: [] });

@@ -270,9 +270,8 @@ function validTerm(m) {
       termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
     Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
 }
-// On for a phone that has never used an account, and for an account whose
-// switch is on (decision D1 keeps it off for signed-in accounts until then).
-// Stored semester state alone never switches off account sync.
+// Dormant unless switched on (decision D1): the local demo, or the live app with
+// this account's switch on. Stored semester state alone never switches off account sync.
 function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterSwitchOn(); }
 // The account's switch at semesterSwitch/{uid} (or semesterSwitch/all when the
 // account has none), as this phone last read it. Set from the console only (no
@@ -283,16 +282,7 @@ function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
   if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
   const s = safeGetStorage(KEY_TERM_SWITCH, null);
-  if (!uid && !s && deviceOnly()) return true;
   return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
-}
-// No account has ever synced on this phone, so there is no account sync to keep
-// in step. A phone that ever signed in or pushed is excluded, also while auth
-// is still loading at startup.
-function deviceOnly() {
-  return safeGetStorage(KEY_CLOUD_SIGNED_IN, false) !== true &&
-    safeGetStorage(KEY_SYNC_LAST_PUSHED, null) === null &&
-    safeGetStorage(KEY_SIGNIN_SEEN, null) === null;
 }
 function termOccupied() {
   return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);

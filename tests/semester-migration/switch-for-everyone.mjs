@@ -1,6 +1,6 @@
-// The semester flow for everyone: on by itself for a phone that never used an
-// account, and for an account through semesterSwitch/{uid} or, without one,
-// semesterSwitch/all. An account phone never loses its old sync by accident.
+// The semester flow for accounts through semesterSwitch/{uid} or, without one,
+// semesterSwitch/all. A phone that never used an account stays on the old path
+// for now (a later ship turns it on). An account phone never loses its old sync by accident.
 import assert from 'node:assert/strict';
 import { loadApp } from '../app-loader.mjs';
 import { SAMPLE_DESK } from '../sample-desk.mjs';
@@ -8,24 +8,17 @@ import { SAMPLE_DESK } from '../sample-desk.mjs';
 const names = ['semesterLocal', 'semesterSwitchOn', 'termNeedsChoice', 'readSemesterSwitch', 'applySemesterSwitch', 'pushLocalDataToCloud', 'termStart', 'carryClassIds', 'termMeta', 'getOverallAttendance'];
 let count = 0;
 const pass = (x) => console.log(++count, 'PASS', x);
-const phone = (store = {}, deviceOnly = true) => {
-  const a = loadApp(names, { store: structuredClone(store), deviceOnly });
+const phone = (store = {}) => {
+  const a = loadApp(names, { store: structuredClone(store) });
   a.eval("state.currentPage='none';renderPage=()=>{}");
   return a;
 };
 
-// Phones that never used an account.
-assert.equal(phone().semesterLocal(), true);
-assert.equal(phone().termNeedsChoice(), false);
-pass('new phone: flow on, but no question on an empty desk');
-assert.equal(phone(SAMPLE_DESK).termNeedsChoice(), true);
-pass('phone with old marks and a timetable: the question shows on the next save');
-
-// Any sign that an account ever synced here keeps the old path, also while sign-in loads.
-for (const [k, v] of [['cos_cloud_signed_in', 'true'], ['cos_sync_last_pushed', '{"at":1}'], ['cos_signin_seen', '[]']]) {
-  assert.equal(phone({ ...SAMPLE_DESK, [k]: v }).semesterLocal(), false, k);
-}
-pass('phone that ever signed in or synced stays on the old path until its switch says on');
+// Phones that never used an account: unchanged in this step.
+assert.equal(phone().semesterLocal(), false);
+assert.equal(phone(SAMPLE_DESK).semesterLocal(), false);
+assert.equal(phone(SAMPLE_DESK).termNeedsChoice(), false);
+pass('phone that never signed in: flow off, no question yet');
 { const a = phone(SAMPLE_DESK); a.eval("currentUser={uid:'A'}"); assert.equal(a.semesterLocal(), false); }
 pass('signed-in account with no switch stays on the old path');
 

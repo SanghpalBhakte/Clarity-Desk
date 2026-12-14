@@ -87,7 +87,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const app = new Function('__fakeDb', `${code}\n deviceOnly = () => false; // an account phone, so the old sync path runs\n db = __fakeDb;\n signinSeen = () => true;\n return { state, endedUnmarkedClassKeys, pushLocalDataToCloud, applyCloudDataToLocalState };`)(fakeDb);
+const app = new Function('__fakeDb', `${code}\n db = __fakeDb;\n signinSeen = () => true;\n return { state, endedUnmarkedClassKeys, pushLocalDataToCloud, applyCloudDataToLocalState };`)(fakeDb);
 app.state.currentPage = 'none';
 
 const RealDate = Date;

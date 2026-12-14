@@ -33,7 +33,7 @@ The prototype works end to end on the emulator and all repository suites pass. T
 3. Rules change for D3, tested on the emulator. Deploy only on approval.
 4. Ship with `npm run ship` (bumps the service worker cache and the jsDelivr pin; `sw.js`, `index.html`, `manifest.json` and `firestore.rules` are unchanged in this PR). Check `sw-update` and the live smoke run.
 5. Switch on for Sanghpal's own account, then a few classmates, then everyone.
-   - Phones that never used an account have the flow on from the ship (no account sync to keep in step).
+   - Phones that never used an account stay off in this ship. A later ship turns them on after the own-account test, together with a fix so a backup restored onto an empty phone restores directly instead of landing in Past semesters.
    - Deploy the rules first (`firebase deploy --only firestore:rules`), so accounts can read `semesterSwitch/all`. Until then they read it as off.
    - Own account: `semesterSwitch/{uid}` `{on: true}`. Everyone: `semesterSwitch/all` `{on: true}`. An account's own switch always wins over `all`.
 

@@ -18,12 +18,6 @@ async function open(page: Page) {
 }
 
 const savedTimetable = (page: Page) => page.evaluate(() => localStorage.getItem('cos_custom_timetable'));
-// A phone that never signed in asks "What are you saving?" before replacing a
-// timetable that has marks. These checks are about the same semester's changes.
-async function pickSameSemester(preview: ReturnType<Page['locator']>) {
-  const same = preview.getByRole('radio', { name: /Changes for this semester/ });
-  if (await same.count()) await same.check();
-}
 
 test('Add class: an end time at or before the start is refused inline; 11:30 to 12:30 saves', async ({ page }) => {
   await open(page);
@@ -67,8 +61,7 @@ test('Scan preview and save message count 4 classes, not 6, and never claim ever
   await expect(preview).not.toContainText('6 classes');
   await expect(preview).not.toContainText('All rows read clearly');
 
-  await pickSameSemester(preview);
-  await preview.getByRole('button', { name: /Confirm & Save Schedule|Save timetable changes/ }).click();
+  await preview.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
   // A timetable is already saved here, so the replacement is confirmed first (pre-rollout review).
   await page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Replace timetable' }).click();
   await expect(preview).toBeHidden();
@@ -85,8 +78,7 @@ test('Scan preview: a row ending before it starts is refused inline and nothing 
   const end = preview.locator('#preview-end-0');
   await end.fill('8:00 AM');
   await end.dispatchEvent('change');
-  await pickSameSemester(preview);
-  await preview.getByRole('button', { name: /Confirm & Save Schedule|Save timetable changes/ }).click();
+  await preview.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
   await expect(preview).toBeVisible();
   await expect(preview.getByText(/the end time must be after the start time/)).toBeVisible();
   expect(await savedTimetable(page)).toBe(before);
