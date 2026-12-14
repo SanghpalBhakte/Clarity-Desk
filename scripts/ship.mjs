@@ -15,7 +15,7 @@
 // computer's network can't reach the site quickly
 // -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files
 // (own "chore:" commit, only if they changed) -> push -> check jsDelivr serves
-// exactly those files -> firebase deploy (+ each Cloudflare Worker whose folder changed since
+// exactly those files -> firebase deploy of Hosting, not firestore.rules: it only warns when those changed (+ each Cloudflare Worker whose folder changed since
 // the commit it was last deployed from: scripts/ship-workers.mjs) -> wait until each
 // of SITES serves the new index.html and sw.js -> live smoke test (the 4 boot checks here while GitHub runs npm run test:smoke; the whole test here only if GitHub gives no result; against
 // each of SITES, output also in .ship-smoke.log; a failure warns in red and exits 1,
@@ -32,6 +32,7 @@ import readline from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-workers.mjs';
 import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
+import { livePin, rulesWarning } from './ship-rules.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -252,6 +253,18 @@ for (const w of WORKERS) {
   if (reason) workerDeploys.push({ ...w, reason });
 }
 const workersNote = `Workers not checked: ${workersUnchecked}. Run \`npx wrangler@latest login\`, then \`npm run ship\` again to deploy any that changed.`;
+// firestore.rules is deployed by hand: compare with the commit the live page loads the app from
+// (the local pin if the site can't be reached).
+async function rulesBase() {
+  try {
+    const r = await fetch(`${SITE}/index.html`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    return (r.ok && livePin(await r.text())) || cdnFrom;
+  } catch { return cdnFrom; }
+}
+const rulesFrom = await rulesBase();
+// Exit 0 = same, 1 = changed, anything else = git couldn't compare. Includes uncommitted edits.
+const rulesDiff = run('git', ['diff', '--quiet', rulesFrom, '--', 'firestore.rules'], { capture: true }).status;
+const rulesNote = rulesWarning(rulesFrom, rulesDiff === 0 ? false : rulesDiff === 1 ? true : null);
 
 // ── Plan ──────────────────────────────────────────────────────────────
 console.log(`Branch: ${branch}`);
@@ -269,6 +282,7 @@ if (bumpOnly) console.log(`The bump gets its own commit: "chore: bump the cache 
 if (workersUnchecked) console.log(`\x1b[33m! ${workersNote}\x1b[0m`);
 workerDeploys.forEach((w) => console.log(`Deploy the ${w.name} (${w.dir}/): ${w.reason}.`));
 if (!workersUnchecked && !workerDeploys.length) console.log('Workers: all three match what Cloudflare runs.');
+if (rulesNote) console.log(`\x1b[33m! ${rulesNote}\x1b[0m`);
 console.log(`jsDelivr copy: commit ${cdnFrom.slice(0, 7)}${!changes.length && sameAppFiles(cdnFrom) ? ' (same app files as HEAD, stays)' : ' (moves to the commit being deployed if app files changed)'}.`);
 console.log(`After deploy: live smoke test against ${SITES.join(' and ')}: the whole test (npm run test:smoke) on GitHub's servers (live-check.yml), which decides; the 4 boot checks from here meanwhile (the whole test here only if GitHub gives no result).`);
 if (DRY) {
@@ -454,4 +468,5 @@ if (smokeFailed.length && realFailures) {
 }
 
 console.log(`\n✓ Shipped v${ver}: ${SITES.join(' and ')}`);
+if (rulesNote) console.warn(`\x1b[33m! ${rulesNote}\x1b[0m`);
 if (workersUnchecked) console.warn(`\x1b[33m! ${workersNote}\x1b[0m`);
