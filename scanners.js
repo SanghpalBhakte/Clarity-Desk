@@ -374,7 +374,11 @@ async function extractAttendanceRowsFromOCR(ocrData, base64Data, mimeType, readM
   }
   if (geometricResult.length > 0) return geometricResult;
 
-  // 3. Last resort: deterministic regex-based text table parser (100% offline)
+  // 3. JUNO's app shows each course as a card, with no table to read.
+  const cardRows = parseAttendanceCardsFromText(rawOcrText, existingSubjects);
+  if (cardRows.length > 0) return cardRows;
+
+  // 4. Last resort: deterministic regex-based text table parser (100% offline)
   return parseAttendanceFromText(rawOcrText, existingSubjects);
 }
 
@@ -421,6 +425,12 @@ Rules:
    course code -- if a name is genuinely unreadable, still read the code
    into "code" and leave "subject" as your best plain-language guess at the
    name rather than copying or mangling the code into the subject field.
+7. Some ERP apps show each course as a card instead of a table, e.g.
+   "Data Structures 62.5%" / "AID21PCL202" / faculty name /
+   "P: 20  A: 12  32 classes": P is present, A is absent, the classes
+   number is totalCount, leave and notEntered are 0 and totalSessions is 0.
+   Skip a card cut off at the top of the screenshot whose name and code
+   are not visible.
 
 Rough OCR text from a first pass (may be inaccurate, garbled, or have
 columns out of order -- treat the image as the primary source of truth):
@@ -1125,6 +1135,93 @@ function parseAttendanceFromText(rawText, existingSubjects = []) {
   }
 
   return rows;
+}
+
+// JUNO's app (redesigned Dec 2026) shows each course as a card, not a table:
+//   Art of Public Speaking    94.7%
+//   MGM51OEL115
+//   Dr.Zainab Minhaj Khan
+//   P: 18   A: 1              19 classes
+// The table readers find no column headings there, and the line reader named
+// every course "classes". Each card ends on its count line, so read up from
+// it: faculty, then the code, then the name (which can wrap onto 2-3 lines).
+// On real phone screenshots Tesseract often loses the "P: 18" chip and
+// reads only "A: l 19 classes", so P is optional and present comes from
+// the total. Digits can come back as l, I, | (1) or o, O (0).
+const CARD_NUM = '([0-9lIoO|]{1,3})';
+const CARD_COUNTS = new RegExp(`(?:\\bP\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$).*?)?\\bA\\s*[:;.]?\\s*${CARD_NUM}(?=\\s|$)(?:.*?\\b${CARD_NUM}\\s*c[l1I|]asses?\\b)?`, 'i');
+const CARD_PERSON = /^(dr|mr|ms|mrs|prof)\b\.?/i;
+const CARD_PCT = /(\d{1,3}(?:\.\d+)?)\s*%/;
+const cardNum = (t) => (t == null ? null : parseInt(String(t).replace(/[lI|]/g, '1').replace(/[oO]/g, '0'), 10));
+function isCardCourseCode(line) {
+  const t = line.replace(/\s+/g, '');
+  return /^[A-Z0-9]{8,14}$/i.test(t) && (t.match(/[A-Z]/gi) || []).length >= 3 && (t.match(/\d/g) || []).length >= 3;
+}
+// JUNO codes are 3 letters, 2 digits, 3 letters, 3 digits (MGM51OEL115).
+// OCR swaps O and 0 there, which breaks the exact code match, so put each
+// character back in its slot. Codes of any other shape are left alone.
+function fixCardCourseCode(code) {
+  if (code.length !== 11) return code;
+  const toLetter = { 0: 'O', 1: 'I', 5: 'S', 8: 'B' };
+  const toDigit = { O: '0', D: '0', I: '1', L: '1', S: '5', B: '8' };
+  const fixed = [...code].map((c, i) => ((i < 3 || (i >= 5 && i < 8)) ? (toLetter[c] || c) : (toDigit[c] || c))).join('');
+  return /^[A-Z]{3}\d{2}[A-Z]{3}\d{3}$/.test(fixed) ? fixed : code;
+}
+
+function parseAttendanceCardsFromText(rawText, existingSubjects = []) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+  const rows = [];
+  const raw = [];
+  let top = 0; // lines above this belong to the card before
+  for (let i = 0; i < lines.length; i++) {
+    const counts = lines[i].match(CARD_COUNTS);
+    // "A" alone could be a word; a count line has a P or a class total.
+    if (!counts || (counts[1] == null && counts[3] == null)) continue;
+    const absent = cardNum(counts[2]);
+    const total = cardNum(counts[3]);
+    const present = counts[1] != null ? cardNum(counts[1]) : total - absent;
+    if (!Number.isFinite(absent) || !Number.isFinite(present) || present < 0) continue;
+    const cardTop = top;
+    top = i + 1;
+    // Up past the faculty line (it can wrap) to the course code.
+    let j = i - 1;
+    while (j >= cardTop && j >= i - 4 && !isCardCourseCode(lines[j])) j--;
+    // A card cut off at the top of the screenshot: nothing to put the counts on.
+    if (j < cardTop || j < i - 4) continue;
+    const nameLines = [];
+    let pct = null;
+    for (let k = j - 1; k >= cardTop && nameLines.length < 4; k--) {
+      const line = lines[k];
+      if (CARD_COUNTS.test(line) || isCardCourseCode(line) || CARD_PERSON.test(line)
+        || /\b(attendance|classes|overall)\b|^sem\b/i.test(line)) break;
+      const p = line.match(CARD_PCT);
+      if (p) pct = parseFloat(p[1]);
+      const text = line.replace(CARD_PCT, '').trim();
+      if (text) nameLines.unshift(text);
+      // The percentage sits beside the first line of the name.
+      if (p && text) break;
+    }
+    // Next to the % pill OCR can glue the last word of a wrapped name to
+    // "and" ("Digital Electronicsand" / "Microprocessors"). Split it only
+    // there, and only after a plural-looking word, so "Brand" stays whole.
+    if (nameLines.length > 1) nameLines[0] = nameLines[0].replace(/\b([A-Za-z]{3,}s)and$/, '$1 and');
+    const entry = {
+      subject: nameLines.join(' ').replace(/\s+/g, ' ').trim(),
+      code: fixCardCourseCode(lines[j].replace(/\s+/g, '').toUpperCase()),
+      present,
+      absent,
+      leave: 0,
+      notEntered: 0,
+      totalSessions: 0,
+      totalCount: total,
+      percentage: pct,
+      isUncertain: nameLines.length === 0
+    };
+    raw.push(entry);
+    rows.push(matchScannedRowToSubjects(entry, existingSubjects));
+  }
+  return flagAttendanceScanRows(rows, raw);
 }
 
 function matchScannedRowToSubjects(rawRow, existingSubjects = []) {
@@ -1863,7 +1960,7 @@ function renderSyllabusScanError(message) {
     reconstructAttendanceTableFromGrid, extractColumnIntervalsFromHeader,
     parseColumnNumberToken, solveAttendanceCounts, cleanSubjectString,
     parseRowWithIntervals, parseRowUsingMathematicalSolver,
-    parseAttendanceFromText, matchScannedRowToSubjects,
+    parseAttendanceFromText, parseAttendanceCardsFromText, matchScannedRowToSubjects,
     flagAttendanceScanRows, showAttendanceScanReviewModal,
     renderReviewRowsHTML, onReviewRowInputChange, deleteReviewRow,
     addScanReviewRow, saveAllReviewedBaselines,

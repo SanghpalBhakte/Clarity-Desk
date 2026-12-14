@@ -36,6 +36,9 @@ const PROXY = argAfter('--proxy');
 const FORCE_PROVIDER = argAfter('--provider');
 const FORCE_MODELS = argAfter('--models') ? argAfter('--models').split(',') : null;
 const VERBOSE = process.argv.includes('--verbose');
+// --dump-ocr prints what Tesseract read from each image and saves it to
+// <kit>/ocr-text/, so a misread can be traced to the OCR or to the parser.
+const DUMP_OCR = process.argv.includes('--dump-ocr');
 const AI_MODE = !!PROXY;
 
 // Regression floors, set just under what was measured when this test was
@@ -43,6 +46,14 @@ const AI_MODE = !!PROXY;
 const FLOORS = AI_MODE
   ? { 'sample-01': { found: 0.9, fields: 0.9, extra: 1 } }     // measured 100% / 100% / 0 (Gemini flash-lite, Workers AI Mistral)
   : { 'sample-01': { found: 0.0, fields: 0.0, extra: 99 } };   // measured 0%: on-device OCR can't read this photo -- a crash check only
+// A kit can carry its own floors.json ({"device": {...}, "ai": {...}}, keyed
+// by sample id like FLOORS). Without one, every sample's floor is 0 and only
+// a crash fails, so a kit with real answers should ship floors.
+const KIT_FLOORS_FILE = path.join(KIT, 'floors.json');
+if (fs.existsSync(KIT_FLOORS_FILE)) {
+  const kitFloors = JSON.parse(fs.readFileSync(KIT_FLOORS_FILE, 'utf8'))[AI_MODE ? 'ai' : 'device'];
+  if (kitFloors) { for (const k of Object.keys(FLOORS)) delete FLOORS[k]; Object.assign(FLOORS, kitFloors); }
+}
 
 // The kit is gitignored (real student data), so a fresh clone or a lost
 // folder has none: explain how to rebuild it instead of reporting a pass.
@@ -52,7 +63,7 @@ const kitSamples = () => fs.existsSync(path.join(KIT, 'expected-output'))
   : [];
 if (!kitSamples().length) {
   console.log([
-    '⏭  Skipped: no attendance test kit found (attendance-practice-kit/ is kept off git because it holds real student data).',
+    `⏭  Skipped: no attendance test kit found at ${path.relative(ROOT, KIT) || KIT} (kits are kept off git because they hold real student data).`,
     '',
     '   To rebuild it, create this layout in the project folder:',
     '     attendance-practice-kit/',
@@ -84,6 +95,7 @@ const pipelineJs = [
      const preprocessed = await preprocessAttendanceImageForOCR(base64Data, mimeType);
      const worker = await getTesseractWorker();
      const ocr = await worker.recognize(preprocessed);
+     window.__lastOcrText = ocr?.data?.text || '';
      const visionDataUrl = await reencodeDataUrl(preprocessed, mimeType, 0.92);
      return await extractAttendanceRowsFromOCR(ocr?.data, visionDataUrl.split(',')[1], mimeType, 'online');
    };
@@ -221,6 +233,12 @@ for (const file of samples) {
   if (s.missing.length) console.log(`   missing: ${s.missing.join(', ')}`);
   if (s.wrong.length) console.log(`   wrong: ${s.wrong.slice(0, 12).join('; ')}${s.wrong.length > 12 ? ' …' : ''}`);
   if (s.extraRows.length) console.log(`   extra: ${s.extraRows.slice(0, 8).join('; ')}`);
+  if (DUMP_OCR) {
+    const text = await page.evaluate(() => window.__lastOcrText || '');
+    fs.mkdirSync(path.join(KIT, 'ocr-text'), { recursive: true });
+    fs.writeFileSync(path.join(KIT, 'ocr-text', `${id}.txt`), text);
+    console.log(`   ---- OCR text for ${id} ----\n${text.split('\n').map(l => '   | ' + l).join('\n')}`);
+  }
 }
 
 await browser.close();
