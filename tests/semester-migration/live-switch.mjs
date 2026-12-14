@@ -229,5 +229,31 @@ const fails = async p => { try { await p; return ''; } catch (e) { return e.mess
   await A.stop(); await B.stop();
 }
 
+// ---- L8: the switch for everyone (semesterSwitch/all) ----
+{
+  const uid = 'live8';
+  const A = await client('l8a', uid), B = await client('l8b', uid);
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  check(await A.boot() === false, 'L8 no switch anywhere reads as off');
+  await console_('all', true);
+  check(await A.boot() && await B.boot(), 'L8 the switch for everyone turns both phones on');
+  check(await A.start() === 'migrated', 'L8 A moves the desk');
+  const r = await B.start();
+  check(['active', 'migrated'].includes(r), 'L8 B joins', r);
+  await until(() => B.base() && B.base() === A.base(), 'B on the same copy');
+  const m0 = B.marks();
+  A.setAttendance('2026-11-02', A.key(0), 'attended');
+  await A.app.sendSemester();
+  await until(() => B.marks() === m0 + 1, 'B gets the mark');
+  check(true, 'L8 a mark syncs between the two phones');
+  await console_(uid, false);
+  A.app.stopSemesterSession();
+  check(await A.boot() === false, "L8 the account's own switch off wins over the switch for everyone");
+  const root = await A.get(A.refs().root);
+  check(copyMarks(root) === m0 + 1 && A.phase() === 'off', 'L8 A is back on the old sync with every mark', `${copyMarks(root)} marks`);
+  await console_('all', false);
+  await A.stop(); await B.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

@@ -10,6 +10,9 @@
 // Each call is its own app: its own storage, fake page, timers and clock.
 //   opts.store   initial localStorage contents ({ key: raw string })
 //   opts.now     fixed clock (anything Date accepts); default 2026-11-10 10:00 India time
+//   opts.deviceOnly  true: a phone that never used an account, where the semester
+//                flow is on by itself. Default: an account phone, so the old sync
+//                path runs as it always has unless a test turns the semester on.
 // Returned besides the named functions:
 //   store        the raw localStorage map (read it, or set keys before a call)
 //   writes       every localStorage key written, in order
@@ -113,5 +116,6 @@ export function loadApp(names = [], opts = {}) {
   app.store = store;
   app.writes = writes;
   app.timers = timers;
+  if (!opts.deviceOnly) app.eval('deviceOnly = () => false');
   return app;
 }

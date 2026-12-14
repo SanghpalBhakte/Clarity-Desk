@@ -47,7 +47,7 @@ const code = appSrc
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `)
   .replace(/function showUndoToast\(msg, onUndo([^)]*)\) \{/, 'function showUndoToast(msg, onUndo$1) { globalThis.__undo = onUndo;');
-const app = new Function(`${code}\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, setTaskDone, pruneDoneTasks, renderReview, todayStr, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
+const app = new Function(`${code}\n deviceOnly = () => false; // an account phone, so the old sync path runs\n return { state, saveCustomTasks, saveCustomLinks, sanitizeTask, setTaskDone, pruneDoneTasks, renderReview, todayStr, loadCustomTasks, importData, renderAssignments, localDateKey, stampChanges, taskKey, vaultKey };`)();
 app.state.currentPage = 'none';
 
 let total = 0, passed = 0; const errors = [];

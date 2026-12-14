@@ -37,6 +37,10 @@ check(denied(await call(a.token, 'DELETE', sw)), 'account cannot delete its own 
 check(denied(await create(a.token, 'semesterSwitch', b.uid, {on: true})), 'account cannot create a switch for another account');
 check(denied(await call(b.token, 'GET', sw)), 'another account cannot read the switch');
 { const s = await call('', 'GET', sw); check(denied(s), 'signed-out read is refused', String(s)); }
+check(allowed(await call(ADMIN, 'PATCH', 'semesterSwitch/all', {on: true})), 'console can set the switch for everyone');
+check(allowed(await call(a.token, 'GET', 'semesterSwitch/all')) && allowed(await call(b.token, 'GET', 'semesterSwitch/all')), 'every account reads the switch for everyone');
+check(denied(await call(a.token, 'PATCH', 'semesterSwitch/all', {on: false})), 'account cannot change the switch for everyone');
+{ const s = await call('', 'GET', 'semesterSwitch/all'); check(denied(s), 'signed-out read of the switch for everyone is refused', String(s)); }
 
 check(allowed(await call(a.token, 'PATCH', `users/${a.uid}`, {name: 'desk'})), 'account writes its own desk');
 check(allowed(await call(a.token, 'PATCH', `users/${a.uid}/vault/x`, {name: 'link'})), 'account writes its own other folders');

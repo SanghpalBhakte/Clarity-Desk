@@ -270,19 +270,29 @@ function validTerm(m) {
       termMap(h.records.attendance) && termMap(h.records.attendanceBaseline)) &&
     Array.isArray(m.priorSubjects) && Array.isArray(m.priorTasks);
 }
-// Dormant unless switched on (decision D1): the local demo, or the live app with
-// this account's switch on. Stored semester state alone never switches off account sync.
+// On for a phone that has never used an account, and for an account whose
+// switch is on (decision D1 keeps it off for signed-in accounts until then).
+// Stored semester state alone never switches off account sync.
 function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterSwitchOn(); }
-// The account's switch at semesterSwitch/{uid}, as this phone last read it. Set
-// from the console only (no app can write it). Off until read. `undone`: the
-// student tapped Undo after the move, so this phone stays on the old sync until
-// the switch is turned off and on again.
+// The account's switch at semesterSwitch/{uid} (or semesterSwitch/all when the
+// account has none), as this phone last read it. Set from the console only (no
+// app can write it). Off until read. `undone`: the student tapped Undo after the
+// move, so this phone stays on the old sync until the switch is turned off and on again.
 const KEY_TERM_SWITCH = 'cos_semester_switch';
 function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
   if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
   const s = safeGetStorage(KEY_TERM_SWITCH, null);
+  if (!uid && !s && deviceOnly()) return true;
   return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
+}
+// No account has ever synced on this phone, so there is no account sync to keep
+// in step. A phone that ever signed in or pushed is excluded, also while auth
+// is still loading at startup.
+function deviceOnly() {
+  return safeGetStorage(KEY_CLOUD_SIGNED_IN, false) !== true &&
+    safeGetStorage(KEY_SYNC_LAST_PUSHED, null) === null &&
+    safeGetStorage(KEY_SIGNIN_SEEN, null) === null;
 }
 function termOccupied() {
   return hasAnyTimetable() || termMaps.some(k => Object.keys(safeGetStorage(k, {}) || {}).length);
@@ -854,13 +864,17 @@ async function semesterOff(client,uid) {
   return result;
 }
 // Read this account's switch from the server. null: could not tell (offline).
+// The account's own switch wins; without one, semesterSwitch/all decides, so one
+// console change turns everyone on or off. Nothing set: off.
+// Both are read at once, so startup waits for one round trip, not two.
 async function readSemesterSwitch(client,uid) {
-  try {
-    const snap=await client.collection('semesterSwitch').doc(uid).get({source:'server'});
-    return snap.exists && snap.data()?.on===true;
-  } catch (err) {
-    return err?.code==='permission-denied' ? false : null;
-  }
+  const col=client.collection('semesterSwitch');
+  const [own,all]=await Promise.allSettled([col.doc(uid).get({source:'server'}),col.doc('all').get({source:'server'})]);
+  const failed=r=>r.reason?.code==='permission-denied' ? false : null;
+  if (own.status==='rejected') return failed(own);
+  if (own.value.exists) return own.value.data()?.on===true;
+  if (all.status==='rejected') return failed(all);
+  return all.value.exists && all.value.data()?.on===true;
 }
 // Remember what the server says, and switch this phone off when it says off.
 async function applySemesterSwitch(client,uid,on) {
