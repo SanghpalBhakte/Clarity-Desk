@@ -274,5 +274,35 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   await A.stop(); await B.stop();
 }
 
+// ---- S8 (G2): an older app version keeps writing the old record ----
+{
+  const uid = 'student8';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a8', uid);
+  const rootRef = A.db.collection('users').doc(uid);
+  await rootRef.set(JSON.parse(JSON.stringify(legacy)));
+  check(await A.start() === 'migrated', 'S8 A moves the account');
+  const OLD = 'Update your other phone. Marks made there aren\'t syncing.';
+  const oldWrite = async change => { const d = (await rootRef.get({source: 'server'})).data(); delete d.attSummary; change(d); await rootRef.set(d); };
+  const k = A.key(0), before = await A.active();
+  await oldWrite(d => { d.attendance['2026-11-20'] = {[k]: 'attended'}; });
+  await until(() => A.notes.includes(OLD), 'old-version notice');
+  check(A.notes.filter(n => n === OLD).length === 1, 'S8 an old version\'s mark shows the update notice once', A.notes.slice(-1)[0]);
+  const after = await A.active();
+  check(!after.copy.attendance['2026-11-20'] && after.token === before.token, 'S8 the old version\'s mark is not copied into the new sync');
+  check((await rootRef.get({source: 'server'})).data().attendance['2026-11-20']?.[k] === 'attended', 'S8 the old record keeps the old version\'s mark (not overwritten)');
+  check(!A.app.termRecords().attendance['2026-11-20'], 'S8 this phone\'s marks are untouched');
+  const n = A.notes.length;
+  await oldWrite(d => { d.customTasks.push({id: 'old1', title: 'From the old app', subject: 'General', done: false, updatedAt: Date.now()}); });
+  await until(() => A.notes.length > n, 'task note');
+  await sleep(500);
+  check(A.notes.slice(n).includes('Older device changes received.') && !A.notes.slice(n).includes(OLD) && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'S8 a task from the old version still arrives, with no second notice', A.notes.slice(n).join(' | '));
+  const m = A.notes.length;
+  await oldWrite(d => { d.attendance['2026-11-21'] = {[k]: 'skipped'}; });
+  await until(() => A.notes.length > m, 'second notice');
+  check(A.notes.slice(m).join('|') === OLD, 'S8 a later old-version mark shows the notice again', A.notes.slice(m).join(' | '));
+  await A.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

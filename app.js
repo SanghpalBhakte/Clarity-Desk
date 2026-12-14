@@ -581,6 +581,11 @@ function migrationSave(uid,v) {
   termPut(migrationKey(uid),raw);
   if (termRead(migrationKey(uid))!==raw) throw Error('Backup verification failed');
 }
+// Marks an older app version writes to the old record. The new sync does not
+// read them, so a change here only tells this phone to ask for an update.
+function legacyMarks(d) {
+  return termSig(['attendance','attendanceLive','attendanceBaseline','markSubjects'].map(k=>d[k] || {}));
+}
 function sharedFields(d) {
   return {customTasks:d.customTasks || [],customLinks:d.customLinks || [],
     tombstones:(d.tombstones || []).filter(t=>!String(t.id).startsWith(ERP_STONE))};
@@ -693,7 +698,7 @@ async function reviewMigration(client,uid,confirmImport) {
     if((staged.again ? !dst?.retired : dst || bak || bridge) || !migrationSame(src,root) || !migrationSame(migrationLocal(),before) ||
         !migrationSame(migrationState(uid),staged)) throw Error('Desk changed. Review again.');
     if(!bak) tx.set(refs.backup,{root,token:entry.token});
-    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
     tx.set(refs.active,entry);
   });
   const [confirmed,saved]=await Promise.all([refs.active,refs.backup].map(serverValue));
@@ -788,7 +793,7 @@ async function reactivateSemester(client,uid,refs,root,active) {
     migrationCheck(client,uid);
     if(!dst?.retired || !migrationSame(src,root)) throw Error('Desk changed. Review again.');
     tx.set(refs.active,entry);
-    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});
+    tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
   });
   termPut(migrationOwner,uid);
   const now=migrationLocal();
@@ -933,11 +938,14 @@ function sharedDelta(bridge,root,copy) {
   if(deletes.some(t=>!pruneTombstones(merged.tombstones).some(item=>item.id===t.id))) return null;
   return {merged,bridge:retiredShared({...bridge,base:next},copy,merged)};
 }
+const OLD_APP_MARKS='Update your other phone. Marks made there aren\'t syncing.';
 async function reconcileLegacy(ch) {
   if(!validDelivery(ch) || ch.offline || deliveryState()?.pending || ch.busy) return 'waiting';
   const {client,uid}=ch, refs=migrationRefs(client,uid);
   migrationCheck(client,uid);
-  return client.runTransaction(async tx=>{
+  let oldMarks=false;
+  const outcome=await client.runTransaction(async tx=>{
+    oldMarks=false;
     const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
     migrationCheck(client,uid);
     if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
@@ -945,17 +953,23 @@ async function reconcileLegacy(ch) {
     if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
     if(!bridge) {
       if(!migrationSame(sharedFields(root),sharedFields(active.copy))) return 'review';
-      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[]});return 'unchanged';
+      tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});return 'unchanged';
     }
-    const delta=sharedDelta(bridge,root,active.copy);
-    if(!delta) return 'review';
-    if(delta.unchanged) return 'unchanged';
+    // An older version changed marks in the old record: note it once, never copy it.
+    const marks=legacyMarks(root), seen=bridge.marks===marks ? bridge : {...bridge,marks};
+    oldMarks=!!bridge.marks && bridge.marks!==marks;
+    const delta=sharedDelta(seen,root,active.copy);
+    const keepSeen=r=>{if(seen!==bridge && pushGuard(seen).ok) tx.set(refs.bridge,seen);return r;};
+    if(!delta) return keepSeen('review');
+    if(delta.unchanged) return keepSeen('unchanged');
     const updated={...active,token:termId(),copy:delta.merged,landed:landedTokens(active)};
-    if(!pushGuard(updated).ok || !pushGuard(delta.bridge).ok) return 'review';
+    if(!pushGuard(updated).ok || !pushGuard(delta.bridge).ok) return keepSeen('review');
     tx.set(refs.bridge,delta.bridge);
     if(migrationSame(active.copy,delta.merged)) return 'unchanged';
     tx.set(refs.active,updated);return 'updated';
   });
+  if(oldMarks) ch.oldMarks=true;
+  return outcome;
 }
 
 // Start the bridge only after an authoritative migration decision. The
@@ -988,6 +1002,7 @@ async function startMigrationSession(client,uid,notify,ask) {
         const outcome=await reconcileLegacy(ch);
         if(outcome==='review') notify('Older device conflict. Check the original and current desk before combining them.');
         if(outcome==='updated') notify('Older device changes received.');
+        if(ch.oldMarks) {ch.oldMarks=false;notify(OLD_APP_MARKS);}
       } while(again && validDelivery(ch));
     } catch {notify('Older device check paused. Retry when connected.');}
     finally {running=false;}
