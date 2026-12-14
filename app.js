@@ -1116,19 +1116,39 @@ function mergeCells(base, mine, theirs, depth, resolve = null, path = []) {
   }
   return out;
 }
-function mergeSemesterCopies(base, mine, theirs, picks = null) {
+// One field of the copy. NO_PICK: changed on both devices and not chosen yet.
+// side ('mine' or 'theirs') is the student's choice for this field (G1).
+function mergeTermField(k, b, m, t, picks = null, side = null) {
+  if (migrationSame(m,t) || migrationSame(t,b)) return m;
+  if (migrationSame(m,b) || TERM_RECORD_MERGED.has(k)) return t;
+  const keep = side === 'mine' ? m : side === 'theirs' ? t : NO_PICK;
+  if (TERM_CELLS[k] && termMap(m) && termMap(t)) {
+    const marks = termResolver(picks, k);
+    // Only the parts changed on both follow the choice; other edits from each device combine.
+    const resolve = marks || side ? (path, pm, pt) => {
+      const v = marks ? marks(path, pm, pt) : NO_PICK;
+      return v !== NO_PICK || !side ? v : side === 'mine' ? pm : pt;
+    } : null;
+    return mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k], resolve) || NO_PICK;
+  }
+  return keep;
+}
+function mergeSemesterCopies(base, mine, theirs, picks = null, sides = null) {
   const out = {};
   for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
     if (k === 'semesterHead' || k === 'attSummary') continue;
-    const b = base[k], m = mine[k], t = theirs[k];
-    if (migrationSame(m,t) || migrationSame(t,b)) out[k] = m;
-    else if (migrationSame(m,b) || TERM_RECORD_MERGED.has(k)) out[k] = t;
-    else if (TERM_CELLS[k] && termMap(m) && termMap(t)) {
-      const v = mergeCells(termMap(b) ? b : {}, m, t, TERM_CELLS[k], termResolver(picks, k));
-      if (!v) return null;
-      out[k] = v;
-    } else return null;
-    if (out[k] === undefined) delete out[k];
+    const v = mergeTermField(k, base[k], mine[k], theirs[k], picks, sides?.get(k) || null);
+    if (v === NO_PICK) return null;
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+// Fields changed on both devices that the marks review can't settle (timetable, group, counts...).
+function semesterClashFields(base, mine, theirs, picks) {
+  const out = [];
+  for (const k of new Set([...Object.keys(mine),...Object.keys(theirs)])) {
+    if (k === 'semesterHead' || k === 'attSummary') continue;
+    if (mergeTermField(k, base[k], mine[k], theirs[k], picks) === NO_PICK) out.push(k);
   }
   return out;
 }
@@ -1138,8 +1158,8 @@ function mergeBehind(ch, op, mine, prior) {
   const shared = safeGetStorage(KEY_TERM_SHARED, null);
   if (!op.base || shared?.token !== op.base || !termMap(shared.copy)) return false;
   const review = safeGetStorage(KEY_TERM_REVIEW, null);
-  const picks = reviewPicks(review?.term === op.id ? review : null);
-  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy, picks);
+  const mineReview = review?.term === op.id ? review : null;
+  const merged = mergeSemesterCopies(shared.copy, mine, prior.copy, reviewPicks(mineReview), reviewSides(mineReview));
   const last = safeGetStorage(KEY_TERM_REV, null), theirs = prior.copy?.semesterHead;
   if (!merged || !last || theirs?.id !== op.id || !/^[0-9a-f]{32}$/.test(theirs.revision || '')) return false;
   // Descends from both: their revision first, then this device's own.
@@ -1158,8 +1178,22 @@ function mergeBehind(ch, op, mine, prior) {
 // devices. The two answers wait here, on this device only, until the
 // student picks one; nothing is applied before that, and the pick goes
 // through the same merge and send as any combine. Anything else changed on
-// both devices (timetable, group, counts) is not offered here.
+// both devices (timetable, group, counts) waits in fields, one choice each:
+// keep this device's version or use the other one's (G1).
 const KEY_TERM_REVIEW = 'cos_semester_review';
+const TERM_SIDES = ['mine', 'theirs'];
+// Short fingerprint of both versions of a field, so an old choice never applies to new versions.
+function termSig(v) {
+  const text = stableStringify(v);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return text.length.toString(36) + '.' + h.toString(36);
+}
+function reviewSides(r) {
+  const out = new Map();
+  for (const f of Array.isArray(r?.fields) ? r.fields : []) if (TERM_SIDES.includes(f?.pick)) out.set(f.field, f.pick);
+  return out;
+}
 const C2_PICKS = ['attended', 'skipped', 'cancelled', 'od_pending'];
 const cellId = (date, key) => date + '|' + key;
 function reviewPicks(r) {
@@ -1195,15 +1229,27 @@ function noteSemesterReview(op, mine, prior) {
   const shared = safeGetStorage(KEY_TERM_SHARED, null);
   if (!op.base || shared?.token !== op.base || !termMap(shared.copy) || !termMap(prior?.copy)) return false;
   const old = safeGetStorage(KEY_TERM_REVIEW, null);
-  const kept = reviewPicks(old?.term === op.id ? old : null);
+  const same = old?.term === op.id ? old : null;
+  const kept = reviewPicks(same);
   const items = semesterReviewItems(shared.copy, mine, prior.copy).map(i => {
     const p = kept.get(cellId(i.date, i.key));
     return p && migrationSame(p.mine, i.mine) && migrationSame(p.theirs, i.theirs) ? {...i, pick: p.pick} : i;
   });
-  // Only offered when picking every class would let the two copies combine.
+  // Only offered when picking every class and every field would let the two copies combine.
   const trial = new Map(items.map(i => [cellId(i.date, i.key), {...i, pick: i.theirs ?? i.mine}]));
-  if (!items.length || items.length > 200 || !mergeSemesterCopies(shared.copy, mine, prior.copy, trial)) { clearSemesterReview(); return false; }
-  return safeSetStorage(KEY_TERM_REVIEW, {term: op.id, items});
+  // A field keeps its earlier choice only while both versions are the ones the student saw.
+  const seen = new Map((Array.isArray(same?.fields) ? same.fields : []).map(f => [f.field, f]));
+  const fields = semesterClashFields(shared.copy, mine, prior.copy, trial).map(field => {
+    const f = seen.get(field), sig = termSig([mine[field] ?? null, prior.copy[field] ?? null]);
+    // Short words for each version, kept for the sheet (the other device's copy isn't stored).
+    const entry = {field, sig, mineText: semesterFieldSummary(field, mine[field], prior.copy[field]),
+      theirsText: semesterFieldSummary(field, prior.copy[field], mine[field])};
+    return f?.sig === sig && TERM_SIDES.includes(f.pick) ? {...entry, pick: f.pick} : entry;
+  });
+  const allTheirs = new Map(fields.map(f => [f.field, 'theirs']));
+  if ((!items.length && !fields.length) || items.length > 200 ||
+      !mergeSemesterCopies(shared.copy, mine, prior.copy, trial, allTheirs)) { clearSemesterReview(); return false; }
+  return safeSetStorage(KEY_TERM_REVIEW, {term: op.id, items, fields});
 }
 function clearSemesterReview() {
   if (safeGetStorage(KEY_TERM_REVIEW, null) !== null) safeSetStorage(KEY_TERM_REVIEW, null);
@@ -1211,8 +1257,15 @@ function clearSemesterReview() {
 // The review for the semester on screen, while this device still has edits to send.
 function semesterReview() {
   const r = safeGetStorage(KEY_TERM_REVIEW, null);
-  return r && r.term === viewedTerm && Array.isArray(r.items) && r.items.length && deliveryState()?.pending ? r : null;
+  if (!r || r.term !== viewedTerm || !deliveryState()?.pending || !Array.isArray(r.items)) return null;
+  if (!Array.isArray(r.fields)) r.fields = [];
+  return r.items.length || r.fields.length ? r : null;
 }
+function semesterReviewField(field) {
+  return semesterReview()?.fields.find(f => f.field === field) || null;
+}
+// Something still waiting for a choice.
+const reviewOpen = r => r.items.some(i => !i.pick) || r.fields.some(f => !f.pick);
 function semesterReviewItem(date, key) {
   return semesterReview()?.items.find(i => i.date === date && i.key === key) || null;
 }
@@ -1226,7 +1279,18 @@ window.pickSemesterAnswer = function (date, key, value) {
   it.pick = value;
   if (!safeSetStorage(KEY_TERM_REVIEW, r)) { showToast('No space to save your choice. Nothing changed.', 'error'); return false; }
   const ch = semesterChannel;
-  if (r.items.every(i => i.pick) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
+  if (!reviewOpen(r) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
+  redrawAfterReview();
+  return true;
+};
+window.pickSemesterField = function (field, side) {
+  const r = semesterReview();
+  const f = r?.fields.find(x => x.field === field);
+  if (!f || !TERM_SIDES.includes(side)) return false;
+  f.pick = side;
+  if (!safeSetStorage(KEY_TERM_REVIEW, r)) { showToast('No space to save your choice. Nothing changed.', 'error'); return false; }
+  const ch = semesterChannel;
+  if (!reviewOpen(r) && validDelivery(ch) && !ch.offline) retrySemester(ch, 0);
   redrawAfterReview();
   return true;
 };
@@ -1304,8 +1368,10 @@ async function sendSemester(ch = semesterChannel) {
       }
       if (result === 'behind' && mergeBehind(ch, op, copy, behind)) { redrawAfterReview(); return; } // finally sends the merge
       if (result === 'behind' && noteSemesterReview(op, copy, behind)) {
-        const open = semesterReview()?.items.filter(i => !i.pick).length || 0;
+        const r = semesterReview();
+        const open = r?.items.filter(i => !i.pick).length || 0, other = r?.fields.filter(f => !f.pick).length || 0;
         if (open) ch.notify(open === 1 ? 'Two answers for one class · choose on Today' : `Two answers for ${open} classes · choose on Today`);
+        else if (other) ch.notify(`Changed on both devices: ${semesterFieldWords(r.fields.find(f => !f.pick).field).toLowerCase()} · choose on Today`);
         redrawAfterReview();
         return;
       }
@@ -11926,6 +11992,8 @@ function c2SheetEls() {
     if (m) { c2Mark(m.dataset.key, m.dataset.c2Mark); return; }
     const pk = e.target.closest('[data-c2-pick]');
     if (pk) { c2Pick(pk); return; }
+    const sd = e.target.closest('[data-c2-side]');
+    if (sd) { c2PickSide(sd); return; }
     if (e.target.closest('[data-c2-keep], [data-c2-close]')) { closeSheet(); return; }
     const tk = e.target.closest('[data-c2-task]');
     if (tk) { c2TaskAct(tk); return; }
@@ -12038,6 +12106,56 @@ function c2ReviewSheetHTML(it) {
     <h3 id="c2-sheet-title">${escHtml_cd(c2ReviewName(it))}</h3>
     <p class="c2-sheet-m">${escHtml_cd(formatDate(it.date))}</p>${c2ReviewOptsHTML(it)}`;
 }
+// "Changed on both devices" (G1): a field both devices changed, in the Marked twice style.
+const TERM_FIELD_WORDS = {customTimetable: 'Timetable', timetableChoice: 'Timetable choice', profile: 'Profile and group',
+  attendanceBaseline: 'Starting attendance counts', attendanceLive: 'Attendance counts', attendance: 'Attendance marks',
+  markSubjects: 'Class names on marks', syllabus: 'Syllabus', hiddenSubjects: 'Hidden subjects', attTarget: 'Attendance aim',
+  aims: 'Aims', holiday: 'Holiday', notificationPrefs: 'Reminders', noticeChannels: 'Notice links', theme: 'Theme',
+  accent: 'Accent colour', assignmentStatuses: 'Task progress'};
+function semesterFieldWords(field) { return TERM_FIELD_WORDS[field] || 'A setting'; }
+// One line that tells the two versions apart, where a short one exists.
+function semesterFieldSummary(field, v, other) {
+  if (field === 'customTimetable' && termMap(v)) {
+    const n = Object.values(v).filter(Array.isArray).flat().length;
+    // The first class that differs, as this version has it, so two same-sized weeks still read apart.
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    let diff = '';
+    for (let d = 0; d < 7 && !diff; d++) {
+      const a = Array.isArray(v[d]) ? v[d] : [], b = Array.isArray(other?.[d]) ? other[d] : [];
+      for (let i = 0; i < Math.max(a.length, b.length) && !diff; i++) {
+        if (migrationSame(a[i], b[i])) continue;
+        const c = a[i];
+        diff = c ? `${days[d]} ${formatDisplayTime(c.time)} ${c.subject || 'class'}${c.room ? ', ' + c.room : ''}` : `${days[d]}: one class fewer`;
+      }
+    }
+    return `${n} class${n === 1 ? '' : 'es'} a week${diff ? ' · ' + diff : ''}`;
+  }
+  if (field === 'profile' && termMap(v)) return v.batch ? `Group ${v.batch}` : 'No group';
+  if (field === 'attTarget' && v != null) return `Aim ${v}%`;
+  if ((field === 'attendanceBaseline' || field === 'attendanceLive') && termMap(v)) {
+    const diff = Object.keys(v).filter(k => !migrationSame(v[k], other?.[k]));
+    const show = diff.slice(0, 2).map(k => {
+      const c = v[k] || {};
+      return `${k}: ${c.present ?? 0} present${c.absent != null ? `, ${c.absent} absent` : ''}`;
+    });
+    return show.length ? show.join(' · ') + (diff.length > 2 ? ` and ${diff.length - 2} more` : '') : '';
+  }
+  return '';
+}
+function c2FieldSheetHTML(f) {
+  const opt = (side, label, sum) => {
+    const on = f.pick === side;
+    return `<button type="button" class="c2-opt c2-ans" data-c2-side="${side}" data-field="${c2Attr(f.field)}"${on ? ' aria-current="true"' : ''}><span>${label}${sum ? `<small>${escHtml_cd(sum)}</small>` : ''}</span>${on ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  };
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(semesterFieldWords(f.field))}</h3>
+    <p class="c2-sheet-m">Changed on both devices</p>
+    <p class="c2-sl">Two versions</p>
+    <p class="c2-verdict">${f.pick ? 'Saved here. Your other device gets it the next time this one syncs.' : 'Your two devices changed this differently. Tap the version to keep. Other changes from both devices stay.'}</p>
+    ${opt('mine', 'This device', f.mineText)}${opt('theirs', 'Your other device', f.theirsText)}
+    ${f.pick ? '' : '<button type="button" class="c2-opt" data-c2-close><span>Decide later</span></button>'}`;
+}
+const c2FieldKey = (key) => typeof key === 'string' && key.startsWith('review-field:') ? semesterReviewField(key.slice(13)) : null;
 const c2ReviewKey = (key) => {
   if (typeof key !== 'string' || !key.startsWith('review:')) return null;
   const at = key.indexOf('|');
@@ -12050,7 +12168,10 @@ function c2ReviewElsewhereHTML(dateStr = c2Day?.dateStr) {
   // Today's rows (tomorrow's at night) show their own; c2DayHTML has already drawn this render's day.
   const rows = new Set((c2Day?.dateStr === dateStr ? c2Day.all : []).map(x => x.key));
   const it = r.items.find(i => !i.pick && !(i.date === dateStr && rows.has(i.key)));
-  if (!it) return '';
+  if (!it) {
+    const f = r.fields.find(x => !x.pick);
+    return f ? `Your <button type="button" class="today-risk-subj" data-c2-open data-key="${c2Attr('review-field:' + f.field)}">${escHtml_cd(semesterFieldWords(f.field).toLowerCase())}</button> changed on both devices. Tap it to choose.` : '';
+  }
   const more = r.items.filter(i => !i.pick).length - 1;
   return `Two answers for <button type="button" class="today-risk-subj" data-c2-open data-key="${c2Attr('review:' + it.date + '|' + it.key)}">${escHtml_cd(c2ReviewName(it))}</button> on ${escHtml_cd(formatDate(it.date))}${more > 0 ? `, and ${more} more` : ''}. Tap it to choose.`;
 }
@@ -12127,6 +12248,12 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-task="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey.startsWith('review-field:')) {
+    const f = c2FieldKey(c2SheetKey);
+    if (!f) { closeSheet(true); return; }
+    sheet.innerHTML = c2FieldSheetHTML(f);
+    return;
+  }
   if (c2SheetKey.startsWith('review:')) {
     const it = c2ReviewKey(c2SheetKey);
     if (!it) { closeSheet(true); return; }
@@ -12146,7 +12273,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2PaintSheet();
@@ -12188,6 +12315,13 @@ function c2Pick(btn) {
   const { date, key } = btn.dataset, v = btn.dataset.c2Pick;
   closeSheet(true);
   if (pickSemesterAnswer(date, key, v)) showToast(`Kept ${C2_ANSWER_WORDS[v] || v}`, 'done');
+}
+
+// A choice on the changed-on-both sheet, kept and sent the same way as a pick.
+function c2PickSide(btn) {
+  const field = btn.dataset.field, side = btn.dataset.c2Side;
+  closeSheet(true);
+  if (pickSemesterField(field, side)) showToast(side === 'mine' ? "Kept this device's version" : "Kept your other device's version", 'done');
 }
 
 // A swipe right on a task row is Done through the existing toggle (it saves, toasts with Undo and redraws).

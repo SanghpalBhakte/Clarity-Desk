@@ -36,11 +36,12 @@ const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('b
 
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
-  'semesterReview', 'semesterReviewItem'];
+  'semesterReview', 'semesterReviewItem', 'saveTimetable', 'c2FieldSheetHTML', 'c2ReviewElsewhereHTML'];
 async function client(name, uid, store = {}) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance; // window is shared; keep this instance's copy
   const pickAnswer = window.pickSemesterAnswer;
+  const pickField = window.pickSemesterField;
   const notes = [];
   const fa = firebase.initializeApp({projectId: PROJECT, apiKey: 'demo-local', appId: '1:123:web:456'}, name);
   const auth = getAuth(fa._delegate); connectAuthEmulator(auth, 'http://127.0.0.1:19099', {disableWarnings: true});
@@ -49,7 +50,7 @@ async function client(name, uid, store = {}) {
   globalThis.__u = user; app.eval('currentUser = globalThis.__u');
   app.eval('state.currentPage = "none"');
   const marks = () => Object.values(app.termRecords().attendance).flatMap(v => Object.keys(v)).length;
-  const c = {name, app, db, notes, marks, setAttendance, pickAnswer,
+  const c = {name, app, db, notes, marks, setAttendance, pickAnswer, pickField,
     start: () => app.startMigrationSession(db, uid, m => notes.push(m), async () => true),
     offline: async () => { await db.disableNetwork(); app.setSemesterOffline(true); },
     online: async () => { await db.enableNetwork(); app.setSemesterOffline(false); await app.sendSemester(); },
@@ -230,6 +231,47 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   await until(async () => !A.pending(), 'A sends once the desk fits');
   check(serverMarks(await A.active()) === m0 + 2, 'S6 both marks sync once the desk fits', A.notes.slice(-1)[0]);
   await A.stop();
+}
+
+// ---- S7 (G1): both offline, both change the timetable differently, plus a mark on B ----
+{
+  const uid = 'student7';
+  const legacy = loadApp(['deskCloudCopy'], {store: SAMPLE_DESK}).deskCloudCopy();
+  const A = await client('a7', uid), B = await client('b7', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  await A.start(); await B.start();
+  await until(() => B.app.termMeta()?.id === A.app.termMeta()?.id && B.base(), 'B receives active');
+  const room = (c, r) => { const tt = structuredClone(c.app.loadTimetable()); tt[1][0].room = r; c.app.saveTimetable(tt); };
+  await A.offline(); await B.offline();
+  room(A, 'Room A'); room(B, 'Room B');
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  await A.online();
+  await until(async () => !A.pending(), 'A acknowledged');
+  const afterA = await A.active();
+  await B.online();
+  await sleep(1500);
+  check((await A.active()).token === afterA.token, 'S7 a timetable changed on both devices does not overwrite A');
+  const r = B.app.semesterReview();
+  check(r?.fields.length === 1 && r.fields[0].field === 'customTimetable' && !r.items.length && !!B.pending(),
+    'S7 B offers the timetable as one choice', B.notes.slice(-1)[0]);
+  check(B.app.loadTimetable()[1][0].room === 'Room B', 'S7 B keeps its own timetable until the choice');
+  const line = B.app.c2ReviewElsewhereHTML('2026-11-10'), sheet = B.app.c2FieldSheetHTML(r.fields[0]);
+  check(line.includes('data-key="review-field:customTimetable"') && line.includes('>timetable</button> changed on both devices'), 'S7 Today\'s line points to the choice', line.replace(/<[^>]+>/g, ''));
+  check(/Timetable<\/h3>/.test(sheet) && sheet.includes('data-c2-side="mine"') && sheet.includes('data-c2-side="theirs"') &&
+    /This device<small>\d+ classes a week · Mon .+, Room B</.test(sheet) && /Your other device<small>\d+ classes a week · Mon .+, Room A</.test(sheet) &&
+    sheet.includes('Decide later'), 'S7 the sheet tells the two versions apart', sheet.match(/<small>[^<]+/g)?.join(' | '));
+  check(B.pickField('customTimetable', 'other') === false, 'S7 an unknown choice is refused');
+  check(B.pickField('customTimetable', 'theirs') === true, 'S7 B takes the other device\'s timetable');
+  await B.app.sendSemester(); // combines with the choice
+  check(B.notes.slice(-1)[0] === 'Your choice is saved' && !B.app.semesterReview(), 'S7 the choice settles the timetable', B.notes.slice(-1)[0]);
+  await B.app.sendSemester();
+  await until(async () => !B.pending(), 'B sends the choice');
+  const settled = await A.active();
+  check(settled.copy.customTimetable[1][0].room === 'Room A' && settled.copy.attendance['2026-11-02']?.[B.key(1)] === 'attended',
+    'S7 server has A\'s timetable and B\'s mark');
+  await until(() => A.app.termRecords().attendance['2026-11-02']?.[A.key(1)] === 'attended', 'A receives B\'s mark');
+  check(A.app.loadTimetable()[1][0].room === 'Room A' && B.app.loadTimetable()[1][0].room === 'Room A', 'S7 both devices end on the same timetable');
+  await A.stop(); await B.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { loadApp } from '../app-loader.mjs';
 
-const app = loadApp(['mergeSemesterCopies', 'semesterReviewItems', 'reviewPicks']);
+const app = loadApp(['mergeSemesterCopies', 'semesterReviewItems', 'reviewPicks', 'semesterClashFields', 'reviewSides']);
 const merge = app.mergeSemesterCopies;
 const base = { attendance: { '2026-11-02': { DS: 'attended' } }, attendanceLive: {}, attendanceBaseline: {},
   markSubjects: {}, customTimetable: { 1: [{ subject: 'DS' }] }, profile: { batch: 'A2' }, customTasks: [{ id: 1 }] };
@@ -57,6 +57,7 @@ ok('the revision header is never merged', () => {
 // Review card ("Marked twice"): the student's pick settles the same class marked twice.
 const same = [edit(c => { c.attendance['2026-11-02'].DS = 'skipped'; c.markSubjects = { '2026-11-02': { DS: { name: 'Mine' } } }; }),
   edit(c => { c.attendance['2026-11-02'].DS = 'leave'; c.markSubjects = { '2026-11-02': { DS: { name: 'Theirs' } } }; })];
+const picked2 = (m, t, pick) => app.reviewPicks({ items: app.semesterReviewItems(base, m, t).map(i => ({ ...i, pick })) });
 const picked = (pick) => app.reviewPicks({ items: app.semesterReviewItems(base, ...same).map(i => ({ ...i, pick })) });
 ok('the class marked twice is listed with both answers', () => {
   assert.deepEqual(app.semesterReviewItems(base, ...same), [{ date: '2026-11-02', key: 'DS', mine: 'skipped', theirs: 'leave' }]);
@@ -78,4 +79,41 @@ ok('a pick never settles a timetable changed on both devices', () => {
   const t2 = edit(c => { c.attendance['2026-11-02'].DS = 'leave'; c.customTimetable[3] = [{ subject: 'CN' }]; });
   assert.equal(merge(base, m2, t2, picked('leave')), null);
 });
-console.log(`${n}/16 merge checks passed`);
+// G1: a field changed on both devices waits for one choice: this device's version or the other's.
+ok('a timetable changed on both devices is listed as a field to choose', () => {
+  const m2 = edit(c => { c.customTimetable[2] = [{ subject: 'OS' }]; c.attendance['2026-11-02'].OS = 'attended'; });
+  const t2 = edit(c => { c.customTimetable[3] = [{ subject: 'CN' }]; });
+  assert.deepEqual(app.semesterClashFields(base, m2, t2, null), ['customTimetable']);
+});
+ok('choosing the other device keeps its timetable and this device\'s marks', () => {
+  const m2 = edit(c => { c.customTimetable[2] = [{ subject: 'OS' }]; c.attendance['2026-11-02'].OS = 'attended'; });
+  const t2 = edit(c => { c.customTimetable[3] = [{ subject: 'CN' }]; c.profile.batch = 'B1'; });
+  const r = merge(base, m2, t2, null, app.reviewSides({ fields: [{ field: 'customTimetable', pick: 'theirs' }] }));
+  assert.deepEqual(r.customTimetable, t2.customTimetable);
+  assert.equal(r.attendance['2026-11-02'].OS, 'attended');
+  assert.equal(r.profile.batch, 'B1');
+});
+ok('choosing this device keeps its timetable', () => {
+  const m2 = edit(c => { c.customTimetable[2] = [{ subject: 'OS' }]; });
+  const t2 = edit(c => { c.customTimetable[3] = [{ subject: 'CN' }]; });
+  assert.deepEqual(merge(base, m2, t2, null, app.reviewSides({ fields: [{ field: 'customTimetable', pick: 'mine' }] })).customTimetable, m2.customTimetable);
+});
+ok('a count choice applies only to the subject changed on both; other subjects combine', () => {
+  const m2 = edit(c => { c.attendanceBaseline = { DS: { present: 5 }, OS: { present: 3 } }; });
+  const t2 = edit(c => { c.attendanceBaseline = { DS: { present: 7 }, CN: { present: 2 } }; });
+  assert.deepEqual(app.semesterClashFields(base, m2, t2, null), ['attendanceBaseline']);
+  const r = merge(base, m2, t2, null, app.reviewSides({ fields: [{ field: 'attendanceBaseline', pick: 'theirs' }] }));
+  assert.deepEqual(r.attendanceBaseline, { DS: { present: 7 }, OS: { present: 3 }, CN: { present: 2 } });
+});
+ok('a choice that is not mine or theirs is ignored', () => {
+  const m2 = edit(c => { c.profile.batch = 'B1'; }), t2 = edit(c => { c.profile.batch = 'B2'; });
+  assert.equal(merge(base, m2, t2, null, app.reviewSides({ fields: [{ field: 'profile', pick: 'both' }] })), null);
+});
+ok('marks picked and a field chosen settle together', () => {
+  const m2 = edit(c => { c.attendance['2026-11-02'].DS = 'skipped'; c.customTimetable[2] = [{ subject: 'OS' }]; });
+  const t2 = edit(c => { c.attendance['2026-11-02'].DS = 'leave'; c.customTimetable[3] = [{ subject: 'CN' }]; });
+  const r = merge(base, m2, t2, picked2(m2, t2, 'leave'), app.reviewSides({ fields: [{ field: 'customTimetable', pick: 'mine' }] }));
+  assert.equal(r.attendance['2026-11-02'].DS, 'leave');
+  assert.deepEqual(r.customTimetable, m2.customTimetable);
+});
+console.log(`${n}/22 merge checks passed`);
