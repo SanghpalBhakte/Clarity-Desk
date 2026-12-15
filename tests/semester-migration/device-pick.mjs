@@ -317,9 +317,10 @@ async function pickedDevice() {
   assert.ok(M.termRecords().attendanceBaseline.LOCAL_SCAN, 'an unsent scan here is kept');
   pass('same semester on the old sync: copies apply as before, an unsent scan is never lost');
 }
-// 16. Review fix: the phone changes the timetable within the same semester; a laptop
-// whose desk is covered by the move-time backup joins with no question, and its
-// old timetable is kept in Past semesters, never just replaced.
+// 16. The phone changes the timetable within the same semester; a laptop whose desk
+// is covered joins with no question and shows the new timetable. Its old timetable
+// is not filed as a stray Past semesters entry (second-device L15) and is not lost:
+// a covered desk is in the move-time backup, which nothing ever changes.
 {
   const c = db(legacy), P = make(SAMPLE_DESK);
   eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
@@ -330,8 +331,10 @@ async function pickedDevice() {
   const { L } = await laptop(c, SAMPLE_DESK);
   assert.ok(L.deliveryState()?.uid === 'A', 'the covered laptop joins');
   eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), 'the laptop shows the new timetable');
-  assert.ok(L.termMeta().history.some((h) => subjects(h.records) === OLD_SUBJECTS), 'its old timetable is in Past semesters');
-  pass('a covered join that replaces the timetable keeps the old one in Past semesters');
+  assert.ok(!L.termMeta()?.history.length, 'no stray Past semesters entry');
+  const backup = [...c.docs.entries()].find(([k]) => /legacyOriginal/.test(k))?.[1];
+  assert.equal(subjects(backup?.root), OLD_SUBJECTS, 'the old timetable is kept in the move-time backup');
+  pass('a covered join that changes only the timetable: no stray entry, the old one stays in the backup');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

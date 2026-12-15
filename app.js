@@ -910,11 +910,13 @@ async function reviewMigration(client,uid,confirmImport) {
         const local=termRecords(), mine=stableStringify(local), account=termRecords(active.copy);
         const exact=!!root && mine===stableStringify(termRecordsOf(root));
         const covered=exact || mine===stableStringify(account) || termCovered(local,[account,termRecordsOf(backup?.root)]).covered;
-        // Anything the account's current copy lacks (marks, scans, counts, mark subjects,
-        // or a timetable or group it has since changed) goes to Past semesters first.
+        // Marks, scans, counts or mark subjects the account's current copy lacks (a semester
+        // the account has moved past) go to Past semesters first, so they stay in view. A
+        // timetable or group changed since the move is not filed (no stray entry, L15): a
+        // covered desk is by definition in the move-time backup (legacyOriginal) anyway.
         const gone=termCovered(local,[account]);
         if(covered) semesterJoin={uid,term:active.term,records:mine,covered:true,
-          archive:!gone.covered};
+          archive:!!(gone.marks.length || gone.scans.length || gone.live.length || gone.names.length)};
       } catch { semesterJoin=null; }
     }
     return 'active';
@@ -2423,7 +2425,8 @@ function placeToasts() {
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const vv = window.visualViewport;
   const short = !!(vv && vv.height < window.innerHeight * 0.75);
-  const sheet = document.querySelector('.modal-backdrop');
+  // An open bottom sheet (class, Earlier weeks, ...) counts as a sheet too, so nothing lands on its title or buttons.
+  const sheet = document.querySelector('.modal-backdrop') || (document.body?.classList?.contains('c2-sheeted') ? document.getElementById('c2-sheet') : null);
   const top = !!sheet || (coarse && (typing || short));
   c.classList.toggle('toast-at-top', top);
   const cards = typeof c.querySelectorAll === 'function' ? [...c.querySelectorAll('.toast')] : [];
@@ -2434,7 +2437,7 @@ function placeToasts() {
   // Present / More buttons (marking is the main job between lectures). Replies to a tap stay put.
   const celebrating = cards.some((t) => t.classList && t.classList.contains('celebrate-card'));
   const markButtons = !sheet && celebrating ? document.querySelectorAll('[data-c2-mark], [data-c2-open]') : [];
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : []), ...markButtons];
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title, #c2-sheet-title, .c2-x') : []), ...markButtons];
   const dy = sheetSlide(sheet);
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
@@ -13018,6 +13021,12 @@ function c2PaintSheet() {
     sheet.innerHTML = deskPickSheetHTML();
     return;
   }
+  if (c2SheetKey.startsWith('weeks:')) {
+    const subj = c2WeeksSubject(c2SheetKey);
+    if (!subj) { closeSheet(true); return; }
+    sheet.innerHTML = earlierWeeksSheetHTML(subj);
+    return;
+  }
   if (c2SheetKey.startsWith('review-field:')) {
     const f = c2FieldKey(c2SheetKey);
     if (!f) { closeSheet(true); return; }
@@ -13043,18 +13052,20 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('c2-sheeted');
+  placeToasts();   // a toast already showing moves off the sheet
   // The page behind a modal sheet can't be reached by Tab or a screen reader until it closes.
   [...document.body.children].forEach(n => {
     if (n !== sheet && n.id !== 'c2-scrim' && !n.inert) { n.inert = true; c2Inerted.push(n); }
   });
-  const f = sheet.querySelector('button:not(.c2-x)');
+  // A read-only sheet (Earlier weeks) has only Close: focus that, so the dialog is announced and the trap applies.
+  const f = sheet.querySelector('button:not(.c2-x)') || sheet.querySelector('.c2-x');
   if (f) f.focus({ preventScroll: true });
 };
 
@@ -13065,10 +13076,12 @@ window.closeSheet = function(quiet) {
   c2SheetKey = null;
   c2NameEdit = null;
   document.body.classList.remove('c2-sheeted');
+  placeToasts();
   c2Inerted.splice(0).forEach(n => { n.inert = false; });
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
-  const back = document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+  const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
+    || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
   if (back) back.focus({ preventScroll: true });
 };
 
@@ -15829,11 +15842,11 @@ function renderDashboard(opts) {
         </span>
       </li>`;
   };
-  const lateDays = lateTasks.length ? -dueDaysLeft(lateTasks[0].dueDate) : 0;
+  // Quiet on purpose: the count and one tap. How old and the red live on Tasks, not here too.
   const staleHTML = lateTasks.length ? `
     <div class="stale-tasks${staleTasksOpen ? ' is-open' : ''}${dueShown.length ? '' : ' is-alone'}">
       <div class="stale-line">
-        <span class="stale-what"><span class="c2-st bad">${icons.alert()}<strong>${lateTasks.length} Late</strong></span> · ${lateTasks.length > 1 ? 'oldest ' : ''}${lateDays} day${lateDays !== 1 ? 's' : ''}</span>
+        <span class="stale-what"><strong>${lateTasks.length} Late</strong></span>
         <span class="stale-acts">
           <button type="button" class="stale-toggle" aria-expanded="${staleTasksOpen}" aria-controls="stale-list" onclick="toggleStaleTasks()">${staleTasksOpen ? 'Hide' : 'Look through'}</button>
         </span>
@@ -20319,6 +20332,72 @@ function subjectWeek(subj) {
   return { days, weekHTML, weekLine };
 }
 
+// Earlier weeks (Subject page): this subject's Marked classes before this week, newest week first,
+// a count per week and only the exceptions named (missed, OD). The lab is counted on its own.
+// Classes an ERP scan or Portal counts already include are left out (they count through those figures).
+// Reads only: nothing here writes or changes Your count.
+// Dated marks are present, absent or OD (Leave +1 is an undated tap, so it never has a day here).
+const EARLIER_WEEK_WORDS = { absent: 'Missed', od_pending: 'OD waiting', od_rejected: 'OD not accepted' };
+function subjectEarlierWeeks(subj) {
+  const d = getAttendanceV2Derived();
+  const id = subj && attV2IdForSubject(subj, d);
+  if (!id) return { weeks: [], upTo: '' };
+  const base = id.replace(/__lab$/, '');
+  const monday = (dateStr) => { const x = new Date(dateStr + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return localDateKey(x); };
+  const thisWeek = monday(todayStr());
+  const byWeek = {};
+  let upTo = '';
+  [base, `${base}__lab`].filter(sid => d.store.subjects[sid]).forEach(sid => {
+    const snap = attV2ActiveSnapshot(d.store.snapshots[sid] || []);
+    const cut = snap ? (snap.upTo || String(snap.asOf || '').slice(0, 10)) : '';
+    const isLab = sid !== base || d.store.subjects[sid].kind === 'lab';
+    Object.values(d.store.sessions).forEach(s => {
+      if (!s || s.subjectId !== sid || s.deleted || s.status === 'cancelled') return;
+      if (attV2SnapshotCovers(snap, s)) { if (cut > upTo) upTo = cut; return; }
+      const wk = monday(s.date);
+      if (wk >= thisWeek) return;
+      const w = byWeek[wk] || (byWeek[wk] = { start: wk, theory: [], lab: [] });
+      w[isLab ? 'lab' : 'theory'].push(s);
+    });
+  });
+  const weeks = Object.values(byWeek).sort((x, y) => y.start.localeCompare(x.start)).map(w => {
+    const all = [...w.theory.map(s => ({ s, lab: false })), ...w.lab.map(s => ({ s, lab: true }))]
+      .sort((x, y) => (x.s.date + (x.s.slot || '')).localeCompare(y.s.date + (y.s.slot || '')));
+    return {
+      start: w.start,
+      theory: w.theory.length ? tallyAttendanceSessions(w.theory) : null,
+      lab: w.lab.length ? tallyAttendanceSessions(w.lab) : null,
+      exceptions: all.filter(x => EARLIER_WEEK_WORDS[x.s.status]).map(x => ({ date: x.s.date, slot: x.s.slot, lab: x.lab, status: x.s.status }))
+    };
+  });
+  return { weeks, upTo };
+}
+
+function earlierWeeksSheetHTML(subj) {
+  const { weeks, upTo } = subjectEarlierWeeks(subj);
+  const short = subjectShortName(subj.name, subj.code);
+  const dm = (k) => { const x = new Date(k + 'T12:00:00'); return { d: x.getDate(), m: MONTH_NAMES[x.getMonth()], wd: x.getDay() }; };
+  const range = (start) => {
+    const a = dm(start);
+    const e = new Date(start + 'T12:00:00'); e.setDate(e.getDate() + 5);
+    const b = dm(localDateKey(e));
+    return a.m === b.m ? `${a.d}–${b.d} ${b.m}` : `${a.d} ${a.m} – ${b.d} ${b.m}`;
+  };
+  const count = (t, lab) => t ? `${lab ? 'lab ' : ''}${t.attended} of ${t.held}` : '';
+  const rows = weeks.map(w => `
+    <div class="ew-week">
+      <div class="ew-top"><b>${range(w.start)}</b><span>${[count(w.theory), count(w.lab, true)].filter(Boolean).join(' · ')}</span></div>
+      ${w.exceptions.map(x => { const t = dm(x.date); return `<div class="ew-ex">${x.status === 'absent' ? `<b>${EARLIER_WEEK_WORDS[x.status]}</b>` : EARLIER_WEEK_WORDS[x.status]} ${DAY_SHORT[t.wd]} ${t.d}${x.slot ? `, ${formatDisplayTime(x.slot)}` : ''}${x.lab ? ' lab' : ''}</div>`; }).join('')}
+    </div>`).join('');
+  const u = upTo ? dm(upTo) : null;
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(short)}, earlier weeks</h3>
+    <p class="c2-sheet-m">From the classes you marked.</p>
+    ${rows || '<p class="ew-foot">No earlier weeks marked yet.</p>'}
+    ${u ? `<p class="ew-foot">Classes up to ${u.d} ${u.m} are already in your ERP figures, so they aren't listed.</p>` : ''}`;
+}
+const c2WeeksSubject = (key) => typeof key === 'string' && key.startsWith('weeks:') ? getSubjectList().find(s => s.name === key.slice(6)) || null : null;
+
 // The laptop subject sheet (#478): the numbers the Subject page shows, its short name (with Rename) and its tasks,
 // and on a PC its week as a third column. Everything else stays on the full page, one tap away.
 function subjectPaneHTML(subj, att) {
@@ -20494,6 +20573,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           <div class="hub-h"><h2>This week</h2><button type="button" class="hub-act" onclick="navigateTo('timetable')">Timetable →</button></div>
           ${subj.slots.length ? `<div class="hub-week" style="grid-template-columns:repeat(${days.length}, minmax(0, 1fr))">${weekHTML}</div>` : ''}
           <p class="hub-quiet">${weekLine}</p>
+          ${subjectEarlierWeeks(subj).weeks.length ? `<button type="button" class="hub-act hub-weeks-link" onclick="openClassSheet(${jsArg_cd('weeks:' + subj.name)})">Earlier weeks →</button>` : ''}
         </section>
       </div>
 
@@ -21759,9 +21839,9 @@ function switchResourcesTab(tab) {
   renderResources();
 }
 
-// Study Vault and Daily Briefing share one page but are separate places to
+// Study Vault and the This week page share one page but are separate places to
 // the student: light up only the one that is open, never both.
-// The Daily Briefing has no sidebar row (it is reached from Today), so Today stays marked in the sidebar while it is open.
+// The This week page has no sidebar row (it is reached from Today), so Today stays marked in the sidebar while it is open.
 function markBriefingUnderToday() {
   if (state.currentPage !== 'resources' || state.resourcesTab !== 'summary') return;
   const t = document.getElementById('sidebar-dashboard');
@@ -21778,12 +21858,12 @@ function renderResources() {
   if (!el) return;
 
   const currentTab = state.resourcesTab || 'links';
-  el.setAttribute('aria-label', currentTab === 'links' ? 'Study Vault' : 'Daily Briefing');
+  el.setAttribute('aria-label', currentTab === 'links' ? 'Study Vault' : 'This week');
 
   el.innerHTML = `
     <div class="page-header" style="margin-bottom: 16px;">
       <div>
-        <div class="page-title">${currentTab === 'links' ? 'Study Vault' : 'Daily Briefing'}</div>
+        <div class="page-title">${currentTab === 'links' ? 'Study Vault' : 'This week'}</div>
         <div class="page-subtitle">${currentTab === 'links' ? 'Links and files you saved, by subject' : `${DAY_NAMES[new Date().getDay()]}, ${new Date().getDate()} ${MONTH_NAMES[new Date().getMonth()]}`}</div>
       </div>
       ${currentTab === 'links' ? `
@@ -21975,8 +22055,8 @@ function renderSummaryContent(container) {
   const now = new Date();
   const nowMin = currentTimeMinutes();
   const week = briefingWeek(now);
+  // The Briefing is the week ahead: today's classes, attendance and Late live on Today.
   const focus = briefingFocus(week, nowMin);
-  const part = briefingPart(now);
 
   // Due this week: the next seven days. Late tasks are not Due: they get one line.
   const today = todayStr();
@@ -21986,12 +22066,10 @@ function renderSummaryContent(container) {
   const due = pending.filter(a => !isOngoingTask(a) && a.dueDate && !isTaskOverdue(a) && a.dueDate < horizon)
     .sort((x, y) => x.dueDate.localeCompare(y.dueDate));
   const ongoing = pending.filter(a => isOngoingTask(a) && !isTaskPausedForHoliday(a));
-  const head = briefingFocusHeadline(focus, due.length + late.length);
   const dueText = (a) => {
     const d = dueDaysLeft(a.dueDate);
     return d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due ${DAY_NAMES[new Date(a.dueDate + 'T12:00:00').getDay()]}`;
   };
-  const nums = briefingNumbersHTML({ late, due, ongoing, dueText });
 
   // The week: every day on one time axis, lectures light, labs dark.
   const shown = week.filter(d => d.day !== 0 || d.classes.length);
@@ -22013,13 +22091,37 @@ function renderSummaryContent(container) {
   const longLine = longest[0] && longest[0].classes.length >= 3 && (!longest[1] || longest[1].classes.length < longest[0].classes.length)
     ? `${DAY_NAMES[longest[0].day]} is your long day: ${longest[0].classes.length} classes, ${formatDisplayTime(longest[0].classes[0].time)} to ${formatDisplayTime(longest[0].classes[longest[0].classes.length - 1].end)}.` : '';
 
-  // Two groups (#480): the facts, then the day. A laptop puts them side by side; a PC splits the day in two.
-  const hasDay = !!(focus || all.length);
+  // The headline is the one thing to act on: the next deadline or the exams, whichever is first.
+  // With neither, the classes still to come this week. The row it names then stays out of the column.
+  const prof = loadProfile() || {};
+  const examLeft = prof.examDate ? dueDaysLeft(prof.examDate) : null;
+  const dueLeft = due.length ? dueDaysLeft(due[0].dueDate) : null;
+  // The weekday comes from the due date itself (like dueText), never from now + 24 h steps across a clock change.
+  const when = (d) => d === 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${DAY_NAMES[new Date(due[0].dueDate + 'T12:00:00').getDay()]}`;
+  const classesLeft = week.filter(d => !d.past).reduce((n, d) => n + (d.isToday ? d.classes.filter(c => timeToMinutes(c.end || '23:59') > nowMin).length : d.classes.length), 0);
+  let head, said = '';
+  if (examLeft !== null && examLeft >= 0 && (dueLeft === null || examLeft <= dueLeft)) {
+    const label = escHtml_cd(prof.examLabel || getCountdownLabel());
+    const d = new Date(prof.examDate + 'T12:00:00');
+    head = { html: examLeft === 0 ? `<em>${label}</em> starts today.` : `<em>${label}</em> in ${examLeft} day${examLeft !== 1 ? 's' : ''}.`, sub: `First paper ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}.` };
+    said = 'exam';
+  } else if (dueLeft !== null) {
+    head = { html: `<em>${escHtml_cd(briefingTaskName(due[0]))}</em> due ${when(dueLeft)}.`, sub: due[0].title };
+    said = 'due';
+  } else if (classesLeft) {
+    head = { html: `<em>${classesLeft} class${classesLeft !== 1 ? 'es' : ''}</em> left this week.`, sub: longLine };
+  } else {
+    // "A clear week" only when nothing is Late either: no false cheer.
+    head = { html: all.length ? 'No more <em>classes</em> this week.' : late.length ? 'No <em>classes</em> this week.' : 'A <em>clear</em> week.', sub: '' };
+  }
+  const nums = briefingNumbersHTML({ late, due, ongoing, dueText, said });
+
+  // Two groups (#480): the facts, then the week. A laptop puts them side by side.
+  const hasDay = !!all.length;
   container.innerHTML = `
     <div class="bf${hasDay ? ' has-day' : ''}">
       <div class="bf-facts">
       <header class="bf-head">
-        <div class="bf-kicker" data-part="${part}">This ${part}</div>
         <h2 class="bf-title">${head.html}</h2>
         ${head.sub ? `<p class="bf-sub">${escHtml_cd(head.sub)}</p>` : ''}
       </header>
@@ -22027,27 +22129,12 @@ function renderSummaryContent(container) {
       ${nums}
       </div>
 
-      ${hasDay ? '<div class="bf-day">' : ''}
-      ${focus ? `
-      <section class="bf-focus bf-section" aria-label="${escAttr_cd(focus.label)}">
-        <div class="bf-h"><h3>${escHtml_cd(focus.isToday ? 'Rest of today' : focus.label)}</h3><button type="button" class="bf-act" onclick="navigateTo('timetable')">Timetable</button></div>
-        ${focus.classes.map(c => {
-          // One line per class (#463): the name (short when the full one won't fit), then the room only if there is one.
-          const where = [c.room, c.teacher ? formatTeacherName(c.teacher) : ''].filter(v => v && v !== '—').join(' · ');
-          return `
-          <button type="button" class="bf-class" onclick="navigateTo('timetable'); setTTDay(${focus.day})">
-            <span class="bf-time">${escHtml_cd(formatDisplayTime(c.time))}</span>
-            <span class="bf-class-main"><span class="bf-class-name">${c2NameHTML(c)}</span>${where ? `<span class="bf-class-sub">${escHtml_cd(where)}</span>` : ''}</span>
-          </button>`; }).join('')}
-      </section>` : ''}
-
-      ${all.length ? `
+      ${hasDay ? `<div class="bf-day">
       <section class="bf-section" aria-label="The week">
         <div class="bf-h"><h3>The week</h3><span class="bw-key"><i></i> lecture <i class="is-lab"></i> lab</span></div>
         <div class="bw">${weekRows}<div class="bw-day bw-axis" aria-hidden="true"><span class="bw-name"></span><span class="bw-hours">${hours.join('')}</span><span class="bw-count"></span></div></div>
-        ${longLine ? `<p class="bf-note">${escHtml_cd(longLine)}</p>` : ''}
-      </section>` : ''}
-      ${hasDay ? '</div>' : ''}
+      </section>
+      </div>` : ''}
 
     </div>
   `;
@@ -22087,45 +22174,15 @@ function briefingFocus(week, nowMin) {
   return null;
 }
 
-// The Briefing's greeting word for the time of day.
-function briefingPart(now = new Date()) {
-  return now.getHours() < 12 ? 'morning' : now.getHours() < 17 ? 'afternoon' : 'evening';
+// A task's short name on the This week page: its subject's short name, or the title for General / Other.
+function briefingTaskName(a) {
+  const c = String(a.code || '').toUpperCase();
+  return a.subject && !['GEN', 'MIS'].includes(c) && !/^(general|other)$/i.test(a.subject) ? subjectShortName(a.subject, ['OTH'].includes(c) ? '' : a.code) : a.title;
 }
 
-// A Briefing left open (or a phone app resumed) keeps its old greeting:
-// update just that word when the time of day moves on, so the page never
-// jumps while it is being read. Reads only.
-function refreshBriefingPart() {
-  if (state.currentPage !== 'resources' || state.resourcesTab !== 'summary') return;
-  const k = document.querySelector('#page-resources .bf-kicker');
-  const part = briefingPart();
-  if (k && k.dataset.part !== part) { k.dataset.part = part; k.textContent = `This ${part}`; }
-}
-
-// "Tomorrow's a lab day." with the key words in the thread colour, plus
-// one line of times. Fixed words only, so the html is safe. "A clear week"
-// only when there are no classes and nothing Due or Late either.
-function briefingFocusHeadline(focus, openTasks) {
-  if (!focus && openTasks) return { html: 'No <em>classes</em> this week.', sub: 'No classes in the next seven days.' };
-  if (!focus) return { html: 'A <em>clear</em> week.', sub: 'No classes in the next seven days.' };
-  const n = focus.classes.length;
-  const first = formatDisplayTime(focus.classes[0].time);
-  const last = formatDisplayTime(focus.classes.reduce((m, c) => timeToMinutes(c.end || c.time) > timeToMinutes(m) ? (c.end || c.time) : m, focus.classes[0].end || focus.classes[0].time));
-  const count = `${n} class${n !== 1 ? 'es' : ''}`;
-  if (focus.isToday) return { html: `<em>${count}</em> left today.`, sub: `Next at ${first}, done by ${last}.` };
-  const w = focus.label;
-  const html = focus.classes.some(c => c.type === 'lab') ? `${w}'s a <em>lab day</em>.`
-    : n >= 4 ? `${w}'s a <em>long one</em>.`
-    : n <= 2 ? `${w}'s a <em>light one</em>.`
-    : `${w}: <em>${count}</em>.`;
-  return { html, sub: `${count}, ${first} to ${last}.` };
-}
-
-// The subject nearest the attendance line (lowest first). Null until
-// something has been marked.
-// The Briefing's number column (#463): one figure and one short line per fact, from the same
-// numbers Today and Subjects use. Late keeps its own row and its "Look through". Reads only.
-function briefingNumbersHTML({ late, due, ongoing, dueText }) {
+// The Briefing's number column (#463): one figure and one short line per fact about the week
+// ahead (due, goals, days to exams). Today's figures stay on Today. Reads only.
+function briefingNumbersHTML({ late, due, ongoing, dueText, said = '' }) {
   const rows = [];
   const row = (n, label, sub, opts = {}) => rows.push(`
     <div class="bf-num${opts.bad ? ' is-bad' : ''}${opts.cls ? ' ' + opts.cls : ''}"${opts.aria ? ` aria-label="${escAttr_cd(opts.aria)}"` : ''}>
@@ -22133,37 +22190,18 @@ function briefingNumbersHTML({ late, due, ongoing, dueText }) {
       <span class="bf-num-main"><b>${label}</b>${sub ? `<small>${escHtml_cd(sub)}</small>` : ''}</span>
       ${opts.act || ''}
     </div>`);
-  const target = getAttendanceTarget();
-  const o = isSelfStudyMode() ? null : getOverallAttendance();
-  if (o && o.pct !== null && o.hasAnyData) {
-    const g = o.guidance;
-    // Rounded down, so the column never shows the line while still under it.
-    row(`${Math.floor(o.exactPct ?? o.pct)}%`, 'Overall', !g.isSafe ? `below ${target}%` : Number.isFinite(g.safeSkips) && g.safeSkips > 0 ? `can miss ${g.safeSkips}` : 'right on the line');
-    const risk = getSubjectList().map(s => ({ s, a: getSubjectAttendance(s) })).filter(r => r.a.pct !== null && !r.a.isSafe)
-      .sort((x, y) => (x.a.exactPct ?? x.a.pct) - (y.a.exactPct ?? y.a.pct));
-    if (risk.length) {
-      const names = risk.map(r => subjectShortName(r.s.name, r.s.code));
-      row(risk.length, 'At risk', names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : ''), { bad: true, act: `<button type="button" class="bf-act" onclick="navigateTo('subjects')">Subjects</button>` });
-    }
-  }
-  if (late.length) {
-    // Like Today's Late line: how old, not the titles (they are one tap away).
-    const oldest = late.slice().sort((x, y) => x.dueDate.localeCompare(y.dueDate))[0];
-    const days = Math.abs(dueDaysLeft(oldest.dueDate) || 0);
-    row(late.length, 'Late', `${late.length > 1 ? 'oldest ' : ''}${days} ${days === 1 ? 'day' : 'days'}`, { bad: true, cls: 'bf-late', act: `<button type="button" class="bf-act" onclick="navigateTo('assignments')">Look through</button>` });
-  }
-  const taskName = (a) => { const c = String(a.code || '').toUpperCase(); return a.subject && !['GEN', 'MIS'].includes(c) && !/^(general|other)$/i.test(a.subject) ? subjectShortName(a.subject, ['OTH'].includes(c) ? '' : a.code) : a.title; };
-  if (due.length) row(due.length, 'Due this week', `next: ${taskName(due[0])}, ${dueText(due[0]).replace(/^Due /, '').toLowerCase()}`, { aria: 'Due this week' });
+  // Overall, At risk and Late are said on Today (and Subjects, Tasks); this column is the week ahead.
+  // The headline already names the next one: the row then gives only the count.
+  if (due.length) row(due.length, 'Due this week', said === 'due' ? '' : `next: ${briefingTaskName(due[0])}, ${dueText(due[0]).replace(/^Due /, '').toLowerCase()}`, { aria: 'Due this week' });
   if (ongoing.length) row(ongoing.length, ongoing.length === 1 ? 'Goal' : 'Goals', ongoing.map(a => a.title).join(', '));
   const prof = loadProfile() || {};
   const examLeft = prof.examDate ? dueDaysLeft(prof.examDate) : null;
-  if (examLeft !== null && examLeft >= 0) {
+  if (examLeft !== null && examLeft >= 0 && said !== 'exam') {
     const d = new Date(prof.examDate + 'T12:00:00');
     row(examLeft, `${examLeft === 1 ? 'Day' : 'Days'} to ${escHtml_cd(prof.examLabel || 'exams')}`, `first paper ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`);
   }
   const quiet = !late.length && !due.length ? `<p class="bf-quiet">${ongoing.length ? 'No deadlines this week.' : 'Nothing. Rare. Enjoy it.'}</p>` : '';
-  const noAtt = !o || o.pct === null || !o.hasAnyData ? `<p class="bf-quiet">Once you mark a few classes, your % and the subjects closest to the ${target}% line show here.</p>` : '';
-  return `<section class="bf-nums bf-section" aria-label="Your numbers">${rows.join('')}${quiet}${noAtt}</section>`;
+  return `<section class="bf-nums bf-section" aria-label="Your numbers">${rows.join('')}${quiet}</section>`;
 }
 
 // ── Settings ────────────────────────────────────────────────
@@ -24434,7 +24472,6 @@ function init() {
     checkScheduledNotifications();
       updateLiveClockDisplay();
     refreshIfDayChanged();
-    refreshBriefingPart();
   }, 60000);
   // A backgrounded PWA's timers are paused; check the date as soon as it's shown again.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshIfDayChanged(); });
@@ -24445,7 +24482,6 @@ function init() {
   const catchUpClock = () => {
     if (document.hidden) return;
     updateLiveClockDisplay();
-    refreshBriefingPart();
     tickBeacon();
     scheduleBeaconTick();
   };
@@ -24771,7 +24807,7 @@ function setupFABDrag() {
       || typeof document.getElementById !== 'function' || !document.body || !document.body.classList) return; // headless test harness
   const mq = window.matchMedia('(max-width: 767px)');
   const PAGE_NAMES = { timetable: 'Timetable', subjects: 'Subjects', assignments: 'Tasks', calendar: 'Calendar',
-    links: 'Study Vault', resources: 'Study Vault', summary: 'Daily Briefing', review: 'Weekly Review', settings: 'Settings' };
+    links: 'Study Vault', resources: 'Study Vault', summary: 'This week', review: 'Weekly Review', settings: 'Settings' };
 
   function place() {
     const phone = mq.matches;
@@ -24805,7 +24841,7 @@ function setupFABDrag() {
     })();
     // Today's big title is the greeting (set by renderDashboard) by day; the compact bar always says Today or Tomorrow.
     const head = onToday ? window.c2Head : null;
-    // Study Vault and Daily Briefing share the resources page: the open tab names it.
+    // Study Vault and the This week page share the resources page: the open tab names it.
     const named = page === 'resources' ? (state.resourcesTab || 'links') : page;
     const title = onToday ? (head && !head.night ? head.greeting : dayLabel()) : (PAGE_NAMES[named] || 'Clarity Desk');
     const barTitle = onToday ? dayLabel() : title;

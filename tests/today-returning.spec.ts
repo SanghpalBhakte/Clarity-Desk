@@ -38,7 +38,7 @@ test('late tasks fold into one line; the day and the next due task lead', async 
   await expect(today.locator('.desk-greeting')).toHaveText('1 task slipped. Pick a new day or mark it done.');
   await expect(today.locator('.task-ledger-item')).toHaveCount(1);
   await expect(today.locator('.task-ledger-item').first()).toContainText('CN worksheet');
-  await expect(today.locator('.stale-what')).toHaveText('3 Late · oldest 54 days');
+  await expect(today.locator('.stale-what')).toHaveText('3 Late');
   await expect(today).not.toContainText('DBMS assignment');
   await expect(today).not.toContainText(/\d{2,} days overdue/);
   await expect(today.locator('.stale-list')).toBeHidden();

@@ -58,7 +58,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const NOTICES = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
 `);
-const makeApp = () => new Function(`${code}\n return { briefingWeek, briefingFocus, briefingFocusHeadline, renderSummaryContent, timeToMinutes };`)();
+const makeApp = () => new Function(`${code}\n return { briefingWeek, briefingFocus, renderSummaryContent, timeToMinutes };`)();
 
 let total = 0, passed = 0; const errors = [];
 function check(name, fn) {
@@ -83,46 +83,57 @@ check('week: Monday to Sunday, real classes only, earliest first', () => {
   if (!w[0].isToday || w[0].past) return 'today flags wrong';
   return eq(w[1].classes.map(c => c.subject).join(','), 'Physics,Maths');
 });
-check('classes left today: headline is about today', () => {
-  const f = focusAt('2026-10-19T09:50:00');
-  const h = a.briefingFocusHeadline(f);
-  return eq(`${f.label} | ${h.html} | ${h.sub}`, 'Today | <em>1 class</em> left today. | Next at 10:00 AM, done by 11:00 AM.');
-});
-check('after the last class: tomorrow, light day, 12-hour times', () => {
-  const f = focusAt('2026-10-19T18:30:00');
-  const h = a.briefingFocusHeadline(f);
-  return eq(`${f.label} | ${h.html} | ${h.sub}`, "Tomorrow | Tomorrow's a <em>light one</em>. | 2 classes, 9:00 AM to 12:00 PM.");
-});
-check('a lab makes it a lab day; four classes a long one', () => {
-  const lab = a.briefingFocusHeadline({ label: 'Tomorrow', classes: [C('DS', '10:00', '12:00', 'lab')], isToday: false }).html;
-  const four = a.briefingFocusHeadline({ label: 'Thursday', classes: [1, 2, 3, 4].map(i => C('S' + i, `${9 + i}:00`, `${10 + i}:00`)), isToday: false }).html;
-  return eq(`${lab} | ${four}`, "Tomorrow's a <em>lab day</em>. | Thursday's a <em>long one</em>.");
-});
-check('a holiday from tomorrow: nothing ahead, a clear week', () => {
-  localStorage.setItem('cos_holiday', JSON.stringify({ on: true, since: '2026-10-20', until: null }));
-  const f = focusAt('2026-10-19T18:30:00');
-  localStorage.removeItem('cos_holiday');
-  return f === null ? eq(a.briefingFocusHeadline(f).html, 'A <em>clear</em> week.') : `focus ${f.label}`;
-});
-check('rendered briefing: focus class, the week, due, watch, no emoji', () => {
+// The This week page: the headline is the one thing to act on (say it once).
+const page = (seedStore = {}) => {
+  for (const k of ['cos_custom_tasks', 'cos_profile']) localStorage.removeItem(k);
+  for (const [k, v] of Object.entries(seedStore)) localStorage.setItem(k, JSON.stringify(v));
+  const box = { innerHTML: '' }; makeApp().renderSummaryContent(box);
+  return box.innerHTML;
+};
+const T = (id, title, dueDate, extra = {}) => ({ id, title, subject: 'Data Structures', code: 'DS', status: 'pending', dueDate, ...extra });
+
+check('nothing due, no exams: classes still to come this week', () => {
   at('2026-10-19T09:50:00');
-  const box = { innerHTML: '' }; makeApp().renderSummaryContent(box);
-  const h = box.innerHTML;
-  if (!h.includes('This morning')) return 'kicker missing';
-  if (!h.includes('10:00 AM') || !h.includes('Data Structures')) return 'focus class missing';
-  if (!h.includes('The week') || !h.includes('bw-block')) return 'week missing';
+  const h = page();
+  if (!h.includes('<em>3 classes</em> left this week.')) return 'class-count headline missing';
   if (!h.includes('Nothing. Rare. Enjoy it.')) return 'empty due line missing';
-  if (!h.includes('closest to the 75% line')) return 'no-attendance line missing';
-  if (/[\u{1F300}-\u{1FAFF}]/u.test(h)) return 'emoji left in briefing';
   return true;
 });
-check('no timetable: a clear week, no empty week or focus section', () => {
-  localStorage.setItem('cos_custom_timetable', JSON.stringify({ 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }));
-  const box = { innerHTML: '' }; makeApp().renderSummaryContent(box);
-  const h = box.innerHTML;
-  if (!h.includes('A <em>clear</em> week.')) return 'clear-week headline missing';
-  if (h.includes('bf-focus') || h.includes('The week')) return 'empty sections still shown';
+check('a task due tomorrow leads; its row gives only the count', () => {
+  at('2026-10-19T09:50:00');
+  const h = page({ cos_custom_tasks: [T('t1', 'ER diagram', '2026-10-20'), T('t2', 'Quiz', '2026-10-23')] });
+  if (!/<h2 class="bf-title"><em>[^<]+<\/em> due tomorrow\.<\/h2>/.test(h)) return 'due headline missing';
+  if (!h.includes('ER diagram')) return 'task title missing under the headline';
+  if (h.includes('next:')) return 'row repeats the headline';
+  return h.includes('Due this week') ? true : 'due row missing';
+});
+check('a task due later in the week names its own weekday', () => {
+  at('2026-10-19T23:30:00');
+  const h = page({ cos_custom_tasks: [T('t1', 'ER diagram', '2026-10-22')] });
+  return /<\/em> due on Thursday\.<\/h2>/.test(h) ? true : 'wrong or missing weekday';
+});
+check('exams sooner than any deadline lead; the days row is not repeated', () => {
+  at('2026-10-19T09:50:00');
+  const h = page({ cos_profile: { examDate: '2026-10-20', examLabel: 'End-Sem' }, cos_custom_tasks: [T('t1', 'ER diagram', '2026-10-22')] });
+  if (!h.includes('<em>End-Sem</em> in 1 day.')) return 'exam headline missing';
+  if (/Days? to End-Sem/.test(h)) return 'days row repeats the headline';
+  return h.includes('next: ') ? true : 'due row lost its next line';
+});
+check('never repeats Today: no Overall, At risk, Late or today\'s class list; no emoji', () => {
+  at('2026-10-19T09:50:00');
+  const h = page({ cos_custom_tasks: [T('t1', 'Old lab', '2026-10-01')] });
+  for (const w of ['Overall', 'At risk', 'bf-late', 'Rest of today', 'bf-focus', 'Old lab']) if (h.includes(w)) return `still shows ${w}`;
+  if (!h.includes('The week') || !h.includes('bw-block')) return 'week missing';
+  if (/[\u{1F300}-\u{1FAFF}]/u.test(h)) return 'emoji left on the page';
   return true;
+});
+check('no timetable: a clear week only when nothing is Late; no empty week section', () => {
+  localStorage.setItem('cos_custom_timetable', JSON.stringify({ 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }));
+  const clear = page();
+  if (!clear.includes('A <em>clear</em> week.')) return 'clear-week headline missing';
+  if (clear.includes('The week')) return 'empty week section still shown';
+  const late = page({ cos_custom_tasks: [T('t1', 'Old lab', '2026-10-01')] });
+  return late.includes('No <em>classes</em> this week.') ? true : 'false cheer with a Late task';
 });
 
 console.log('\n========================================');

@@ -173,7 +173,8 @@ check('Slipped task: Today shows it as one Late line with Look through, and the 
   const h = html();
   if (/need[s]? attention/.test(h)) return 'old overdue wording still shown';
   // Late is one line above the Due rows (#460, docs/POLISH.md); Look through opens Done / Move for each task.
-  const ok = /1 Late<\/strong><\/span> · \d+ days?/.test(h) && h.includes('toggleStaleTasks()') && !h.includes('data-swipe="task"');
+  // Say it once: just the count and Look through; how old lives on Tasks.
+  const ok = /<strong>1 Late<\/strong><\/span>/.test(h) && !/1 Late<\/strong><\/span> · \d+ days?/.test(h) && h.includes('toggleStaleTasks()') && !h.includes('data-swipe="task"');
   return focusOf(h) === undefined && ok && h.includes('1 task slipped. Pick a new day or mark it done.') ? true : 'Late line or kinder line missing';
 });
 

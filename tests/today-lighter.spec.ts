@@ -58,7 +58,7 @@ test.describe('lighter rows', () => {
   test('late work is one line above the rows, so the list needs no order note; one "more" link', async ({ page }) => {
     const today = await seedBusyToday(page);
     await expect(today.locator('.dash-why')).toHaveCount(0);
-    await expect(today.locator('.stale-what')).toHaveText('2 Late · oldest 3 days');
+    await expect(today.locator('.stale-what')).toHaveText('2 Late');
     await expect(today.locator('.due-foot')).toHaveText('+1 more in Tasks');
   });
 
