@@ -285,6 +285,7 @@ const KEY_TERM_SWITCH = 'cos_semester_switch';
 // phone has not moved yet, while one round of the old sync runs first.
 // `semesterCatchUpDone`: accounts that already tried the move this visit.
 let semesterCatchUp = null;
+let semesterCatchUpSent = null;   // the account copy a catch-up push was sent against
 const semesterCatchUpDone = new Set();
 function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
@@ -403,8 +404,12 @@ function termUndo(before) {
 }
 function undoTermToast(before, kind) {
   // Undo after a new semester puts the whole earlier desk back, so it is
-  // refused once anything in this semester changed (a mark, the timetable).
-  const watched = () => [...termMaps, KEY_CUSTOM_TIMETABLE, KEY_PROFILE].map(k => termRead(k)).join('\u0000');
+  // refused once anything it would put back changed (a mark, the timetable,
+  // a deleted task's marker).
+  // Every value Undo puts back (tasks' delete markers too), except the
+  // semester record and sync bookkeeping, which change on their own.
+  const skip = new Set([KEY_TERM, KEY_TERM_REV, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP]);
+  const watched = () => termKeys.filter(k => !skip.has(k)).map(k => termRead(k)).join('\u0000');
   const after = kind === 'start' ? watched() : null;
   return () => {
     if (after !== null && watched() !== after) { showToast("Can't undo: this semester changed since. Last semester is safe in Past semesters.", 'note'); return; }
@@ -7457,7 +7462,14 @@ function semesterNeedsCatchUp(uid) {
 // match and nothing is waiting to send, stop the old sync and move.
 function finishSemesterCatchUp(uid, cloudHash) {
   if (semesterCatchUp !== uid || currentUser?.uid !== uid || semesterCatchUpDone.has(uid)) return;
-  if (!cloudHash || cloudHash !== localDeskHash() || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
+  if (!cloudHash || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
+  if (cloudHash !== localDeskHash()) {
+    // This phone kept changes the account lacks (whole fields kept during the
+    // catch-up, no waiting mark): send them once for this account copy; the
+    // push's confirmation comes back here.
+    if (semesterCatchUpSent !== cloudHash) { semesterCatchUpSent = cloudHash; syncToCloud(); }
+    return;
+  }
   semesterCatchUp = null;
   semesterCatchUpDone.add(uid);
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }

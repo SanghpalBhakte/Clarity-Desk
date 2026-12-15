@@ -60,6 +60,16 @@ const START = '2026-11-10';
   undoB();
   assert.ok(b.termMeta().history.length === 0, 'undone when nothing changed');
   pass('undo after a new semester still works when nothing changed');
+  const c = make(DESK);
+  c.eval("window.__notes=[];showToast=(m)=>window.__notes.push(m)");
+  c.carryClassIds(rows, null);
+  const undoC = c.undoTermToast(c.termStart(rows, 'A2'), 'start');
+  const stones = [{ id: 'task-1', deletedAt: '2026-11-10T09:00:00.000Z' }];
+  c.store.cos_tombstones = JSON.stringify(stones);   // a task deleted after the start
+  undoC();
+  eq(JSON.parse(c.store.cos_tombstones), stones);
+  assert.match(c.eval('window.__notes.at(-1)'), /Can't undo/);
+  pass('undo is refused after a task was deleted since, so the delete marker is kept');
 }
 
 // 2. Move to Past semesters from a start day.
