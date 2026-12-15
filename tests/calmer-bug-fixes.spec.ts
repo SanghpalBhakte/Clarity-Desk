@@ -117,19 +117,11 @@ test('A task ticked just after Today is drawn still updates Today', async ({ pag
   await expect(page.locator('#page-dashboard')).toContainText('1 Late');
 });
 
-test('Daily Briefing is titled Daily Briefing', async ({ page }) => {
+test('the week-ahead page is titled This week', async ({ page }) => {
   await openDesk(page);
   await go(page, 'summary');
-  await expect(page.locator('#c2-compact-title')).toHaveText('Daily Briefing');
-  await expect(page.locator('#c2-lt-title')).toHaveText('Daily Briefing');
-});
-
-test('Briefing greeting follows the clock while it stays open', async ({ page }) => {
-  await openDesk(page, '2026-11-24T11:50:00+05:30');
-  await go(page, 'summary');
-  await expect(page.locator('.bf-kicker')).toHaveText('This morning');
-  await page.clock.fastForward('20:00');
-  await expect(page.locator('.bf-kicker')).toHaveText('This afternoon');
+  await expect(page.locator('#c2-compact-title')).toHaveText('This week');
+  await expect(page.locator('#c2-lt-title')).toHaveText('This week');
 });
 
 test('On a holiday, Late tasks are one line, not break deadlines', async ({ page }) => {
@@ -142,21 +134,21 @@ test('On a holiday, Late tasks are one line, not break deadlines', async ({ page
   await expect(page.locator('.bf-late')).toHaveText(/2 Late\s*·?\s*Look through/);
 });
 
-test('Late tasks are one line, not under Due this week', async ({ page }) => {
+test('This week says Late nowhere: Today has it, quietly', async ({ page }) => {
   await openDesk(page);
   await go(page, 'summary');
-  // The number column (#463): Late is its own row; no late title shows anywhere in it.
-  const due = page.locator('.bf-nums');
-  await expect(due).not.toContainText('DS lab record');
-  await expect(due).not.toContainText('OS quiz');
-  await expect(due).not.toContainText('overdue');
-  const late = page.locator('.bf-late');
-  await expect(late).toHaveText(/^\s*2\s*Late\s*oldest \d+ days?\s*Look through\s*$/);
-  await late.getByRole('button', { name: 'Look through' }).click();
-  await expect(page.locator('#page-assignments')).toBeVisible();
+  // Say it once: Late lives on Today and Tasks; no late title or Late row on this page.
+  const nums = page.locator('.bf-nums');
+  await expect(nums).not.toContainText('DS lab record');
+  await expect(nums).not.toContainText('OS quiz');
+  await expect(nums).not.toContainText('overdue');
+  await expect(page.locator('#page-resources .bf-late')).toHaveCount(0);
+  await expect(page.locator('#page-resources')).not.toContainText('Late');
+  await go(page, 'dashboard');
+  await expect(page.locator('#page-dashboard .stale-what')).toHaveText('2 Late');
 });
 
-test('"A clear week" only when nothing is Due and nothing is Late', async ({ page }) => {
+test('"A clear week" only when nothing is Due, Late or close to exams', async ({ page }) => {
   const noClasses = JSON.stringify({ 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] });
   await openDesk(page, undefined, { cos_custom_timetable: noClasses });
   await go(page, 'summary');
@@ -166,6 +158,10 @@ test('"A clear week" only when nothing is Due and nothing is Late', async ({ pag
     const tasks = JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]');
     for (const t of tasks) t.status = 'submitted';
     localStorage.setItem('cos_custom_tasks', JSON.stringify(tasks));
+    // Exams on the way lead the page instead ("End-Sem in 7 days."), so take the date away too.
+    const p = JSON.parse(localStorage.getItem('cos_profile') || '{}');
+    delete p.examDate;
+    localStorage.setItem('cos_profile', JSON.stringify(p));
   });
   await page.reload();
   await page.waitForFunction(() => typeof (window as any).navigateTo === 'function');
@@ -179,7 +175,7 @@ test('More sheet lists Settings once and a quiet Sync line', async ({ page }) =>
   const sheet = page.locator('#more-sheet');
   await expect(sheet).toHaveAttribute('aria-hidden', 'false');
   const rows = await sheet.locator('.more-sheet-item strong').allInnerTexts();
-  expect(rows.map(r => r.replace(/\s*↗\s*$/, '').trim())).toEqual(['Calendar', 'Study Vault', 'Daily Briefing', 'College portal', 'Settings']);
+  expect(rows.map(r => r.replace(/\s*↗\s*$/, '').trim())).toEqual(['Calendar', 'Study Vault', 'This week', 'College portal', 'Settings']);
   await expect(sheet).not.toContainText('Profile and settings');
   await expect(sheet).not.toContainText('Appearance');
   await expect(sheet.locator('#sync-status-btn')).toBeVisible();

@@ -33,14 +33,14 @@ test('Settings: short labels, no section numbers, no course codes', async ({ pag
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('cos_profile') || '{}').college)).toBe('New College');
 });
 
-test('Briefing: one number and one line per fact; Late is one row', async ({ page }) => {
+test('This week: one number and one line per fact; none of Today\'s figures', async ({ page }) => {
   await open(page, 'summary');
   const nums = page.locator('.bf-nums .bf-num');
-  await expect(nums.first().locator('.bf-n')).toHaveText(/^\d+%$/);
-  await expect(nums.first()).toContainText('Overall');
-  const late = page.locator('.bf-nums .bf-late');
-  await expect(late).toHaveCount(1);
-  await expect(late).toHaveText(/^\s*\d+\s*Late\s*oldest \d+ days\s*Look through\s*$/);
+  await expect(nums.first()).toContainText('Due this week');
+  // Say it once: overall %, at risk and Late live on Today.
+  await expect(page.locator('.bf-nums')).not.toContainText('Overall');
+  await expect(page.locator('.bf-nums')).not.toContainText('At risk');
+  await expect(page.locator('.bf-nums .bf-late')).toHaveCount(0);
   for (const row of await nums.all()) {
     const lines = await row.locator('.bf-num-main').evaluate((m) => new Set([...m.children].map((c) => Math.round(c.getBoundingClientRect().top))).size);
     expect(lines).toBeLessThanOrEqual(2);

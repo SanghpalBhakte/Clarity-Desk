@@ -41,7 +41,7 @@ for (const w of [320, 360, 412]) {
         expect(box && box.y + box.height, sel + ' on the first screen').toBeLessThan(812);
       }
       // Every late task is counted in one Late line (#460); three upcoming rows; the rest says exactly how many.
-      await expect(today.locator('.stale-what')).toHaveText('3 Late · oldest 3 days');
+      await expect(today.locator('.stale-what')).toHaveText('3 Late');
       await expect(today.locator('.task-ledger-item')).toHaveCount(3);
       await expect(today.locator('.dash-more-link', { hasText: 'more' })).toContainText('+2 more in Tasks');
       // The long class title sits on one line: the full name if it fits, else a short one, never cut off.

@@ -57,8 +57,12 @@ A file the student saves that holds everything on their desk, so it can be put b
 _Avoid_: export, JSON
 
 **Daily briefing**
-What the day holds, in one read: a page in the app, and a notification each morning at the time the student picks. On a holiday it becomes the **Holiday briefing**.
+The notification each morning, at the time the student picks: what the day holds, in one read. Tapping it opens **Today**. On a holiday it becomes the **Holiday briefing**.
 _Avoid_: daily summary, check-in
+
+**This week**
+The page for the week ahead: the next deadline or exams first, then what is **Due** this week, days to exams, and the week's classes. It never repeats **Today**'s figures (overall attendance, subjects at risk, **Late**).
+_Avoid_: Daily Briefing (that is the notification), weekly summary, **Weekly Review** (that looks back)
 
 **Lab group**
 The smaller group a student belongs to inside their **Class** (for example B1 or B2). It decides which lab sessions on the timetable are theirs.

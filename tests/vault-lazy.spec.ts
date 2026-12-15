@@ -61,7 +61,7 @@ test('the Briefing tab draws at once, even while the Vault file is held back', a
   const held = new Promise<void>(r => { release = r; });
   await page.route('**/vault-ui.js', async route => { await held; await route.continue(); });
   await open(page, '#summary');
-  await expect(page.locator('#page-resources .page-title')).toHaveText('Daily Briefing');
+  await expect(page.locator('#page-resources .page-title')).toHaveText('This week');
   release();
 });
 

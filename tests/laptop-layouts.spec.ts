@@ -263,11 +263,10 @@ test.describe('Settings on a laptop (#479)', () => {
   });
 });
 
-test.describe('Daily Briefing on a laptop (#480)', () => {
+test.describe('This week on a laptop (#480)', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'chromium-desktop', 'sets its own widths'); });
   const cols = async (page: Page) => ({
     facts: await box(page, '.bf-facts'),
-    today: await box(page, '.bf-section[aria-label="Today"]'),
     week: await box(page, '.bf-section[aria-label="The week"]'),
   });
   // Widest run of text in the Briefing, in characters (half the font size per character, a fair average).
@@ -275,35 +274,14 @@ test.describe('Daily Briefing on a laptop (#480)', () => {
     .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
     .map((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.max(0, ...[...r.getClientRects()].map((x) => x.width)) / (parseFloat(getComputedStyle(el).fontSize) * 0.5); })));
 
-  test('1280px: the facts on the left, Rest of today and The week under each other on the right', async ({ browser, baseURL }) => {
-    const { ctx, page } = await open(browser, baseURL, 1280, 'summary');
-    const c = await cols(page);
-    expect(c.today.x).toBeGreaterThanOrEqual(c.facts.x + c.facts.width);
-    expect(Math.abs(c.today.y - c.facts.y)).toBeLessThan(4);
-    expect(c.week.x).toBe(c.today.x);
-    expect(c.week.y).toBeGreaterThanOrEqual(c.today.y + c.today.height);
-    expect(await longestLine(page)).toBeLessThan(70);
-    await ctx.close();
-  });
-
-  test('1920px: facts, Rest of today and The week in three columns, tops in line', async ({ browser, baseURL }) => {
-    const { ctx, page } = await open(browser, baseURL, 1920, 'summary');
-    const c = await cols(page);
-    expect(c.today.x).toBeGreaterThanOrEqual(c.facts.x + c.facts.width);
-    expect(c.week.x).toBeGreaterThanOrEqual(c.today.x + c.today.width);
-    expect(Math.abs(c.week.y - c.today.y)).toBeLessThan(4);
-    expect(Math.abs(c.today.y - c.facts.y)).toBeLessThan(4);
-    expect(await longestLine(page)).toBeLessThan(70);
-    await ctx.close();
-  });
-
-  test('393px and 1024px: one column, facts then Rest of today then The week', async ({ browser, baseURL }) => {
-    for (const width of [393, 1024]) {
+  test('one column at every width: the facts, then The week, 720px at most', async ({ browser, baseURL }) => {
+    for (const width of [393, 1024, 1280, 1920]) {
       const { ctx, page } = await open(browser, baseURL, width, 'summary');
       const c = await cols(page);
-      expect(c.today.x).toBe(c.facts.x);
-      expect(c.today.y).toBeGreaterThanOrEqual(c.facts.y + c.facts.height);
-      expect(c.week.y).toBeGreaterThanOrEqual(c.today.y + c.today.height);
+      expect(c.week.x).toBe(c.facts.x);
+      expect(c.week.y).toBeGreaterThanOrEqual(c.facts.y + c.facts.height);
+      expect((await box(page, '#page-resources .bf')).width).toBeLessThanOrEqual(720);
+      expect(await longestLine(page)).toBeLessThan(70);
       await ctx.close();
     }
   });

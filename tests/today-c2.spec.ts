@@ -701,15 +701,15 @@ test.describe('evening and night details', () => {
 });
 
 test.describe('calm details', () => {
-  test('section titles are sentence case, and late work says "late", with a warning icon', async ({ page }) => {
+  test('section titles are sentence case, and late work says "Late", quietly', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-22')] });
     await expect(today.getByRole('heading', { name: /^Your day/ })).toBeVisible();
     expect(await today.getByRole('heading', { name: 'Due', exact: true }).evaluate((e) => getComputedStyle(e).textTransform)).toBe('none');
-    // Late work is one line above the Due rows (#460): "1 Late · 2 days", with the warning icon.
-    const late = today.locator('.stale-line .c2-st.bad');
-    await expect(late).toHaveText('1 Late');
-    await expect(late.locator('svg')).toHaveCount(1);
-    await expect(today.locator('.stale-what')).toHaveText('1 Late · 2 days');
+    // Late work is one line above the Due rows (#460). Say it once: the count only, no age, no red or
+    // warning icon here (Tasks has the full Late group).
+    await expect(today.locator('.stale-what')).toHaveText('1 Late');
+    await expect(today.locator('.stale-line .c2-st.bad')).toHaveCount(0);
+    await expect(today.locator('.stale-line svg')).toHaveCount(0);
   });
   test('the free row names the task that could go there', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-26')] });
@@ -741,7 +741,7 @@ test.describe('smart line in the evening and at night with late work', () => {
   test('evening: the class line wins over the slipped-task line', async ({ page }) => {
     const today = await open(page, '2026-09-24T18:40:00', { cos_custom_tasks: late });
     await expect(today.locator('.desk-greeting')).toHaveText('3 classes today. Mark them in one tap.');
-    await expect(today.locator('.stale-what')).toHaveText('1 Late · 2 days');
+    await expect(today.locator('.stale-what')).toHaveText('1 Late');
   });
   test('night: tomorrow starts at the first class, even with a late task', async ({ page }) => {
     const today = await open(page, '2026-09-24T22:50:00', { cos_custom_tasks: late });
