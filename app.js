@@ -2111,7 +2111,8 @@ function placeToasts() {
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const vv = window.visualViewport;
   const short = !!(vv && vv.height < window.innerHeight * 0.75);
-  const sheet = document.querySelector('.modal-backdrop');
+  // An open bottom sheet (class, Earlier weeks, ...) counts as a sheet too, so nothing lands on its title or buttons.
+  const sheet = document.querySelector('.modal-backdrop') || (document.body?.classList?.contains('c2-sheeted') ? document.getElementById('c2-sheet') : null);
   const top = !!sheet || (coarse && (typing || short));
   c.classList.toggle('toast-at-top', top);
   const cards = typeof c.querySelectorAll === 'function' ? [...c.querySelectorAll('.toast')] : [];
@@ -2122,7 +2123,7 @@ function placeToasts() {
   // Present / More buttons (marking is the main job between lectures). Replies to a tap stay put.
   const celebrating = cards.some((t) => t.classList && t.classList.contains('celebrate-card'));
   const markButtons = !sheet && celebrating ? document.querySelectorAll('[data-c2-mark], [data-c2-open]') : [];
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : []), ...markButtons];
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title, #c2-sheet-title, .c2-x') : []), ...markButtons];
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);
@@ -12693,6 +12694,12 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-wb-skip="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey.startsWith('weeks:')) {
+    const subj = c2WeeksSubject(c2SheetKey);
+    if (!subj) { closeSheet(true); return; }
+    sheet.innerHTML = earlierWeeksSheetHTML(subj);
+    return;
+  }
   if (c2SheetKey.startsWith('review-field:')) {
     const f = c2FieldKey(c2SheetKey);
     if (!f) { closeSheet(true); return; }
@@ -12718,13 +12725,14 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('c2-sheeted');
+  placeToasts();   // a toast already showing moves off the sheet
   // The page behind a modal sheet can't be reached by Tab or a screen reader until it closes.
   [...document.body.children].forEach(n => {
     if (n !== sheet && n.id !== 'c2-scrim' && !n.inert) { n.inert = true; c2Inerted.push(n); }
@@ -12740,10 +12748,12 @@ window.closeSheet = function(quiet) {
   c2SheetKey = null;
   c2NameEdit = null;
   document.body.classList.remove('c2-sheeted');
+  placeToasts();
   c2Inerted.splice(0).forEach(n => { n.inert = false; });
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
-  const back = document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+  const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
+    || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
   if (back) back.focus({ preventScroll: true });
 };
 
@@ -19994,6 +20004,72 @@ function subjectWeek(subj) {
   return { days, weekHTML, weekLine };
 }
 
+// Earlier weeks (Subject page): this subject's Marked classes before this week, newest week first,
+// a count per week and only the exceptions named (missed, OD). The lab is counted on its own.
+// Classes an ERP scan or Portal counts already include are left out (they count through those figures).
+// Reads only: nothing here writes or changes Your count.
+// Dated marks are present, absent or OD (Leave +1 is an undated tap, so it never has a day here).
+const EARLIER_WEEK_WORDS = { absent: 'Missed', od_pending: 'OD waiting', od_rejected: 'OD not accepted' };
+function subjectEarlierWeeks(subj) {
+  const d = getAttendanceV2Derived();
+  const id = subj && attV2IdForSubject(subj, d);
+  if (!id) return { weeks: [], upTo: '' };
+  const base = id.replace(/__lab$/, '');
+  const monday = (dateStr) => { const x = new Date(dateStr + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return localDateKey(x); };
+  const thisWeek = monday(todayStr());
+  const byWeek = {};
+  let upTo = '';
+  [base, `${base}__lab`].filter(sid => d.store.subjects[sid]).forEach(sid => {
+    const snap = attV2ActiveSnapshot(d.store.snapshots[sid] || []);
+    const cut = snap ? (snap.upTo || String(snap.asOf || '').slice(0, 10)) : '';
+    const isLab = sid !== base || d.store.subjects[sid].kind === 'lab';
+    Object.values(d.store.sessions).forEach(s => {
+      if (!s || s.subjectId !== sid || s.deleted || s.status === 'cancelled') return;
+      if (attV2SnapshotCovers(snap, s)) { if (cut > upTo) upTo = cut; return; }
+      const wk = monday(s.date);
+      if (wk >= thisWeek) return;
+      const w = byWeek[wk] || (byWeek[wk] = { start: wk, theory: [], lab: [] });
+      w[isLab ? 'lab' : 'theory'].push(s);
+    });
+  });
+  const weeks = Object.values(byWeek).sort((x, y) => y.start.localeCompare(x.start)).map(w => {
+    const all = [...w.theory.map(s => ({ s, lab: false })), ...w.lab.map(s => ({ s, lab: true }))]
+      .sort((x, y) => (x.s.date + (x.s.slot || '')).localeCompare(y.s.date + (y.s.slot || '')));
+    return {
+      start: w.start,
+      theory: w.theory.length ? tallyAttendanceSessions(w.theory) : null,
+      lab: w.lab.length ? tallyAttendanceSessions(w.lab) : null,
+      exceptions: all.filter(x => EARLIER_WEEK_WORDS[x.s.status]).map(x => ({ date: x.s.date, slot: x.s.slot, lab: x.lab, status: x.s.status }))
+    };
+  });
+  return { weeks, upTo };
+}
+
+function earlierWeeksSheetHTML(subj) {
+  const { weeks, upTo } = subjectEarlierWeeks(subj);
+  const short = subjectShortName(subj.name, subj.code);
+  const dm = (k) => { const x = new Date(k + 'T12:00:00'); return { d: x.getDate(), m: MONTH_NAMES[x.getMonth()], wd: x.getDay() }; };
+  const range = (start) => {
+    const a = dm(start);
+    const e = new Date(start + 'T12:00:00'); e.setDate(e.getDate() + 5);
+    const b = dm(localDateKey(e));
+    return a.m === b.m ? `${a.d}–${b.d} ${b.m}` : `${a.d} ${a.m} – ${b.d} ${b.m}`;
+  };
+  const count = (t, lab) => t ? `${lab ? 'lab ' : ''}${t.attended} of ${t.held}` : '';
+  const rows = weeks.map(w => `
+    <div class="ew-week">
+      <div class="ew-top"><b>${range(w.start)}</b><span>${[count(w.theory), count(w.lab, true)].filter(Boolean).join(' · ')}</span></div>
+      ${w.exceptions.map(x => { const t = dm(x.date); return `<div class="ew-ex">${x.status === 'absent' ? `<b>${EARLIER_WEEK_WORDS[x.status]}</b>` : EARLIER_WEEK_WORDS[x.status]} ${DAY_SHORT[t.wd]} ${t.d}${x.slot ? `, ${formatDisplayTime(x.slot)}` : ''}${x.lab ? ' lab' : ''}</div>`; }).join('')}
+    </div>`).join('');
+  const u = upTo ? dm(upTo) : null;
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">${escHtml_cd(short)}, earlier weeks</h3>
+    <p class="c2-sheet-m">From the classes you marked.</p>
+    ${rows || '<p class="ew-foot">No earlier weeks marked yet.</p>'}
+    ${u ? `<p class="ew-foot">Classes up to ${u.d} ${u.m} are already in your ERP figures, so they aren't listed.</p>` : ''}`;
+}
+const c2WeeksSubject = (key) => typeof key === 'string' && key.startsWith('weeks:') ? getSubjectList().find(s => s.name === key.slice(6)) || null : null;
+
 // The laptop subject sheet (#478): the numbers the Subject page shows, its short name (with Rename) and its tasks,
 // and on a PC its week as a third column. Everything else stays on the full page, one tap away.
 function subjectPaneHTML(subj, att) {
@@ -20169,6 +20245,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           <div class="hub-h"><h2>This week</h2><button type="button" class="hub-act" onclick="navigateTo('timetable')">Timetable →</button></div>
           ${subj.slots.length ? `<div class="hub-week" style="grid-template-columns:repeat(${days.length}, minmax(0, 1fr))">${weekHTML}</div>` : ''}
           <p class="hub-quiet">${weekLine}</p>
+          ${subjectEarlierWeeks(subj).weeks.length ? `<button type="button" class="hub-act hub-weeks-link" onclick="openClassSheet(${jsArg_cd('weeks:' + subj.name)})">Earlier weeks →</button>` : ''}
         </section>
       </div>
 
