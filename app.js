@@ -291,9 +291,13 @@ const semesterCatchUpDone = new Set();
 // account has moved, the catch-up would only rewrite the old record (which the
 // moved desk no longer reads), so the phone joins or chooses instead.
 const semesterMovedRead = new Set();
+// The signed-in account's uid. currentUser is declared further down, and recovery
+// can run before that line, so reading it may throw: undefined then.
+function signedInUid() {
+  try { return currentUser?.uid; } catch { return undefined; }
+}
 function semesterSwitchOn(uid) {
-  // currentUser is declared further down; recovery can run before that line.
-  if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
+  if (uid === undefined) uid = signedInUid();
   // Catching up on the old sync first (see subscribeUserCloudData): off until then.
   if (semesterCatchUp && semesterCatchUp === uid) return false;
   const s = safeGetStorage(KEY_TERM_SWITCH, null);
@@ -614,7 +618,6 @@ function termPicksAfter(revision, last) {
   return [...new Set([...(last?.pickNext ? [revision] : []), ...termPicks(last)])].slice(0,8);
 }
 const termPicksField = rev => termPicks(rev).length ? {picks: termPicks(rev)} : {};
-// A pick in this copy that this device has not taken yet.
 // Is this copy another semester, or a desk picked on another device that this one
 // has not taken? Read before guardTermCopy files or adopts anything; receiveSemester
 // runs it first and leaves the answer for the apply that follows (termSwapSeen).
@@ -624,6 +627,7 @@ function termSwapping(head) {
   if (termSwapSeen && termSwapSeen.revision === head.revision) return termSwapSeen.swap;
   return head.id !== (termMeta()?.id || null) || termPickedSince(head, safeGetStorage(KEY_TERM_REV, null));
 }
+// A pick in this copy that this device has not taken yet.
 function termPickedSince(head, last) {
   return termPicks(head).some(p => p !== last?.revision && !termAncestors(last).includes(p));
 }
@@ -678,7 +682,7 @@ function guardTermCopy(data) {
 // differs from the account's, so it goes to Past semesters at the join.
 let semesterJoin = null;
 function semesterJoinOk(m, term) {
-  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  const uid = signedInUid();
   if (!semesterJoin || semesterJoin.uid !== uid || semesterJoin.term !== term) return false;
   if ((!m && termRead(KEY_TERM_REV)) || deliveryState()) return false;
   // An edit made here since the check is not in the account's copy: hold.
@@ -906,11 +910,11 @@ async function reviewMigration(client,uid,confirmImport) {
         const local=termRecords(), mine=stableStringify(local), account=termRecords(active.copy);
         const exact=!!root && mine===stableStringify(termRecordsOf(root));
         const covered=exact || mine===stableStringify(account) || termCovered(local,[account,termRecordsOf(backup?.root)]).covered;
-        // Marks, scans or counts the account's current copy lacks (a semester the
-        // account has moved past) also go to Past semesters here, so they stay in view.
+        // Anything the account's current copy lacks (marks, scans, counts, mark subjects,
+        // or a timetable or group it has since changed) goes to Past semesters first.
         const gone=termCovered(local,[account]);
         if(covered) semesterJoin={uid,term:active.term,records:mine,covered:true,
-          archive:!!(gone.marks.length || gone.scans.length || gone.live.length || gone.names.length)};
+          archive:!gone.covered};
       } catch { semesterJoin=null; }
     }
     return 'active';
@@ -1700,12 +1704,14 @@ function receiveSemester(ch, snap) {
   }
   if (old?.base === token && viewedTerm === term) return;
   if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
-  termSwapSeen = copy.semesterHead ? {revision: copy.semesterHead.revision, swap: termSwapping(copy.semesterHead)} : null;
+  const swapSeen = copy.semesterHead ? {revision: copy.semesterHead.revision, swap: termSwapping(copy.semesterHead)} : null;
   // Two different desks: kept as they are until the student chooses (termPick).
   if (guardTermCopy(copy)) { holdDeskConflict(ch.uid, snap.data()); return; }
   if (signinGate(ch.uid,copy,true)) return;
   if (semesterConflict?.uid === ch.uid) { semesterConflict = null; deskConflictChanged(); }
+  termSwapSeen = swapSeen;
   applyCloudDataToLocalState(copy,'server');
+  termSwapSeen = null;
   if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
@@ -1726,7 +1732,7 @@ function deskConflictChanged() {
 // The line on Today and in Settings › Sync, until the student chooses.
 // Today opens it through its own row listener (data-c2-open); Settings by onclick.
 function deskConflictLineHTML(onclick = false) {
-  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  const uid = signedInUid();
   if (!semesterConflict || semesterConflict.uid !== uid) return '';
   return `<button type="button" class="today-risk-subj" ${onclick ? 'onclick="openClassSheet(\'desk-pick\')"' : 'data-c2-open data-key="desk-pick"'}>This device and your account have different desks. Choose one.</button>`;
 }
@@ -1737,7 +1743,8 @@ function deskSideLines(r, other) {
   const n = days.reduce((t, d) => t + Object.keys(r.attendance[d]).length, 0);
   const only = termCovered(r, [other]), count = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : '';
   const bits = [only.timetable && 'its timetable', only.group && `group ${r.group}`, count(only.marks.length, 'mark', 'marks'),
-    count(only.scans.length, 'attendance scan', 'attendance scans'), only.live.length && 'manual counts'].filter(Boolean);
+    count(only.scans.length, 'attendance scan', 'attendance scans'), only.live.length && 'manual counts',
+    count(only.names.length, 'mark subject', 'mark subjects')].filter(Boolean);
   const shown = subjects.length > 5 ? [...subjects.slice(0, 4), `and ${subjects.length - 4} more`] : subjects;
   return [shown.length ? shown.join(', ') : 'No timetable',
     `${n} mark${n === 1 ? '' : 's'}${days.length ? `, last on ${formatDate(days.at(-1))}` : ''}`,
@@ -1763,7 +1770,7 @@ function deskPickSheetHTML() {
 // written by the usual send. Undo picks the earlier desk back the same way.
 async function termPick(choice) {
   const ch = semesterChannel;
-  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  const uid = signedInUid();
   if (!uid || !ch || ch !== semesterChannel || ch.uid !== uid || termRead(migrationOwner) !== uid || ch.offline || navigator.onLine === false) throw Error('Connect to the internet to choose. Nothing changed.');
   if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload, then choose. Nothing changed.');
   if (ch.busy || deliveryState()?.pending) throw Error('Still syncing. Try again in a moment.');
@@ -1837,16 +1844,20 @@ window.cdSemesterDiff = async () => {
   }
   console.table(rows);
   const m = termMeta(), sources = [sides.accountSemester, sides.originalBackup];
-  const state = {record: m && {history: m.history.map(h => h.reason + ' ' + h.date)}, revision: !!safeGetStorage(KEY_TERM_REV, null),
+  const info = {record: m && {history: m.history.map(h => h.reason + ' ' + h.date)}, revision: !!safeGetStorage(KEY_TERM_REV, null),
     delivery: deliveryState(), phase: migrationState(uid)?.phase, switch: safeGetStorage(KEY_TERM_SWITCH, null),
     accountTerm: active?.term, sameTerm: !!m && active?.term === m.id, retired: !!active?.retired, catchUp: semesterCatchUp,
     covered: termCovered(sides.device, sources).covered, conflict: !!semesterConflict};
-  console.log('state', state);
+  console.log('state', info);
   return {rows, state};
 };
 window.termPickUI = async choice => {
   try { await termPick(choice); return true; }
-  catch (e) { showToast(e?.message || 'Couldn’t switch. Nothing changed.', 'fail'); return false; }
+  catch (e) {
+    const full = e?.name === 'QuotaExceededError' || /quota/i.test(e?.message || '');
+    showToast(full ? 'No space to switch. Nothing changed.' : (e?.message || 'Couldn’t switch. Nothing changed.'), 'fail');
+    return false;
+  }
 };
 // Another phone handed the desk back to the old record (G4): follow it.
 function semesterRetired(ch) {
@@ -2330,13 +2341,19 @@ function wireToastSwipe(t, el) {
   });
   el.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; reset(); } });
 }
+// The app's fast speed and calm curve (--motion-fast, --ease-calm), read from the stylesheet.
+function toastSwipeMotion() {
+  const css = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+  const ms = parseFloat(css && css.getPropertyValue('--motion-fast')) || 150;
+  return { duration: ms, easing: (css && css.getPropertyValue('--ease-calm').trim()) || 'ease-out' };
+}
 function toastSwipeAway(t, dir) {
   const el = t.el;
   el.classList.remove('toast-dragging');
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce || !el.animate) { closeToast(t, true); return; }
   el.animate([{ transform: el.style.transform || 'none', opacity: el.style.opacity || 1 }, { transform: `translateX(${dir * 110}%)`, opacity: 0 }],
-    { duration: 160, easing: 'ease-out' }).onfinish = () => closeToast(t, true);
+    toastSwipeMotion()).onfinish = () => closeToast(t, true);
   setTimeout(() => closeToast(t, true), 220);   // in case the animation never finishes (hidden tab)
 }
 

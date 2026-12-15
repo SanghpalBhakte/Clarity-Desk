@@ -317,5 +317,21 @@ async function pickedDevice() {
   assert.ok(M.termRecords().attendanceBaseline.LOCAL_SCAN, 'an unsent scan here is kept');
   pass('same semester on the old sync: copies apply as before, an unsent scan is never lost');
 }
+// 16. Review fix: the phone changes the timetable within the same semester; a laptop
+// whose desk is covered by the move-time backup joins with no question, and its
+// old timetable is kept in Past semesters, never just replaced.
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  P.eval('safeSetStorage(KEY_CUSTOM_TIMETABLE, ' + JSON.stringify(NEW_ROWS) + '); enqueueSemester()');
+  await P.sendSemester(); await settle();
+  assert.notEqual(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, 'the account has the new timetable');
+  const { L } = await laptop(c, SAMPLE_DESK);
+  assert.ok(L.deliveryState()?.uid === 'A', 'the covered laptop joins');
+  eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), 'the laptop shows the new timetable');
+  assert.ok(L.termMeta().history.some((h) => subjects(h.records) === OLD_SUBJECTS), 'its old timetable is in Past semesters');
+  pass('a covered join that replaces the timetable keeps the old one in Past semesters');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
