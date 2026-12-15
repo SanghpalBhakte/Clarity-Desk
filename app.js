@@ -2413,7 +2413,11 @@ function placeToasts() {
   const el = toastState.visible && toastState.visible.el;
   if (el && !cards.includes(el)) cards.push(el);
   if (!cards.length || !cards[0].getBoundingClientRect) return;
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : [])];
+  // A "well done" / countdown card arrives unasked, so it must not cover the class card's
+  // Present / More buttons (marking is the main job between lectures). Replies to a tap stay put.
+  const celebrating = cards.some((t) => t.classList && t.classList.contains('celebrate-card'));
+  const markButtons = !sheet && celebrating ? document.querySelectorAll('[data-c2-mark], [data-c2-open]') : [];
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : []), ...markButtons];
   const dy = sheetSlide(sheet);
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
@@ -15702,7 +15706,7 @@ function renderDashboard(opts) {
   })();
   // One line, in words: the overall number and what it allows (every figure is already computed above).
   const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
-    : `Overall <b>${escHtml_cd(attendancePctLabel)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
+    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
   // The free row says which task could go there: the first own task that is late or due within 3 days (display only).
   const c2GapTask = (() => {
     const t = allTasks().filter(a => a.status === 'pending' && a.dueDate && !a.noDeadline && dueDaysLeft(a.dueDate) !== null && dueDaysLeft(a.dueDate) <= 3)
