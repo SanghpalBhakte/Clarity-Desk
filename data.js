@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u493",
+    date: "2026-12-15",
+    title: "Past-semester copies on a stuck device are kept unless they are exact duplicates",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Past-semester copies on a stuck device are kept unless they are exact duplicates",
+    points: [
+
+    ]
+  },
+  {
+    id: "u492",
+    date: "2026-12-15",
+    title: "A laptop or phone stuck before the last update now joins the new semester sync",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A laptop or phone stuck before the last update now joins the new semester sync",
+    points: [
+
+    ]
+  },
+  {
     id: "u491",
     date: "2026-12-15",
     title: "A change made while a device is joining the new semester sync is never overwritten",
