@@ -2118,7 +2118,11 @@ function placeToasts() {
   const el = toastState.visible && toastState.visible.el;
   if (el && !cards.includes(el)) cards.push(el);
   if (!cards.length || !cards[0].getBoundingClientRect) return;
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : [])];
+  // A "well done" / countdown card arrives unasked, so it must not cover the class card's
+  // Present / More buttons (marking is the main job between lectures). Replies to a tap stay put.
+  const celebrating = cards.some((t) => t.classList && t.classList.contains('celebrate-card'));
+  const markButtons = !sheet && celebrating ? document.querySelectorAll('[data-c2-mark], [data-c2-open]') : [];
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : []), ...markButtons];
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);

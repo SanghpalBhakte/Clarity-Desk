@@ -1,5 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { thisPhone } from './helpers/this-phone';
+// @ts-ignore -- plain .mjs fixture shared with node tests
+import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
 
 // ==================================================================
 // Clarity Desk: feedback voice (toasts, queue, saved-location line,
@@ -645,6 +647,28 @@ test.describe('toast placement', () => {
       expect(await atTop(page)).toBe(false);
     });
   }
+
+  test('a countdown card never covers the class card Present / More buttons (390x844)', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await page.addInitScript((d) => {
+      if (sessionStorage.getItem('__seeded')) return;
+      sessionStorage.setItem('__seeded', '1');
+      for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
+    }, { ...MESSY_DESK, ...MESSY_FLAGS });
+    await page.goto('/');
+    await page.waitForFunction(() => typeof (window as any).navigate === 'function');
+    await page.evaluate(() => (window as any).navigate('dashboard'));
+    const present = page.locator('#page-dashboard .c2-now [data-c2-mark="attended"]').first();
+    await expect(present).toBeVisible();
+    await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
+    await run(page, `showCelebration('📅', '7 days to End-Sem', 'Final stretch. You can do this.')`);
+    await page.clock.runFor(400);
+    const card = await page.locator('#toast-container .celebrate-card').boundingBox();
+    for (const b of [present, page.locator('#page-dashboard .c2-now [data-c2-open]').first()]) {
+      expect(overlaps(card, await b.boundingBox())).toBe(false);
+    }
+  });
 
   test('keyboard open moves it up', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'needs a coarse pointer');
