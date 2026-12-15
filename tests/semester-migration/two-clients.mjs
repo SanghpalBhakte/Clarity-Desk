@@ -299,9 +299,11 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   check(!A.app.termRecords().attendance['2026-11-20'], 'S8 this phone\'s marks are untouched');
   const n = A.notes.length, nb = B.notes.length;
   await oldWrite(d => { d.customTasks.push({id: 'old1', title: 'From the old app', subject: 'General', done: false, updatedAt: Date.now()}); });
-  await until(() => A.notes.length > n, 'task note');
+  // Either open phone may be the one that picks the change up.
+  const got = () => [...A.notes.slice(n), ...B.notes.slice(nb)].includes('Older device changes received.');
+  await until(async () => got() && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'task arrives', 10000).catch(() => {});
   await sleep(500);
-  check(A.notes.slice(n).includes('Older device changes received.') && !A.notes.slice(n).includes(OLD) && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'S8 a task from the old version still arrives, with no second notice', A.notes.slice(n).join(' | '));
+  check(got() && !A.notes.slice(n).includes(OLD) && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'S8 a task from the old version still arrives, with no second notice', `A: ${A.notes.slice(n).join(' | ')} · B: ${B.notes.slice(nb).join(' | ')}`);
   check(!B.notes.slice(nb).includes(OLD), 'S8 no second notice on the other phone either', B.notes.slice(nb).join(' | '));
   const m = A.notes.length, mb = B.notes.length;
   await oldWrite(d => { d.attendance['2026-11-21'] = {[k]: 'skipped'}; });
