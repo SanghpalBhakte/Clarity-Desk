@@ -648,8 +648,10 @@ test.describe('toast placement', () => {
     });
   }
 
-  test('a countdown card never covers the class card Present / More buttons (390x844)', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('a countdown card never covers the class card Present / More buttons (390x844)', async ({ browser, baseURL }) => {
+    // The messy desk's class is on at MESSY_AT in India time; CI runs in UTC.
+    const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kolkata' });
+    const page = await ctx.newPage();
     await page.clock.install({ time: new Date(MESSY_AT) });
     await page.addInitScript((d) => {
       if (sessionStorage.getItem('__seeded')) return;
@@ -668,6 +670,7 @@ test.describe('toast placement', () => {
     for (const b of [present, page.locator('#page-dashboard .c2-now [data-c2-open]').first()]) {
       expect(overlaps(card, await b.boundingBox())).toBe(false);
     }
+    await ctx.close();
   });
 
   test('keyboard open moves it up', async ({ page, isMobile }) => {
