@@ -666,9 +666,14 @@ test.describe('toast placement', () => {
     await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
     await run(page, `showCelebration('📅', '7 days to End-Sem', 'Final stretch. You can do this.')`);
     await page.clock.runFor(400);
-    const card = await page.locator('#toast-container .celebrate-card').boundingBox();
-    for (const b of [present, page.locator('#page-dashboard .c2-now [data-c2-open]').first()]) {
-      expect(overlaps(card, await b.boundingBox())).toBe(false);
+    // The app may show its own "7 days" card on load too: check every card on screen.
+    await page.clock.runFor(1500);
+    const cards = await page.locator('#toast-container .celebrate-card').all();
+    expect(cards.length).toBeGreaterThan(0);
+    for (const c of cards) {
+      for (const b of [present, page.locator('#page-dashboard .c2-now [data-c2-open]').first()]) {
+        expect(overlaps(await c.boundingBox(), await b.boundingBox())).toBe(false);
+      }
     }
     await ctx.close();
   });
