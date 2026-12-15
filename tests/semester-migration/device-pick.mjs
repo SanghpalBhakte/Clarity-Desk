@@ -1,0 +1,299 @@
+// When two devices disagree (docs/ARCHITECTURE.md): a device whose desk is
+// already in the account joins with no question; one that holds something the
+// account lacks gets one choice (This device / Your account) that keeps both
+// copies. In-memory Firestore stand-in; the emulator version is live-switch L19 to L22.
+import assert from 'node:assert/strict';
+import { loadApp } from '../app-loader.mjs';
+import { SAMPLE_DESK, DS, LAB } from '../sample-desk.mjs';
+
+globalThis.CD_SEMESTER_LOCAL = true;
+globalThis.location = { origin: 'http://127.0.0.1:4199' };
+const clone = structuredClone, eq = assert.deepEqual;
+const ROOT = 'users/A', ACTIVE = ROOT + '/semesterV1/active', BACKUP = ROOT + '/semesterV1/legacyOriginal';
+const NAMES = ['deskCloudCopy', 'termStart', 'termMeta', 'termRecords', 'carryClassIds', 'connectSemesterEmulator', 'attendanceKeyFor',
+  'loadTimetable', 'sendSemester', 'reviewMigration', 'deliveryState', 'reconcileLegacy', 'startMigrationSession', 'termCovered',
+  'termPick', 'stopSemesterSession', 'deskBackupSnapshot', 'restoreDeskFromBackup', 'guardTermCopy'];
+let count = 0;
+const pass = (x) => console.log(++count, 'PASS', x);
+
+function make(store = {}) {
+  const a = loadApp(NAMES, { store: clone(store) });
+  a.notes = [];
+  a.eval("state.currentPage='none';renderPage=()=>{};showSigninReviewModal=()=>{};showStaleSubjectsModal=()=>{};currentUser={uid:'A'}");
+  a.eval('showToast=(m)=>{globalThis.__toasts.push(m)};showUndoToast=(m,fn)=>{globalThis.__toasts.push(m);globalThis.__undo=fn}');
+  return a;
+}
+globalThis.__toasts = [];
+// A Firestore stand-in: server reads, transactions, and listeners told of every write.
+function db(data) {
+  const docs = new Map(data ? [[ROOT, clone(data)]] : []), listeners = new Map();
+  const snap = (k) => ({ exists: docs.has(k), metadata: { fromCache: false, hasPendingWrites: false }, data: () => clone(docs.get(k)) });
+  const tell = (k) => { for (const fn of listeners.get(k) || []) fn(snap(k)); };
+  function ref(path) {
+    return { path, collection: (k) => ref(path + '/' + k), doc: (k) => ref(path + '/' + k),
+      get: async () => { if (client.deny) throw Error('denied'); return snap(path); },
+      onSnapshot(_, fn) { if (!listeners.has(path)) listeners.set(path, new Set()); listeners.get(path).add(fn); fn(snap(path)); return () => listeners.get(path).delete(fn); } };
+  }
+  const client = { docs, tell, app: { options: { projectId: 'demo-clarity-verification' } }, collection: (k) => ref(k),
+    put(k, v) { docs.set(k, clone(v)); tell(k); },
+    async runTransaction(fn) {
+      const writes = [];
+      const result = await fn({ get: (r) => r.get(), set: (r, v) => writes.push([r.path, clone(v)]), update: (r, v) => writes.push([r.path, { ...docs.get(r.path), ...clone(v) }]) });
+      for (const [k, v] of writes) docs.set(k, v);
+      for (const [k] of writes) tell(k);
+      return result;
+    } };
+  return client;
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const marks = (r) => Object.values(r?.attendance || {}).reduce((n, d) => n + Object.keys(d || {}).length, 0);
+const subjects = (r) => [...new Set(Object.values(r?.customTimetable || {}).flat().map((c) => c.subject))].sort().join(',');
+const NEW_ROWS = { 1: [{ ...DS, subject: 'Compiler Design', code: 'CD', time: '09:00' }], 2: [LAB], 3: [], 4: [], 5: [], 6: [], 0: [] };
+const legacy = make(SAMPLE_DESK).deskCloudCopy();
+const OLD_SUBJECTS = subjects(legacy);
+
+// The owner's case: the phone moved the desk and started a new semester (new
+// timetable, attendance reset). The account's copy has none of last term's marks.
+async function phoneOnNewSemester() {
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  P.carryClassIds(NEW_ROWS, null);
+  P.termStart(NEW_ROWS, 'A2');
+  await P.sendSemester(); await settle();
+  assert.equal(marks(c.docs.get(ACTIVE).copy), 0, 'account copy is the new semester');
+  assert.notEqual(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS);
+  return { c, P };
+}
+// A laptop that signed in to this account before (its sign-in question is long answered).
+async function laptop(c, store) {
+  const L = make({ ...store, cos_signin_seen: JSON.stringify(['A']) });
+  const result = await L.startMigrationSession(c, 'A', (m) => L.notes.push(m), async () => true);
+  await settle(); await settle();
+  return { L, result };
+}
+const conflict = (a) => a.eval('semesterConflict');
+const storeKeys = (a) => Object.keys(a.store).filter((k) => a.store[k] != null).sort();
+
+// 1. Covered: everything the laptop has is in the account (its marks are in the
+// move-time backup), even though an old device has since changed the old record.
+{
+  const { c } = await phoneOnNewSemester();
+  c.put(ROOT, { ...legacy, attendance: { ...legacy.attendance, '2026-11-09': { X: 'attended' } } });   // old record drifted
+  const { L, result } = await laptop(c, SAMPLE_DESK);
+  assert.equal(result, 'active');
+  eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), 'laptop shows the new timetable');
+  assert.equal(marks(L.termRecords()), 0, 'laptop attendance is reset to the new semester');
+  assert.ok(L.deliveryState()?.uid === 'A', 'laptop joined the new sync');
+  const past = L.termMeta().history.find((h) => h.reason === 'Past semester');
+  assert.ok(past && marks(past.records) === marks(legacy), 'last semester is in Past semesters on the laptop');
+  assert.equal(conflict(L), null);
+  assert.ok(!L.notes.some((n) => /Review|conflict/i.test(n)), 'no question, no conflict note: ' + L.notes.join(' | '));
+  assert.equal(c.docs.get(ROOT).attendance['2026-11-09'].X, 'attended', 'old record untouched');
+  pass('a covered laptop joins with no question, gets the new semester, keeps last semester in Past');
+}
+
+// 1b. Both devices already on the new sync; the phone starts a new semester.
+// The laptop takes it (attendance reset, scans cleared) and keeps last term in Past.
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  assert.ok(L.deliveryState()?.uid === 'A', 'laptop joined first');
+  P.carryClassIds(NEW_ROWS, null);
+  P.termStart(NEW_ROWS, 'A2');
+  await P.sendSemester(); await settle(); await settle();
+  eq(subjects(L.termRecords()), subjects(P.termRecords()), 'laptop has the new timetable');
+  assert.equal(marks(L.termRecords()), 0, 'attendance reset on the laptop');
+  eq(L.termRecords().attendanceBaseline, {}, 'last term\'s scans cleared');
+  eq(L.termRecords().markSubjects, {});
+  assert.ok(L.termMeta().history.some((h) => h.reason === 'Past semester' && marks(h.records) === marks(legacy)), 'last semester in Past on the laptop');
+  assert.equal(conflict(L), null);
+  assert.equal(L.deliveryState()?.id, P.termMeta().id, 'laptop follows the new semester');
+  pass('a joined laptop takes a new semester started on the phone and resets its attendance');
+}
+
+// 2. Differs: one laptop-only mark the account never had. Banner, not a toast.
+async function differing() {
+  const { c, P } = await phoneOnNewSemester();
+  const store = clone(SAMPLE_DESK), att = JSON.parse(store.cos_attendance);
+  const key = make(SAMPLE_DESK).attendanceKeyFor(JSON.parse(store.cos_custom_timetable)[1][0]);
+  assert.ok(!att['2026-11-07'], 'the sample desk has no mark that day');
+  att['2026-11-07'] = { [key]: 'attended' };
+  store.cos_attendance = JSON.stringify(att);
+  globalThis.__toasts = [];
+  const { L } = await laptop(c, store);
+  return { c, P, L, key };
+}
+{
+  const { L } = await differing();
+  const x = conflict(L);
+  assert.ok(x && x.uid === 'A', 'conflict recorded');
+  assert.ok(!L.notes.some((n) => /Review required|Review needed|Older device conflict/.test(n)), 'no dead-end note: ' + L.notes.join(' | '));
+  assert.ok(!globalThis.__toasts.some((n) => /Review|conflict/i.test(n)), 'no toast');
+  assert.ok(L.eval('deskConflictLineHTML()').includes('This device and your account have different desks. Choose one.'));
+  // The sheet: each side lists its classes, marks and what only it has.
+  let sheet = '';
+  try { sheet = L.eval('deskPickSheetHTML()'); } catch (e) { sheet = 'threw: ' + e.message; }
+  const smalls = (sheet.match(/<small>/g) || []).length;
+  assert.equal(smalls, 6, 'three detail lines per side: ' + sheet.slice(0, 400));
+  assert.ok(/Only here: its timetable, 4 marks/.test(sheet) && /0 marks/.test(sheet), "each side says what only it has: " + (sheet.match(/<small>[^<]*<\/small>/g) || []).join(' '));
+  assert.equal(subjects(L.termRecords()), OLD_SUBJECTS, 'nothing changed on the laptop yet');
+  pass('a laptop with a laptop-only mark gets the banner, not a toast, and keeps its desk');
+}
+
+// 3. "Your account": the account copy becomes current, the laptop's desk goes to Past.
+{
+  const { c, L, key } = await differing();
+  const before = marks(L.termRecords()), keysBefore = storeKeys(L);
+  const rootBefore = clone(c.docs.get(ROOT)), activeBefore = clone(c.docs.get(ACTIVE));
+  await L.termPick('account'); await settle();
+  eq(subjects(L.termRecords()), subjects(activeBefore.copy));
+  assert.equal(marks(L.termRecords()), 0);
+  const mine = L.termMeta().history.find((h) => h.reason === 'This device');
+  assert.ok(mine && marks(mine.records) === before && mine.records.attendance['2026-11-07'][key] === 'attended', 'laptop desk in Past as This device');
+  assert.equal(conflict(L), null, 'banner gone');
+  assert.ok(L.deliveryState()?.uid === 'A' && !L.deliveryState().pending, 'joined, nothing to send');
+  eq(c.docs.get(ROOT), rootBefore, 'old record untouched'); eq(c.docs.get(ACTIVE), activeBefore, 'account untouched');
+  assert.ok(keysBefore.every((k) => storeKeys(L).includes(k)), 'no stored key removed');
+  pass('"Your account" makes the account copy current and files this device in Past semesters');
+}
+
+// 4. "This device": a new revision the phone takes, with its old copy filed in Past.
+async function pickedDevice() {
+  const s = await differing();
+  await s.L.termPick('device'); await settle();
+  await s.L.sendSemester(); await settle(); await settle();
+  return s;
+}
+{
+  const { c, P, L } = await pickedDevice();
+  const head = c.docs.get(ACTIVE).copy.semesterHead;
+  assert.equal(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, 'account now has the laptop desk');
+  assert.ok(Array.isArray(head.picks) && head.picks.includes(head.revision), 'the revision is marked as a pick');
+  assert.equal(subjects(P.termRecords()), OLD_SUBJECTS, 'phone received it');
+  const old = P.termMeta().history.find((h) => h.reason === 'This device');
+  assert.ok(old && subjects(old.records) !== OLD_SUBJECTS, "phone's own copy is in its Past semesters");
+  assert.ok(L.termMeta().history.some((h) => h.reason === 'Other device' && marks(h.records) === 0), "account's copy is in the laptop's Past semesters");
+  assert.equal(conflict(L), null);
+  pass('"This device" sends a new revision; the phone takes it and files its own copy in Past');
+}
+
+// 4b. The phone was offline for the pick and the laptop edited again: still archived.
+{
+  const { c, P, L, key } = await differing();
+  P.stopSemesterSession();
+  await L.termPick('device'); await L.sendSemester(); await settle();
+  L.eval(`setAttendance('2026-11-11','${key}','attended')`); await L.sendSemester(); await settle();
+  await P.connectSemesterEmulator(c, 'A', () => {}, false); await settle(); await settle();
+  assert.ok(P.termMeta().history.some((h) => h.reason === 'This device' && subjects(h.records) !== OLD_SUBJECTS), 'archived after a later edit');
+  assert.equal(subjects(P.termRecords()), OLD_SUBJECTS);
+  pass('a phone that missed the pick revision still files its copy in Past');
+}
+
+// 5. Undo puts the previous side back, on both devices.
+{
+  const { c, P, L } = await pickedDevice();
+  const undo = globalThis.__undo;
+  assert.equal(typeof undo, 'function', 'Undo offered');
+  await undo(); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.equal(marks(L.termRecords()), 0, 'laptop back on the account copy');
+  assert.notEqual(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, 'account back on the phone copy');
+  assert.notEqual(subjects(P.termRecords()), OLD_SUBJECTS, 'phone back too');
+  const n = L.termMeta().history.length;
+  await L.termPick(L.termMeta().history.find((h) => h.reason === 'This device')); await L.sendSemester(); await settle();
+  await L.termPick(L.termMeta().history.find((h) => h.reason === 'Other device' && marks(h.records) === 0)); await L.sendSemester(); await settle();
+  assert.ok(L.termMeta().history.length <= n + 1, 'repeated picks add no duplicate entries');
+  pass('Undo and repeated picks: both copies stay, no duplicates');
+}
+
+// 6. "Use this copy" in Past semesters is the same pick.
+{
+  const { c, L } = await differing();
+  const accountCopy = L.termMeta().history.find((h) => h.reason === 'Other device');
+  assert.ok(accountCopy, "the account's copy was filed in Past semesters");
+  await L.termPick(accountCopy); await settle();
+  assert.equal(marks(L.termRecords()), 0);
+  eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy));
+  assert.equal(conflict(L), null);
+  assert.ok(L.eval('showSemesterHistory.toString()').includes('Use this copy'));
+  pass('"Use this copy" from Past semesters picks that copy');
+}
+
+// 7. An older app writing the old record: one message, not a repeating toast.
+{
+  const { c, P } = await phoneOnNewSemester();
+  await P.startMigrationSession(c, 'A', (m) => P.notes.push(m), async () => true); await settle();
+  P.notes.length = 0;
+  for (let i = 0; i < 3; i++) { c.put(ROOT, { ...legacy, customTasks: [], semesterHead: { bad: i } }); await settle(); await settle(); }
+  const said = P.notes.filter((n) => n === 'A device is on an old version. Open it and refresh.');
+  assert.equal(said.length, 1, P.notes.join(' | '));
+  assert.ok(!P.notes.some((n) => /Older device conflict/.test(n)));
+  pass('an old-version writer gives one message');
+}
+
+// 8. Safety: failed reads, invalid copies and waiting sends never auto-join or remove anything.
+{
+  const { c } = await phoneOnNewSemester();
+  c.deny = true;
+  const L = make(SAMPLE_DESK), before = clone(L.store);
+  await assert.rejects(L.startMigrationSession(c, 'A', () => {}, async () => true));
+  eq(L.store, before, 'a failed read changes nothing');
+  c.deny = false;
+  const bad = clone(c.docs.get(ACTIVE)); bad.copy.attendance = null; c.docs.set(ACTIVE, bad);
+  const L2 = make(SAMPLE_DESK), before2 = clone(L2.store);
+  await L2.startMigrationSession(c, 'A', () => {}, async () => true); await settle();
+  eq(L2.store.cos_attendance, before2.cos_attendance, 'an invalid copy is never applied');
+  eq(L2.store.cos_custom_timetable, before2.cos_custom_timetable);
+  pass('failed reads and invalid copies never join or remove anything');
+}
+{
+  const a = make(), r = (o) => ({ group: 'A2', customTimetable: {}, attendance: {}, attendanceBaseline: {}, attendanceLive: {}, markSubjects: {}, ...o });
+  const scan = { present: 10, absent: 2, leave: 0, notEntered: 0, figuresUpTo: '2026-11-01' };
+  assert.ok(a.termCovered(r({ attendanceBaseline: { DS: { ...scan, updatedAt: '2026-11-02T00:00:00Z' } } }), [r({ attendanceBaseline: { DS: { ...scan, updatedAt: '2026-11-05T00:00:00Z', subjectName: 'x' } } })]).covered,
+    'same counts with other metadata are covered');
+  assert.ok(!a.termCovered(r({ attendanceBaseline: { DS: { ...scan, present: 11 } } }), [r({ attendanceBaseline: { DS: scan } })]).covered, 'different counts are not');
+  assert.ok(!a.termCovered(r({ group: 'B1' }), [r()]).covered, 'a different group is not');
+  assert.ok(a.termCovered(r({ group: '' }), [r()]).covered, 'no group is covered');
+  pass('termCovered compares scans by their counts and dates only');
+}
+// 8b. Storage full, another account, a crash part way: nothing lost, banner back.
+{
+  const { L } = await differing();
+  const before = clone(L.store);
+  L.eval("globalThis.__set=localStorage.setItem;localStorage.setItem=()=>{throw Error('full')}");
+  await assert.rejects(L.termPick('device'));
+  L.eval('localStorage.setItem=globalThis.__set');
+  eq(L.store, before, 'storage full: nothing changed');
+  assert.ok(conflict(L), 'storage full: banner stays');
+  L.eval("currentUser={uid:'B'}");
+  await assert.rejects(L.termPick('account'));
+  L.eval("currentUser={uid:'A'}");
+  eq(L.store, before, 'another account: nothing changed');
+  pass('storage full or another account: the pick changes nothing and the banner stays');
+}
+{
+  const { c, L, key } = await differing();
+  L.eval("setDelivery=()=>{throw Error('cut')}");
+  await assert.rejects(L.termPick('device'));
+  // Reload: the same stored desk in a new app.
+  const { L: again } = await laptop(c, L.store);
+  assert.ok(conflict(again), 'after the cut the banner is back');
+  assert.equal(again.termRecords().attendance['2026-11-07'][key], 'attended', 'the laptop-only mark is still the desk');
+  assert.ok(again.termMeta().history.some((h) => h.reason === 'Other device'), "the account's copy is in Past semesters");
+  pass('a crash part way through a pick keeps both desks and shows the banner again');
+}
+
+// 9. A backup holding the new entries restores and keeps them.
+{
+  const { L } = await differing();
+  await L.termPick('account'); await settle();
+  const snap = L.deskBackupSnapshot();
+  const R = make();
+  R.restoreDeskFromBackup(clone(snap));
+  assert.ok(R.termMeta()?.history.some((h) => h.reason === 'This device'), 'This device entry survives a backup round trip');
+  pass('backups keep the new Past semesters entries');
+}
+console.log(`ALL ${count} PASS`);
+process.exit(0);

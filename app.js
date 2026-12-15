@@ -287,6 +287,10 @@ const KEY_TERM_SWITCH = 'cos_semester_switch';
 let semesterCatchUp = null;
 let semesterCatchUpSent = null;   // the account copy a catch-up push was sent against
 const semesterCatchUpDone = new Set();
+// Accounts whose new-sync record this visit has read before a catch-up: once the
+// account has moved, the catch-up would only rewrite the old record (which the
+// moved desk no longer reads), so the phone joins or chooses instead.
+const semesterMovedRead = new Set();
 function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
   if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
@@ -350,12 +354,52 @@ function termRecords(d) {
 function termArchive(reason, records, id) {
   return {reason, records, id: id || 'unassigned', date: todayStr()};
 }
+// The academic records of a desk or a Past semesters entry, as one string.
+const termRecordKey = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
+  attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
 function addTermHistory(m, entry) {
   // A stale device has no device-only undo log. Compare its academic
   // records with the archived subset, retaining the richer original.
-  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
-    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
-  if (!m.history.some(h => h.id === entry.id && key(h.records) === key(entry.records))) m.history.unshift(entry);
+  if (!m.history.some(h => h.id === entry.id && termRecordKey(h.records) === termRecordKey(entry.records))) m.history.unshift(entry);
+}
+// Files `records` in Past semesters unless an entry already holds the same
+// records (whatever its reason), so repeated picks and Undo add no duplicates.
+function termKeep(m, reason, records, id) {
+  const key = termRecordKey(records);
+  if (m.history.some(h => { try { return termRecordKey(h.records) === key; } catch { return false; } })) return false;
+  m.history.unshift(termArchive(reason, records, id));
+  return true;
+}
+// termRecords, or null for a missing or unreadable copy.
+function termRecordsOf(d) {
+  try { return d ? termRecords(d) : null; } catch { return null; }
+}
+// A Past semesters entry's records in the desk shape termRecords reads.
+const termDeskOf = r => ({...r, userBatch: r.group, profile: {batch: r.group}});
+// What this device holds that none of `sources` (termRecords shapes) has.
+// `covered` when nothing: then joining the account loses nothing. A scan is
+// compared by its counts and Figures up to day only (when it was saved and the
+// name on it don't make it different). Manual adjustments of zero are nothing.
+function termCovered(local, sources) {
+  const src = sources.filter(Boolean), same = (a, b) => stableStringify(a) === stableStringify(b);
+  const scan = b => ['present','absent','leave','notEntered','figuresUpTo'].map(k => b?.[k] ?? null);
+  const only = {timetable: false, group: false, marks: [], names: [], scans: [], live: []};
+  if (Object.values(local.customTimetable).flat().length && !src.some(s => same(s.customTimetable, local.customTimetable))) only.timetable = true;
+  if (local.group && !src.some(s => s.group === local.group)) only.group = true;
+  for (const [d, day] of Object.entries(local.attendance)) for (const [k, v] of Object.entries(day || {})) {
+    if (!src.some(s => s.attendance[d]?.[k] === v)) only.marks.push(d + ' ' + k);
+  }
+  for (const [d, day] of Object.entries(local.markSubjects)) for (const [k, v] of Object.entries(day || {})) {
+    if (!src.some(s => same(s.markSubjects[d]?.[k], v))) only.names.push(d + ' ' + k);
+  }
+  for (const [k, v] of Object.entries(local.attendanceBaseline)) {
+    if (!src.some(s => s.attendanceBaseline[k] && same(scan(s.attendanceBaseline[k]), scan(v)))) only.scans.push(k);
+  }
+  for (const [k, v] of Object.entries(local.attendanceLive)) {
+    if (Object.values(v || {}).some(Boolean) && !src.some(s => same(s.attendanceLive[k], v))) only.live.push(k);
+  }
+  only.covered = !only.timetable && !only.group && !only.marks.length && !only.names.length && !only.scans.length && !only.live.length;
+  return only;
 }
 function nextTerm() {
   return {version: 1, id: termId(), history: [], priorSubjects: [], priorTasks: []};
@@ -378,6 +422,9 @@ function termStart(tt, batch) {
   m.priorTasks = [...new Set([...(old?.priorTasks || []), ...allTasks().filter(t => t.id != null && t.subject).map(t => String(t.id))])];
   const profile = {...safeGetStorage(KEY_PROFILE, {}), batch};
   const changes = Object.fromEntries(termKeys.map(k => [k, null]));
+  // The new semester's first revision follows this device's last one, so the
+  // account's other devices see it comes after what they have (guardTermCopy).
+  changes[KEY_TERM_REV] = termRead(KEY_TERM_REV);
   Object.assign(changes, {[KEY_TERM]: m, [KEY_PROFILE]: profile, [KEY_USER_BATCH]: batch,
     [KEY_TIMETABLE_CHOICE]: 'clean', [KEY_CUSTOM_TIMETABLE]: tt, [KEY_ATTENDANCE]: {},
     [KEY_ATTENDANCE_BASELINE]: {}, [KEY_ATTENDANCE_LIVE]: {}, [KEY_MARK_SUBJECTS]: {},
@@ -494,6 +541,13 @@ window.showSemesterHistory = () => {
     const box = document.createElement('details'), head = document.createElement('summary');
     head.textContent = [h.reason, h.date, h.records.group].filter(Boolean).join(' · ');
     box.appendChild(head);
+    // A copy from another device, or this device's before a choice: make it the desk (termPick).
+    if (['Other device', 'Conflicting edits', 'This device'].includes(h.reason) && semesterChannel) {
+      const use = document.createElement('button');
+      use.type = 'button'; use.className = 'btn-secondary'; use.textContent = 'Use this copy';
+      use.addEventListener('click', () => { dlg.close(); window.termPickUI(h); });
+      box.appendChild(use);
+    }
     const line = txt => { const p = document.createElement('p'); p.textContent = txt; box.appendChild(p); };
     const records = h.records;
     const classes = Object.values(records.customTimetable || {}).flat();
@@ -544,10 +598,25 @@ function termHeader(data) {
   let last = safeGetStorage(KEY_TERM_REV, null);
   if (!last || last.snapshot !== snapshot) {
     const ancestors = last ? [last.revision,...termAncestors(last)].slice(0,64) : [];
-    last = {revision: termId(), parent: last?.revision || null, ancestors, snapshot};
+    const revision = termId(), picks = termPicksAfter(revision, last);
+    last = {revision, parent: last?.revision || null, ancestors, snapshot, ...(picks.length ? {picks} : {})};
     if (!safeSetStorage(KEY_TERM_REV, last)) throw Error('Could not save semester revision');
   }
-  data.semesterHead = {version:1, id:m.id, revision:last.revision, parent:last.parent, ancestors:termAncestors(last)};
+  data.semesterHead = {version:1, id:m.id, revision:last.revision, parent:last.parent, ancestors:termAncestors(last), ...termPicksField(last)};
+}
+// A revision made by "This device" or "Use this copy" (termPick) is listed in
+// `picks` and carried on later revisions (newest 8), so a device that missed it
+// still files its own copy in Past semesters before taking the chosen one.
+function termPicks(head) {
+  return Array.isArray(head?.picks) ? head.picks.filter(p => typeof p === 'string' && /^[0-9a-f]{32}$/.test(p)).slice(0,8) : [];
+}
+function termPicksAfter(revision, last) {
+  return [...new Set([...(last?.pickNext ? [revision] : []), ...termPicks(last)])].slice(0,8);
+}
+const termPicksField = rev => termPicks(rev).length ? {picks: termPicks(rev)} : {};
+// A pick in this copy that this device has not taken yet.
+function termPickedSince(head, last) {
+  return termPicks(head).some(p => p !== last?.revision && !termAncestors(last).includes(p));
 }
 function guardTermCopy(data) {
   const head = data?.semesterHead, m = termMeta();
@@ -563,20 +632,41 @@ function guardTermCopy(data) {
   if (!m && valid && !termOccupied()) return false;
   if (valid && semesterJoinOk(m, head.id)) {
     // Joining the account's moved semester: a stray "Other device" entry an
-    // earlier attempt filed here is that same copy, so it goes.
-    if (m) adoptStrayJoinTerm(m, head.id, incoming);
+    // earlier attempt filed here is that same copy, so it goes. A desk that
+    // differs from the account's goes to Past semesters first.
+    adoptStrayJoinTerm(m, head.id, incoming);
     return false;
   }
   const last = safeGetStorage(KEY_TERM_REV,null);
-  if (valid && head.id === m?.id && (local === next || (last && termAncestors(head).includes(last.revision) && last.snapshot === local))) return false;
+  // Another device started a new semester on top of what this device has, with
+  // nothing unsent here: last semester goes to Past semesters and the new one applies.
+  if (valid && m && head.id !== m.id && last && last.snapshot === local && termAncestors(head).includes(last.revision)) {
+    const keep = JSON.parse(JSON.stringify(m));
+    termKeep(keep, 'Past semester', termRecords(), m.id);
+    if (!safeSetStorage(KEY_TERM, {...keep, id: head.id})) throw Error('No space to keep last semester. Current marks unchanged.');
+    viewedTerm = head.id;
+    return false;
+  }
+  if (valid && head.id === m?.id && (local === next || (last && termAncestors(head).includes(last.revision) && last.snapshot === local))) {
+    // Another device chose its desk over this one (termPick): keep this one in Past semesters.
+    if (local !== next && termPickedSince(head, last)) {
+      const keep = JSON.parse(JSON.stringify(m));
+      if (termKeep(keep, 'This device', termRecords(), m.id) && !safeSetStorage(KEY_TERM, keep)) throw Error('No space to keep this desk. Current marks unchanged.');
+    }
+    return false;
+  }
   const keep = m || nextTerm();
   addTermHistory(keep, termArchive(valid && head.id === m?.id ? 'Conflicting edits' : 'Other device',incoming,valid ? head.id : null));
   if (!safeSetStorage(KEY_TERM,keep)) throw Error('No space for conflicting records. Current marks unchanged.');
+  // A record made just now: this desk is still the one on screen, so marking goes on.
+  if (!m && viewedTerm === null) viewedTerm = keep.id;
   return true;
 }
-// A phone not on the new sync yet joins the account's semester `term` when its
-// own records matched the account's old record at the check (reviewMigration):
-// it holds nothing the moved copy lacks.
+// A phone not on the new sync yet joins the account's semester `term` when the
+// check (reviewMigration) found everything it holds already in the account:
+// its records equal the old record, or each item is in the account's copy or
+// in the backup taken at the move (`covered`, termCovered). `archive`: its desk
+// differs from the account's, so it goes to Past semesters at the join.
 let semesterJoin = null;
 function semesterJoinOk(m, term) {
   let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
@@ -584,8 +674,11 @@ function semesterJoinOk(m, term) {
   if ((!m && termRead(KEY_TERM_REV)) || deliveryState()) return false;
   // An edit made here since the check is not in the account's copy: hold.
   try { if (stableStringify(termRecords()) !== semesterJoin.records) return false; } catch { return false; }
-  return !m || strayJoinTerm(m);
+  return !m || strayJoinTerm(m) || semesterJoin.covered === true;
 }
+// Two desks that differ, waiting for the student's choice (termPick). Memory
+// only: the next start checks again. {uid, term, copy: the account's copy}.
+let semesterConflict = null;
 // What a failed join (v347) left on a phone that never moved: a semester
 // record holding only copies of the account's desk ("Other device") and
 // nothing ever sent on the new sync (a phone that joined keeps
@@ -595,15 +688,19 @@ function strayJoinTerm(m) {
   return !!m && m.history.length > 0 && m.history.every(h => h.reason === 'Other device') &&
     !m.priorSubjects.length && !m.priorTasks.length && !deliveryState();
 }
-// Joining: the record takes the account's semester id. Each archived copy goes
-// only when its records are the copy being joined or this phone's own (both
-// kept elsewhere); any other copy stays in Past semesters.
+// Joining: the record takes the account's semester id. An "Other device" copy
+// goes only when its records are the copy being joined or this phone's own
+// (both kept elsewhere); every other entry stays in Past semesters. With
+// `archive` this phone's desk is filed as "Past semester" first.
 function adoptStrayJoinTerm(m, term, incoming) {
-  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
-    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
-  const known = new Set([key(incoming), key(termRecords())]);
-  const history = m.history.filter(h => { try { return !known.has(key(h.records)); } catch { return true; } });
-  termPut(KEY_TERM, JSON.stringify({...m, id: term, history}));
+  const local = termRecords(), known = new Set([termRecordKey(incoming), termRecordKey(local)]);
+  const history = (m?.history || []).filter(h => {
+    try { return h.reason !== 'Other device' || !known.has(termRecordKey(h.records)); } catch { return true; }
+  });
+  const next = {...(m || nextTerm()), id: term, history};
+  if (semesterJoin?.archive) termKeep(next, 'Past semester', local, m?.id);
+  if (!m && !next.history.length) return;   // nothing to keep: rememberTermCopy makes the record
+  termPut(KEY_TERM, JSON.stringify(next));
   termPut(KEY_TERM_REV, null);
   viewedTerm = term;
 }
@@ -619,7 +716,7 @@ function rememberTermCopy(data) {
   if (!m) termPut(KEY_TERM, JSON.stringify({...nextTerm(),id:head.id}));
   const last = safeGetStorage(KEY_TERM_REV,null);
   if (last && last.snapshot === snapshot && termAncestors(last).includes(head.revision)) return;
-  termPut(KEY_TERM_REV, JSON.stringify({revision:head.revision,parent:head.parent,ancestors:termAncestors(head),snapshot}));
+  termPut(KEY_TERM_REV, JSON.stringify({revision:head.revision,parent:head.parent,ancestors:termAncestors(head),snapshot,...termPicksField(head)}));
 }
 function prepareSemesterImport(data, rollback) {
   const old = termMeta();
@@ -790,9 +887,23 @@ async function reviewMigration(client,uid,confirmImport) {
   if(active && !validActive(active)) return 'review';
   if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
   if(active && !active.retired && prior?.phase!=='prepared') {
-    let mine;
-    try { mine=stableStringify(termRecords()); if(!root || mine!==stableStringify(termRecords(root))) mine=null; } catch { mine=null; }
-    semesterJoin=mine ? {uid,term:active.term,records:mine} : null;
+    // Join with no question when this phone holds nothing the account lacks:
+    // its records equal the old record, or every item is in the account's copy
+    // or in the backup taken at the move (never the old record itself, which
+    // older versions keep rewriting). Otherwise the student chooses (termPick).
+    semesterJoin=null;
+    if(!deliveryState()) {
+      try {
+        const local=termRecords(), mine=stableStringify(local), account=termRecords(active.copy);
+        const exact=!!root && mine===stableStringify(termRecordsOf(root));
+        const covered=exact || mine===stableStringify(account) || termCovered(local,[account,termRecordsOf(backup?.root)]).covered;
+        // Marks, scans or counts the account's current copy lacks (a semester the
+        // account has moved past) also go to Past semesters here, so they stay in view.
+        const gone=termCovered(local,[account]);
+        if(covered) semesterJoin={uid,term:active.term,records:mine,covered:true,
+          archive:!!(gone.marks.length || gone.scans.length || gone.live.length || gone.names.length)};
+      } catch { semesterJoin=null; }
+    }
     return 'active';
   }
   if(!root && !active) {
@@ -1088,7 +1199,10 @@ function sharedDelta(bridge,root,copy) {
   if(deletes.some(t=>!pruneTombstones(merged.tombstones).some(item=>item.id===t.id))) return null;
   return {merged,bridge:retiredShared({...bridge,base:next},copy,merged)};
 }
-const OLD_APP_MARKS='Update your other phone. Marks made there aren\'t syncing.';
+// An older app version wrote the old record (marks the new sync won't read, or
+// a change that can't be combined): said once per visit, and not again for the
+// same old record (`warned` in cos_semester_marks_seen).
+const OLD_APP_MARKS='A device is on an old version. Open it and refresh.';
 // Old-record marks this device last saw (device-only), so every open device
 // warns once, not only the first one to record the change in the bridge.
 const KEY_TERM_MARKS_SEEN = 'cos_semester_marks_seen';
@@ -1101,6 +1215,7 @@ async function reconcileLegacy(ch) {
     oldMarks=false;sawMarks=null;
     const [root,active,bridge]=await Promise.all([refs.root,refs.active,refs.bridge].map(r=>tx.get(r).then(verifiedSnapshot)));
     migrationCheck(client,uid);
+    ch.rootSig=root ? termSig(root) : null;
     if(!validDelivery(ch) || deliveryState()?.pending || ch.busy) return 'waiting';
     if(!root || !active || active.retired) return 'unchanged';
     if(!validActive(active) || !validMigrationCopy(root) || root.semesterHead) return 'review';
@@ -1125,9 +1240,19 @@ async function reconcileLegacy(ch) {
   });
   if(sawMarks!==null && outcome!=='waiting') {
     if(oldMarks) ch.oldMarks=true;
-    safeSetStorage(KEY_TERM_MARKS_SEEN,{uid,marks:sawMarks});
+    const mine=safeGetStorage(KEY_TERM_MARKS_SEEN,null);
+    safeSetStorage(KEY_TERM_MARKS_SEEN,{...(mine?.uid===uid ? mine : {}),uid,marks:sawMarks});
   }
   return outcome;
+}
+// The old-version message, once (see OLD_APP_MARKS).
+function warnOldApp(ch) {
+  ch.oldMarks=false;
+  const seen=safeGetStorage(KEY_TERM_MARKS_SEEN,null);
+  if(ch.oldWarned || (seen?.uid===ch.uid && seen.warned===ch.rootSig)) return;
+  ch.oldWarned=true;
+  safeSetStorage(KEY_TERM_MARKS_SEEN,{...(seen?.uid===ch.uid ? seen : {}),uid:ch.uid,warned:ch.rootSig});
+  ch.notify(OLD_APP_MARKS);
 }
 
 // Start the bridge only after an authoritative migration decision. The
@@ -1145,7 +1270,8 @@ async function startMigrationSession(client,uid,notify,ask) {
   const result=await reviewMigration(client,uid,ask);
   migrationCheck(client,uid);
   if(!['active','migrated','empty'].includes(result)) {
-    notify(result==='review'?'Review needed. Both desks were kept.':'Sync paused on this device.');
+    // "review": the old sync keeps going and the next start checks again (startSemesterSync).
+    if(result!=='review') notify('Sync paused on this device.');
     return result;
   }
   const ch=await connectSemesterEmulator(client,uid,notify);
@@ -1158,9 +1284,8 @@ async function startMigrationSession(client,uid,notify,ask) {
       do {
         again=false;
         const outcome=await reconcileLegacy(ch);
-        if(outcome==='review') notify('Older device conflict. Check the original and current desk before combining them.');
+        if(outcome==='review' || ch.oldMarks) warnOldApp(ch);
         if(outcome==='updated') notify('Older device changes received.');
-        if(ch.oldMarks) {ch.oldMarks=false;notify(OLD_APP_MARKS);}
       } while(again && validDelivery(ch));
     } catch {notify('Older device check paused. Retry when connected.');}
     finally {running=false;}
@@ -1219,31 +1344,6 @@ function migrationTotals(d) {
     !isLikelyGarbledSubjectName(derived.store.subjects[r.subjectId].name));
   return computeOverallErpPercent(rows,d.attTarget||75);
 }
-async function migrationComparison(client,uid) {
-  const refs=migrationRefs(client,uid);
-  const [root,active]=await Promise.all([refs.root,refs.active].map(serverValue));
-  migrationCheck(client,uid);
-  const dialog=document.createElement('dialog');
-  dialog.style.cssText='max-width:min(92vw,420px);box-sizing:border-box;border:none;border-radius:16px;padding:20px;overflow-wrap:anywhere';
-  const title=document.createElement('h2');title.textContent='Check your semester';title.id='migration-review';
-  dialog.setAttribute('aria-labelledby',title.id);dialog.append(title);
-  const describe=(name,d)=>{
-    const row=document.createElement('p');
-    try {
-      const t=migrationTotals(d);
-      row.textContent=name+' · '+t.attended+'/'+t.held+' · '+d.customTasks.length+' tasks · '+(d.profile.batch||'No group');
-    } catch {row.textContent=name+' · Incomplete records';}
-    dialog.append(row);
-  };
-  const local=Object.fromEntries(deskRowsIn('cloud').map(d=>[d.cloud,(d.cloudRead||d.read)()]));
-  describe('This device',local);
-  if(root) describe('Original desk',root);
-  if(active) describe('Active semester',active.copy);
-  const body=document.createElement('p');body.textContent='These copies need review. No records were combined. Keep your original backup before making changes.';
-  const close=document.createElement('button');close.className='btn-primary';close.textContent='Keep separate';close.onclick=()=>dialog.close();
-  dialog.append(body,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
-}
-
 function deliveryState() { return safeGetStorage(KEY_TERM_DELIVERY, null); }
 function validDelivery(ch) {
   return ch && ch === semesterChannel && currentUser?.uid === ch.uid && termRead(migrationOwner)===ch.uid && currentSemesterView();
@@ -1337,7 +1437,9 @@ function mergeBehind(ch, op, mine, prior) {
   if (!merged || !last || theirs?.id !== op.id || !/^[0-9a-f]{32}$/.test(theirs.revision || '')) return false;
   // Descends from both: their revision first, then this device's own.
   const ancestors = [...new Set([theirs.revision, last.revision, ...termAncestors(last), ...termAncestors(theirs)])].slice(0,64);
-  merged.semesterHead = {version:1, id:op.id, revision:termId(), parent:theirs.revision, ancestors};
+  // A pick on either side (termPick) stays marked, so other devices still file their copy.
+  const revision = termId(), picks = [...new Set([...termPicksAfter(revision, last), ...termPicks(theirs)])].slice(0,8);
+  merged.semesterHead = {version:1, id:op.id, revision, parent:theirs.revision, ancestors, ...termPicksField({picks})};
   applyCloudDataToLocalState(merged, 'server');
   if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
   setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
@@ -1589,7 +1691,10 @@ function receiveSemester(ch, snap) {
   }
   if (old?.base === token && viewedTerm === term) return;
   if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
-  if (signinGate(ch.uid,copy)) { ch.notify('Review required before switching semesters'); return; }
+  // Two different desks: kept as they are until the student chooses (termPick).
+  if (guardTermCopy(copy)) { holdDeskConflict(ch.uid, snap.data()); return; }
+  if (signinGate(ch.uid,copy,true)) return;
+  if (semesterConflict?.uid === ch.uid) { semesterConflict = null; deskConflictChanged(); }
   applyCloudDataToLocalState(copy,'server');
   if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
@@ -1598,6 +1703,140 @@ function receiveSemester(ch, snap) {
     ch.notify('Semester received');
   }
 }
+// ---- When two devices disagree (docs/ARCHITECTURE.md) ----
+function holdDeskConflict(uid, active) {
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) return;
+  const was = semesterConflict;
+  semesterConflict = {uid, term: active.term, copy: active.copy};
+  if (!was) deskConflictChanged();
+}
+function deskConflictChanged() {
+  try { if (['dashboard', 'settings'].includes(state.currentPage)) renderPage(state.currentPage); } catch { /* the next render shows it */ }
+}
+// The line on Today and in Settings › Sync, until the student chooses.
+// Today opens it through its own row listener (data-c2-open); Settings by onclick.
+function deskConflictLineHTML(onclick = false) {
+  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  if (!semesterConflict || semesterConflict.uid !== uid) return '';
+  return `<button type="button" class="today-risk-subj" ${onclick ? 'onclick="openClassSheet(\'desk-pick\')"' : 'data-c2-open data-key="desk-pick"'}>This device and your account have different desks. Choose one.</button>`;
+}
+// One side of the choice: its classes, marks, last mark, and what only it has.
+function deskSideLines(r, other) {
+  const subjects = [...new Set(Object.values(r.customTimetable).flat().map(c => c.subject).filter(Boolean))];
+  const days = Object.keys(r.attendance).filter(d => Object.keys(r.attendance[d] || {}).length).sort();
+  const n = days.reduce((t, d) => t + Object.keys(r.attendance[d]).length, 0);
+  const only = termCovered(r, [other]), count = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : '';
+  const bits = [only.timetable && 'its timetable', only.group && `group ${r.group}`, count(only.marks.length, 'mark', 'marks'),
+    count(only.scans.length, 'attendance scan', 'attendance scans'), only.live.length && 'manual counts'].filter(Boolean);
+  return [subjects.length ? subjects.join(', ') : 'No timetable',
+    `${n} mark${n === 1 ? '' : 's'}${days.length ? `, last on ${formatDate(days.at(-1))}` : ''}`,
+    bits.length ? 'Only here: ' + bits.join(', ') : 'Nothing the other side lacks'];
+}
+function deskPickSheetHTML() {
+  const x = semesterConflict;
+  let local = null; try { local = termRecords(); } catch { /* shown without details */ }
+  const account = termRecordsOf(x?.copy);
+  const offline = !semesterChannel || semesterChannel.offline || navigator.onLine === false;
+  const opt = (side, label, r, other) => `<button type="button" class="c2-opt c2-ans" data-desk-pick="${side}"${offline ? ' disabled' : ''}><span>${label}${
+    r && other ? deskSideLines(r, other).map(l => `<small>${escHtml_cd(l)}</small>`).join('') : ''}</span></button>`;
+  return `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
+    <h3 id="c2-sheet-title">Choose one desk</h3>
+    <p class="c2-sheet-m">This device and your account have different desks</p>
+    <p class="c2-verdict">${offline ? 'Connect to the internet to choose.' : 'The one you pick is used on all your devices. The other goes to Past semesters, so nothing is deleted.'}</p>
+    ${opt('device', 'This device', local, account)}${opt('account', 'Your account', account, local)}
+    <button type="button" class="c2-opt" data-c2-close><span>Decide later</span></button>`;
+}
+// Settles two desks: `choice` is 'account', 'device' or a Past semesters entry.
+// The copy not chosen goes to Past semesters before anything changes, every
+// local write is one journalled termTransaction, and the server is only
+// written by the usual send. Undo picks the earlier desk back the same way.
+async function termPick(choice) {
+  const ch = semesterChannel;
+  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  if (!uid || !ch || ch !== semesterChannel || ch.uid !== uid || termRead(migrationOwner) !== uid || ch.offline || navigator.onLine === false) throw Error('Connect to the internet to choose. Nothing changed.');
+  if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload, then choose. Nothing changed.');
+  if (ch.busy || deliveryState()?.pending) throw Error('Still syncing. Try again in a moment.');
+  const client = ch.client;
+  migrationCheck(client, uid);
+  const fresh = await serverValue(migrationRefs(client, uid).active);
+  migrationCheck(client, uid);
+  if (!validActive(fresh) || fresh.retired || semesterChannel !== ch || ch.busy || deliveryState()?.pending) throw Error('Your account’s desk changed or could not be read. Nothing changed.');
+  const account = termRecords(fresh.copy), local = termRecords();
+  const target = choice === 'account' ? account : choice === 'device' ? local : termRecords(termDeskOf(choice?.records || {}));
+  const joined = deliveryState()?.uid === uid, key = termRecordKey;
+  const m = JSON.parse(JSON.stringify(termMeta() || nextTerm()));
+  // Undo goes back to what this device showed, or (when that stays) to the account's copy.
+  const before = key(target) !== key(local) ? local : account;
+  if (key(local) !== key(target)) termKeep(m, 'This device', local, m.id);
+  if (key(account) !== key(target)) termKeep(m, 'Other device', account, fresh.term);
+  if (!joined && key(target) === key(account)) {
+    // The account's copy: join it as a covered device would.
+    termTransaction({[KEY_TERM]: m});
+    viewedTerm = m.id;
+    semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
+    receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
+    if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+  } else {
+    // This desk (or a Past semesters copy) becomes the account's next revision.
+    m.id = fresh.term;
+    const head = fresh.copy.semesterHead;
+    const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
+      snapshot: stableStringify(account), ...termPicksField(head), ...(key(target) !== key(account) ? {pickNext: true} : {})}};
+    if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
+      [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
+      [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
+    termTransaction(updates);
+    setDelivery({uid, id: fresh.term, base: fresh.token});
+    rememberShared(fresh.token, fresh.copy);
+    viewedTerm = fresh.term;
+    semesterJoin = null;
+    clearTimeout(syncDebounceTimer);
+    enqueueSemester();
+  }
+  semesterConflict = null;
+  const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
+  showUndoToast(choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.',
+    () => undo ? termPick(undo).catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')) : undefined);
+  deskConflictChanged();
+  return {undo};
+}
+// Console only, read-only: which fields differ between this device, the old
+// record, the account's semester and the backup taken at the move, and the
+// sync state. Reads from the server; writes and sends nothing. Run
+// `cdSemesterDiff()` in DevTools while signed in (docs/ARCHITECTURE.md).
+window.cdSemesterDiff = async () => {
+  const uid = currentUser?.uid;
+  if (!uid || !db) { console.log('Sign in first'); return; }
+  const refs = migrationRefs(db, uid);
+  const [root, active, backup] = await Promise.all([refs.root, refs.active, refs.backup].map(serverValue));
+  const sides = {device: termRecords(), oldRecord: termRecordsOf(root), accountSemester: termRecordsOf(active?.copy), originalBackup: termRecordsOf(backup?.root)};
+  const items = (f, r) => f === 'group' ? [r.group]
+    : f === 'attendance' || f === 'markSubjects' ? Object.entries(r[f]).flatMap(([d, v]) => Object.entries(v || {}).map(([k, s]) => `${d} ${k}=${stableStringify(s)}`))
+    : f === 'customTimetable' ? Object.entries(r[f]).flatMap(([d, cs]) => cs.map(c => `${d} ${c.time} ${c.subject}`))
+    : Object.entries(r[f]).map(([k, v]) => `${k} ${stableStringify(v)}`);
+  const rows = [];
+  for (const other of ['oldRecord', 'accountSemester', 'originalBackup']) {
+    if (!sides[other]) { rows.push({compare: other, field: '-', note: 'missing or unreadable'}); continue; }
+    for (const f of ['group', 'customTimetable', 'attendance', 'attendanceBaseline', 'attendanceLive', 'markSubjects']) {
+      const a = new Set(items(f, sides.device)), b = new Set(items(f, sides[other]));
+      const onlyDevice = [...a].filter(x => !b.has(x)), onlyOther = [...b].filter(x => !a.has(x));
+      if (onlyDevice.length || onlyOther.length) rows.push({compare: 'device vs ' + other, field: f, onlyDevice: onlyDevice.length,
+        onlyOther: onlyOther.length, sampleDevice: onlyDevice.slice(0, 3).join(' | '), sampleOther: onlyOther.slice(0, 3).join(' | ')});
+    }
+  }
+  console.table(rows);
+  const m = termMeta(), sources = [sides.accountSemester, sides.originalBackup];
+  const state = {record: m && {history: m.history.map(h => h.reason + ' ' + h.date)}, revision: !!safeGetStorage(KEY_TERM_REV, null),
+    delivery: deliveryState(), phase: migrationState(uid)?.phase, switch: safeGetStorage(KEY_TERM_SWITCH, null),
+    accountTerm: active?.term, sameTerm: !!m && active?.term === m.id, retired: !!active?.retired, catchUp: semesterCatchUp,
+    covered: termCovered(sides.device, sources).covered, conflict: !!semesterConflict};
+  console.log('state', state);
+  return {rows, state};
+};
+window.termPickUI = async choice => {
+  try { await termPick(choice); return true; }
+  catch (e) { showToast(e?.message || 'Couldn’t switch. Nothing changed.', 'fail'); return false; }
+};
 // Another phone handed the desk back to the old record (G4): follow it.
 function semesterRetired(ch) {
   if (ch.retiring) return;
@@ -7276,8 +7515,8 @@ function saveSigninBackup(uid) {
 }
 
 // true = hold this cloud copy (review open or decided later); false = apply it.
-function signinGate(uid, data) {
-  if (guardTermCopy(data)) return true;
+function signinGate(uid, data, guarded = false) {
+  if (!guarded && guardTermCopy(data)) return true;
   signinLastCloud = data;
   if (signinHold && signinHold.uid === uid) {
     signinHold.data = data;
@@ -7521,14 +7760,12 @@ function finishSemesterCatchUp(uid, cloudHash) {
   startSemesterSync(uid, true);
 }
 function startSemesterSync(uid, caughtUp = false) {
-  // After a catch-up a plain "review" goes back to the old sync without a word.
-  const notify=message=>{ if(!(caughtUp && message.startsWith('Review needed'))) showToast(message,'note'); };
+  const notify=message=>showToast(message,'note');
   startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
-    // Still different after the catch-up and nothing staged: stay on the old
-    // sync for this visit (it keeps syncing) and try again at the next start.
-    if(result==='review' && caughtUp && backToOldSync(uid)) return;
-    if(result==='review' && caughtUp) notify('Review needed. Both desks were kept.');
-    if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
+    // "review" (nothing was combined): stay on the old sync for this visit
+    // where it can run, and try again at the next start. No question without
+    // a next step; two different desks on the new sync get the banner instead.
+    if(result==='review') { if(currentUser?.uid===uid) backToOldSync(uid); return; }
     if(result==='migrated' && currentUser?.uid===uid) {
       finishRestoredWelcome();
       renderPage(state.currentPage);
@@ -7564,6 +7801,12 @@ function subscribeUserCloudData(uid) {
   }
   if (semesterSwitchOn(uid)) {
     if (semesterNeedsCatchUp(uid)) {
+      if (db && !semesterMovedRead.has(uid)) {
+        semesterMovedRead.add(uid);
+        serverValue(migrationRefs(db, uid).active).then(a => { if (validActive(a) && !a.retired) semesterCatchUpDone.add(uid); }, () => {})
+          .then(() => { if (currentUser?.uid === uid) subscribeUserCloudData(uid); });
+        return;
+      }
       semesterCatchUp = uid;   // the old sync first, below
     }
     else { if (!semesterChannel) startSemesterSync(uid); return; }
@@ -12423,6 +12666,12 @@ function c2SheetEls() {
     if (pk) { c2Pick(pk); return; }
     const sd = e.target.closest('[data-c2-side]');
     if (sd) { c2PickSide(sd); return; }
+    const dp = e.target.closest('[data-desk-pick]');
+    if (dp) {
+      sheet.querySelectorAll('[data-desk-pick]').forEach(b => { b.disabled = true; });
+      window.termPickUI(dp.dataset.deskPick).then(ok => { if (ok) closeSheet(); else c2PaintSheet(); });
+      return;
+    }
     if (e.target.closest('[data-c2-keep], [data-c2-close]')) { closeSheet(); return; }
     const tk = e.target.closest('[data-c2-task]');
     if (tk) { c2TaskAct(tk); return; }
@@ -12689,6 +12938,11 @@ function c2PaintSheet() {
     if (had) { const again = sheet.querySelector(`[data-c2-wb-skip="${had}"]`); if (again) again.focus(); }
     return;
   }
+  if (c2SheetKey === 'desk-pick') {
+    if (!deskConflictLineHTML()) { closeSheet(true); return; }
+    sheet.innerHTML = deskPickSheetHTML();
+    return;
+  }
   if (c2SheetKey.startsWith('review-field:')) {
     const f = c2FieldKey(c2SheetKey);
     if (!f) { closeSheet(true); return; }
@@ -12714,7 +12968,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key) {
   const tid = c2TaskId(key);
-  if (tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2WbSkips = new Set();
@@ -15588,7 +15842,7 @@ function renderDashboard(opts) {
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
-  const reviewSmart = c2ReviewElsewhereHTML();
+  const reviewSmart = deskConflictLineHTML() || c2ReviewElsewhereHTML();
   const smartHTML = askName ? '' : reviewSmart ? reviewSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
 
   el.innerHTML = `
@@ -22245,6 +22499,7 @@ function renderSettings() {
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></div>
           <div id="settings-cloud-size" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</div>
           ${(() => { const u = !signinHold && loadSyncUndo(); return u ? `<div style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:8px">The sync on ${escHtml_cd(syncUndoWhen(u.at))} replaced or removed items here. <button type="button" class="btn btn-sm btn-secondary" onclick="showSyncUndoReview()" style="margin-left:4px">Review &amp; undo</button></div>` : ''; })()}
+          ${deskConflictLineHTML() ? `<div style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:8px">${deskConflictLineHTML(true)}</div>` : ''}
         </div>
         <div>
           ${currentUser ? 
@@ -23082,6 +23337,12 @@ function applyDeskFromCloud(data, { keepLocal = null } = {}) {
       if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
       if (d.apply(data[d.cloud], data)) needsPush = true;
     });
+    // A semester copy was merged with this device's edits before it was sent
+    // (or this desk is already in Past semesters): its scans and mark subjects
+    // are the desk, so a new semester's empty ones clear last term's here too.
+    if (guarded) for (const [key, field] of [[KEY_ATTENDANCE_BASELINE, 'attendanceBaseline'], [KEY_MARK_SUBJECTS, 'markSubjects']]) {
+      if (termMap(data[field]) && !keepLocal?.has(field)) termPut(key, JSON.stringify(data[field]));
+    }
     rememberTermCopy(data);
     if (guarded) {
       termPut(KEY_TERM_JOURNAL, null);
