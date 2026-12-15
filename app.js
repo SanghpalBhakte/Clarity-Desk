@@ -563,7 +563,7 @@ function guardTermCopy(data) {
   if (valid && semesterJoinOk(m, head.id)) {
     // Joining the account's moved semester: a stray "Other device" entry an
     // earlier attempt filed here is that same copy, so it goes.
-    if (m) { termPut(KEY_TERM, null); viewedTerm = null; }
+    if (m) clearStrayJoinTerm();
     return false;
   }
   const last = safeGetStorage(KEY_TERM_REV,null);
@@ -580,17 +580,24 @@ let semesterJoin = null;
 function semesterJoinOk(m, term) {
   let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
   if (!semesterJoin || semesterJoin.uid !== uid || semesterJoin.term !== term) return false;
-  if (termRead(KEY_TERM_REV) || deliveryState()) return false;
+  if ((!m && termRead(KEY_TERM_REV)) || deliveryState()) return false;
   // An edit made here since the check is not in the account's copy: hold.
   try { if (stableStringify(termRecords()) !== semesterJoin.records) return false; } catch { return false; }
   return !m || strayJoinTerm(m);
 }
-// What a failed join (before this fix) left on a phone that never moved: a
-// semester record holding only copies of the account's desk ("Other device"),
-// no revision and nothing waiting to send. The account still has every one.
+// What a failed join (v347) left on a phone that never moved: a semester
+// record holding only copies of the account's desk ("Other device") and
+// nothing ever sent on the new sync (a phone that joined keeps
+// cos_semester_delivery). Its revision is self-made (termHeader stamps one on
+// every copy while a record exists), so it goes too. The account has every copy.
 function strayJoinTerm(m) {
   return !!m && m.history.length > 0 && m.history.every(h => h.reason === 'Other device') &&
-    !m.priorSubjects.length && !m.priorTasks.length && !termRead(KEY_TERM_REV) && !deliveryState();
+    !m.priorSubjects.length && !m.priorTasks.length && !deliveryState();
+}
+function clearStrayJoinTerm() {
+  termPut(KEY_TERM, null);
+  termPut(KEY_TERM_REV, null);
+  viewedTerm = null;
 }
 function rememberTermCopy(data) {
   const head = data?.semesterHead;
@@ -7551,7 +7558,7 @@ function subscribeUserCloudData(uid) {
     if (semesterNeedsCatchUp(uid)) {
       semesterCatchUp = uid;   // the old sync first, below
       // A failed join left a stray semester record that would stop that round.
-      try { if (strayJoinTerm(termMeta())) { termPut(KEY_TERM, null); viewedTerm = null; } } catch { /* unreadable: left for review */ }
+      try { if (strayJoinTerm(termMeta())) clearStrayJoinTerm(); } catch { /* unreadable: left for review */ }
     }
     else { if (!semesterChannel) startSemesterSync(uid); return; }
   }

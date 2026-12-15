@@ -122,7 +122,10 @@ for (const [label, uid, stuck, differ] of [['L16', 'live16', true, false], ['L17
   const act = await A.get(A.refs().active);
   let store = synced(uid, {...structuredClone(SAMPLE_DESK), ...seen});
   if (stuck) store.cos_semester = JSON.stringify({version: 1, id: 'ab'.repeat(16), priorSubjects: [], priorTasks: [],
-    history: [{reason: 'Other device', id: act.term, date: '2026-12-15', records: {customTimetable: {}, group: '', attendance: {}, attendanceBaseline: {}, attendanceLive: {}, markSubjects: {}}}]});
+    history: [{reason: 'Other device', id: 'unassigned', date: '2026-12-15', records: {customTimetable: {}, group: '', attendance: {}, attendanceBaseline: {}, attendanceLive: {}, markSubjects: {}}},
+      {reason: 'Other device', id: act.term, date: '2026-12-15', records: {customTimetable: {}, group: '', attendance: {}, attendanceBaseline: {}, attendanceLive: {}, markSubjects: {}}}]});
+  // As on the owner's laptop: the stray record made termHeader stamp a revision of its own.
+  if (stuck) store.cos_semester_revision = JSON.stringify({revision: 'cd'.repeat(16), parent: null, ancestors: [], snapshot: '{}'});
   // L17: B's timetable differs from the account's old record, and its sync base says it never synced it.
   if (differ) { const tt = JSON.parse(store.cos_custom_timetable); tt[1] = tt[1].slice(1); store = {...store, cos_custom_timetable: JSON.stringify(tt)}; }
   const B = await client(label + 'b', uid, store);
@@ -142,7 +145,7 @@ for (const [label, uid, stuck, differ] of [['L16', 'live16', true, false], ['L17
   else realStart(B, uid);
   await until(() => { tickAll(B); return ttCount(B) === 0; }, 'B empties', 15000).catch(() => {});
   if (!differ) {
-    check(ttCount(B) === 0 && !B.app.termMeta()?.history.length && B.app.termMeta()?.id === act.term,
+    check(ttCount(B) === 0 && !B.app.termMeta()?.history.length && B.app.termMeta()?.id === act.term && JSON.parse(B.app.store.cos_semester_revision || '{}').revision !== 'cd'.repeat(16),
       `${label} the stuck device joins and its stray past semester goes`, `${ttCount(B)} classes, meta ${JSON.stringify(B.app.termMeta())?.slice(0,80)}, toasts ${JSON.stringify(B.app.eval("window.__toasts"))}, catchup ${B.app.eval("String(semesterCatchUp)+String([...semesterCatchUpDone])")}, chan ${B.app.eval("!!semesterChannel")}, deliv ${JSON.stringify(B.app.deliveryState())}, viewed ${B.app.eval("String(viewedTerm)")}, actTerm ${act.term}, acttt ${Object.values((await A.get(A.refs().active)).copy.customTimetable).flat().length}`);
   } else {
     check(ttCount(B) === before && ttCount(B) > 0, `${label} a device with different records keeps them (no overwrite)`, `${ttCount(B)} classes, toasts ${JSON.stringify(B.app.eval('window.__toasts'))}`);
