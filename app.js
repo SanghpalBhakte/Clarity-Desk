@@ -539,7 +539,7 @@ function termAncestors(head) {
 }
 function termHeader(data) {
   const m = termMeta();
-  if (!m) return;
+  if (!m || strayJoinTerm(m)) return;   // a failed join's record is not a semester to send
   const snapshot = stableStringify(termRecords(data));
   let last = safeGetStorage(KEY_TERM_REV, null);
   if (!last || last.snapshot !== snapshot) {
@@ -552,6 +552,7 @@ function termHeader(data) {
 function guardTermCopy(data) {
   const head = data?.semesterHead, m = termMeta();
   if (!m && !head) return false;
+  if (!head && strayJoinTerm(m)) return false;   // the old sync, as on a phone without one
   if (data == null || typeof data !== 'object') return true;
   if (termLocked || termRead(KEY_TERM_JOURNAL)) return true;
   let incoming;
@@ -563,7 +564,7 @@ function guardTermCopy(data) {
   if (valid && semesterJoinOk(m, head.id)) {
     // Joining the account's moved semester: a stray "Other device" entry an
     // earlier attempt filed here is that same copy, so it goes.
-    if (m) clearStrayJoinTerm();
+    if (m) adoptStrayJoinTerm(m, head.id, incoming);
     return false;
   }
   const last = safeGetStorage(KEY_TERM_REV,null);
@@ -594,10 +595,17 @@ function strayJoinTerm(m) {
   return !!m && m.history.length > 0 && m.history.every(h => h.reason === 'Other device') &&
     !m.priorSubjects.length && !m.priorTasks.length && !deliveryState();
 }
-function clearStrayJoinTerm() {
-  termPut(KEY_TERM, null);
+// Joining: the record takes the account's semester id. Each archived copy goes
+// only when its records are the copy being joined or this phone's own (both
+// kept elsewhere); any other copy stays in Past semesters.
+function adoptStrayJoinTerm(m, term, incoming) {
+  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
+    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
+  const known = new Set([key(incoming), key(termRecords())]);
+  const history = m.history.filter(h => { try { return !known.has(key(h.records)); } catch { return true; } });
+  termPut(KEY_TERM, JSON.stringify({...m, id: term, history}));
   termPut(KEY_TERM_REV, null);
-  viewedTerm = null;
+  viewedTerm = term;
 }
 function rememberTermCopy(data) {
   const head = data?.semesterHead;
@@ -7557,8 +7565,6 @@ function subscribeUserCloudData(uid) {
   if (semesterSwitchOn(uid)) {
     if (semesterNeedsCatchUp(uid)) {
       semesterCatchUp = uid;   // the old sync first, below
-      // A failed join left a stray semester record that would stop that round.
-      try { if (strayJoinTerm(termMeta())) clearStrayJoinTerm(); } catch { /* unreadable: left for review */ }
     }
     else { if (!semesterChannel) startSemesterSync(uid); return; }
   }
