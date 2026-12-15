@@ -1,5 +1,5 @@
 // "this phone" on phones, "this computer" with a mouse or trackpad (GLOSSARY → This phone, #476),
-// and the laptop sidebar opens Daily Briefing. Source checks only: nothing here runs the app.
+// and the laptop sidebar opens This week. Source checks only: nothing here runs the app.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +41,8 @@ for (const f of ['whatsapp-import.js', 'vault-ui.js', 'desk-assistant.js']) {
 
 const html = read('index.html');
 const row = html.match(/<div class="nav-item[^"]*" data-nav="summary" onclick="navigateTo\('summary'\)" id="sidebar-summary"[^>]*>[\s\S]*?<\/div>/);
-check('laptop sidebar has a Daily Briefing row', !!row && /Daily Briefing/.test(row[0]));
-check('Daily Briefing sits between Vault and College portal',
+check('laptop sidebar has a This week row', !!row && /This week/.test(row[0]));
+check('This week sits between Vault and College portal',
   html.indexOf('id="sidebar-links"') < html.indexOf('id="sidebar-summary"') && html.indexOf('id="sidebar-summary"') < html.indexOf('id="sidebar-portal"'));
 
 if (fails) { console.error(`\n${fails} this-phone check(s) failed.`); process.exit(1); }

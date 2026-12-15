@@ -115,10 +115,10 @@ test.describe('laptop sidebar: four places, a hairline, three quiet rows, then y
     await page.waitForFunction(() => typeof (window as any).navigate === 'function');
   }
 
-  // Daily Briefing has its own row since #533 (laptops have no phone-style More sheet).
-  test('plain names in the phone tab bar order, then Daily Briefing, no section labels', async ({ page }) => {
+  // This week (was Daily Briefing) has its own row since #533 (laptops have no phone-style More sheet).
+  test('plain names in the phone tab bar order, then This week, no section labels', async ({ page }) => {
     await seeded(page);
-    expect(await page.locator('.sidebar .nav-item .nav-label').allInnerTexts()).toEqual(['Today', 'Timetable', 'Subjects', 'Tasks', 'Calendar', 'Vault', 'Daily Briefing', 'College portal ↗', 'Settings']);
+    expect(await page.locator('.sidebar .nav-item .nav-label').allInnerTexts()).toEqual(['Today', 'Timetable', 'Subjects', 'Tasks', 'Calendar', 'Vault', 'This week', 'College portal ↗', 'Settings']);
     await expect(page.locator('.sidebar-section-label')).toHaveCount(0);
     await expect(page.locator('#sidebar-summary')).toHaveCount(1);
     await expect(page.locator('.sidebar .side-rule')).toBeVisible();
@@ -185,11 +185,11 @@ test.describe('laptop sidebar: four places, a hairline, three quiet rows, then y
     await expect.poll(() => btn.evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
   });
 
-  test('Daily Briefing: reached from Today with "This week", and Today stays marked while it is open', async ({ page }) => {
+  test('This week: reached from Today with "This week", and Today stays marked while it is open', async ({ page }) => {
     await seeded(page);
     await page.locator('#page-dashboard').getByRole('button', { name: 'This week →' }).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#summary');
-    await expect(page.locator('#page-resources')).toContainText('Daily Briefing');
+    await expect(page.locator('#page-resources')).toContainText('This week');
     await expect(page.locator('#sidebar-dashboard')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#sidebar-links')).not.toHaveAttribute('aria-current', 'page');
   });
