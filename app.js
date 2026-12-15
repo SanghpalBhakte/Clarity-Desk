@@ -21691,7 +21691,8 @@ function renderSummaryContent(container) {
   const prof = loadProfile() || {};
   const examLeft = prof.examDate ? dueDaysLeft(prof.examDate) : null;
   const dueLeft = due.length ? dueDaysLeft(due[0].dueDate) : null;
-  const when = (d) => d === 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${DAY_NAMES[new Date(Date.now() + d * 86400000).getDay()]}`;
+  // The weekday comes from the due date itself (like dueText), never from now + 24 h steps across a clock change.
+  const when = (d) => d === 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${DAY_NAMES[new Date(due[0].dueDate + 'T12:00:00').getDay()]}`;
   const classesLeft = week.filter(d => !d.past).reduce((n, d) => n + (d.isToday ? d.classes.filter(c => timeToMinutes(c.end || '23:59') > nowMin).length : d.classes.length), 0);
   let head, said = '';
   if (examLeft !== null && examLeft >= 0 && (dueLeft === null || examLeft <= dueLeft)) {

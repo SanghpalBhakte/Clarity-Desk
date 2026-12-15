@@ -107,6 +107,11 @@ check('a task due tomorrow leads; its row gives only the count', () => {
   if (h.includes('next:')) return 'row repeats the headline';
   return h.includes('Due this week') ? true : 'due row missing';
 });
+check('a task due later in the week names its own weekday', () => {
+  at('2026-10-19T23:30:00');
+  const h = page({ cos_custom_tasks: [T('t1', 'ER diagram', '2026-10-22')] });
+  return /<\/em> due on Thursday\.<\/h2>/.test(h) ? true : 'wrong or missing weekday';
+});
 check('exams sooner than any deadline lead; the days row is not repeated', () => {
   at('2026-10-19T09:50:00');
   const h = page({ cos_profile: { examDate: '2026-10-20', examLabel: 'End-Sem' }, cos_custom_tasks: [T('t1', 'ER diagram', '2026-10-22')] });
