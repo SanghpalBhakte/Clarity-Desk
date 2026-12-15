@@ -560,12 +560,35 @@ function guardTermCopy(data) {
   const local = stableStringify(termRecords()), next = stableStringify(incoming);
   // Preflight may run in sign-in, cache and listener paths before a single apply.
   if (!m && valid && !termOccupied()) return false;
+  if (valid && semesterJoinOk(m, head.id)) {
+    // Joining the account's moved semester: a stray "Other device" entry an
+    // earlier attempt filed here is that same copy, so it goes.
+    if (m) { termPut(KEY_TERM, null); viewedTerm = null; }
+    return false;
+  }
   const last = safeGetStorage(KEY_TERM_REV,null);
   if (valid && head.id === m?.id && (local === next || (last && termAncestors(head).includes(last.revision) && last.snapshot === local))) return false;
   const keep = m || nextTerm();
   addTermHistory(keep, termArchive(valid && head.id === m?.id ? 'Conflicting edits' : 'Other device',incoming,valid ? head.id : null));
   if (!safeSetStorage(KEY_TERM,keep)) throw Error('No space for conflicting records. Current marks unchanged.');
   return true;
+}
+// A phone not on the new sync yet joins the account's semester `term` when its
+// own records matched the account's old record at the check (reviewMigration):
+// it holds nothing the moved copy lacks.
+let semesterJoin = null;
+function semesterJoinOk(m, term) {
+  let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
+  if (!semesterJoin || semesterJoin.uid !== uid || semesterJoin.term !== term) return false;
+  if (termRead(KEY_TERM_REV) || deliveryState()) return false;
+  return !m || strayJoinTerm(m);
+}
+// What a failed join (before this fix) left on a phone that never moved: a
+// semester record holding only copies of the account's desk ("Other device"),
+// no revision and nothing waiting to send. The account still has every one.
+function strayJoinTerm(m) {
+  return !!m && m.history.length > 0 && m.history.every(h => h.reason === 'Other device') &&
+    !m.priorSubjects.length && !m.priorTasks.length && !termRead(KEY_TERM_REV) && !deliveryState();
 }
 function rememberTermCopy(data) {
   const head = data?.semesterHead;
@@ -749,7 +772,12 @@ async function reviewMigration(client,uid,confirmImport) {
   }
   if(active && !validActive(active)) return 'review';
   if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
-  if(active && !active.retired && prior?.phase!=='prepared') return 'active';
+  if(active && !active.retired && prior?.phase!=='prepared') {
+    let same;
+    try { same=!!root && stableStringify(termRecords())===stableStringify(termRecords(root)); } catch { same=false; }
+    semesterJoin=same ? {uid,term:active.term} : null;
+    return 'active';
+  }
   if(!root && !active) {
     if(backup || prior) return 'review';
     if(localHasData() || termOccupied() || termMeta()) return 'review';
@@ -7518,7 +7546,11 @@ function subscribeUserCloudData(uid) {
     return;
   }
   if (semesterSwitchOn(uid)) {
-    if (semesterNeedsCatchUp(uid)) semesterCatchUp = uid;   // the old sync first, below
+    if (semesterNeedsCatchUp(uid)) {
+      semesterCatchUp = uid;   // the old sync first, below
+      // A failed join left a stray semester record that would stop that round.
+      try { if (strayJoinTerm(termMeta())) { termPut(KEY_TERM, null); viewedTerm = null; } } catch { /* unreadable: left for review */ }
+    }
     else { if (!semesterChannel) startSemesterSync(uid); return; }
   }
   if (semesterChannel) return;
