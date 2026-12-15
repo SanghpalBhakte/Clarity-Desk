@@ -2156,7 +2156,6 @@ function toastPause(t, why) {
 
 function toastResume(t, why) {
   t.pauses.delete(why);
-  if (why === 'pointer') { clearTimeout(t.pointerSafety); t.pointerSafety = null; }
   toastRun(t);
 }
 
@@ -2170,9 +2169,7 @@ function toastRun(t) {
 // (Re)starts the countdown at its full length, e.g. after an update by key.
 function toastRestart(t) {
   clearTimeout(t.timer);
-  clearTimeout(t.pointerSafety);
   t.timer = null;
-  t.pointerSafety = null;
   t.pauses = new Set(document.hidden ? ['hidden'] : []);
   t.duration = t.remaining = toastDuration(toastLineText(t) + (t.detail || ''), !!t.action);
   if (t.el) {
@@ -2270,18 +2267,9 @@ function buildToastEl(t) {
   const el = document.createElement('div');
   t.el = el;
   fillToastEl(t);
-  const pointerOn = () => {
-    toastPause(t, 'pointer');
-    clearTimeout(t.pointerSafety);
-    // A lost pointerup must not keep the toast forever.
-    t.pointerSafety = setTimeout(() => toastResume(t, 'pointer'), 20000);
-  };
-  const pointerOff = () => toastResume(t, 'pointer');
-  el.addEventListener('pointerenter', pointerOn);
-  el.addEventListener('pointerdown', pointerOn);
-  el.addEventListener('pointerleave', pointerOff);
-  el.addEventListener('pointerup', pointerOff);
-  el.addEventListener('pointercancel', pointerOff);
+  // A cursor or a finger on the toast never stops its countdown. Keyboard
+  // focus does, so there is time to reach Undo. Swiping it sideways closes it.
+  wireToastSwipe(t, el);
   el.addEventListener('focusin', (e) => {
     if (!t.pauses.has('focus')) t.prevFocus = e.relatedTarget || null;
     toastPause(t, 'focus');
@@ -2292,11 +2280,59 @@ function buildToastEl(t) {
   return el;
 }
 
+// Sideways drag past 35% of the width, or a quick flick, closes the toast
+// (a failure too, like its ×); a shorter drag springs back. A vertical move
+// belongs to the page (touch-action: pan-y). The click that ends a drag never
+// reaches Undo or ×.
+function wireToastSwipe(t, el) {
+  let drag = null;
+  const reset = () => { el.classList.remove('toast-dragging'); el.style.transform = ''; el.style.opacity = ''; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: Date.now(), dx: 0, moved: false };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+      drag.moved = true;
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* moves still arrive while over the toast */ }
+      el.classList.add('toast-dragging');
+    }
+    drag.dx = dx;
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / (el.offsetWidth || 320)));
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    if (!d.moved) return;
+    const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    el.addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => el.removeEventListener('click', eat, { capture: true }), 0);
+    const w = el.offsetWidth || 320, fast = Math.abs(d.dx) / Math.max(1, Date.now() - d.at) > 0.6;
+    if (Math.abs(d.dx) > w * 0.35 || (fast && Math.abs(d.dx) > 24)) toastSwipeAway(t, d.dx > 0 ? 1 : -1);
+    else reset();
+  });
+  el.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; reset(); } });
+}
+function toastSwipeAway(t, dir) {
+  const el = t.el;
+  el.classList.remove('toast-dragging');
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce || !el.animate) { closeToast(t, true); return; }
+  el.animate([{ transform: el.style.transform || 'none', opacity: el.style.opacity || 1 }, { transform: `translateX(${dir * 110}%)`, opacity: 0 }],
+    { duration: 160, easing: 'ease-out' }).onfinish = () => closeToast(t, true);
+  setTimeout(() => closeToast(t, true), 220);   // in case the animation never finishes (hidden tab)
+}
+
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
   clearTimeout(t.timer);
-  clearTimeout(t.pointerSafety);
   const el = t.el;
   const hadFocus = el && el.contains(document.activeElement);
   if (toastState.visible === t) toastState.visible = null;
@@ -2337,10 +2373,19 @@ function showNextToast() {
 // area much shorter than the window); otherwise at the bottom. If a toast
 // (or a countdown card) would still cover the focused field or the sheet's
 // title or main button, it moves to the other edge when that edge is clear.
-function toastHits(a, el) {
+function toastHits(a, el, dy = 0) {
   if (!el) return false;
-  const b = el.getBoundingClientRect();
-  return b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const r = el.getBoundingClientRect(), b = {left: r.left, right: r.right, top: r.top - dy, bottom: r.bottom - dy};
+  return r.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+// How far a sheet still sliding in sits below where it will rest (its slideUp), so a toast
+// is placed against the sheet's final position, not a frame of its opening.
+function sheetSlide(sheet) {
+  const m = sheet && sheet.querySelector && sheet.querySelector('.modal');
+  if (!m || typeof getComputedStyle !== 'function') return 0;
+  const t = getComputedStyle(m).transform;
+  const v = t && t !== 'none' ? t.match(/matrix\(([^)]+)\)/) : null;
+  return v ? (Number(v[1].split(',')[5]) || 0) : 0;
 }
 function placeToasts() {
   const c = document.getElementById('toast-container');
@@ -2358,7 +2403,8 @@ function placeToasts() {
   if (el && !cards.includes(el)) cards.push(el);
   if (!cards.length || !cards[0].getBoundingClientRect) return;
   const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title') : [])];
-  const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x)); });
+  const dy = sheetSlide(sheet);
+  const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);
   if (covers()) c.classList.toggle('toast-at-top', top);
@@ -2395,8 +2441,6 @@ function presentToast(t) {
 function toastMakeRoomForFailure() {
   const cur = toastState.visible;
   if (!cur) return;
-  clearTimeout(cur.pointerSafety);
-  cur.pointerSafety = null;
   if (cur.el && document.activeElement && cur.el.contains(document.activeElement)) {
     toastState.passFocus = true;
     cur.refocus = true;
@@ -2425,7 +2469,6 @@ function toastMakeRoomForFailure() {
 function closeToastQuietly(t) {
   t.closed = true;
   clearTimeout(t.timer);
-  clearTimeout(t.pointerSafety);
   if (t.el) t.el.remove();
 }
 
@@ -2505,7 +2548,7 @@ function showToast(msg, type = 'note', opts = {}) {
     }
   }
 
-  const t = { id: ++toastSeq, ...fields, pauses: new Set(), timer: null, pointerSafety: null, prevFocus: null, closed: false, el: null };
+  const t = { id: ++toastSeq, ...fields, pauses: new Set(), timer: null, prevFocus: null, closed: false, el: null };
   if (kind === 'fail') {
     toastMakeRoomForFailure();
     presentToast(t);

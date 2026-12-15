@@ -4083,6 +4083,9 @@ button:disabled {
   transition: opacity var(--motion-base) cubic-bezier(0.16, 1, 0.3, 1), transform var(--motion-base) cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toast.toast-show { opacity: 1; transform: none; }
+/* Swipe sideways to close (wireToastSwipe): a vertical move still scrolls the page; no easing while a finger drags it. */
+.toast { touch-action: pan-y; }
+.toast.toast-dragging { transition: none; }
 .toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .toast-line1 b { font-weight: 700; }
 .toast-fail .toast-line1 em { font-style: normal; color: var(--color-error); }
