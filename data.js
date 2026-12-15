@@ -170,6 +170,142 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u489",
+    date: "2026-12-15",
+    title: "Undo after a new semester never brings a deleted task back, and catch-up sends kept marks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Undo is refused once anything it would put back changed, including a task deleted since.",
+    points: [
+      "During the catch-up before the new sync, a phone that kept marks the account lacks now sends them, so the move can finish."
+    ]
+  },
+  {
+    id: "u488",
+    date: "2026-12-15",
+    title: "Removed old marks stay out of Settings if another phone brings them back",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Takes back the sign-in change from the last commit: it could drop marks whose earlier send never reached the account.",
+    points: [
+      "Instead, marks you removed stay hidden on that phone if another phone's older copy restores them. They never count either way."
+    ]
+  },
+  {
+    id: "u487",
+    date: "2026-12-15",
+    title: "Marks removed on one phone stay removed when another phone signs back in",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A phone that keeps its own attendance on sign-in, because it holds a mark the account never got, now also drops the marks your other phone deleted since the last sync, unless they were changed on this phone.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u486",
+    date: "2026-12-15",
+    title: "Safer sign-in after switching accounts, and Undo no longer erases newer marks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A change waiting for one account is no longer sent into it when the phone last synced with a different account.",
+    points: [
+      "Undo after starting a new semester is refused once something changed since, so a mark made meanwhile is never wiped. Removing the only old marks on a desk also removes them from the account."
+    ]
+  },
+  {
+    id: "u485",
+    date: "2026-12-15",
+    title: "Old marks in Settings fold to one line, and can be removed or hidden",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The list of marks that match no subject now sits behind one line, \"3 old marks aren't counted · Review\".",
+    points: [
+      "Inside, \"Remove all\" deletes them for good (they never counted, so no percentage changes) with Undo, and \"Hide from Settings\" takes the line away on this device until a new one appears."
+    ]
+  },
+  {
+    id: "u484",
+    date: "2026-12-15",
+    title: "Marks made while signed out are no longer replaced when you sign back in",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A change made while signed out now waits for the account this phone last synced with, so signing back in keeps it and sends it, instead of taking the account's older copy.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u483",
+    date: "2026-12-15",
+    title: "A phone that differs from your account no longer stops syncing when the new semester sync is switched on",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Before moving, the phone now does one normal sync round: it takes the account's newer changes, sends its own (also marks made while signed out), and moves once both match.",
+    points: [
+      "If it still can't move, it keeps syncing the old way and tries again next time, with no question."
+    ]
+  },
+  {
+    id: "u482",
+    date: "2026-12-15",
+    title: "Undo after starting a new semester, and move last semester's marks from Settings",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Undo after starting a new semester, and move last semester's marks from Settings",
+    points: [
+      "\"New semester started\" now has Undo, so a wrong pick can be taken back.",
+      "Settings: under old marks that need a subject, \"From last semester?\" moves marks and ERP scans from before the day this semester started into Past semesters. Manual adjustments stay. Undo puts them back.",
+      "A backup restored onto an empty phone now simply becomes the desk.",
+      "Only where the new semester flow is switched on."
+    ]
+  },
+  {
+    id: "u481",
+    date: "2026-12-15",
+    title: "Keep the semester question off for phones that never signed in, for now",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Only accounts switched on from the console get the question in this step, so every first use can be turned off without a new version.",
+    points: [
+      "Phones that never signed in get it in a later update, after a day of testing on a real account."
+    ]
+  },
+  {
+    id: "u480",
+    date: "2026-12-14",
+    title: "Update three browser checks for the semester question",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A fresh test page is a phone that never signed in, so it now asks \"What are you saving?\" before replacing a timetable with marks, and a restored backup first lands in Past semesters.",
+    points: [
+      "The checks pick \"Changes for this semester\" and \"Restore entire desk\" where those now show."
+    ]
+  },
+  {
+    id: "u479",
+    date: "2026-12-14",
+    title: "Turn the new semester question on for everyone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Phones that never signed in now get the \"What are you saving?\" question when a new timetable is saved over old marks, so last semester's marks move to Past semesters instead of cluttering Settings.",
+    points: [
+      "Accounts get it through one console switch for everyone (semesterSwitch/all); an account's own switch still wins, and turning it off sends phones back to the old sync with every mark.",
+      "The app reads both switches at once, so starting up waits for one round trip."
+    ]
+  },
+  {
     id: "u478",
     date: "2026-12-14",
     title: "Today's way back card uses the same text sizes as the rest of Today",
