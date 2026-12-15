@@ -539,7 +539,7 @@ function termAncestors(head) {
 }
 function termHeader(data) {
   const m = termMeta();
-  if (!m) return;
+  if (!m || strayJoinTerm(m)) return;   // a failed join's record is not a semester to send
   const snapshot = stableStringify(termRecords(data));
   let last = safeGetStorage(KEY_TERM_REV, null);
   if (!last || last.snapshot !== snapshot) {
@@ -552,6 +552,7 @@ function termHeader(data) {
 function guardTermCopy(data) {
   const head = data?.semesterHead, m = termMeta();
   if (!m && !head) return false;
+  if (!head && strayJoinTerm(m)) return false;   // the old sync, as on a phone without one
   if (data == null || typeof data !== 'object') return true;
   if (termLocked || termRead(KEY_TERM_JOURNAL)) return true;
   let incoming;
@@ -563,7 +564,7 @@ function guardTermCopy(data) {
   if (valid && semesterJoinOk(m, head.id)) {
     // Joining the account's moved semester: a stray "Other device" entry an
     // earlier attempt filed here is that same copy, so it goes.
-    if (m) { termPut(KEY_TERM, null); viewedTerm = null; }
+    if (m) adoptStrayJoinTerm(m, head.id, incoming);
     return false;
   }
   const last = safeGetStorage(KEY_TERM_REV,null);
@@ -580,17 +581,31 @@ let semesterJoin = null;
 function semesterJoinOk(m, term) {
   let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
   if (!semesterJoin || semesterJoin.uid !== uid || semesterJoin.term !== term) return false;
-  if (termRead(KEY_TERM_REV) || deliveryState()) return false;
+  if ((!m && termRead(KEY_TERM_REV)) || deliveryState()) return false;
   // An edit made here since the check is not in the account's copy: hold.
   try { if (stableStringify(termRecords()) !== semesterJoin.records) return false; } catch { return false; }
   return !m || strayJoinTerm(m);
 }
-// What a failed join (before this fix) left on a phone that never moved: a
-// semester record holding only copies of the account's desk ("Other device"),
-// no revision and nothing waiting to send. The account still has every one.
+// What a failed join (v347) left on a phone that never moved: a semester
+// record holding only copies of the account's desk ("Other device") and
+// nothing ever sent on the new sync (a phone that joined keeps
+// cos_semester_delivery). Its revision is self-made (termHeader stamps one on
+// every copy while a record exists), so it goes too. The account has every copy.
 function strayJoinTerm(m) {
   return !!m && m.history.length > 0 && m.history.every(h => h.reason === 'Other device') &&
-    !m.priorSubjects.length && !m.priorTasks.length && !termRead(KEY_TERM_REV) && !deliveryState();
+    !m.priorSubjects.length && !m.priorTasks.length && !deliveryState();
+}
+// Joining: the record takes the account's semester id. Each archived copy goes
+// only when its records are the copy being joined or this phone's own (both
+// kept elsewhere); any other copy stays in Past semesters.
+function adoptStrayJoinTerm(m, term, incoming) {
+  const key = r => stableStringify({customTimetable:r.customTimetable,group:r.group,
+    attendance:r.attendance,attendanceLive:r.attendanceLive,attendanceBaseline:r.attendanceBaseline,markSubjects:r.markSubjects});
+  const known = new Set([key(incoming), key(termRecords())]);
+  const history = m.history.filter(h => { try { return !known.has(key(h.records)); } catch { return true; } });
+  termPut(KEY_TERM, JSON.stringify({...m, id: term, history}));
+  termPut(KEY_TERM_REV, null);
+  viewedTerm = term;
 }
 function rememberTermCopy(data) {
   const head = data?.semesterHead;
@@ -7550,8 +7565,6 @@ function subscribeUserCloudData(uid) {
   if (semesterSwitchOn(uid)) {
     if (semesterNeedsCatchUp(uid)) {
       semesterCatchUp = uid;   // the old sync first, below
-      // A failed join left a stray semester record that would stop that round.
-      try { if (strayJoinTerm(termMeta())) { termPut(KEY_TERM, null); viewedTerm = null; } } catch { /* unreadable: left for review */ }
     }
     else { if (!semesterChannel) startSemesterSync(uid); return; }
   }
