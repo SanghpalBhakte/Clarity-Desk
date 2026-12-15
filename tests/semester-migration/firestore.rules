@@ -24,8 +24,9 @@ service cloud.firestore {
     }
 
     // Semester sync switch (G3): its account can read it; only the console sets it.
+    // semesterSwitch/all is the switch for every account without its own.
     match /semesterSwitch/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null && (request.auth.uid == uid || uid == 'all');
     }
   }
 }

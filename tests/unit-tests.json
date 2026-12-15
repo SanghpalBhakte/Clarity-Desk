@@ -113,5 +113,6 @@
   "tests/verify_ship_rules.mjs",
   "tests/verify_ship_live_check.mjs",
   "tests/semester-migration/ordinary-startup.mjs",
+  "tests/semester-migration/switch-for-everyone.mjs",
   "tests/semester-migration/merge-copies.mjs"
 ]
