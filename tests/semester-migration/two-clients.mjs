@@ -36,7 +36,8 @@ const token = uid => { const b = o => Buffer.from(JSON.stringify(o)).toString('b
 
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
-  'semesterReview', 'semesterReviewItem', 'saveTimetable', 'c2FieldSheetHTML', 'c2ReviewElsewhereHTML'];
+  'semesterReview', 'semesterReviewItem', 'saveTimetable', 'c2FieldSheetHTML', 'c2ReviewElsewhereHTML',
+  'removeOldMarks', 'listUnmatchedAttendanceMarks'];
 async function client(name, uid, store = {}, sharedStore = null) {
   const app = loadApp(NAMES, {store, sharedStore});
   const setAttendance = window.setAttendance; // window is shared; keep this instance's copy
@@ -298,9 +299,11 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   check(!A.app.termRecords().attendance['2026-11-20'], 'S8 this phone\'s marks are untouched');
   const n = A.notes.length, nb = B.notes.length;
   await oldWrite(d => { d.customTasks.push({id: 'old1', title: 'From the old app', subject: 'General', done: false, updatedAt: Date.now()}); });
-  await until(() => A.notes.length > n, 'task note');
+  // Either open phone may be the one that picks the change up.
+  const got = () => [...A.notes.slice(n), ...B.notes.slice(nb)].includes('Older device changes received.');
+  await until(async () => got() && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'task arrives', 10000).catch(() => {});
   await sleep(500);
-  check(A.notes.slice(n).includes('Older device changes received.') && !A.notes.slice(n).includes(OLD) && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'S8 a task from the old version still arrives, with no second notice', A.notes.slice(n).join(' | '));
+  check(got() && !A.notes.slice(n).includes(OLD) && (await A.active()).copy.customTasks.some(t => t.id === 'old1'), 'S8 a task from the old version still arrives, with no second notice', `A: ${A.notes.slice(n).join(' | ')} · B: ${B.notes.slice(nb).join(' | ')}`);
   check(!B.notes.slice(nb).includes(OLD), 'S8 no second notice on the other phone either', B.notes.slice(nb).join(' | '));
   const m = A.notes.length, mb = B.notes.length;
   await oldWrite(d => { d.attendance['2026-11-21'] = {[k]: 'skipped'}; });
@@ -337,6 +340,35 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   check(serverMarks(end) === m0 + 2 && end.copy.attendance['2026-11-02']?.[T1.key(0)] === 'attended' && end.copy.attendance['2026-11-02']?.[T1.key(1)] === 'attended',
     'S9 marks from each tab both reach the server', `server ${serverMarks(end)}`);
   await T1.stop(); await T2.stop();
+}
+
+// ---- S10: old marks removed on A while B is offline with a new mark: they stay removed ----
+{
+  const uid = 'student10';
+  const OLD = {'2026-10-27': {PHY_0900: 'attended', CHEM_1100: 'skipped'}};
+  const desk = {...SAMPLE_DESK, cos_attendance: JSON.stringify({...JSON.parse(SAMPLE_DESK.cos_attendance || '{}'), ...OLD})};
+  const legacy = loadApp(['deskCloudCopy'], {store: structuredClone(desk)}).deskCloudCopy();
+  const A = await client('a10', uid), B = await client('b10', uid);
+  await A.db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(legacy)));
+  check(await A.start() === 'migrated', 'S10 A migrates a desk with old marks');
+  await B.start();
+  await until(() => B.app.termMeta()?.id === A.app.termMeta()?.id && B.base() === A.base(), 'B joins');
+  check(A.app.listUnmatchedAttendanceMarks().length === 2 && B.app.listUnmatchedAttendanceMarks().length === 2, 'S10 both phones have the 2 old marks');
+  await B.offline();
+  B.setAttendance('2026-11-02', B.key(1), 'attended');
+  const removed = A.app.removeOldMarks(A.app.listUnmatchedAttendanceMarks());
+  check(removed.length === 2, 'S10 A removes both old marks');
+  await A.app.sendSemester();
+  await until(async () => !A.pending() && !(await A.active()).copy.attendance['2026-10-27'], 'A removal sent', 10000).catch(() => {});
+  await B.online(); await B.app.sendSemester();
+  await until(async () => !B.pending(), 'B merges', 10000).catch(() => {});
+  const end = await A.active();
+  check(!end.copy.attendance['2026-10-27'], 'S10 the server keeps them removed after B reconnects', JSON.stringify(end.copy.attendance['2026-10-27'] || null));
+  check(end.copy.attendance['2026-11-02']?.[B.key(1)] === 'attended', 'S10 B\'s offline mark still arrives');
+  check(B.app.listUnmatchedAttendanceMarks().length === 0, 'S10 B no longer has the old marks', `${B.app.listUnmatchedAttendanceMarks().length} left`);
+  await until(() => A.app.listUnmatchedAttendanceMarks().length === 0 && !!A.app.termRecords().attendance['2026-11-02']?.[B.key(1)], 'A converges', 10000).catch(() => {});
+  check(A.app.listUnmatchedAttendanceMarks().length === 0, 'S10 A stays without them and has B\'s mark');
+  await A.stop(); await B.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');

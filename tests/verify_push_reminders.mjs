@@ -219,7 +219,7 @@ console.log('\n1c. No evening reminder once today is fully marked');
   const syncs = (src) => (src.match(/syncToCloud\(\)/g) || []).length;
   check('One mark and its Undo both resend the list', syncs(body('window.setAttendance = function(')) >= 2);
   check('"I was at all N" and its Undo both resend the list', syncs(body('window.markEndedPresent = function(')) >= 2);
-  check('...and a sync reschedules the push list', /function syncToCloud\(\) \{[\s\S]{0,200}?schedulePushSync\(\);\s*\n\s*if \(!currentUser\) return;/.test(appSrc));
+  check('...and a sync reschedules the push list', /function syncToCloud\(\) \{[\s\S]{0,200}?schedulePushSync\(\);\s*\n\s*if \(!currentUser\) (?:return;|\{ noteSignedOutChange\(\); return; \})/.test(appSrc));
 }
 
 console.log('\n2. In-app check and push agree (dedupe)');

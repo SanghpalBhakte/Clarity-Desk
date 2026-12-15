@@ -8,12 +8,13 @@ import path from 'path';
 const src = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'app.js'), 'utf8');
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? '✓' : '✗'} ${name}`); if (!ok) failed++; };
-const guards = src.split('{ pending: cloudApplyDeferred() });').length - 1;
-check('both cloud read paths (cache + listener) apply field by field while a local push is pending', guards === 2);
+const guards = src.split('{ pending: cloudApplyPending(uid) });').length - 1;
+const helper = /const cloudApplyPending = \(uid\) => cloudApplyDeferred\(\) \|\|/.test(src);
+check('both cloud read paths (cache + listener) apply field by field while a local push is pending', guards === 2 && helper);
 check('a pending apply keeps the whole fields this phone changed',
   /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
   && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));
-check('syncToCloud marks the pending change', /if \(!currentUser\) return;\n  localPushPendingAt = Date\.now\(\);/.test(src));
+check('syncToCloud marks the pending change', /if \(!currentUser\) \{ noteSignedOutChange\(\); return; \}\n  localPushPendingAt = Date\.now\(\);/.test(src));
 check('a landed push (or nothing to push) clears the flag',
   /function onCloudPushOk\([^)]*\) \{\n  localPushPendingAt = 0;/.test(src) && /lastPushed\.hash === hash\) \{\n(?:[^\n]*\n)*?    localPushPendingAt = 0;\n(?:[^\n]*\n)*?    return;\n  \}/.test(src));
 check('backgrounding the app flushes the push immediately', /document\.hidden\) \{[^]*?pushLocalDataToCloud\(currentUser\.uid\)/.test(src));

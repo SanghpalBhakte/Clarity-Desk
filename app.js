@@ -21,6 +21,9 @@ const KEY_ATTENDANCE_V2       = 'cos_attendance_v2';
 const KEY_ATT_V2_STATE        = 'cos_att_v2_state';
 // Local-only (never synced): undo log for old marks moved to a subject.
 const KEY_ATT_REASSIGN_LOG    = 'cos_att_reassign_log';
+// Local-only (never synced, not in backups): old marks hidden from Settings,
+// as ["date_key", ...]. A mark not in the list brings the line back.
+const KEY_OLD_MARKS_HIDDEN    = 'cos_old_marks_hidden';
 // Local-only (never synced): attendance as last synced, for sending deletes.
 const KEY_SYNC_LAST_PUSHED    = 'cos_sync_last_pushed';
 // Local-only (never synced): edit clock behind the updatedAt stamps.
@@ -278,9 +281,17 @@ function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterS
 // app can write it). Off until read. `undone`: the student tapped Undo after the
 // move, so this phone stays on the old sync until the switch is turned off and on again.
 const KEY_TERM_SWITCH = 'cos_semester_switch';
+// Memory only. `semesterCatchUp`: the account whose switch is on but whose
+// phone has not moved yet, while one round of the old sync runs first.
+// `semesterCatchUpDone`: accounts that already tried the move this visit.
+let semesterCatchUp = null;
+let semesterCatchUpSent = null;   // the account copy a catch-up push was sent against
+const semesterCatchUpDone = new Set();
 function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
   if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
+  // Catching up on the old sync first (see subscribeUserCloudData): off until then.
+  if (semesterCatchUp && semesterCatchUp === uid) return false;
   const s = safeGetStorage(KEY_TERM_SWITCH, null);
   return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
 }
@@ -318,6 +329,7 @@ function termTransaction(updates) {
   }
   Object.assign(liveProfile, loadProfile());
   attV2Cache = {sig: null, value: null};
+  return before;
 }
 function termRecords(d) {
   const input = d || {
@@ -370,8 +382,93 @@ function termStart(tt, batch) {
     [KEY_TIMETABLE_CHOICE]: 'clean', [KEY_CUSTOM_TIMETABLE]: tt, [KEY_ATTENDANCE]: {},
     [KEY_ATTENDANCE_BASELINE]: {}, [KEY_ATTENDANCE_LIVE]: {}, [KEY_MARK_SUBJECTS]: {},
     [KEY_TOMBSTONES]: safeGetStorage(KEY_TOMBSTONES, []).filter(t => !String(t.id).startsWith(ERP_STONE))});
-  termTransaction(changes);
+  const before = termTransaction(changes);
   viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+  return before;
+}
+// Undo a semester start or split made just now: every semester field back to
+// what it was before, as a new revision with a new id (the way a full restore
+// moves forward), so the account's other devices take it like any other change.
+function termUndo(before) {
+  if (!currentSemesterView()) throw Error('Reload before undoing');
+  let old;
+  try { old = before[KEY_TERM] ? JSON.parse(before[KEY_TERM]) : null; } catch { old = null; }
+  const m = old && validTerm(old) ? old : nextTerm();
+  m.id = termId();
+  termTransaction({...before, [KEY_TERM]: m, [KEY_TERM_REV]: null});
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+}
+function undoTermToast(before, kind) {
+  // Undo after a new semester puts the whole earlier desk back, so it is
+  // refused once anything it would put back changed (a mark, the timetable,
+  // a deleted task's marker).
+  // Every value Undo puts back (tasks' delete markers too), except the
+  // semester record and sync bookkeeping, which change on their own.
+  const skip = new Set([KEY_TERM, KEY_TERM_REV, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP]);
+  const watched = () => termKeys.filter(k => !skip.has(k)).map(k => termRead(k)).join('\u0000');
+  const after = kind === 'start' ? watched() : null;
+  return () => {
+    if (after !== null && watched() !== after) { showToast("Can't undo: this semester changed since. Last semester is safe in Past semesters.", 'note'); return; }
+    try { if (kind === 'split') termUnsplit(before); else termUndo(before); } catch { showToast('Could not undo. Reload and check Past semesters.', 'fail'); return; }
+    trackUsage('semester_undo', kind);
+    renderPage(state.currentPage);
+    showToast('Undone. Your earlier attendance is back.', 'done');
+  };
+}
+// "When did this semester start?": what moves to Past semesters for a start
+// day. Marks and their subjects by date; an ERP scan by its Figures up to day,
+// else the day it was saved, and one with neither moves. Manual adjustments
+// have no date and stay.
+function termSplitPlan(start, records = termRecords()) {
+  const moved = {attendance: {}, markSubjects: {}, attendanceBaseline: {}};
+  const kept = {attendance: {}, markSubjects: {}, attendanceBaseline: {}};
+  for (const k of ['attendance', 'markSubjects']) {
+    for (const [day, v] of Object.entries(records[k])) (day < start ? moved : kept)[k][day] = v;
+  }
+  for (const [key, b] of Object.entries(records.attendanceBaseline)) {
+    const at = Date.parse(b?.updatedAt || '');
+    const day = isFiguresUpTo(b?.figuresUpTo) ? b.figuresUpTo : Number.isFinite(at) ? localDateKey(new Date(at)) : '';
+    (!day || day < start ? moved : kept).attendanceBaseline[key] = b;
+  }
+  const marks = Object.values(moved.attendance).reduce((n, day) => n + Object.keys(day || {}).length, 0);
+  return {moved, kept, marks, scans: Object.keys(moved.attendanceBaseline).length};
+}
+// Moves what came before `start` into one Past semesters entry. The timetable,
+// group, manual adjustments and everything from `start` on stay. Returns the
+// entry for Undo, or null when nothing is that old.
+function termSplit(start) {
+  if (!currentSemesterView()) throw Error('Reload before moving');
+  const records = termRecords(), plan = termSplitPlan(start, records);
+  if (!plan.marks && !plan.scans) return null;
+  const old = termMeta(), m = old ? JSON.parse(JSON.stringify(old)) : nextTerm();
+  const entry = termArchive('Past semester', {...records, ...plan.moved, attendanceLive: {}}, old?.id);
+  m.history.unshift(entry);
+  termTransaction({[KEY_TERM]: m, [KEY_ATTENDANCE]: plan.kept.attendance,
+    [KEY_MARK_SUBJECTS]: plan.kept.markSubjects, [KEY_ATTENDANCE_BASELINE]: plan.kept.attendanceBaseline});
+  viewedTerm = m.id;
+  clearTimeout(syncDebounceTimer);
+  enqueueSemester();
+  return entry;
+}
+// Puts a split's entry back. Anything marked since stays (on the same class
+// and day, the newer mark wins).
+function termUnsplit(entry) {
+  if (!currentSemesterView()) throw Error('Reload before undoing');
+  const m = termMeta(), at = m?.history.findIndex(h => stableStringify(h) === stableStringify(entry));
+  if (!m || at < 0) throw Error('Already changed');
+  m.history.splice(at, 1);
+  const back = (key, field) => {
+    const now = safeGetStorage(key, {}) || {}, out = {...entry.records[field]};
+    for (const [k, v] of Object.entries(now)) out[k] = field === 'attendanceBaseline' ? v : {...(out[k] || {}), ...v};
+    return out;
+  };
+  termTransaction({[KEY_TERM]: m, [KEY_ATTENDANCE]: back(KEY_ATTENDANCE, 'attendance'),
+    [KEY_MARK_SUBJECTS]: back(KEY_MARK_SUBJECTS, 'markSubjects'),
+    [KEY_ATTENDANCE_BASELINE]: back(KEY_ATTENDANCE_BASELINE, 'attendanceBaseline')});
   clearTimeout(syncDebounceTimer);
   enqueueSemester();
 }
@@ -500,7 +597,10 @@ function prepareSemesterImport(data, rollback) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
     data.semester.history.forEach(h => termRecords(h.records));
   }
-  if (!rollback && (old || termOccupied() || state.customTasks.length || loadCustomLinks().some(l=>l.resources?.length) || !data.semester)) {
+  // An empty desk takes the backup as it is, with or without a semester in it
+  // (backups from before the semester flow have none): nothing to keep apart.
+  const deskEmpty = !old && !termOccupied() && !state.customTasks.length && !loadCustomLinks().some(l=>l.resources?.length);
+  if (!rollback && !deskEmpty) {
     const m = old || nextTerm();
     for (const h of data.semester?.history || []) addTermHistory(m,h);
     if (data.semester?.id !== m.id || stableStringify(incoming) !== stableStringify(termRecords()))
@@ -1654,6 +1754,9 @@ function initFirebase() {
         safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
         updateSyncUI();
         if (user) {
+          // Like a fresh start: a change saved as waiting (also one made while
+          // signed out) keeps its fields when the account's copy first arrives.
+          bootCloudSettled = false;
           subscribeUserCloudData(user.uid);
         } else {
           if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
@@ -2521,6 +2624,7 @@ function onCloudPushOk(sent = lastPushed) {
   resetPushBackoff();
   markSynced();
   vaultCloudSweep();
+  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, lastCloudPayloadHash);
   if (!cloudPushFailed) return;
   cloudPushFailed = null;
   updateSyncUI();
@@ -5413,14 +5517,15 @@ window.confirmSaveExtractedTimetable = function() {
     const group = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
       : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
     carryClassIds(newTT, null);
-    try { termStart(newTT, group); } catch {
+    let before;
+    try { before = termStart(newTT, group); } catch {
       const message = document.querySelector('[data-term-error]');
       const text = termLocked ? 'Free up space and reload to recover the previous desk.' : 'Could not save. Your previous attendance is unchanged.';
       if (message) { message.hidden = false; message.textContent = text; }
       else showToast(text,'fail');
       return;
     }
-    commitExtractedTimetable(newTT, toSave, hadClasses, true);
+    commitExtractedTimetable(newTT, toSave, hadClasses, true, before);
     return;
   }
 
@@ -5465,7 +5570,8 @@ function timetableChangeSummary(oldTT, newTT) {
   return `Replace your saved timetable?\n${list('Changed', changed)}${list('Removed', removed)}${list('Added', added)}\nA class at the same time keeps its marks. A class at a new time starts unmarked; its past marks stay in your history.`;
 }
 
-function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
+function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, termBefore = null) {
+  if (termChoice) trackUsage('semester_choice', termChoice);
   if (!started) {
     carryClassIds(newTT, safeGetStorage(KEY_CUSTOM_TIMETABLE, null));
 
@@ -5514,7 +5620,11 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false) {
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
-  showToast(`${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`, 'done', {
+  const savedMsg = `${started && hadClasses ? 'New semester started' : hadClasses ? 'Timetable saved' : 'Timetable added'} · ${classCountLabel(toSave)}${selectedTimetablePreviewBatch !== 'all' ? ` for batch ${selectedTimetablePreviewBatch}` : ''}`;
+  // A new semester over an old one offers Undo first: a wrong pick would
+  // otherwise leave this semester at zero ("Send to your class" stays on the timetable page).
+  if (started && hadClasses && termBefore) showUndoToast(savedMsg, undoTermToast(termBefore, 'start'), 'done', { where: true, key: 'done:timetable' });
+  else showToast(savedMsg, 'done', {
     where: true, key: 'done:timetable',
     action: lastScanLinkRows ? { label: 'Send to your class', fn: () => window.showSendTimetableSheet('scan') } : null
   });
@@ -7340,9 +7450,39 @@ function settleSavedWaiting(uid, cloudHash) {
 
 // Accounts whose switch this app run has already read (one read per start).
 const semesterSwitchRead = new Set();
-function startSemesterSync(uid) {
-  const notify=message=>showToast(message,'note');
+// The move takes the account's copy, so a phone that has changes the account
+// lacks (or the other way round) is not moved straight away: it runs one round
+// of the old sync, which merges both and sends this phone's changes, and moves
+// once the two match. Nothing staged or moved yet: phase missing or 'off'.
+function semesterNeedsCatchUp(uid) {
+  const phase = migrationState(uid)?.phase;
+  return !semesterChannel && !deliveryState() && (!phase || phase === 'off') && !semesterCatchUpDone.has(uid);
+}
+// Called by the old sync after a server copy: when this phone and the account
+// match and nothing is waiting to send, stop the old sync and move.
+function finishSemesterCatchUp(uid, cloudHash) {
+  if (semesterCatchUp !== uid || currentUser?.uid !== uid || semesterCatchUpDone.has(uid)) return;
+  if (!cloudHash || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
+  if (cloudHash !== localDeskHash()) {
+    // This phone kept changes the account lacks (whole fields kept during the
+    // catch-up, no waiting mark): send them once for this account copy; the
+    // push's confirmation comes back here.
+    if (semesterCatchUpSent !== cloudHash) { semesterCatchUpSent = cloudHash; syncToCloud(); }
+    return;
+  }
+  semesterCatchUp = null;
+  semesterCatchUpDone.add(uid);
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  startSemesterSync(uid, true);
+}
+function startSemesterSync(uid, caughtUp = false) {
+  // After a catch-up a plain "review" goes back to the old sync without a word.
+  const notify=message=>{ if(!(caughtUp && message.startsWith('Review needed'))) showToast(message,'note'); };
   startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+    // Still different after the catch-up and nothing staged: stay on the old
+    // sync for this visit (it keeps syncing) and try again at the next start.
+    if(result==='review' && caughtUp && backToOldSync(uid)) return;
+    if(result==='review' && caughtUp) notify('Review needed. Both desks were kept.');
     if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
     if(result==='migrated' && currentUser?.uid===uid) {
       finishRestoredWelcome();
@@ -7357,7 +7497,16 @@ function startSemesterSync(uid) {
         } catch {notify('Could not verify the backup. Your desk is unchanged.');}
       });
     }
-  }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+  }).catch(err=>{ if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
+}
+// After a catch-up the move could not go ahead and nothing was staged: keep
+// this phone on the old sync for the rest of the visit (next start tries again).
+function backToOldSync(uid) {
+  const phase=migrationState(uid)?.phase;
+  if(currentUser?.uid!==uid || (phase && phase!=='off') || deliveryState()) return false;
+  semesterCatchUp = uid;
+  subscribeUserCloudData(uid);
+  return true;
 }
 function subscribeUserCloudData(uid) {
   if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
@@ -7368,7 +7517,10 @@ function subscribeUserCloudData(uid) {
     readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
     return;
   }
-  if (semesterSwitchOn(uid)) { if (!semesterChannel) startSemesterSync(uid); return; }
+  if (semesterSwitchOn(uid)) {
+    if (semesterNeedsCatchUp(uid)) semesterCatchUp = uid;   // the old sync first, below
+    else { if (!semesterChannel) startSemesterSync(uid); return; }
+  }
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
@@ -7399,7 +7551,7 @@ function subscribeUserCloudData(uid) {
       if (signinGate(uid, data)) return;   // first sign-in: ask before applying
       lastCloudPayloadHash = currentHash;
       // A newer local change still on its way up keeps its fields (see syncBase).
-      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyDeferred() });
+      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyPending(uid) });
     }
   }).catch(() => {});
 
@@ -7425,14 +7577,16 @@ function subscribeUserCloudData(uid) {
     // Same as this phone already: nothing to mix, so no first sign-in question later.
     if (currentHash && currentHash === lastCloudPayloadHash) {
       if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); if (fromServer) settleSavedWaiting(uid, currentHash); }
+      finishSemesterCatchUp(uid, currentHash);   // the move itself reads the server
       return;
     }
     if (signinGate(uid, data)) return;   // first sign-in: ask before applying
     lastCloudPayloadHash = currentHash;
 
     // A newer local change still on its way up keeps its fields (see syncBase).
-    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyDeferred() });
+    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyPending(uid) });
     if (fromServer && !signinHeld(uid)) settleSavedWaiting(uid, currentHash);
+    finishSemesterCatchUp(uid, currentHash);
   }, err => {
     if (err.code === 'permission-denied') {
       updateSyncUI('denied');
@@ -7502,7 +7656,10 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
   applyingCloudData = true;
   syncUndoNew = 0;
   const uid = currentUser && currentUser.uid;
-  keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved())) ? locallyChangedWholeFields(uid) : null;
+  // A waiting change keeps its fields only against this account's own base: a
+  // base left by another account would make every field look changed here.
+  const baseUid = safeGetStorage(KEY_SYNC_BASE, null)?.uid;
+  keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved() && (!baseUid || baseUid === uid))) ? locallyChangedWholeFields(uid) : null;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
   if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
   if (source === 'server') bootCloudSettled = true;
@@ -7563,6 +7720,7 @@ function pushLocalDataToCloud(uid) {
     if (ackedPush === lastPushed) { unconfirmedChange = false; setSyncWaiting(false); }
     localPushPendingAt = 0;
     if (ackedPush === lastPushed) updateSyncUI();
+    if (semesterCatchUp === uid) finishSemesterCatchUp(uid, lastCloudPayloadHash);
     return;
   }
   const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
@@ -8476,6 +8634,12 @@ let applyingCloudData = false;
 let localPushPendingAt = 0;
 let localChangeSeq = 0;   // counts local changes, so a push knows which ones it carries
 const cloudApplyDeferred = () => localPushPendingAt && Date.now() - localPushPendingAt < 60000;
+// Also while catching up before the semester move: this phone's changes since it
+// last matched the account count as on their way up (marks made while signed out
+// record no waiting flag). Only with that record (cos_sync_base for this account):
+// without it every field would look changed, so the account's copy applies as before.
+const cloudApplyPending = (uid) => cloudApplyDeferred() ||
+  (semesterCatchUp === uid && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid);
 let applyPushTimes = [];
 let applyPushWarned = false;   // tripped: no apply pushes until a local edit
 function allowApplyPush(now = Date.now()) {
@@ -8490,12 +8654,22 @@ function allowApplyPush(now = Date.now()) {
   return true;
 }
 
+// A change made while signed out, on a phone that last synced with an account:
+// saved as waiting for that account, so signing back in keeps it and sends it
+// instead of taking the account's older copy. Only with cos_sync_base (what the
+// two last agreed on): without it every field would count as changed here.
+function noteSignedOutChange() {
+  const base = safeGetStorage(KEY_SYNC_BASE, null);
+  if (base && typeof base.uid === 'string' && base.uid && !safeGetStorage(KEY_SYNC_WAITING, null)) {
+    safeSetStorage(KEY_SYNC_WAITING, { uid: base.uid });
+  }
+}
 function syncToCloud() {
   if (semesterLocal() || termLocked) return enqueueSemester();
   if (applyingCloudData) { if (!allowApplyPush()) return; }
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
-  if (!currentUser) return;
+  if (!currentUser) { noteSignedOutChange(); return; }
   localPushPendingAt = Date.now();
   localChangeSeq++;
   setSyncWaiting(true);
@@ -9088,7 +9262,9 @@ const USAGE_HOSTS = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'camp
 const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_started', 'scan_review_shown', 'scan_failed',
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
-  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened'];
+  'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
+  'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
+  'old_marks_removed', 'old_marks_hidden'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -17669,11 +17845,18 @@ window.saveExtraClassFromModal = function(subjectName) {
   renderPage(state.currentPage);
 };
 
-// Settings: old marks that need a subject.
+// Settings: old marks that need a subject. Folded to one line; Hide takes
+// the line away on this device until a new old mark appears.
+const oldMarkId = (m) => `${m.date}_${m.key}`;
+function oldMarksHidden(marks) {
+  const hidden = new Set(safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []);
+  return marks.length > 0 && marks.every(m => hidden.has(oldMarkId(m)));
+}
 function attUnmatchedMarksHTML() {
   const marks = listUnmatchedAttendanceMarks();
   const canUndo = loadReassignLog().length > 0;
-  if (!marks.length && !canUndo) return '';
+  const show = marks.length && !oldMarksHidden(marks);
+  if (!show && !canUndo) return '';
   const subjects = Object.values(getAttendanceV2Derived().store.subjects);
   const options = subjects.map(s => `<option value="${escHtml_cd(s.id)}">${escHtml_cd(s.name)}</option>`).join('');
   const rows = marks.slice(0, 30).map((m, i) => `
@@ -17684,14 +17867,122 @@ function attUnmatchedMarksHTML() {
       <select class="form-select" id="um-subj-${i}" style="max-width:220px;padding:4px 6px;font-size:var(--text-sm)">${options}</select>
       <button type="button" class="btn btn-sm btn-secondary" onclick="assignUnmatchedMark('${m.date}', '${String(m.key).replace(/'/g, "\\'")}', 'um-subj-${i}')">Assign</button>
     </li>`).join('');
+  const n = marks.length;
   return `
-    <div style="margin-top:16px">
-      ${marks.length ? `<div style="font-weight:600">${marks.length} old mark${marks.length !== 1 ? 's' : ''} need${marks.length === 1 ? 's' : ''} a subject</div>
-      <div style="font-size:var(--text-sm);color:var(--text-muted)">These couldn't be matched to a subject, so they aren't counted. Pick the subject each one belongs to.</div>
-      <ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>` : ''}
+    <div class="old-marks" style="margin-top:16px">
+      ${show ? `<details ${window.cdOldMarksOpen ? 'open' : ''} ontoggle="window.cdOldMarksOpen=this.open">
+        <summary style="cursor:pointer;font-weight:600;padding:6px 0">${n} old mark${n !== 1 ? 's' : ''} ${n !== 1 ? "aren't" : "isn't"} counted · Review</summary>
+        <div style="font-size:var(--text-sm);color:var(--text-muted)">These couldn't be matched to a subject. Pick the subject each one belongs to, or remove them.</div>
+        <ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>
+        ${n > 30 ? `<div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:4px">Showing 30 of ${n}.</div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button type="button" class="btn-secondary" onclick="removeUnmatchedMarks()" style="font-size:var(--text-sm);padding:5px 11px">Remove ${n !== 1 ? `all ${n}` : 'it'}</button>
+          <button type="button" class="btn-secondary" onclick="hideUnmatchedMarks()" style="font-size:var(--text-sm);padding:5px 11px">Hide from Settings</button>
+        </div>
+        ${semesterLocal() ? termSplitHTML(marks) : ''}
+      </details>` : ''}
       ${canUndo ? `<button type="button" class="btn-secondary" onclick="undoAttendanceReassign()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">Undo last assignment</button>` : ''}
     </div>`;
 }
+
+// Deletes the given old marks for good (they are not counted, so no figure
+// changes). Returns what was removed, for Undo.
+function removeOldMarks(marks) {
+  const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  const removed = [];
+  for (const m of marks) {
+    const day = data[m.date];
+    if (!day || !(m.key in day)) continue;
+    removed.push({ date: m.date, key: m.key, value: day[m.key] });
+    delete day[m.key];
+    if (!Object.keys(day).length) delete data[m.date];
+  }
+  if (!removed.length) return removed;
+  // Lets the next push delete them from the account even when no mark is left.
+  if (!Object.keys(data).length) attendanceEmptiedByUndo = true;
+  safeSetStorage(KEY_ATTENDANCE, data);
+  syncToCloud();
+  return removed;
+}
+// Puts removed marks back, never over a mark made since.
+function restoreOldMarks(removed) {
+  const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  let n = 0;
+  for (const r of removed) {
+    const day = data[r.date] || (data[r.date] = {});
+    if (r.key in day) continue;
+    day[r.key] = r.value; n++;
+  }
+  if (n) { safeSetStorage(KEY_ATTENDANCE, data); syncToCloud(); }
+  return n;
+}
+
+window.removeUnmatchedMarks = function() {
+  const marks = listUnmatchedAttendanceMarks();
+  if (!marks.length) return;
+  const n = marks.length, what = `${n} old mark${n !== 1 ? 's' : ''}`;
+  appConfirm(`Remove ${what} for good? ${n !== 1 ? "They aren't" : "It isn't"} counted now, so your attendance doesn't change.`, 'Remove', () => {
+    if (!allowSemesterEdit()) return;
+    const removed = removeOldMarks(listUnmatchedAttendanceMarks());
+    if (!removed.length) { showToast('Those marks are no longer there.', 'note'); renderPage(state.currentPage); return; }
+    // If another phone's unsent copy brings them back (old sync), they stay
+    // out of Settings here: they never count either way.
+    safeSetStorage(KEY_OLD_MARKS_HIDDEN, [...new Set([...(safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []), ...removed.map(oldMarkId)])]);
+    trackUsage('old_marks_removed');
+    renderPage(state.currentPage);
+    showUndoToast(`Removed ${what}`, () => {
+      if (!allowSemesterEdit()) return;
+      restoreOldMarks(removed);
+      const back = new Set(removed.map(oldMarkId));
+      safeSetStorage(KEY_OLD_MARKS_HIDDEN, (safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []).filter(id => !back.has(id)));
+      renderPage(state.currentPage);
+      showToast('Old marks are back', 'info');
+    }, 'done');
+  });
+};
+
+window.hideUnmatchedMarks = function() {
+  const ids = listUnmatchedAttendanceMarks().map(oldMarkId);
+  if (!ids.length) return;
+  safeSetStorage(KEY_OLD_MARKS_HIDDEN, ids);
+  trackUsage('old_marks_hidden');
+  renderPage(state.currentPage);
+  showUndoToast('Hidden on this device. New old marks will show here again.', () => {
+    safeSetStorage(KEY_OLD_MARKS_HIDDEN, []);
+    renderPage(state.currentPage);
+  }, 'done');
+};
+
+// The other way out for old marks: they are last semester's.
+function termSplitHTML(marks) {
+  const newest = marks.reduce((d, m) => m.date > d ? m.date : d, '');
+  const next = new Date(`${newest}T00:00:00`); next.setDate(next.getDate() + 1);
+  const start = localDateKey(next) > todayStr() ? todayStr() : localDateKey(next);
+  return `<div class="term-split" style="margin-top:14px">
+      <div style="font-weight:600">From last semester?</div>
+      <div style="font-size:var(--text-sm);color:var(--text-muted)">Move every mark and ERP scan from before this semester to Past semesters. Manual adjustments stay.</div>
+      <label class="form-label" for="term-split-start" style="margin-top:8px">This semester started on</label>
+      <input type="date" class="form-input" id="term-split-start" value="${start}" max="${todayStr()}" style="max-width:220px">
+      <button type="button" class="btn-secondary" onclick="confirmTermSplit()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">Move to Past semesters</button>
+    </div>`;
+}
+
+window.confirmTermSplit = function() {
+  const start = document.getElementById('term-split-start')?.value || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start > todayStr()) { showToast('Pick the day this semester started.', 'note'); return; }
+  if (!allowSemesterEdit()) return;
+  const plan = termSplitPlan(start);
+  if (!plan.marks && !plan.scans) { showToast(`Nothing is from before ${formatDate(start)}.`, 'note'); return; }
+  const what = [plan.marks && `${plan.marks} mark${plan.marks !== 1 ? 's' : ''}`, plan.scans && `${plan.scans} ERP scan${plan.scans !== 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+  appConfirm(`Move ${what} from before ${formatDate(start)} to Past semesters? They stop counting. Manual adjustments stay.`, 'Move', () => {
+    let entry;
+    try { entry = termSplit(start); } catch { showToast('Could not move them. Nothing changed.', 'fail'); return; }
+    if (!entry) return;
+    trackUsage('semester_split');
+    renderPage(state.currentPage);
+    showUndoToast(`Moved ${what} to Past semesters`, undoTermToast(entry, 'split'), 'done');
+  });
+};
 
 window.assignUnmatchedMark = function(dateStr, key, selectId) {
   const subjectId = document.getElementById(selectId)?.value;
@@ -22949,6 +23240,7 @@ function importData(event) {
 
       const vaultDropped = await restoreDeskFromBackup(data);
       if (vaultDropped.archived) {
+        trackUsage('semester_restore_archived');
         appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
           try { await restoreDeskFromBackup(data,true); location.reload(); }
           catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }

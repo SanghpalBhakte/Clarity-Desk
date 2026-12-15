@@ -18,6 +18,9 @@
     "cos_att_reassign_log": {
       "why": "device undo log"
     },
+    "cos_old_marks_hidden": {
+      "why": "per-device Settings line dismissal (old marks hidden until a new one appears)"
+    },
     "cos_sync_last_pushed": {
       "why": "sync bookkeeping"
     },

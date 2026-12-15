@@ -39,7 +39,7 @@ const console_ = async (uid, on) => {
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
   'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn',
-  'deskBackupSnapshot', 'restoreDeskFromBackup'];
+  'deskBackupSnapshot', 'restoreDeskFromBackup', 'subscribeUserCloudData'];
 async function client(name, uid, store = {}, config = PROJECT) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance;
@@ -253,6 +253,124 @@ const fails = async p => { try { await p; return ''; } catch (e) { return e.mess
   check(copyMarks(root) === m0 + 1 && A.phase() === 'off', 'L8 A is back on the old sync with every mark', `${copyMarks(root)} marks`);
   await console_('all', false);
   await A.stop(); await B.stop();
+}
+
+// ---- L9, L10: a phone whose desk differs from the account when its switch turns on ----
+// The app's own start (subscribeUserCloudData): one round of the old sync first,
+// which merges and sends, then the move once the two match. Never stuck in review.
+globalThis.firebase = firebase;
+const withMark = (store, day) => {
+  const probe = loadApp(['loadTimetable', 'attendanceKeyFor'], {store: structuredClone(store)});
+  const att = JSON.parse(store.cos_attendance || '{}');
+  att[day] = {...(att[day] || {}), [probe.attendanceKeyFor(probe.loadTimetable()[1][0])]: 'attended'};
+  return {...structuredClone(store), cos_attendance: JSON.stringify(att)};
+};
+// What a phone that last synced with the account at SAMPLE_DESK keeps (cos_sync_base).
+const synced = (uid, store) => {
+  const probe = loadApp(['rememberSyncBase', 'deskCloudCopy'], {store: structuredClone(SAMPLE_DESK)});
+  probe.rememberSyncBase(uid, probe.deskCloudCopy());
+  return {...store, cos_sync_base: probe.store.cos_sync_base};
+};
+const realStart = (c, uid) => { globalThis.__db = c.db; c.app.eval('db = globalThis.__db'); c.app.subscribeUserCloudData(uid); };
+async function differs(label, uid, store, switchDoc, account = legacy) {
+  const A = await client(label.toLowerCase() + 'a', uid, store);
+  await A.db.collection('users').doc(uid).set(json(account));
+  await console_(switchDoc, true);
+  realStart(A, uid);
+  // The test page's timers are fake: run the ones that are due (the old sync's 2.5 s send).
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* a timer's own failure shows in the checks */ } } };
+  await until(() => { tick(); return A.phase() === 'complete'; }, `${label} moves`, 30000).catch(() => {});
+  check(A.phase() === 'complete', `${label} the phone moves after one round of the old sync`, `phase ${A.phase()}`);
+  check(!A.app.eval('document.querySelector("dialog")'), `${label} no "Check your semester" question`);
+  const active = await A.get(A.refs().active), root = await A.get(A.refs().root);
+  const want = copyMarks(legacy) + 1;
+  check(copyMarks(active?.copy) === want && A.marks() === want, `${label} the newest mark (this phone's or the account's) is in the moved desk`,
+    `server ${copyMarks(active?.copy)}, phone ${A.marks()}, account had ${copyMarks(legacy)}`);
+  check(copyMarks(root) === want, `${label} the old record got it too, for older app versions`, `${copyMarks(root)} marks`);
+  if (switchDoc === 'all') await console_('all', false);
+  await A.stop();
+}
+// L9: an app update arrives while a mark the older version made is still unsent.
+await differs('L9', 'live9', {...withMark(SAMPLE_DESK, '2026-11-03'), cos_cloud_signed_in: 'true',
+  cos_sync_waiting: JSON.stringify({uid: 'live9'}), cos_signin_seen: JSON.stringify(['live9'])}, 'live9');
+// L11: a phone that is behind: the account has a newer mark from another phone.
+{
+  const newer = loadApp(['deskCloudCopy'], {store: withMark(SAMPLE_DESK, '2026-11-05')}).deskCloudCopy();
+  await differs('L11', 'live11', synced('live11', {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify(['live11'])}), 'live11', newer);
+}
+// L10: a phone signed out for months, with marks made meanwhile, signs in after the switch for everyone is on.
+await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-11-04'), cos_cloud_signed_in: 'false',
+  cos_signin_seen: JSON.stringify(['live10'])}), 'all');
+
+// ---- L12: switch off (the old sync only): marks made while signed out survive signing back in ----
+{
+  const uid = 'live12';
+  const signedOut = loadApp(['setAttendance', 'rememberSyncBase', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid])}});
+  signedOut.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  signedOut.rememberSyncBase(uid, signedOut.deskCloudCopy());
+  signedOut.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`);
+  const A = await client('l12a', uid, structuredClone(signedOut.store));
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  realStart(A, uid);
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  const want = copyMarks(legacy) + 1;
+  await until(async () => { tick(); return copyMarks(await A.get(A.refs().root)) === want; }, 'L12 the account gets the mark', 20000).catch(() => {});
+  check(A.marks() === want, 'L12 the phone keeps the mark made while signed out', `phone ${A.marks()}`);
+  check(copyMarks(await A.get(A.refs().root)) === want, 'L12 the account gets it', `${copyMarks(await A.get(A.refs().root))} marks`);
+  check(!A.phase(), 'L12 no switch: the phone stays on the old sync');
+  A.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await A.stop();
+}
+
+// ---- L13: switch off (old sync): old marks removed on another phone, this phone signed out with a new mark ----
+// Records what the old sync does: the removed marks come back (they never count; the phone that
+// removed them keeps them out of Settings). The semester sync keeps them removed (two-clients S10).
+{
+  const uid = 'live13';
+  const OLD = {'2026-10-27': {PHY_0900: 'attended', CHEM_1100: 'skipped'}};
+  const withOld = {...structuredClone(SAMPLE_DESK), cos_attendance: JSON.stringify({...JSON.parse(SAMPLE_DESK.cos_attendance || '{}'), ...OLD})};
+  const B0 = loadApp(['setAttendance', 'rememberSyncBase', 'rememberSyncedAttendance', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...withOld, cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid])}});
+  B0.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  const synced = B0.deskCloudCopy();
+  B0.rememberSyncBase(uid, synced);
+  B0.rememberSyncedAttendance(synced);
+  B0.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`);
+  const B = await client('l13b', uid, structuredClone(B0.store));
+  const removed = json(synced); delete removed.attendance['2026-10-27'];
+  await B.db.collection('users').doc(uid).set(removed); // as phone A left it after Remove
+  realStart(B, uid);
+  const tick = () => { for (const t of B.app.timers.filter(x => !x.repeat)) { B.app.timers.splice(B.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  await until(async () => { tick(); return !!(await B.get(B.refs().root))?.attendance?.['2026-11-04']; }, 'L13 the account gets the new mark', 20000).catch(() => {});
+  const root = await B.get(B.refs().root);
+  for (let i = 0; i < 5; i++) { tick(); await new Promise(r => setTimeout(r, 200)); }
+  const end = await B.get(B.refs().root);
+  check(!!root?.attendance?.['2026-11-04'], 'L13 B\'s new mark reaches the account');
+  console.log(`INFO L13 old sync: removed old marks on the account after B signs in: ${JSON.stringify(end?.attendance?.['2026-10-27'] || null)}`);
+  B.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await B.stop();
+}
+
+// ---- L14: a change waiting for account A, but the phone last synced with B: signing in as A takes A's copy ----
+{
+  const uid = 'live14';
+  const P = loadApp(['setAttendance', 'rememberSyncBase', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid, 'other14'])}});
+  P.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  P.rememberSyncBase(uid, P.deskCloudCopy());
+  P.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`); // waits for A
+  P.rememberSyncBase('other14', P.deskCloudCopy()); // then synced as B
+  const A = await client('l14a', uid, structuredClone(P.store));
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  realStart(A, uid);
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  await until(() => { tick(); return A.marks() === copyMarks(legacy); }, 'L14 phone takes A\'s copy', 15000).catch(() => {});
+  for (let i = 0; i < 5; i++) { tick(); await new Promise(r => setTimeout(r, 200)); }
+  check(copyMarks(await A.get(A.refs().root)) === copyMarks(legacy), 'L14 account A is not overwritten with the phone\'s desk', `${copyMarks(await A.get(A.refs().root))} marks`);
+  check(A.marks() === copyMarks(legacy), 'L14 the phone shows A\'s copy', `phone ${A.marks()}`);
+  A.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await A.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
