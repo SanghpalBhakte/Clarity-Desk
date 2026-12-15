@@ -12737,7 +12737,8 @@ window.openClassSheet = function(key) {
   [...document.body.children].forEach(n => {
     if (n !== sheet && n.id !== 'c2-scrim' && !n.inert) { n.inert = true; c2Inerted.push(n); }
   });
-  const f = sheet.querySelector('button:not(.c2-x)');
+  // A read-only sheet (Earlier weeks) has only Close: focus that, so the dialog is announced and the trap applies.
+  const f = sheet.querySelector('button:not(.c2-x)') || sheet.querySelector('.c2-x');
   if (f) f.focus({ preventScroll: true });
 };
 

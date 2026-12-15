@@ -64,6 +64,8 @@ test('reads only: opening and closing the sheet writes nothing', async ({ page }
   const before = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
   await page.locator('#page-subjects .hub-weeks-link').click();
   await expect(weeks(page)).toHaveCount(2);
+  // Only Close is a button here, so focus moves to it: the dialog is announced and keyboard focus is trapped.
+  await expect(sheet(page).getByRole('button', { name: 'Close' })).toBeFocused();
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await expect(sheet(page)).toHaveAttribute('aria-hidden', 'true');
   await expect(page.locator('#page-subjects .hub-weeks-link')).toBeFocused();
@@ -98,10 +100,10 @@ test('a lab is counted on its own and its classes say "lab"', async ({ page }) =
 
 // The messy desk is 7 days from End-Sem, so a countdown card can arrive while the sheet is open.
 // On a phone it moves above the sheet; on a laptop the sheet is a panel and the card sits left of it.
-test('a toast never sits on the open sheet, phone or laptop', async ({ browser, baseURL }) => {
+test('a toast never sits on the open sheet, phone, tablet or laptop', async ({ browser, baseURL }) => {
   const hit = (a: { x: number; y: number; width: number; height: number } | null, b: typeof a) =>
     !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  for (const size of [{ width: 390, height: 844, phone: true }, { width: 1280, height: 800, phone: false }]) {
+  for (const size of [{ width: 390, height: 844, phone: true }, { width: 800, height: 900, phone: false }, { width: 1280, height: 800, phone: false }]) {
     const ctx = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height }, isMobile: size.phone, hasTouch: size.phone, timezoneId: 'Asia/Kolkata' });
     const page = await ctx.newPage();
     await open(page);
@@ -115,7 +117,10 @@ test('a toast never sits on the open sheet, phone or laptop', async ({ browser, 
     // On a phone the sheet is tall, so only its title and Close must stay clear; on a laptop, the whole panel.
     const keep = size.phone ? [sheet(page).locator('#c2-sheet-title'), sheet(page).locator('.c2-x')] : [sheet(page)];
     for (const card of await cards.all()) {
-      for (const k of keep) expect(hit(await card.boundingBox(), await k.boundingBox()), `${size.width}px`).toBe(false);
+      const box = await card.boundingBox();
+      for (const k of keep) expect(hit(box, await k.boundingBox()), `${size.width}px`).toBe(false);
+      // Whole card on screen, even beside the panel on a narrow tablet.
+      expect(box!.x, `${size.width}px left edge`).toBeGreaterThanOrEqual(0);
     }
     await ctx.close();
   }

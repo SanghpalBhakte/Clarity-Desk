@@ -9436,8 +9436,8 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-verdict { font-size: 15px; margin: 0 0 6px; line-height: 1.45; }
 @media (min-width: 768px) {
   .c2-sheet { left: auto; right: 24px; top: 24px; bottom: 24px; width: 420px; max-height: none; border-radius: 24px; transform: translateX(110%); }
-  /* The sheet is a 420px panel on the right here: toasts sit just left of it, never on it. */
-  body.c2-sheeted #toast-container { right: 468px; }
+  /* The sheet is a 420px panel on the right here: toasts sit just left of it, never on it, and narrow to fit (768-887px). */
+  body.c2-sheeted #toast-container { right: 468px; width: min(420px, calc(100vw - 492px)); }
   body.c2-sheeted .c2-sheet { transform: none; }
   .c2-grab { display: none; }
 }
