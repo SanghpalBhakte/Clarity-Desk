@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u491",
+    date: "2026-12-15",
+    title: "A change made while a device is joining the new semester sync is never overwritten",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A change made while a device is joining the new semester sync is never overwritten",
+    points: [
+
+    ]
+  },
+  {
+    id: "u490",
+    date: "2026-12-15",
+    title: "A second phone or laptop now picks up the new semester sync instead of keeping its old timetable",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When one device had already moved to the new sync, another device that still had a timetable and marks refused the account's copy and kept its own.",
+    points: [
+      "It now joins when its records match the account's last old copy, and a device stuck from an earlier try is cleaned up on its next start. A device with different records is still never overwritten."
+    ]
+  },
+  {
     id: "u489",
     date: "2026-12-15",
     title: "Undo after a new semester never brings a deleted task back, and catch-up sends kept marks",
