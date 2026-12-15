@@ -8842,6 +8842,10 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   :is(#page-dashboard, .today-preview) .panel-title { font-size: 12px; }
   :is(#page-dashboard, .today-preview) .filter-chip { font-size: 13px; }
 }
+@media (min-width: 768px) {
+  /* Wider screens: the Attendance panel shows the exact figure, so the whole-number line would say it twice. */
+  :is(#page-dashboard, .today-preview):has(.panel-att .att-stat-figure) .c2-att { display: none; }
+}
 
 /* Reduced motion: the top bar's line stays put (visible) instead of fading in as you scroll. */
 @media (max-width: 767px) and (prefers-reduced-motion: reduce) {

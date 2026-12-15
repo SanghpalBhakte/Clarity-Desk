@@ -120,6 +120,11 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
     const today = (await page.locator('#page-dashboard').innerText()).replace(/\s+/g, ' ');
     return { hub, today };
   }
+  // Today: the exact ERP figure in the Attendance panel, the whole number (rounded down) in the quick line.
+  async function expectTodayOverall(page: Page, exact: string, whole: string) {
+    await expect(page.locator('#page-dashboard .att-stat-figure').first()).toHaveText(new RegExp(`^\\s*${exact.replace('.', '\\.')}%\\s*$`));
+    expect(await page.locator('#page-dashboard .c2-att').first().textContent()).toContain(`Overall ${whole}%`);
+  }
 
   test('lecture Present, lab Absent: toast, figures and at-risk row each name their scope', async ({ page }) => {
     await openCN(page);
@@ -139,7 +144,7 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
     expect(f.hub).toContain('CN 76.00%');
     expect(f.hub).toContain('19 of 25 attended');
     expect(f.hub).toContain('Lab 0.00%');
-    expect(f.today).toContain('Overall 73.08%');
+    await expectTodayOverall(page, '73.08', '73');
 
     // Today's sentence: the calculated number, no defaulter-list promise.
     const sentence = page.locator('#page-dashboard .att-stat-message').first();
@@ -157,12 +162,12 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
     await toast.getByRole('button', { name: 'Undo' }).click();
     f = await figures(page);
     expect(f.hub).not.toContain('Lab 0.00%');
-    expect(f.today).toContain('Overall 76.00%');
+    await expectTodayOverall(page, '76.00', '76');
     await clearToasts(page);
     await mark(page, 1, 'skipped');
     await expect(page.locator('#toast-container .toast').last()).toContainText('CN201 · Absent · Lab 0%');
     f = await figures(page);
     expect(f.hub).toContain('Lab 0.00%');
-    expect(f.today).toContain('Overall 73.08%');
+    await expectTodayOverall(page, '73.08', '73');
   });
 });
