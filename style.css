@@ -7499,6 +7499,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .hub-short { display: flex; align-items: center; gap: 6px; }
 .hub-short b { color: var(--text-secondary); }
 .hub-short .hub-act { margin-left: 6px; }
+.hub-weeks-link { display: block; margin-top: 4px; }
 .hub-short-field { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
 .hub-short-field[hidden] { display: none; }
 .hub-short-field .form-input { width: 9.5em; min-height: 40px; }
@@ -9293,7 +9294,7 @@ html body .bottom-nav, html body .sidebar {
 .c2-row .c2-face:active { background: var(--c2-blk-end); }
 .c2-face.c2-lift { transform: scale(0.975); background: var(--c2-blk-end); transition: transform var(--motion-base) cubic-bezier(0.23, 1, 0.32, 1), background var(--motion-base) var(--ease-calm); }
 .c2-face:focus-visible, .c2-day button:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; border-radius: 10px; }
-.c2-face time, .c2-face-static time { font-size: 14px; color: var(--c2-mut); font-variant-numeric: tabular-nums; }
+.c2-face time, .c2-face-static time, .ew-ex { font-size: 14px; color: var(--c2-mut); font-variant-numeric: tabular-nums; }
 .c2-nm { min-width: 0; }
 .c2-nm b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; line-height: 1.3; font-size: 16px; } /* one line: c2FitNames swaps in the short name */
 .c2-nm small { display: block; font-size: 14px; color: var(--c2-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -9403,12 +9404,22 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--c2-mut); cursor: pointer; }
 .c2-x svg { width: 20px; height: 20px; }
 .c2-x:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; }
-.c2-sheet-m { font-size: 15px; color: var(--c2-mut); margin: 2px 0 0; }
+.c2-sheet-m, .ew-top { font-size: 15px; }
+.c2-sheet-m { color: var(--c2-mut); margin: 2px 0 0; }
 .c2-sheet-fx { margin: 16px 0 4px; }
+/* Earlier weeks (Subject page sheet): a count per week on a rule, only the exceptions named; "Missed" in the thread colour. */
+.ew-week { border-top: 1px solid var(--c2-line); padding: 12px 0; }
+.c2-sheet-m + .ew-week { margin-top: 14px; }
+.ew-top { display: flex; justify-content: space-between; gap: 12px; }
+.ew-top b { font-weight: 600; }
+.ew-top span { color: var(--c2-mut); font-variant-numeric: tabular-nums; }
+.ew-ex { margin-top: 3px; }
+.ew-ex b { font-weight: 600; color: var(--color-thread, var(--accent)); }
+.ew-foot { margin: 14px 0 0; }
 .c2-sl { font-size: 13px; font-weight: 600; color: var(--c2-mut); margin: 18px 0 2px; }
 .c2-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--c2-line); border-radius: 0; background: none; font: inherit; font-weight: 500; font-size: 16px; color: var(--c2-ink); text-align: left; cursor: pointer; }
 .c2-opt svg { width: 20px; height: 20px; }
-.c2-opt small { display: block; font-size: 13px; color: var(--c2-mut); font-weight: 400; }
+.c2-opt small, .ew-foot { display: block; font-size: 13px; color: var(--c2-mut); font-weight: 400; }
 .c2-opt .chk { margin-left: auto; color: var(--c2-acc); }
 .c2-opt:active { background: var(--c2-blk-end); }
 .c2-opt.c2-ans { border-top: 0; border-radius: 14px; margin: 6px 0; padding: 0 14px; background: var(--c2-blk-end); }
@@ -9425,6 +9436,8 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-verdict { font-size: 15px; margin: 0 0 6px; line-height: 1.45; }
 @media (min-width: 768px) {
   .c2-sheet { left: auto; right: 24px; top: 24px; bottom: 24px; width: 420px; max-height: none; border-radius: 24px; transform: translateX(110%); }
+  /* The sheet is a 420px panel on the right here: toasts sit just left of it, never on it, and narrow to fit (768-887px). */
+  body.c2-sheeted #toast-container { right: 468px; width: min(420px, calc(100vw - 492px)); }
   body.c2-sheeted .c2-sheet { transform: none; }
   .c2-grab { display: none; }
 }

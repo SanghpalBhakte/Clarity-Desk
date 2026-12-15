@@ -116,6 +116,10 @@ _Avoid_: weekly summary
 **Subject Hub**
 One subject's page: its attendance, syllabus and files.
 
+**Earlier weeks**
+On a **Subject Hub**, the weeks before this one: for each week, how many of the classes the student **Marked** they attended, and only the ones they missed or are waiting on an OD for, by day and time. Labs are counted on their own (**Lab attendance**). Weeks an **ERP scan** or **Portal counts** already include are left out.
+_Avoid_: history, register, log
+
 **Quick check**
 Fast answers about the student's own classes, tasks and attendance on this phone, such as what's next, whether they can skip, and what's due. It looks things up; it does not think or chat.
 _Avoid_: Ask Desk, Desk Assistant, assistant, AI, chat
