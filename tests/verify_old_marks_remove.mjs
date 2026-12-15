@@ -6,7 +6,7 @@ import { SAMPLE_DESK } from './sample-desk.mjs';
 
 const OLD = { '2026-10-27': { PHY_0900: 'attended', CHEM_1100: 'skipped' }, '2026-10-29': { PHY_0900: 'attended' } };
 const names = ['listUnmatchedAttendanceMarks', 'attUnmatchedMarksHTML', 'removeOldMarks', 'restoreOldMarks',
-  'getOverallAttendance', 'oldMarksHidden'];
+  'getOverallAttendance', 'oldMarksHidden', 'computeSyncDeletePaths'];
 let count = 0;
 const pass = (x) => console.log(++count, 'PASS', x);
 const make = (extra = {}) => {
@@ -77,5 +77,16 @@ const undo = (a) => a.eval('window.__toasts.at(-1).o.action.fn()');
   assert.ok(a.eval('window.__q') > 0, 'sent through the semester queue');
   delete globalThis.CD_SEMESTER_LOCAL;
   pass('with the semester flow on, Remove goes through the semester queue');
+}
+{
+  const a = loadApp(names, { store: { ...structuredClone(SAMPLE_DESK), cos_attendance: JSON.stringify(structuredClone(OLD)) } });
+  a.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  const prev = { attendance: structuredClone(OLD), attendanceBaseline: {}, attendanceLive: {} };
+  a.removeOldMarks(a.listUnmatchedAttendanceMarks());
+  assert.deepEqual(JSON.parse(a.store.cos_attendance), {});
+  assert.equal(a.eval('attendanceEmptiedByUndo'), true);
+  const paths = a.computeSyncDeletePaths(prev, { attendance: {}, attendanceBaseline: {}, attendanceLive: {} }, true);
+  assert.ok(paths.length >= 2, `deletes sent: ${JSON.stringify(paths)}`);
+  pass('removing the only marks still sends their deletes to the account');
 }
 console.log('DONE', count);

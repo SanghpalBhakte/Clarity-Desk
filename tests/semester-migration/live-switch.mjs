@@ -348,5 +348,26 @@ await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-
   await B.stop();
 }
 
+// ---- L14: a change waiting for account A, but the phone last synced with B: signing in as A takes A's copy ----
+{
+  const uid = 'live14';
+  const P = loadApp(['setAttendance', 'rememberSyncBase', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid, 'other14'])}});
+  P.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  P.rememberSyncBase(uid, P.deskCloudCopy());
+  P.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`); // waits for A
+  P.rememberSyncBase('other14', P.deskCloudCopy()); // then synced as B
+  const A = await client('l14a', uid, structuredClone(P.store));
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  realStart(A, uid);
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  await until(() => { tick(); return A.marks() === copyMarks(legacy); }, 'L14 phone takes A\'s copy', 15000).catch(() => {});
+  for (let i = 0; i < 5; i++) { tick(); await new Promise(r => setTimeout(r, 200)); }
+  check(copyMarks(await A.get(A.refs().root)) === copyMarks(legacy), 'L14 account A is not overwritten with the phone\'s desk', `${copyMarks(await A.get(A.refs().root))} marks`);
+  check(A.marks() === copyMarks(legacy), 'L14 the phone shows A\'s copy', `phone ${A.marks()}`);
+  A.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await A.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

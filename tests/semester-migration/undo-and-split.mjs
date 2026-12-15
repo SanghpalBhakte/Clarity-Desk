@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { loadApp } from '../app-loader.mjs';
 import { SAMPLE_DESK, DS, LAB } from '../sample-desk.mjs';
 
-const names = ['termStart', 'termUndo', 'termSplit', 'termSplitPlan', 'termUnsplit', 'termSplitHTML', 'termMeta', 'termRecords',
+const names = ['termStart', 'termUndo', 'undoTermToast', 'attendanceKeyFor', 'loadTimetable', 'termSplit', 'termSplitPlan', 'termUnsplit', 'termSplitHTML', 'termMeta', 'termRecords',
   'carryClassIds', 'getOverallAttendance', 'deskBackupSnapshot', 'restoreDeskFromBackup'];
 globalThis.CD_SEMESTER_LOCAL = true;
 const make = (store = SAMPLE_DESK) => {
@@ -38,6 +38,28 @@ const START = '2026-11-10';
   assert.ok(a.termMeta() && a.termMeta().history.length === 0, 'no Past semesters entry left');
   eq(percent(a), percent(make(DESK)));
   pass('undo after a new semester: every saved value back, count back, Past semesters empty');
+}
+
+// 1b. Undo is refused once the new semester changed (it would wipe that change).
+{
+  const a = make(DESK);
+  a.eval("window.__notes=[];showToast=(m)=>window.__notes.push(m)");
+  const rows = { 1: [{ ...DS }, LAB], 2: [DS], 3: [], 4: [], 5: [], 6: [], 0: [] };
+  a.carryClassIds(rows, null);
+  const undo = a.undoTermToast(a.termStart(rows, 'A2'), 'start');
+  a.eval(`window.setAttendance('2026-11-10', attendanceKeyFor(loadTimetable()[2][0]), 'attended')`);
+  const now = structuredClone(a.store);
+  undo();
+  eq(a.store.cos_attendance, now.cos_attendance);
+  assert.ok(a.termMeta().history.length === 1, 'last semester stays in Past semesters');
+  assert.match(a.eval('window.__notes.at(-1)'), /Can't undo/);
+  pass('undo after a new semester is refused once a mark was made since; nothing lost');
+  const b = make(DESK);
+  b.carryClassIds(rows, null);
+  const undoB = b.undoTermToast(b.termStart(rows, 'A2'), 'start');
+  undoB();
+  assert.ok(b.termMeta().history.length === 0, 'undone when nothing changed');
+  pass('undo after a new semester still works when nothing changed');
 }
 
 // 2. Move to Past semesters from a start day.

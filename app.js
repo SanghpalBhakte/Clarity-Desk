@@ -402,7 +402,12 @@ function termUndo(before) {
   enqueueSemester();
 }
 function undoTermToast(before, kind) {
+  // Undo after a new semester puts the whole earlier desk back, so it is
+  // refused once anything in this semester changed (a mark, the timetable).
+  const watched = () => [...termMaps, KEY_CUSTOM_TIMETABLE, KEY_PROFILE].map(k => termRead(k)).join('\u0000');
+  const after = kind === 'start' ? watched() : null;
   return () => {
+    if (after !== null && watched() !== after) { showToast("Can't undo: this semester changed since. Last semester is safe in Past semesters.", 'note'); return; }
     try { if (kind === 'split') termUnsplit(before); else termUndo(before); } catch { showToast('Could not undo. Reload and check Past semesters.', 'fail'); return; }
     trackUsage('semester_undo', kind);
     renderPage(state.currentPage);
@@ -7639,7 +7644,10 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
   applyingCloudData = true;
   syncUndoNew = 0;
   const uid = currentUser && currentUser.uid;
-  keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved())) ? locallyChangedWholeFields(uid) : null;
+  // A waiting change keeps its fields only against this account's own base: a
+  // base left by another account would make every field look changed here.
+  const baseUid = safeGetStorage(KEY_SYNC_BASE, null)?.uid;
+  keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved() && (!baseUid || baseUid === uid))) ? locallyChangedWholeFields(uid) : null;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
   if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
   if (source === 'server') bootCloudSettled = true;
@@ -17878,6 +17886,8 @@ function removeOldMarks(marks) {
     if (!Object.keys(day).length) delete data[m.date];
   }
   if (!removed.length) return removed;
+  // Lets the next push delete them from the account even when no mark is left.
+  if (!Object.keys(data).length) attendanceEmptiedByUndo = true;
   safeSetStorage(KEY_ATTENDANCE, data);
   syncToCloud();
   return removed;
