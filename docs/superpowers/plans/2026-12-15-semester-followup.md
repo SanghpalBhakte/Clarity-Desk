@@ -110,6 +110,8 @@ day → `semesterSwitch/all` → a small PR turning on phones that never signed 
 A phone whose desk differed from the account when its switch turned on stopped at "Check your
 semester… Keep separate" and then synced neither way. Built: one round of the old sync first
 (catch-up), then the move; if the move still cannot go ahead, the phone stays on the old sync for
-the visit. Emulator L9–L11. Separate, older problem, not changed here: with the switch off, marks
+the visit. Emulator L9–L11. Separate, older problem: with the switch off, marks
 made while signed out are replaced by the account's copy on sign-in: they set no waiting flag, so
 the whole attendance field is taken from the account (shown on the emulator 2026-12-15).
+Fixed here too (owner's request, 2026-12-15): a change made while signed out is saved as waiting
+for the account the phone last synced with (`noteSignedOutChange`), so signing back in keeps and sends it.

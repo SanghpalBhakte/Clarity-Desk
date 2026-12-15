@@ -302,5 +302,26 @@ await differs('L9', 'live9', {...withMark(SAMPLE_DESK, '2026-11-03'), cos_cloud_
 await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-11-04'), cos_cloud_signed_in: 'false',
   cos_signin_seen: JSON.stringify(['live10'])}), 'all');
 
+// ---- L12: switch off (the old sync only): marks made while signed out survive signing back in ----
+{
+  const uid = 'live12';
+  const signedOut = loadApp(['setAttendance', 'rememberSyncBase', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid])}});
+  signedOut.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  signedOut.rememberSyncBase(uid, signedOut.deskCloudCopy());
+  signedOut.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`);
+  const A = await client('l12a', uid, structuredClone(signedOut.store));
+  await A.db.collection('users').doc(uid).set(json(legacy));
+  realStart(A, uid);
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  const want = copyMarks(legacy) + 1;
+  await until(async () => { tick(); return copyMarks(await A.get(A.refs().root)) === want; }, 'L12 the account gets the mark', 20000).catch(() => {});
+  check(A.marks() === want, 'L12 the phone keeps the mark made while signed out', `phone ${A.marks()}`);
+  check(copyMarks(await A.get(A.refs().root)) === want, 'L12 the account gets it', `${copyMarks(await A.get(A.refs().root))} marks`);
+  check(!A.phase(), 'L12 no switch: the phone stays on the old sync');
+  A.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await A.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

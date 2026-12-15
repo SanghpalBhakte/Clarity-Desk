@@ -1741,6 +1741,9 @@ function initFirebase() {
         safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
         updateSyncUI();
         if (user) {
+          // Like a fresh start: a change saved as waiting (also one made while
+          // signed out) keeps its fields when the account's copy first arrives.
+          bootCloudSettled = false;
           subscribeUserCloudData(user.uid);
         } else {
           if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
@@ -8628,12 +8631,22 @@ function allowApplyPush(now = Date.now()) {
   return true;
 }
 
+// A change made while signed out, on a phone that last synced with an account:
+// saved as waiting for that account, so signing back in keeps it and sends it
+// instead of taking the account's older copy. Only with cos_sync_base (what the
+// two last agreed on): without it every field would count as changed here.
+function noteSignedOutChange() {
+  const base = safeGetStorage(KEY_SYNC_BASE, null);
+  if (base && typeof base.uid === 'string' && base.uid && !safeGetStorage(KEY_SYNC_WAITING, null)) {
+    safeSetStorage(KEY_SYNC_WAITING, { uid: base.uid });
+  }
+}
 function syncToCloud() {
   if (semesterLocal() || termLocked) return enqueueSemester();
   if (applyingCloudData) { if (!allowApplyPush()) return; }
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
-  if (!currentUser) return;
+  if (!currentUser) { noteSignedOutChange(); return; }
   localPushPendingAt = Date.now();
   localChangeSeq++;
   setSyncWaiting(true);

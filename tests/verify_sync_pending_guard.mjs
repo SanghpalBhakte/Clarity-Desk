@@ -14,7 +14,7 @@ check('both cloud read paths (cache + listener) apply field by field while a loc
 check('a pending apply keeps the whole fields this phone changed',
   /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
   && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));
-check('syncToCloud marks the pending change', /if \(!currentUser\) return;\n  localPushPendingAt = Date\.now\(\);/.test(src));
+check('syncToCloud marks the pending change', /if \(!currentUser\) \{ noteSignedOutChange\(\); return; \}\n  localPushPendingAt = Date\.now\(\);/.test(src));
 check('a landed push (or nothing to push) clears the flag',
   /function onCloudPushOk\([^)]*\) \{\n  localPushPendingAt = 0;/.test(src) && /lastPushed\.hash === hash\) \{\n(?:[^\n]*\n)*?    localPushPendingAt = 0;\n(?:[^\n]*\n)*?    return;\n  \}/.test(src));
 check('backgrounding the app flushes the push immediately', /document\.hidden\) \{[^]*?pushLocalDataToCloud\(currentUser\.uid\)/.test(src));
