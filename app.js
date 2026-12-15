@@ -581,6 +581,8 @@ function semesterJoinOk(m, term) {
   let uid; try { uid = currentUser?.uid; } catch { uid = undefined; }
   if (!semesterJoin || semesterJoin.uid !== uid || semesterJoin.term !== term) return false;
   if (termRead(KEY_TERM_REV) || deliveryState()) return false;
+  // An edit made here since the check is not in the account's copy: hold.
+  try { if (stableStringify(termRecords()) !== semesterJoin.records) return false; } catch { return false; }
   return !m || strayJoinTerm(m);
 }
 // What a failed join (before this fix) left on a phone that never moved: a
@@ -773,9 +775,9 @@ async function reviewMigration(client,uid,confirmImport) {
   if(active && !validActive(active)) return 'review';
   if(deliveryState()?.pending) return active || !root ? 'active' : 'review';
   if(active && !active.retired && prior?.phase!=='prepared') {
-    let same;
-    try { same=!!root && stableStringify(termRecords())===stableStringify(termRecords(root)); } catch { same=false; }
-    semesterJoin=same ? {uid,term:active.term} : null;
+    let mine;
+    try { mine=stableStringify(termRecords()); if(!root || mine!==stableStringify(termRecords(root))) mine=null; } catch { mine=null; }
+    semesterJoin=mine ? {uid,term:active.term,records:mine} : null;
     return 'active';
   }
   if(!root && !active) {

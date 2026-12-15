@@ -111,7 +111,7 @@ const ttCount = c => Object.values(c.app.loadTimetable() || {}).flat().length;
 }
 // ---- L16: a device stuck by the first attempt (stray "Other device" entry) joins on its next start ----
 // ---- L17: a device whose records differ from the old record is still held, never overwritten ----
-for (const [label, uid, stuck, differ] of [['L16', 'live16', true, false], ['L17', 'live17', false, true]]) {
+for (const [label, uid, stuck, differ] of [['L16', 'live16', true, false], ['L17', 'live17', false, true], ['L18', 'live18', false, false]]) {
   const seen = {cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify([uid])};
   const A = await client(label + 'a', uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
   await A.db.collection('users').doc(uid).set(json(legacy));
@@ -128,6 +128,16 @@ for (const [label, uid, stuck, differ] of [['L16', 'live16', true, false], ['L17
   const B = await client(label + 'b', uid, store);
   const before = ttCount(B);
   // L17 skips the old-sync round (it would make the account copy win): the join check alone decides.
+  if (label === 'L18') { await B.boot(); globalThis.__db = B.db; B.app.eval("db = globalThis.__db; window.__toasts=[]; showToast=(m)=>window.__toasts.push(m)");
+    // Hold the account copy until a local edit has landed after the check.
+    const real = B.app.eval('receiveSemester'); let held = [];
+    globalThis.__hold = (ch, snap) => held.push([ch, snap]); B.app.eval('receiveSemester = (ch, snap) => globalThis.__hold(ch, snap)');
+    await B.start(); await sleep(1500);
+    B.app.eval('{ const a = safeGetStorage(KEY_ATTENDANCE, {}) || {}; a["2026-11-09"] = {X_0900: "attended"}; safeSetStorage(KEY_ATTENDANCE, a); }');
+    for (const [ch, snap] of held) real(ch, snap);
+    await sleep(500);
+    check(ttCount(B) === before && !!JSON.parse(B.app.store.cos_attendance)['2026-11-09'], 'L18 an edit made after the check is kept, not overwritten', `${ttCount(B)} classes`);
+    await A.stop(); await B.stop(); continue; }
   if (differ) { await B.boot(); globalThis.__db = B.db; B.app.eval("db = globalThis.__db; window.__toasts=[]; showToast=(m)=>window.__toasts.push(m)"); await B.start(); await sleep(3000); }
   else realStart(B, uid);
   await until(() => { tickAll(B); return ttCount(B) === 0; }, 'B empties', 15000).catch(() => {});
