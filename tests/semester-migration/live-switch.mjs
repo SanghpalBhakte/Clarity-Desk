@@ -475,5 +475,39 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
   await P.stop(); await L.stop(); await M.stop();
 }
 
+// ---- L23: three devices and a second account ----
+// The phone starts a new semester; a laptop with its own mark and a tablet that was
+// offline during the pick. The laptop picks "This device": the phone and, once back
+// online, the tablet both take it and keep their own copy in Past semesters. Another
+// student's account, on the same server, is never read or written by any of them.
+{
+  const uid = 'live23', other = 'live23other';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  const O = await client('l23o', other, structuredClone(SAMPLE_DESK));
+  const oRef = O.db.collection('users').doc(other);
+  await oRef.set(json(legacy));
+  const otherBefore = JSON.stringify((await oRef.get({source: 'server'})).data());
+  check(!!(await fails(P.db.collection('users').doc(other).get({source: 'server'}))), "L23 one student's device cannot read another's account");
+  const T = await laptopStart(uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await until(() => { ticker(T)(); return T.marks() === 0; }, 'L23 tablet joins', 20000).catch(() => {});
+  check(T.marks() === 0 && !!T.app.deliveryState(), 'L23 the tablet joins the new semester on its own');
+  await T.offline();
+  const L = await laptopStart(uid, laptopOnly(uid, seen));
+  await until(() => { ticker(L)(); return L.app.eval('!!semesterConflict'); }, 'L23 banner', 20000).catch(() => {});
+  await L.app.termPick('device');
+  await sendAll(L);
+  await until(() => !!P.app.termRecords().attendance['2026-11-07'], 'L23 phone takes the pick', 15000).catch(() => {});
+  check(!!P.app.termRecords().attendance['2026-11-07'], 'L23 the phone takes the laptop desk');
+  await T.online();
+  await until(() => { ticker(T)(); return !!T.app.termRecords().attendance['2026-11-07']; }, 'L23 tablet catches up', 20000).catch(() => {});
+  check(!!T.app.termRecords().attendance['2026-11-07'], 'L23 the tablet, offline during the pick, takes it when back online');
+  check([P, T].every(c => c.app.termMeta().history.some(h => h.reason === 'This device')), 'L23 phone and tablet each keep their earlier desk in Past semesters');
+  const subs = c => subjectsOf(c.app.termRecords());
+  check(subs(P) === subs(L) && subs(T) === subs(L), 'L23 all three devices end on one desk');
+  check(JSON.stringify((await oRef.get({source: 'server'})).data()) === otherBefore, "L23 the other student's account is untouched");
+  check(!(await oRef.collection('semesterV1').doc('active').get({source: 'server'})).exists, 'L23 no semester record appears for the other student');
+  await P.stop(); await L.stop(); await T.stop(); await O.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

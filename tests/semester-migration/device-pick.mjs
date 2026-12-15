@@ -84,7 +84,7 @@ const storeKeys = (a) => Object.keys(a.store).filter((k) => a.store[k] != null).
   assert.equal(result, 'active');
   eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), 'laptop shows the new timetable');
   assert.equal(marks(L.termRecords()), 0, 'laptop attendance is reset to the new semester');
-  assert.ok(L.deliveryState()?.uid === 'A', 'laptop joined the new sync');
+  assert.ok(L.deliveryState()?.uid === 'A', 'laptop joined the new sync: ' + L.notes.join(' | ') + ' ' + JSON.stringify(globalThis.__errs || []));
   const past = L.termMeta().history.find((h) => h.reason === 'Past semester');
   assert.ok(past && marks(past.records) === marks(legacy), 'last semester is in Past semesters on the laptop');
   assert.equal(conflict(L), null);
@@ -294,6 +294,28 @@ async function pickedDevice() {
   R.restoreDeskFromBackup(clone(snap));
   assert.ok(R.termMeta()?.history.some((h) => h.reason === 'This device'), 'This device entry survives a backup round trip');
   pass('backups keep the new Past semesters entries');
+}
+// 15. Other accounts on the old sync are unaffected, as on the code before this change:
+// a same-semester copy with no edit here applies (scans merge, nothing extra cleared),
+// and with an unsent scan here the copy is held, so the scan is never lost.
+{
+  const P = make(SAMPLE_DESK);
+  P.carryClassIds(NEW_ROWS, null);
+  P.termStart(NEW_ROWS, 'A2');
+  P.eval("safeSetStorage(KEY_ATTENDANCE_BASELINE, {PHONE_SCAN: {present: 5, absent: 0, updatedAt: 1}})");
+  P.deskCloudCopy();   // stamps the revision both devices share
+  const base = clone(P.store);
+  P.eval("{ const a = safeGetStorage(KEY_ATTENDANCE, {}) || {}; a['2026-12-01'] = {X_0900: 'attended'}; safeSetStorage(KEY_ATTENDANCE, a); }");
+  const next = JSON.stringify(P.deskCloudCopy());
+  const L = make(base);
+  L.eval('applyDeskFromCloud(' + next + ')');
+  assert.ok(L.termRecords().attendance['2026-12-01'], "the phone's mark arrives");
+  assert.ok(L.termRecords().attendanceBaseline.PHONE_SCAN, 'scans of the same semester stay');
+  const M = make(base);
+  M.eval("safeSetStorage(KEY_ATTENDANCE_BASELINE, {PHONE_SCAN: {present: 5, absent: 0, updatedAt: 1}, LOCAL_SCAN: {present: 3, absent: 1, updatedAt: 2}})");
+  M.eval('applyDeskFromCloud(' + next + ')');
+  assert.ok(M.termRecords().attendanceBaseline.LOCAL_SCAN, 'an unsent scan here is kept');
+  pass('same semester on the old sync: copies apply as before, an unsent scan is never lost');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

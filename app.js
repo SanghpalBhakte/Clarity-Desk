@@ -615,6 +615,15 @@ function termPicksAfter(revision, last) {
 }
 const termPicksField = rev => termPicks(rev).length ? {picks: termPicks(rev)} : {};
 // A pick in this copy that this device has not taken yet.
+// Is this copy another semester, or a desk picked on another device that this one
+// has not taken? Read before guardTermCopy files or adopts anything; receiveSemester
+// runs it first and leaves the answer for the apply that follows (termSwapSeen).
+let termSwapSeen = null;
+function termSwapping(head) {
+  if (!head) return false;
+  if (termSwapSeen && termSwapSeen.revision === head.revision) return termSwapSeen.swap;
+  return head.id !== (termMeta()?.id || null) || termPickedSince(head, safeGetStorage(KEY_TERM_REV, null));
+}
 function termPickedSince(head, last) {
   return termPicks(head).some(p => p !== last?.revision && !termAncestors(last).includes(p));
 }
@@ -1691,6 +1700,7 @@ function receiveSemester(ch, snap) {
   }
   if (old?.base === token && viewedTerm === term) return;
   if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
+  termSwapSeen = copy.semesterHead ? {revision: copy.semesterHead.revision, swap: termSwapping(copy.semesterHead)} : null;
   // Two different desks: kept as they are until the student chooses (termPick).
   if (guardTermCopy(copy)) { holdDeskConflict(ch.uid, snap.data()); return; }
   if (signinGate(ch.uid,copy,true)) return;
@@ -1728,7 +1738,8 @@ function deskSideLines(r, other) {
   const only = termCovered(r, [other]), count = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : '';
   const bits = [only.timetable && 'its timetable', only.group && `group ${r.group}`, count(only.marks.length, 'mark', 'marks'),
     count(only.scans.length, 'attendance scan', 'attendance scans'), only.live.length && 'manual counts'].filter(Boolean);
-  return [subjects.length ? subjects.join(', ') : 'No timetable',
+  const shown = subjects.length > 5 ? [...subjects.slice(0, 4), `and ${subjects.length - 4} more`] : subjects;
+  return [shown.length ? shown.join(', ') : 'No timetable',
     `${n} mark${n === 1 ? '' : 's'}${days.length ? `, last on ${formatDate(days.at(-1))}` : ''}`,
     bits.length ? 'Only here: ' + bits.join(', ') : 'Nothing the other side lacks'];
 }
@@ -23366,6 +23377,8 @@ function deskCloudCopy() {
 // not yet in the account); per-record merges still run. Returns true when this
 // phone kept something the cloud lacks, so one push is due.
 function applyDeskFromCloud(data, { keepLocal = null } = {}) {
+  const swap = termSwapping(data?.semesterHead);
+  termSwapSeen = null;
   if (guardTermCopy(data)) return false;
   const guarded = !!data.semesterHead;
   if (guarded) {
@@ -23380,10 +23393,11 @@ function applyDeskFromCloud(data, { keepLocal = null } = {}) {
       if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
       if (d.apply(data[d.cloud], data)) needsPush = true;
     });
-    // A semester copy was merged with this device's edits before it was sent
-    // (or this desk is already in Past semesters): its scans and mark subjects
-    // are the desk, so a new semester's empty ones clear last term's here too.
-    if (guarded) for (const [key, field] of [[KEY_ATTENDANCE_BASELINE, 'attendanceBaseline'], [KEY_MARK_SUBJECTS, 'markSubjects']]) {
+    // Another semester, or a desk picked on another device (this desk is already
+    // in Past semesters): its scans and mark subjects are the desk, so a new
+    // semester's empty ones clear last term's here too. Within one semester they
+    // still merge entry by entry, as before, so an unsent scan here is kept.
+    if (swap) for (const [key, field] of [[KEY_ATTENDANCE_BASELINE, 'attendanceBaseline'], [KEY_MARK_SUBJECTS, 'markSubjects']]) {
       if (termMap(data[field]) && !keepLocal?.has(field)) termPut(key, JSON.stringify(data[field]));
     }
     rememberTermCopy(data);
