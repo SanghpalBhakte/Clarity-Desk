@@ -21,6 +21,9 @@ const KEY_ATTENDANCE_V2       = 'cos_attendance_v2';
 const KEY_ATT_V2_STATE        = 'cos_att_v2_state';
 // Local-only (never synced): undo log for old marks moved to a subject.
 const KEY_ATT_REASSIGN_LOG    = 'cos_att_reassign_log';
+// Local-only (never synced, not in backups): old marks hidden from Settings,
+// as ["date_key", ...]. A mark not in the list brings the line back.
+const KEY_OLD_MARKS_HIDDEN    = 'cos_old_marks_hidden';
 // Local-only (never synced): attendance as last synced, for sending deletes.
 const KEY_SYNC_LAST_PUSHED    = 'cos_sync_last_pushed';
 // Local-only (never synced): edit clock behind the updatedAt stamps.
@@ -9240,7 +9243,8 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'first_class_saved', 'signin_started', 'signin_done', 'day2_return', 'bunk_calc_used', 'wa_links_saved',
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
-  'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo'];
+  'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
+  'old_marks_removed', 'old_marks_hidden'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -17821,11 +17825,18 @@ window.saveExtraClassFromModal = function(subjectName) {
   renderPage(state.currentPage);
 };
 
-// Settings: old marks that need a subject.
+// Settings: old marks that need a subject. Folded to one line; Hide takes
+// the line away on this device until a new old mark appears.
+const oldMarkId = (m) => `${m.date}_${m.key}`;
+function oldMarksHidden(marks) {
+  const hidden = new Set(safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []);
+  return marks.length > 0 && marks.every(m => hidden.has(oldMarkId(m)));
+}
 function attUnmatchedMarksHTML() {
   const marks = listUnmatchedAttendanceMarks();
   const canUndo = loadReassignLog().length > 0;
-  if (!marks.length && !canUndo) return '';
+  const show = marks.length && !oldMarksHidden(marks);
+  if (!show && !canUndo) return '';
   const subjects = Object.values(getAttendanceV2Derived().store.subjects);
   const options = subjects.map(s => `<option value="${escHtml_cd(s.id)}">${escHtml_cd(s.name)}</option>`).join('');
   const rows = marks.slice(0, 30).map((m, i) => `
@@ -17836,15 +17847,84 @@ function attUnmatchedMarksHTML() {
       <select class="form-select" id="um-subj-${i}" style="max-width:220px;padding:4px 6px;font-size:var(--text-sm)">${options}</select>
       <button type="button" class="btn btn-sm btn-secondary" onclick="assignUnmatchedMark('${m.date}', '${String(m.key).replace(/'/g, "\\'")}', 'um-subj-${i}')">Assign</button>
     </li>`).join('');
+  const n = marks.length;
   return `
-    <div style="margin-top:16px">
-      ${marks.length ? `<div style="font-weight:600">${marks.length} old mark${marks.length !== 1 ? 's' : ''} need${marks.length === 1 ? 's' : ''} a subject</div>
-      <div style="font-size:var(--text-sm);color:var(--text-muted)">These couldn't be matched to a subject, so they aren't counted. Pick the subject each one belongs to.</div>
-      <ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>` : ''}
-      ${marks.length && semesterLocal() ? termSplitHTML(marks) : ''}
+    <div class="old-marks" style="margin-top:16px">
+      ${show ? `<details ${window.cdOldMarksOpen ? 'open' : ''} ontoggle="window.cdOldMarksOpen=this.open">
+        <summary style="cursor:pointer;font-weight:600;padding:6px 0">${n} old mark${n !== 1 ? 's' : ''} ${n !== 1 ? "aren't" : "isn't"} counted · Review</summary>
+        <div style="font-size:var(--text-sm);color:var(--text-muted)">These couldn't be matched to a subject. Pick the subject each one belongs to, or remove them.</div>
+        <ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>
+        ${n > 30 ? `<div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:4px">Showing 30 of ${n}.</div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button type="button" class="btn-secondary" onclick="removeUnmatchedMarks()" style="font-size:var(--text-sm);padding:5px 11px">Remove ${n !== 1 ? `all ${n}` : 'it'}</button>
+          <button type="button" class="btn-secondary" onclick="hideUnmatchedMarks()" style="font-size:var(--text-sm);padding:5px 11px">Hide from Settings</button>
+        </div>
+        ${semesterLocal() ? termSplitHTML(marks) : ''}
+      </details>` : ''}
       ${canUndo ? `<button type="button" class="btn-secondary" onclick="undoAttendanceReassign()" style="margin-top:8px;font-size:var(--text-sm);padding:5px 11px">Undo last assignment</button>` : ''}
     </div>`;
 }
+
+// Deletes the given old marks for good (they are not counted, so no figure
+// changes). Returns what was removed, for Undo.
+function removeOldMarks(marks) {
+  const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  const removed = [];
+  for (const m of marks) {
+    const day = data[m.date];
+    if (!day || !(m.key in day)) continue;
+    removed.push({ date: m.date, key: m.key, value: day[m.key] });
+    delete day[m.key];
+    if (!Object.keys(day).length) delete data[m.date];
+  }
+  if (!removed.length) return removed;
+  safeSetStorage(KEY_ATTENDANCE, data);
+  syncToCloud();
+  return removed;
+}
+// Puts removed marks back, never over a mark made since.
+function restoreOldMarks(removed) {
+  const data = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  let n = 0;
+  for (const r of removed) {
+    const day = data[r.date] || (data[r.date] = {});
+    if (r.key in day) continue;
+    day[r.key] = r.value; n++;
+  }
+  if (n) { safeSetStorage(KEY_ATTENDANCE, data); syncToCloud(); }
+  return n;
+}
+
+window.removeUnmatchedMarks = function() {
+  const marks = listUnmatchedAttendanceMarks();
+  if (!marks.length) return;
+  const n = marks.length, what = `${n} old mark${n !== 1 ? 's' : ''}`;
+  appConfirm(`Remove ${what} for good? ${n !== 1 ? "They aren't" : "It isn't"} counted now, so your attendance doesn't change.`, 'Remove', () => {
+    if (!allowSemesterEdit()) return;
+    const removed = removeOldMarks(listUnmatchedAttendanceMarks());
+    if (!removed.length) { showToast('Those marks are no longer there.', 'note'); renderPage(state.currentPage); return; }
+    trackUsage('old_marks_removed');
+    renderPage(state.currentPage);
+    showUndoToast(`Removed ${what}`, () => {
+      if (!allowSemesterEdit()) return;
+      restoreOldMarks(removed);
+      renderPage(state.currentPage);
+      showToast('Old marks are back', 'info');
+    }, 'done');
+  });
+};
+
+window.hideUnmatchedMarks = function() {
+  const ids = listUnmatchedAttendanceMarks().map(oldMarkId);
+  if (!ids.length) return;
+  safeSetStorage(KEY_OLD_MARKS_HIDDEN, ids);
+  trackUsage('old_marks_hidden');
+  renderPage(state.currentPage);
+  showUndoToast('Hidden on this device. New old marks will show here again.', () => {
+    safeSetStorage(KEY_OLD_MARKS_HIDDEN, []);
+    renderPage(state.currentPage);
+  }, 'done');
+};
 
 // The other way out for old marks: they are last semester's.
 function termSplitHTML(marks) {

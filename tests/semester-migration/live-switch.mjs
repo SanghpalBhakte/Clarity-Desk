@@ -323,5 +323,30 @@ await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-
   await A.stop();
 }
 
+// ---- L13: switch off (old sync): old marks removed on another phone, this phone signed out with a new mark ----
+// Records what the old sync does; the semester sync case is two-clients S10.
+{
+  const uid = 'live13';
+  const OLD = {'2026-10-27': {PHY_0900: 'attended', CHEM_1100: 'skipped'}};
+  const withOld = {...structuredClone(SAMPLE_DESK), cos_attendance: JSON.stringify({...JSON.parse(SAMPLE_DESK.cos_attendance || '{}'), ...OLD})};
+  const B0 = loadApp(['setAttendance', 'rememberSyncBase', 'deskCloudCopy', 'attendanceKeyFor', 'loadTimetable'],
+    {store: {...withOld, cos_cloud_signed_in: 'false', cos_signin_seen: JSON.stringify([uid])}});
+  B0.eval("state.currentPage='none';renderPage=()=>{};currentUser=null");
+  const synced = B0.deskCloudCopy();
+  B0.rememberSyncBase(uid, synced);
+  B0.eval(`window.setAttendance('2026-11-04', attendanceKeyFor(loadTimetable()[1][0]), 'attended')`);
+  const B = await client('l13b', uid, structuredClone(B0.store));
+  const removed = json(synced); delete removed.attendance['2026-10-27'];
+  await B.db.collection('users').doc(uid).set(removed); // as phone A left it after Remove
+  realStart(B, uid);
+  const tick = () => { for (const t of B.app.timers.filter(x => !x.repeat)) { B.app.timers.splice(B.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+  await until(async () => { tick(); return !!(await B.get(B.refs().root))?.attendance?.['2026-11-04']; }, 'L13 the account gets the new mark', 20000).catch(() => {});
+  const root = await B.get(B.refs().root);
+  console.log(`INFO L13 old sync: old marks on the account after B signs in: ${JSON.stringify(root?.attendance?.['2026-10-27'] || null)}`);
+  check(!!root?.attendance?.['2026-11-04'], 'L13 B\'s new mark reaches the account');
+  B.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
+  await B.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

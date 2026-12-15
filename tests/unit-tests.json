@@ -116,5 +116,6 @@
   "tests/semester-migration/switch-for-everyone.mjs",
   "tests/semester-migration/undo-and-split.mjs",
   "tests/verify_signed_out_marks.mjs",
+  "tests/verify_old_marks_remove.mjs",
   "tests/semester-migration/merge-copies.mjs"
 ]

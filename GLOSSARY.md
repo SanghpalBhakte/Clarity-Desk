@@ -98,6 +98,10 @@ _Avoid_: reset, clear attendance, new term
 Where an earlier semester's **Marks**, **ERP scans** and **Portal counts** are kept, to read only. They never count in **Your count**.
 _Avoid_: archive, history, old marks (that phrase means marks in this semester that match no subject)
 
+**Old marks**
+**Marks** that match no subject, so they don't count in **Your count**. In Settings the student can assign each to a subject, remove them for good, hide the line on that device, or (with **New semester** on) move them to **Past semesters**.
+_Avoid_: unmatched marks, orphan marks
+
 **Lab attendance**
 A subject's labs counted apart from its lectures. The 75% rule applies to each on its own.
 
