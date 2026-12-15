@@ -17913,11 +17913,16 @@ window.removeUnmatchedMarks = function() {
     if (!allowSemesterEdit()) return;
     const removed = removeOldMarks(listUnmatchedAttendanceMarks());
     if (!removed.length) { showToast('Those marks are no longer there.', 'note'); renderPage(state.currentPage); return; }
+    // If another phone's unsent copy brings them back (old sync), they stay
+    // out of Settings here: they never count either way.
+    safeSetStorage(KEY_OLD_MARKS_HIDDEN, [...new Set([...(safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []), ...removed.map(oldMarkId)])]);
     trackUsage('old_marks_removed');
     renderPage(state.currentPage);
     showUndoToast(`Removed ${what}`, () => {
       if (!allowSemesterEdit()) return;
       restoreOldMarks(removed);
+      const back = new Set(removed.map(oldMarkId));
+      safeSetStorage(KEY_OLD_MARKS_HIDDEN, (safeGetStorage(KEY_OLD_MARKS_HIDDEN, []) || []).filter(id => !back.has(id)));
       renderPage(state.currentPage);
       showToast('Old marks are back', 'info');
     }, 'done');
@@ -23014,7 +23019,6 @@ function applyDeskFromCloud(data, { keepLocal = null } = {}) {
   }
   try {
     let needsPush = false;
-    if (keepLocal && keepLocal.has('attendance')) dropMarksDeletedElsewhere(data.attendance);
     deskRowsIn('apply').forEach(d => {
       if (keepLocal && d.whole && keepLocal.has(d.cloud)) return;
       if (d.apply(data[d.cloud], data)) needsPush = true;
@@ -23035,31 +23039,6 @@ function applyDeskFromCloud(data, { keepLocal = null } = {}) {
   } finally {
     if (guarded) restoringTerm = false;
   }
-}
-
-// This phone keeps its own attendance (it holds a change the account never
-// got), but a mark another device deleted since the last sync must not come
-// back with it: drop each mark that was in the last synced copy, is gone from
-// the account, and is unchanged here. A mark changed here is kept. An empty or
-// missing account map is never read as "everything deleted".
-function dropMarksDeletedElsewhere(cloud) {
-  const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
-  const last = safeGetStorage(KEY_SYNC_LAST_PUSHED, null)?.attendance;
-  if (!isObj(last) || !isObj(cloud) || !Object.keys(cloud).length) return 0;
-  const local = safeGetStorage(KEY_ATTENDANCE, {}) || {};
-  let dropped = 0;
-  for (const [day, marks] of Object.entries(last)) {
-    if (!isObj(marks) || !isObj(local[day])) continue;
-    const there = isObj(cloud[day]) ? cloud[day] : {};
-    for (const [k, v] of Object.entries(marks)) {
-      if (k in there || !(k in local[day])) continue;
-      if (JSON.stringify(local[day][k]) !== JSON.stringify(v)) continue;
-      delete local[day][k]; dropped++;
-    }
-    if (!Object.keys(local[day]).length) delete local[day];
-  }
-  if (dropped) safeSetStorage(KEY_ATTENDANCE, local);
-  return dropped;
 }
 
 // Puts a backup file's datasets back, in restore order. Resolves to the vault

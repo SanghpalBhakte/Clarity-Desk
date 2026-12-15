@@ -6,7 +6,7 @@ import { SAMPLE_DESK } from './sample-desk.mjs';
 
 const OLD = { '2026-10-27': { PHY_0900: 'attended', CHEM_1100: 'skipped' }, '2026-10-29': { PHY_0900: 'attended' } };
 const names = ['listUnmatchedAttendanceMarks', 'attUnmatchedMarksHTML', 'removeOldMarks', 'restoreOldMarks',
-  'getOverallAttendance', 'oldMarksHidden', 'computeSyncDeletePaths', 'dropMarksDeletedElsewhere'];
+  'getOverallAttendance', 'oldMarksHidden', 'computeSyncDeletePaths'];
 let count = 0;
 const pass = (x) => console.log(++count, 'PASS', x);
 const make = (extra = {}) => {
@@ -90,27 +90,20 @@ const undo = (a) => a.eval('window.__toasts.at(-1).o.action.fn()');
   pass('removing the only marks still sends their deletes to the account');
 }
 {
-  // Old sync, this phone keeps its own attendance: marks another device deleted stay deleted.
-  const last = { '2026-10-27': { PHY_0900: 'attended', CHEM_1100: 'skipped' }, '2026-11-02': { DS_1000: 'attended' } };
-  const mk = (local, pushed = last) => {
-    const a = loadApp(names, { store: { cos_attendance: JSON.stringify(local), ...(pushed ? { cos_sync_last_pushed: JSON.stringify({ attendance: pushed, attendanceBaseline: {}, attendanceLive: {} }) } : {}) } });
-    return a;
-  };
-  let a = mk({ ...structuredClone(last), '2026-11-04': { DS_1000: 'attended' } });
-  assert.equal(a.dropMarksDeletedElsewhere({ '2026-11-02': { DS_1000: 'attended' } }), 2);
-  assert.deepEqual(JSON.parse(a.store.cos_attendance), { '2026-11-02': { DS_1000: 'attended' }, '2026-11-04': { DS_1000: 'attended' } });
-  pass('marks deleted on another device are dropped; this phone\'s new mark stays');
-  a = mk({ '2026-10-27': { PHY_0900: 'skipped', CHEM_1100: 'skipped' }, '2026-11-02': { DS_1000: 'attended' } });
-  a.dropMarksDeletedElsewhere({ '2026-11-02': { DS_1000: 'attended' } });
-  assert.deepEqual(JSON.parse(a.store.cos_attendance)['2026-10-27'], { PHY_0900: 'skipped' });
-  pass('a mark changed on this phone since the last sync is kept');
-  a = mk(structuredClone(last));
-  assert.equal(a.dropMarksDeletedElsewhere({}), 0);
-  assert.equal(a.dropMarksDeletedElsewhere(undefined), 0);
-  assert.deepEqual(JSON.parse(a.store.cos_attendance), last);
-  pass('an empty or missing account copy never deletes anything');
-  a = mk(structuredClone(last), null);
-  assert.equal(a.dropMarksDeletedElsewhere({ '2026-11-02': { DS_1000: 'attended' } }), 0);
-  pass('no last-synced copy (new phone): nothing is dropped');
+  // Old sync: another phone's unsent copy can bring removed marks back; on this phone they stay out of Settings.
+  const a = make();
+  a.eval('window.removeUnmatchedMarks()');
+  const d = att(a); Object.assign(d, structuredClone(OLD)); a.store.cos_attendance = JSON.stringify(d);
+  assert.equal(a.attUnmatchedMarksHTML(), '');
+  pass('removed marks that come back from another phone stay out of Settings here');
+  const d2 = att(a); d2['2026-10-30'] = { BIO_1000: 'attended' }; a.store.cos_attendance = JSON.stringify(d2);
+  assert.match(a.attUnmatchedMarksHTML(), /4 old marks/);
+  pass('a genuinely new old mark still shows the line');
+}
+{
+  const a = make();
+  a.eval('window.removeUnmatchedMarks()'); undo(a);
+  assert.match(a.attUnmatchedMarksHTML(), /3 old marks/);
+  pass('Undo of Remove shows the line again');
 }
 console.log('DONE', count);
