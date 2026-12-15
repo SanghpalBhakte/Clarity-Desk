@@ -39,7 +39,7 @@ const console_ = async (uid, on) => {
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
   'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn',
-  'deskBackupSnapshot', 'restoreDeskFromBackup'];
+  'deskBackupSnapshot', 'restoreDeskFromBackup', 'subscribeUserCloudData'];
 async function client(name, uid, store = {}, config = PROJECT) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance;
@@ -254,6 +254,53 @@ const fails = async p => { try { await p; return ''; } catch (e) { return e.mess
   await console_('all', false);
   await A.stop(); await B.stop();
 }
+
+// ---- L9, L10: a phone whose desk differs from the account when its switch turns on ----
+// The app's own start (subscribeUserCloudData): one round of the old sync first,
+// which merges and sends, then the move once the two match. Never stuck in review.
+globalThis.firebase = firebase;
+const withMark = (store, day) => {
+  const probe = loadApp(['loadTimetable', 'attendanceKeyFor'], {store: structuredClone(store)});
+  const att = JSON.parse(store.cos_attendance || '{}');
+  att[day] = {...(att[day] || {}), [probe.attendanceKeyFor(probe.loadTimetable()[1][0])]: 'attended'};
+  return {...structuredClone(store), cos_attendance: JSON.stringify(att)};
+};
+// What a phone that last synced with the account at SAMPLE_DESK keeps (cos_sync_base).
+const synced = (uid, store) => {
+  const probe = loadApp(['rememberSyncBase', 'deskCloudCopy'], {store: structuredClone(SAMPLE_DESK)});
+  probe.rememberSyncBase(uid, probe.deskCloudCopy());
+  return {...store, cos_sync_base: probe.store.cos_sync_base};
+};
+const realStart = (c, uid) => { globalThis.__db = c.db; c.app.eval('db = globalThis.__db'); c.app.subscribeUserCloudData(uid); };
+async function differs(label, uid, store, switchDoc, account = legacy) {
+  const A = await client(label.toLowerCase() + 'a', uid, store);
+  await A.db.collection('users').doc(uid).set(json(account));
+  await console_(switchDoc, true);
+  realStart(A, uid);
+  // The test page's timers are fake: run the ones that are due (the old sync's 2.5 s send).
+  const tick = () => { for (const t of A.app.timers.filter(x => !x.repeat)) { A.app.timers.splice(A.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* a timer's own failure shows in the checks */ } } };
+  await until(() => { tick(); return A.phase() === 'complete'; }, `${label} moves`, 30000).catch(() => {});
+  check(A.phase() === 'complete', `${label} the phone moves after one round of the old sync`, `phase ${A.phase()}`);
+  check(!A.app.eval('document.querySelector("dialog")'), `${label} no "Check your semester" question`);
+  const active = await A.get(A.refs().active), root = await A.get(A.refs().root);
+  const want = copyMarks(legacy) + 1;
+  check(copyMarks(active?.copy) === want && A.marks() === want, `${label} the newest mark (this phone's or the account's) is in the moved desk`,
+    `server ${copyMarks(active?.copy)}, phone ${A.marks()}, account had ${copyMarks(legacy)}`);
+  check(copyMarks(root) === want, `${label} the old record got it too, for older app versions`, `${copyMarks(root)} marks`);
+  if (switchDoc === 'all') await console_('all', false);
+  await A.stop();
+}
+// L9: an app update arrives while a mark the older version made is still unsent.
+await differs('L9', 'live9', {...withMark(SAMPLE_DESK, '2026-11-03'), cos_cloud_signed_in: 'true',
+  cos_sync_waiting: JSON.stringify({uid: 'live9'}), cos_signin_seen: JSON.stringify(['live9'])}, 'live9');
+// L11: a phone that is behind: the account has a newer mark from another phone.
+{
+  const newer = loadApp(['deskCloudCopy'], {store: withMark(SAMPLE_DESK, '2026-11-05')}).deskCloudCopy();
+  await differs('L11', 'live11', synced('live11', {...structuredClone(SAMPLE_DESK), cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify(['live11'])}), 'live11', newer);
+}
+// L10: a phone signed out for months, with marks made meanwhile, signs in after the switch for everyone is on.
+await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-11-04'), cos_cloud_signed_in: 'false',
+  cos_signin_seen: JSON.stringify(['live10'])}), 'all');
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

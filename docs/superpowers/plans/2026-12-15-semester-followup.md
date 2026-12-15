@@ -104,3 +104,12 @@ button and sheet at phone and laptop size.
 Owner's account for a day (phone test: also try Undo and the Settings move) → 2–3 classmates for a
 day → `semesterSwitch/all` → a small PR turning on phones that never signed in (`deviceOnly`, as in
 007c40e) a day later. Rollback: the console switch; signed-out phones need a ship.
+
+## Found while building (approved 2026-12-15, option A)
+
+A phone whose desk differed from the account when its switch turned on stopped at "Check your
+semester… Keep separate" and then synced neither way. Built: one round of the old sync first
+(catch-up), then the move; if the move still cannot go ahead, the phone stays on the old sync for
+the visit. Emulator L9–L11. Separate, older problem, not changed here: with the switch off, marks
+made while signed out are replaced by the account's copy on sign-in: they set no waiting flag, so
+the whole attendance field is taken from the account (shown on the emulator 2026-12-15).

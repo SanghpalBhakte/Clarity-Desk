@@ -278,9 +278,16 @@ function semesterLocal() { return window.CD_SEMESTER_LOCAL === true || semesterS
 // app can write it). Off until read. `undone`: the student tapped Undo after the
 // move, so this phone stays on the old sync until the switch is turned off and on again.
 const KEY_TERM_SWITCH = 'cos_semester_switch';
+// Memory only. `semesterCatchUp`: the account whose switch is on but whose
+// phone has not moved yet, while one round of the old sync runs first.
+// `semesterCatchUpDone`: accounts that already tried the move this visit.
+let semesterCatchUp = null;
+const semesterCatchUpDone = new Set();
 function semesterSwitchOn(uid) {
   // currentUser is declared further down; recovery can run before that line.
   if (uid === undefined) try { uid = currentUser?.uid; } catch { uid = undefined; }
+  // Catching up on the old sync first (see subscribeUserCloudData): off until then.
+  if (semesterCatchUp && semesterCatchUp === uid) return false;
   const s = safeGetStorage(KEY_TERM_SWITCH, null);
   return s?.on === true && !s.undone && typeof s.uid === 'string' && (!uid || s.uid === uid);
 }
@@ -2601,6 +2608,7 @@ function onCloudPushOk(sent = lastPushed) {
   resetPushBackoff();
   markSynced();
   vaultCloudSweep();
+  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, lastCloudPayloadHash);
   if (!cloudPushFailed) return;
   cloudPushFailed = null;
   updateSyncUI();
@@ -7426,9 +7434,32 @@ function settleSavedWaiting(uid, cloudHash) {
 
 // Accounts whose switch this app run has already read (one read per start).
 const semesterSwitchRead = new Set();
-function startSemesterSync(uid) {
-  const notify=message=>showToast(message,'note');
+// The move takes the account's copy, so a phone that has changes the account
+// lacks (or the other way round) is not moved straight away: it runs one round
+// of the old sync, which merges both and sends this phone's changes, and moves
+// once the two match. Nothing staged or moved yet: phase missing or 'off'.
+function semesterNeedsCatchUp(uid) {
+  const phase = migrationState(uid)?.phase;
+  return !semesterChannel && !deliveryState() && (!phase || phase === 'off') && !semesterCatchUpDone.has(uid);
+}
+// Called by the old sync after a server copy: when this phone and the account
+// match and nothing is waiting to send, stop the old sync and move.
+function finishSemesterCatchUp(uid, cloudHash) {
+  if (semesterCatchUp !== uid || currentUser?.uid !== uid || semesterCatchUpDone.has(uid)) return;
+  if (!cloudHash || cloudHash !== localDeskHash() || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
+  semesterCatchUp = null;
+  semesterCatchUpDone.add(uid);
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  startSemesterSync(uid, true);
+}
+function startSemesterSync(uid, caughtUp = false) {
+  // After a catch-up a plain "review" goes back to the old sync without a word.
+  const notify=message=>{ if(!(caughtUp && message.startsWith('Review needed'))) showToast(message,'note'); };
   startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+    // Still different after the catch-up and nothing staged: stay on the old
+    // sync for this visit (it keeps syncing) and try again at the next start.
+    if(result==='review' && caughtUp && backToOldSync(uid)) return;
+    if(result==='review' && caughtUp) notify('Review needed. Both desks were kept.');
     if(result==='review' && currentUser?.uid===uid) return migrationComparison(db,uid);
     if(result==='migrated' && currentUser?.uid===uid) {
       finishRestoredWelcome();
@@ -7443,7 +7474,16 @@ function startSemesterSync(uid) {
         } catch {notify('Could not verify the backup. Your desk is unchanged.');}
       });
     }
-  }).catch(err=>notify(err.message || 'Sync paused. Your local changes are safe.'));
+  }).catch(err=>{ if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
+}
+// After a catch-up the move could not go ahead and nothing was staged: keep
+// this phone on the old sync for the rest of the visit (next start tries again).
+function backToOldSync(uid) {
+  const phase=migrationState(uid)?.phase;
+  if(currentUser?.uid!==uid || (phase && phase!=='off') || deliveryState()) return false;
+  semesterCatchUp = uid;
+  subscribeUserCloudData(uid);
+  return true;
 }
 function subscribeUserCloudData(uid) {
   if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
@@ -7454,7 +7494,10 @@ function subscribeUserCloudData(uid) {
     readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
     return;
   }
-  if (semesterSwitchOn(uid)) { if (!semesterChannel) startSemesterSync(uid); return; }
+  if (semesterSwitchOn(uid)) {
+    if (semesterNeedsCatchUp(uid)) semesterCatchUp = uid;   // the old sync first, below
+    else { if (!semesterChannel) startSemesterSync(uid); return; }
+  }
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
@@ -7485,7 +7528,7 @@ function subscribeUserCloudData(uid) {
       if (signinGate(uid, data)) return;   // first sign-in: ask before applying
       lastCloudPayloadHash = currentHash;
       // A newer local change still on its way up keeps its fields (see syncBase).
-      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyDeferred() });
+      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyPending(uid) });
     }
   }).catch(() => {});
 
@@ -7511,14 +7554,16 @@ function subscribeUserCloudData(uid) {
     // Same as this phone already: nothing to mix, so no first sign-in question later.
     if (currentHash && currentHash === lastCloudPayloadHash) {
       if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); if (fromServer) settleSavedWaiting(uid, currentHash); }
+      finishSemesterCatchUp(uid, currentHash);   // the move itself reads the server
       return;
     }
     if (signinGate(uid, data)) return;   // first sign-in: ask before applying
     lastCloudPayloadHash = currentHash;
 
     // A newer local change still on its way up keeps its fields (see syncBase).
-    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyDeferred() });
+    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyPending(uid) });
     if (fromServer && !signinHeld(uid)) settleSavedWaiting(uid, currentHash);
+    finishSemesterCatchUp(uid, currentHash);
   }, err => {
     if (err.code === 'permission-denied') {
       updateSyncUI('denied');
@@ -7649,6 +7694,7 @@ function pushLocalDataToCloud(uid) {
     if (ackedPush === lastPushed) { unconfirmedChange = false; setSyncWaiting(false); }
     localPushPendingAt = 0;
     if (ackedPush === lastPushed) updateSyncUI();
+    if (semesterCatchUp === uid) finishSemesterCatchUp(uid, lastCloudPayloadHash);
     return;
   }
   const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
@@ -8562,6 +8608,12 @@ let applyingCloudData = false;
 let localPushPendingAt = 0;
 let localChangeSeq = 0;   // counts local changes, so a push knows which ones it carries
 const cloudApplyDeferred = () => localPushPendingAt && Date.now() - localPushPendingAt < 60000;
+// Also while catching up before the semester move: this phone's changes since it
+// last matched the account count as on their way up (marks made while signed out
+// record no waiting flag). Only with that record (cos_sync_base for this account):
+// without it every field would look changed, so the account's copy applies as before.
+const cloudApplyPending = (uid) => cloudApplyDeferred() ||
+  (semesterCatchUp === uid && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid);
 let applyPushTimes = [];
 let applyPushWarned = false;   // tripped: no apply pushes until a local edit
 function allowApplyPush(now = Date.now()) {
