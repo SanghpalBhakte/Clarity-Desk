@@ -10,7 +10,7 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - `data.js` — fallback/default datasets
 - `manifest.json`, `sw.js` — PWA manifest and service worker/cache versioning
 - `firebase-config.js` — optional cloud config
-- `PROJECT_MEMORY.md` — architecture history, storage schema, past bug-fix intent
+- `PROJECT_MEMORY.md` — history and past bug-fix intent only; current storage keys are in `docs/ARCHITECTURE.md` and `tests/storage-keys.json`
 - `tests/` — regression, normalization, PWA smoke, visual, release gate
 
 ## Working rules
