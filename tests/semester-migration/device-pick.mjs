@@ -9,6 +9,7 @@ import { SAMPLE_DESK, DS, LAB } from '../sample-desk.mjs';
 globalThis.CD_SEMESTER_LOCAL = true;
 globalThis.location = { origin: 'http://127.0.0.1:4199' };
 const clone = structuredClone, eq = assert.deepEqual;
+const stableEq = (a, b) => { try { eq(a, b); return true; } catch { return false; } };
 const ROOT = 'users/A', ACTIVE = ROOT + '/semesterV1/active', BACKUP = ROOT + '/semesterV1/legacyOriginal';
 const NAMES = ['deskCloudCopy', 'termStart', 'termMeta', 'termRecords', 'carryClassIds', 'connectSemesterEmulator', 'attendanceKeyFor',
   'loadTimetable', 'sendSemester', 'reviewMigration', 'deliveryState', 'reconcileLegacy', 'startMigrationSession', 'termCovered',
@@ -362,6 +363,110 @@ async function pickedDevice() {
   eq(L.termRecords().attendanceBaseline, {}, "last term's scans are not merged into the new semester");
   eq(L.termRecords().markSubjects, {}, "nor last term's mark subjects");
   pass('Keep both after the sign-in question still resets scans for a new semester');
+}
+// 19 to 23. The owner's PC (2026-12-16): joined the new sync, then made changes on the
+// old desk that were never sent, while the phone started a new semester. Every send is
+// refused (the account moved on), so the changes wait forever and "Still syncing"
+// blocked the pick. Its stored queue had a pending token and a chain of two.
+const PC_DAY = '2026-11-16';   // a Monday: the sample class is on day 1
+async function stuckPC() {
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  assert.ok(L.deliveryState()?.base, 'the PC joined the new sync');
+  L.stopSemesterSession();
+  const key = L.attendanceKeyFor(JSON.parse(SAMPLE_DESK.cos_custom_timetable)[1][0]);
+  L.eval(`setAttendance('${PC_DAY}','${key}','attended')`);   // the change that never left
+  const d = L.deliveryState();
+  L.store.cos_semester_delivery = JSON.stringify({ ...d, pending: 'a'.repeat(32), chain: ['b'.repeat(32), 'c'.repeat(32)] });
+  P.carryClassIds(NEW_ROWS, null); P.termStart(NEW_ROWS, 'A2'); await P.sendSemester(); await settle();
+  globalThis.__toasts = [];
+  await L.connectSemesterEmulator(c, 'A', (m) => L.notes.push(m), false); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  return { c, P, L, key, pcDesk: clone(L.termRecords()) };
+}
+const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
+{
+  const { c, P, L, key, pcDesk } = await stuckPC();
+  assert.ok(L.deliveryState()?.pending, 'the PC still holds its unsent changes');
+  assert.ok(pcMark(L.termRecords(), key) && subjects(L.termRecords()) === OLD_SUBJECTS, 'nothing changed on the PC before the choice: ' + [pcMark(L.termRecords(), key), subjects(L.termRecords()), L.notes.join(' | ')].join(' / '));
+  assert.ok(conflict(L), 'the PC is offered the choice, not only a note: ' + L.notes.join(' | '));
+  assert.ok(L.eval('deskConflictLineHTML()').includes('Choose one.'));
+  const activeBefore = clone(c.docs.get(ACTIVE)), phoneBefore = clone(P.termRecords());
+  await L.termPick('account'); await settle(); await settle();
+  eq(subjects(L.termRecords()), subjects(activeBefore.copy), "the PC shows the account's timetable");
+  assert.equal(marks(L.termRecords()), 0, 'and its attendance');
+  const mine = L.termMeta().history.find((h) => h.reason === 'This device');
+  assert.ok(mine && pcMark(mine.records, key) && stableEq(mine.records, pcDesk), "the PC's desk, unsent change included, is in Past semesters");
+  assert.ok(!L.deliveryState().pending && !L.deliveryState().chain?.length, 'the stuck queue is gone');
+  assert.equal(L.deliveryState().base, activeBefore.token, 'the PC is on the account copy');
+  await L.sendSemester(); await settle(); await settle();
+  eq(c.docs.get(ACTIVE), activeBefore, '"Your account" writes nothing to the account, even after a send');
+  eq(P.termRecords(), phoneBefore, 'the phone is untouched');
+  assert.equal(conflict(L), null, 'banner gone');
+  // Syncing works again both ways: a phone mark reaches the PC.
+  const row = P.termRecords().customTimetable[1][0];
+  P.eval(`setAttendance('2026-12-14','${P.attendanceKeyFor(row)}','attended')`);
+  await P.sendSemester(); await settle(); await settle();
+  assert.equal(marks(L.termRecords()), 1, 'a phone mark after the pick reaches the PC: ' + L.notes.join(' | '));
+  pass('a PC stuck on "Still syncing" picks "Your account": switches, files its desk with the unsent change, writes nothing');
+}
+{
+  const { c, P, L, key } = await stuckPC();
+  await L.termPick('device'); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  assert.equal(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, "the account now has the PC's desk");
+  assert.ok(pcMark(c.docs.get(ACTIVE).copy, key), 'including the change that was never sent');
+  assert.ok(pcMark(P.termRecords(), key), 'the phone received it');
+  assert.ok(P.termMeta().history.some((h) => h.reason === 'This device' && subjects(h.records) !== OLD_SUBJECTS), "the phone's own desk is in its Past semesters");
+  assert.ok(!L.deliveryState().pending, 'nothing left waiting on the PC');
+  await globalThis.__undo(); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.notEqual(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, 'Undo: the account is back on the new semester');
+  assert.notEqual(subjects(P.termRecords()), OLD_SUBJECTS, 'Undo: the phone too');
+  pass('a stuck PC picks "This device": its desk with the unsent change reaches every device; Undo puts it back');
+}
+{
+  const { c, L, key } = await stuckPC();
+  await L.termPick('account'); await settle();
+  await globalThis.__undo(); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.ok(pcMark(L.termRecords(), key) && subjects(L.termRecords()) === OLD_SUBJECTS, "Undo: the PC's desk is back on the PC");
+  assert.ok(pcMark(c.docs.get(ACTIVE).copy, key), 'and is sent as the chosen desk');
+  pass('Undo after "Your account" on a stuck PC brings its own desk back and sends it');
+}
+// 22. A waiting change that can still land is not thrown away: the pick waits and sends it.
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  const key = L.attendanceKeyFor(JSON.parse(SAMPLE_DESK.cos_custom_timetable)[1][0]);
+  L.eval(`clearTimeout(semesterChannel.timer);setAttendance('${PC_DAY}','${key}','attended');clearTimeout(semesterChannel.timer)`);
+  const waiting = L.deliveryState().pending;
+  assert.ok(waiting && L.deliveryState().base === c.docs.get(ACTIVE).token, 'a change waiting on the current account copy');
+  const n = L.termMeta()?.history.length || 0;
+  await assert.rejects(L.termPick('account'), /Still syncing/);
+  await settle(); await settle();
+  const retry = L.timers.find((t) => t.ms === 0);
+  assert.ok(retry, 'the pick schedules the send at once');
+  await retry.fn(); await settle(); await settle();
+  assert.equal(c.docs.get(ACTIVE).token, waiting, 'the pick sent the waiting change instead of waiting forever: ' + JSON.stringify(L.deliveryState()) + ' ' + L.notes.slice(-2).join(' | '));
+  assert.ok(pcMark(c.docs.get(ACTIVE).copy, key), 'the change is in the account');
+  await L.termPick('account'); await settle();
+  assert.ok(pcMark(L.termRecords(), key), 'the change is still on the PC');
+  assert.equal(L.termMeta()?.history.length || 0, n, 'nothing filed twice');
+  pass('a waiting change that can still land is sent, never dropped');
+}
+// 23. A send in flight: the pick waits and changes nothing.
+{
+  const { L } = await stuckPC();
+  const before = clone(L.store);
+  L.eval('semesterChannel.busy = new Promise(() => {})');
+  await assert.rejects(L.termPick('account'), /Still syncing/);
+  eq(L.store, before, 'nothing changed while a send is in flight');
+  assert.ok(conflict(L), 'banner stays');
+  L.eval('semesterChannel.busy = null');
+  pass('a send in flight: the pick waits and changes nothing');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);
