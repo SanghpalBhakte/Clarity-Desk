@@ -516,5 +516,35 @@ const termOf = (copy) => { const { customTimetable, attendance, attendanceBaseli
   assert.ok(!L.deliveryState().pending, 'nothing left waiting');
   pass('"Your account" on a stuck PC keeps tasks added on both devices');
 }
+// 26. Review (Codex): "This device" replaces the account's lists whole when it sends, so
+// the account's tasks merge in first: the phone's task is not dropped.
+{
+  const { c, P, L } = await stuckPC();
+  const addTask = (a, id) => a.eval(`{ const t = loadCustomTasks(); t.push({id: '${id}', title: '${id}', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); state.customTasks = loadCustomTasks(); syncToCloud(); }`);
+  const ids = (list) => (list || []).map((t) => t.id).sort().join(',');
+  addTask(L, 'pc-task'); await L.sendSemester(); await settle();
+  addTask(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  await L.termPick('device'); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  const there = ids(c.docs.get(ACTIVE).copy.customTasks);
+  assert.ok(there.includes('pc-task') && there.includes('phone-task'), 'the account keeps both tasks: ' + there);
+  assert.ok(ids(P.eval('loadCustomTasks()')).includes('pc-task') && ids(P.eval('loadCustomTasks()')).includes('phone-task'), 'the phone has both tasks');
+  assert.equal(subjects(c.docs.get(ACTIVE).copy), OLD_SUBJECTS, "the account has the PC's desk");
+  pass('"This device" on a stuck PC keeps tasks added on both devices');
+}
+// 27. Review (Codex): storage fails while the PC joins the account's copy: the waiting
+// queue is kept (nothing it never sent is dropped) and picking again works.
+{
+  const { L } = await stuckPC();
+  const queue = L.deliveryState();
+  L.eval("globalThis.__receive = receiveSemester; receiveSemester = () => { throw Error('quota exceeded') }");
+  await assert.rejects(L.termPick('account'), /quota/);
+  eq(L.deliveryState(), queue, 'the waiting queue is kept');
+  L.eval('receiveSemester = globalThis.__receive');
+  await L.termPick('account'); await settle();
+  assert.equal(conflict(L), null, 'picking again works');
+  assert.ok(L.termMeta().history.some((h) => h.reason === 'This device'), "the PC's desk is in Past semesters");
+  pass('a failure while joining keeps the waiting queue; picking again works');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

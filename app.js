@@ -1824,17 +1824,26 @@ async function termPick(choice) {
     // and links stay here) and, if it had unsent changes, sends once after.
     const queue = joined ? deliveryState() : null;
     termTransaction({[KEY_TERM]: m});
-    if (queue) setDelivery(null);
-    viewedTerm = m.id;
-    semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
-    receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
-    if (deliveryState()?.uid !== uid) {
-      if (queue && !deliveryState()) setDelivery(queue);
-      throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+    try {
+      if (queue) setDelivery(null);
+      viewedTerm = m.id;
+      semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
+      receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
+      if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+    } catch (e) {
+      // Not joined (storage full, or the copy was held): the queue stays, so
+      // nothing this device never sent is dropped. Picking again retries.
+      if (queue && deliveryState()?.base !== fresh.token) { try { setDelivery(queue); } catch { /* the original error says why */ } }
+      throw e;
     }
     if (queue?.pending) enqueueSemester();
   } else {
     // This desk (or a Past semesters copy) becomes the account's next revision.
+    // Its send replaces the account's lists whole, so the account's tasks, links
+    // and delete markers merge in first, record by record as on any update.
+    // Storage full: stop before anything changes rather than drop them.
+    mergeCloudIntoLocal(fresh.copy);
+    if (mergeWriteFailed) throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
     m.id = fresh.term;
     const head = fresh.copy.semesterHead;
     const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
