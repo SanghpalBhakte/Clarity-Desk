@@ -791,8 +791,8 @@ function stopStartup(e) {
   } catch { /* no page: the error below still stops startup */ }
   throw Error(full ? 'Attendance recovery paused. Free up storage and reload before continuing.' : 'Attendance recovery paused. The recovery record could not be read.', {cause: e});
 }
-// The inner journal first (mid-switch values), then an interrupted desk choice.
-try { recoverSemester(); } catch (e) { stopStartup(e); }
+// An interrupted desk choice (termPick): its record holds every value as before it.
+// The inner journal first (mid-switch values), then that record.
 {
   // Unreadable: it cannot put anything back, so it goes and the current values
   // stay. A readable one that fails part way is kept for the next start.
@@ -805,11 +805,18 @@ try { recoverSemester(); } catch (e) { stopStartup(e); }
       && termKeys.every(k => pick[k] === null || typeof pick[k] === 'string')
       && Object.values(pick).every(v => v === null || typeof v === 'string'));
   } catch { readable = false; }
-  if (!readable) {
-    console.warn('Unreadable desk choice record, dropped');
-    try { termPut(KEY_TERM_PICK, null); } catch { /* removing frees space */ }
-  } else if (pick) {
-    try { recoverSemester(KEY_TERM_PICK); } catch (e) { stopStartup(e); }
+  // Under 2 seconds old: another tab is making this choice right now (it takes
+  // milliseconds and removes the record), so neither record is touched here; a
+  // crashed one is put back at the next start.
+  const live = readable && pick && Date.now() - Number(pick.at || 0) < 2000;
+  if (!live) {
+    try { recoverSemester(); } catch (e) { stopStartup(e); }
+    if (!readable) {
+      console.warn('Unreadable desk choice record, dropped');
+      try { termPut(KEY_TERM_PICK, null); } catch { /* removing frees space */ }
+    } else if (pick) {
+      try { recoverSemester(KEY_TERM_PICK); } catch (e) { stopStartup(e); }
+    }
   }
 }
 
@@ -1893,7 +1900,8 @@ async function termPick(choice, {record = true} = {}) {
   let mergedAway, pickSaved = false;
   // Kept until the switch is done, so even a crash part way is put back at the
   // next start. No room for it: the switch goes on, put back in place on failure.
-  if (record) { try { termPut(KEY_TERM_PICK, JSON.stringify(Object.fromEntries(saved))); pickSaved = true; } catch { /* in place below */ } }
+  // `at`: when, so another tab starting meanwhile can tell a live choice from a crashed one.
+  if (record) { try { termPut(KEY_TERM_PICK, JSON.stringify({...Object.fromEntries(saved), at: String(Date.now())})); pickSaved = true; } catch { /* in place below */ } }
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
@@ -1954,12 +1962,16 @@ async function termPick(choice, {record = true} = {}) {
     // even the journal does not fit, each value is put back in place, nothing
     // freed first, and a value that still does not fit locks the desk (nothing
     // more written or sent) rather than lose the copy still stored.
-    const changed = saved.filter(([k, v]) => termRead(k) !== v);
+    // Storage cannot even be read: lock (nothing more written), and the kept
+    // record puts everything back at the next start.
+    let changed = [];
+    try { changed = saved.filter(([k, v]) => termRead(k) !== v); } catch { termLocked = true; }
     // The choice's own record holds them already; the inner journal is older
     // than nothing it covers, so it goes. Otherwise write the journal now.
     let from = null;
     // Not removable: keep both records for startup and lock (nothing more written).
-    if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { termLocked = true; } }
+    if (termLocked) { /* the next start restores from the record */ }
+    else if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { termLocked = true; } }
     else { try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); from = KEY_TERM_JOURNAL; } catch { /* no room: in place below */ } }
     if (from) { try { recoverSemester(from); } catch { termLocked = true; } }
     // Keys the journal does not cover (and every key when it could not be written).

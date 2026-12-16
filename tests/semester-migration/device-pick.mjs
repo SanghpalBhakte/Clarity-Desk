@@ -17,8 +17,9 @@ const NAMES = ['deskCloudCopy', 'termStart', 'termMeta', 'termRecords', 'carryCl
 let count = 0;
 const pass = (x) => console.log(++count, 'PASS', x);
 
-function make(store = {}) {
-  const a = loadApp(NAMES, { store: clone(store) });
+// `now`: a later start (a reload after a crash), default the loader's clock.
+function make(store = {}, now) {
+  const a = loadApp(NAMES, { store: clone(store), ...(now ? { now } : {}) });
   a.notes = [];
   a.eval("state.currentPage='none';renderPage=()=>{};showSigninReviewModal=()=>{};showStaleSubjectsModal=()=>{};currentUser={uid:'A'}");
   a.eval('showToast=(m)=>{globalThis.__toasts.push(m)};showUndoToast=(m,fn)=>{globalThis.__toasts.push(m);globalThis.__undo=fn}');
@@ -738,7 +739,7 @@ for (const side of ['account', 'device']) {
   assert.notEqual(L.store.cos_custom_tasks, before.cos_custom_tasks, 'the tasks could not be put back here');
   assert.ok(L.store.cos_semester_pick, 'the old values wait in the desk choice record');
   globalThis.__failTasks = false;
-  const R = make(clone(L.store));   // reload
+  const R = make(clone(L.store), '2026-11-10T10:01:00+05:30');   // reload, a minute later
   assert.equal(R.store.cos_custom_tasks, before.cos_custom_tasks, 'after a reload the tasks are back');
   assert.ok(!R.store.cos_semester_pick && !R.store.cos_semester_journal, 'and the record is done');
   pass('a restore that fails is finished by the next start from the recovery journal');
@@ -839,7 +840,7 @@ for (const side of ['account', 'device']) {
     L.eval("{ const set = localStorage.setItem.bind(localStorage), del = localStorage.removeItem.bind(localStorage); localStorage.setItem = (k, v) => { set(k, v); globalThis.__snap(k); }; localStorage.removeItem = (k) => { del(k); globalThis.__snap(k); }; }");
     await L.termPick(side); await settle();
     if (!crash) continue;   // that write is not part of this choice
-    const R = make(crash);
+    const R = make(crash, '2026-11-10T10:01:00+05:30');   // the restart, a minute later
     eq(changedKeys(before, R.store), [], `${side}, crash at ${at}: back as before`);
     await R.connectSemesterEmulator(c, 'A', (m) => R.notes.push(m), false); await settle(); await R.sendSemester(); await settle(); await settle();
     assert.ok(conflict(R), `${side}, crash at ${at}: the choice is offered again`);
@@ -926,7 +927,7 @@ for (const side of ['account', 'device']) {
   await assert.rejects(L.termPick('device'));
   assert.ok(L.eval('termLocked'), 'locked');
   assert.ok(L.store.cos_semester_pick, 'the record is kept');
-  const R = make(clone(L.store));
+  const R = make(clone(L.store), '2026-11-10T10:01:00+05:30');
   eq(changedKeys(before, R.store), [], 'the next start puts everything back');
   pass('a failed choice that cannot clean up locks and is put back at the next start');
 }
@@ -939,6 +940,38 @@ for (const side of ['account', 'device']) {
   assert.equal(conflict(L), null, `${side}: chosen`);
   assert.ok(L.deliveryState()?.uid === 'A', `${side}: the queue is saved`);
   pass(`"${side === 'account' ? 'Your account' : 'This device'}": a queue the record left no room for is saved on the second try`);
+}
+// 53. Review (Codex): another tab starting while this one makes a desk choice sees a
+// record under 2 seconds old and leaves it alone; a minute later it is put back.
+{
+  const { L } = await stuckPC();
+  let mid = null;
+  globalThis.__snap2 = () => { if (!mid && L.store.cos_semester_pick && L.store.cos_semester_delivery !== undefined) mid = clone(L.store); };
+  L.eval("{ const set = localStorage.setItem.bind(localStorage); localStorage.setItem = (k, v) => { set(k, v); if (k === 'cos_semester') globalThis.__snap2(); }; }");
+  const before = clone(L.store);
+  await L.termPick('account');
+  assert.ok(mid, 'caught mid-choice');
+  const other = make(mid);   // the same moment
+  assert.ok(other.store.cos_semester_pick, 'the other tab leaves a live choice alone');
+  eq(other.store.cos_semester, mid.cos_semester, 'and changes nothing');
+  const later = make(mid, '2026-11-10T10:01:00+05:30');
+  eq(changedKeys(before, later.store), [], 'a minute later it is a crash: put back');
+  pass('a tab starting during another tab\'s desk choice leaves it alone');
+}
+// 54. Review (Codex): the switch fails and then storage cannot even be read: the desk
+// locks (nothing more written), the record stays, and the next start puts it back.
+{
+  const { L } = await stuckPC();
+  const before = clone(L.store);
+  L.eval(`globalThis.__noRead = false; { const get = localStorage.getItem.bind(localStorage); localStorage.getItem = (k) => { if (globalThis.__noRead) throw Error('SecurityError'); return get(k); }; }
+    termTransaction = () => { globalThis.__noRead = true; throw Error('switch failed') }`);
+  await assert.rejects(L.termPick('device'));
+  L.eval('globalThis.__noRead = false');
+  assert.ok(L.eval('termLocked'), 'locked');
+  assert.ok(L.store.cos_semester_pick, 'the record stays');
+  const R = make(clone(L.store), '2026-11-10T10:01:00+05:30');
+  eq(changedKeys(before, R.store), [], 'the next start puts everything back');
+  pass('a rollback that cannot read storage locks and is finished at the next start');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);
