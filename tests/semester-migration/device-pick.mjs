@@ -632,10 +632,12 @@ const changedKeys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)]
 for (const [label, inject] of [
   ['after the join started', "globalThis.__orig = applyDeskFromCloud; applyDeskFromCloud = () => { throw Error('quota exceeded') }; globalThis.__undoInject = () => { applyDeskFromCloud = globalThis.__orig }"],
   ['when the journal cannot be written', "globalThis.__orig = termTransaction; termTransaction = () => { throw Error('quota exceeded') }; globalThis.__undoInject = () => { termTransaction = globalThis.__orig }"],
+  ['after the copy applied, saving that it is synced', "globalThis.__orig = setDelivery; setDelivery = (v) => { if (v && v.base && !v.pending) throw Error('quota exceeded'); return globalThis.__orig(v) }; globalThis.__undoInject = () => { setDelivery = globalThis.__orig }"],
+  ['at the final send', "globalThis.__orig = setDelivery; setDelivery = (v) => { if (v && v.pending && v.base !== 'x') throw Error('quota exceeded'); return globalThis.__orig(v) }; globalThis.__undoInject = () => { setDelivery = globalThis.__orig }"],
 ]) {
   const { c, P, L, key } = await stuckPC();
   addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
-  P.eval("safeSetStorage(KEY_TOMBSTONES, [...safeGetStorage(KEY_TOMBSTONES, []), {id: 't-lab', deletedAt: Date.now()}]); syncToCloud()");
+  P.eval("safeSetStorage(KEY_TOMBSTONES, [...safeGetStorage(KEY_TOMBSTONES, []), {id: 't-lab', deletedAt: Date.now()}]); safeSetStorage(KEY_ATT_TARGET, 85); syncToCloud()");
   await P.sendSemester(); await settle(); await settle();
   const before = clone(L.store), queue = L.deliveryState();
   L.eval(inject);

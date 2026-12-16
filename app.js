@@ -1825,8 +1825,10 @@ async function termPick(choice) {
   // Everything the switch can write, as stored now. Any failure part way (storage
   // full, a copy held) puts all of it back and offers the choice again, so
   // "Nothing changed" is true and nothing this device never sent is dropped.
-  // (The stamp clock, KEY_SYNC_CLOCK, only moves forward and is left as it is.)
-  const saved = [...new Set([...termKeys, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED])].map(k => [k, termRead(k)]);
+  // The keys are the cloud apply's own journal set (applyDeskFromCloud) plus the
+  // sync state; the stamp clock (KEY_SYNC_CLOCK) only moves forward and is left.
+  const saved = [...new Set([...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, ...deskRowsIn('restore').map(d => d.key),
+    KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED])].filter(Boolean).map(k => [k, termRead(k)]);
   const shown = viewedTerm, queue = joined ? deliveryState() : null;
   const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
   try {
@@ -1858,19 +1860,21 @@ async function termPick(choice) {
       rememberShared(fresh.token, fresh.copy);
       viewedTerm = fresh.term;
     }
+    semesterJoin = null;
+    clearTimeout(syncDebounceTimer);
+    // "Your account" sends once only if this device had unsent changes (its tasks
+    // and links); any other choice sends the chosen desk. Part of the switch:
+    // a failed queue write puts everything back too.
+    if (key(target) !== key(account) || queue?.pending) enqueueSemester();
   } catch (e) {
     for (const [k, v] of saved) { try { termPut(k, v); } catch { /* best effort: the journal recovers the rest on reload */ } }
     viewedTerm = shown;
     semesterJoin = null;
-    try { Object.assign(liveProfile, loadProfile()); state.customTasks = loadCustomTasks(); } catch { /* shown after reload */ }
+    // In memory as after the apply's own recovery (rollbackMigration).
+    try { state.customTasks = loadCustomTasks(); state.assignments = loadAssignments(); Object.assign(liveProfile, loadProfile()); attV2Cache = {sig: null, value: null}; } catch { /* shown after reload */ }
     holdDeskConflict(uid, fresh);
     throw e;
   }
-  semesterJoin = null;
-  clearTimeout(syncDebounceTimer);
-  // "Your account" sends once only if this device had unsent changes (its tasks
-  // and links); any other choice sends the chosen desk.
-  if (key(target) !== key(account) || queue?.pending) enqueueSemester();
   semesterConflict = null;
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
   showUndoToast(choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.',
