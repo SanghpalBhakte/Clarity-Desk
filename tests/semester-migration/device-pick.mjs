@@ -746,5 +746,17 @@ for (const side of ['account', 'device']) {
   eq(L.store, before, 'nothing changed');
   pass('a pick waits for the first sign-in question');
 }
+// 42. Review (Codex): startup recovery also puts back the merge-undo copy and the shared
+// base a desk-choice journal holds (it runs before KEY_TERM_SHARED is declared).
+{
+  const base = make(SAMPLE_DESK);
+  const journal = Object.fromEntries(base.eval('termKeys').map((k) => [k, base.store[k] ?? null]));
+  journal.cos_semester_shared = '{"token":"old"}'; journal.cos_sync_prev = '{"at":1}';
+  const R = make({ ...SAMPLE_DESK, cos_semester_shared: '{"token":"new"}', cos_sync_prev: '{"at":2}', cos_semester_journal: JSON.stringify(journal) });
+  assert.equal(R.store.cos_semester_shared, '{"token":"old"}', 'shared base put back');
+  assert.equal(R.store.cos_sync_prev, '{"at":1}', 'merge-undo copy put back');
+  assert.ok(!R.store.cos_semester_journal, 'journal done');
+  pass('startup recovery puts back the shared base and the merge-undo copy');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

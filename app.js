@@ -313,7 +313,8 @@ function recoverSemester() {
   if (!raw) return;
   const before = JSON.parse(raw);
   if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
-  const allowed = [...termKeys, 'cos_semester_delivery', KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
+  // Literal names: KEY_TERM_SHARED is declared after startup runs this (line order).
+  const allowed = [...termKeys, 'cos_semester_delivery', 'cos_semester_shared', KEY_SYNC_PREV, KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
     KEY_NOTIF_PREFS, KEY_NOTICE_CHANNELS, KEY_THEME, KEY_ACCENT];
   const keys = allowed.filter(k => Object.prototype.hasOwnProperty.call(before,k));
   if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
