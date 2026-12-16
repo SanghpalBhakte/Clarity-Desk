@@ -809,7 +809,12 @@ function stopStartup(e) {
   // milliseconds and removes the record), so neither record is touched here; a
   // crashed one is put back at the next start.
   const live = readable && pick && Date.now() - Number(pick.at || 0) < 2000;
-  if (!live) {
+  if (live) {
+    // Nothing written or sent here meanwhile; then start again: the other tab
+    // has finished (its result loads) or crashed (the record is restored).
+    termLocked = true;
+    setTimeout(() => { try { location.reload(); } catch { /* no page */ } }, 2500);
+  } else {
     try { recoverSemester(); } catch (e) { stopStartup(e); }
     if (!readable) {
       console.warn('Unreadable desk choice record, dropped');

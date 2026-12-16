@@ -953,6 +953,8 @@ for (const side of ['account', 'device']) {
   assert.ok(mid, 'caught mid-choice');
   const other = make(mid);   // the same moment
   assert.ok(other.store.cos_semester_pick, 'the other tab leaves a live choice alone');
+  assert.ok(other.eval('termLocked'), 'and writes nothing meanwhile');
+  assert.ok(other.timers.some((t) => t.ms === 2500 && /reload/.test(String(t.fn))), 'then starts again');
   eq(other.store.cos_semester, mid.cos_semester, 'and changes nothing');
   const later = make(mid, '2026-11-10T10:01:00+05:30');
   eq(changedKeys(before, later.store), [], 'a minute later it is a crash: put back');
