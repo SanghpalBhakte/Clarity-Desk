@@ -888,6 +888,11 @@ for (const side of ['account', 'device']) {
   assert.equal(pick.error, null, 'the app starts');
   assert.ok(!pick.app.store.cos_semester_pick, 'the record is dropped');
   assert.equal(pick.app.store.cos_custom_tasks, SAMPLE_DESK.cos_custom_tasks, 'nothing else changed');
+  // A readable record is restored, not dropped.
+  const ok = start({ ...SAMPLE_DESK, cos_custom_tasks: '[]', cos_semester_pick: JSON.stringify({ ...journal, cos_custom_tasks: SAMPLE_DESK.cos_custom_tasks }) });
+  assert.equal(ok.error, null);
+  assert.equal(ok.app.store.cos_custom_tasks, SAMPLE_DESK.cos_custom_tasks, 'restored from the record');
+  assert.ok(!ok.app.store.cos_semester_pick, 'then removed');
   pass('startup recovery that cannot run says why; an unreadable desk-choice record is dropped');
 }
 // 49. Review (Codex): room for the desk-choice record, but then not for the switch's

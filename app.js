@@ -792,12 +792,22 @@ function stopStartup(e) {
 }
 // The inner journal first (mid-switch values), then an interrupted desk choice.
 try { recoverSemester(); } catch (e) { stopStartup(e); }
-try { recoverSemester(KEY_TERM_PICK); } catch (e) {
-  // Unreadable: it cannot put anything back, and nothing was written from it
-  // (recoverSemester checks it first), so it goes and the current values stay.
-  if (isQuotaError(e)) stopStartup(e);
-  console.warn('Unreadable desk choice record, dropped', e);
-  try { termPut(KEY_TERM_PICK, null); } catch { /* removing frees space */ }
+{
+  // Unreadable: it cannot put anything back, so it goes and the current values
+  // stay. A readable one that fails part way is kept for the next start.
+  let pick = null, readable;
+  try {
+    pick = JSON.parse(termRead(KEY_TERM_PICK) || 'null');
+    readable = pick === null || (typeof pick === 'object' && !Array.isArray(pick)
+      && termKeys.every(k => pick[k] === null || typeof pick[k] === 'string')
+      && Object.values(pick).every(v => v === null || typeof v === 'string'));
+  } catch { readable = false; }
+  if (!readable) {
+    console.warn('Unreadable desk choice record, dropped');
+    try { termPut(KEY_TERM_PICK, null); } catch { /* removing frees space */ }
+  } else if (pick) {
+    try { recoverSemester(KEY_TERM_PICK); } catch (e) { stopStartup(e); }
+  }
 }
 
 // Only the isolated browser harness injects this local emulator connection.
