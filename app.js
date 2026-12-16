@@ -5677,7 +5677,7 @@ function previewRowSummaryHtml(item) {
     : '<span class="ttp-ok">Ready</span>';
   const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
   return `
-      <span class="ttp-time"><span>${formatDisplayTime(item.time || '10:00')}</span><span class="ttp-end">${formatDisplayTime(item.end || '11:00')}</span></span>
+      <span class="ttp-time"><span>${escHtml_cd(formatDisplayTime(item.time || '10:00'))}</span><span class="ttp-end">${escHtml_cd(formatDisplayTime(item.end || '11:00'))}</span></span>
       <span class="ttp-main">
         <span class="ttp-subj${item.subject ? '' : ' is-missing'}">${item.subject ? escHtml_cd(item.subject) : 'Subject missing'}</span>
         <span class="ttp-meta">${status} · ${meta}</span>
@@ -5727,10 +5727,10 @@ function previewPhoneRowHtml(item, idx) {
         </label>
         ${previewSubjectHelp(item, idx)}
         <label class="ttp-field">Starts
-          <input type="text" class="form-input" id="preview-time-${idx}" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${idx}, 'time', this.value)">
+          <input type="text" class="form-input" id="preview-time-${idx}" value="${escAttr_cd(formatDisplayTime(item.time || '10:00'))}" placeholder="10:00 AM" onchange="updatePreviewEntry(${idx}, 'time', this.value)">
         </label>
         <label class="ttp-field">Ends
-          <input type="text" class="form-input" id="preview-end-${idx}" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${idx}, 'end', this.value)">
+          <input type="text" class="form-input" id="preview-end-${idx}" value="${escAttr_cd(formatDisplayTime(item.end || '11:00'))}" placeholder="11:00 AM" onchange="updatePreviewEntry(${idx}, 'end', this.value)">
         </label>
         <label class="ttp-field">Day
           <select class="form-select" onchange="updatePreviewEntry(${idx}, 'day', this.value)">
@@ -5816,8 +5816,8 @@ function renderTimetablePreviewModalContent(backdrop) {
       </td>
       <td>
         <div class="ttp-t-time">
-          <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
-          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" value="${formatDisplayTime(item.end || '11:00')}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
+          <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" value="${escAttr_cd(formatDisplayTime(item.time || '10:00'))}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
+          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" value="${escAttr_cd(formatDisplayTime(item.end || '11:00'))}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
         </div>
       </td>
       <td>

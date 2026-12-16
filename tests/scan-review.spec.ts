@@ -369,3 +369,23 @@ test('The photo picker leads recovery for an empty local read, while a temporary
     await expect(error.getByRole('button', { name: 'Type it in instead' })).toBeVisible();
   }
 });
+
+for (const width of [360, 1280]) {
+  test(`Photo review at ${width}: an unreadable scanned time is shown as text, never run`, async ({ page }) => {
+    // An online scan keeps a time it cannot read as-is (sanitizeAiScheduleRows).
+    const bad = '9"><img src=x onerror="window.__ran=1">';
+    const review = await openReview(page, { width, height: 820 }, [
+      { ...SCAN[0], time: bad, end: `${bad}x` }, SCAN[3],
+    ], true);
+    const row = review.locator('#preview-row-0');
+    if (width < 1280) await row.locator('summary').click();
+    await expect(row.locator('#preview-time-0')).toHaveValue(bad);
+    await expect(row.locator('#preview-end-0')).toHaveValue(`${bad}x`);
+    await expect(review.locator('img')).toHaveCount(0);
+    // A redraw (the batch filter's) draws the same values again.
+    await page.evaluate(() => (window as any).onTimetablePreviewBatchChange('all'));
+    await expect(review.locator('#preview-time-0')).toHaveValue(bad);
+    await expect(review.locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__ran)).toBeUndefined();
+  });
+}
