@@ -773,7 +773,8 @@ function prepareSemesterImport(data, rollback) {
   return {...data,semester:m};
 }
 
-const isQuotaError = e => e?.name === 'QuotaExceededError' || /quota/i.test(String(e?.message || ''));
+// Out of space: the browser's own error, or a save helper's "Free up storage".
+const isQuotaError = e => e?.name === 'QuotaExceededError' || /quota|free up storage/i.test(String(e?.message || ''));
 // Startup stops so nothing writes over half-restored data: say why on the page,
 // instead of an app that does not respond.
 function stopStartup(e) {
@@ -795,9 +796,11 @@ try { recoverSemester(); } catch (e) { stopStartup(e); }
 {
   // Unreadable: it cannot put anything back, so it goes and the current values
   // stay. A readable one that fails part way is kept for the next start.
-  let pick = null, readable;
+  let raw = null, pick = null, readable;
+  // A failed read is not an unreadable record: stop, and keep it for the next start.
+  try { raw = termRead(KEY_TERM_PICK); } catch (e) { stopStartup(e); }
   try {
-    pick = JSON.parse(termRead(KEY_TERM_PICK) || 'null');
+    pick = JSON.parse(raw || 'null');
     readable = pick === null || (typeof pick === 'object' && !Array.isArray(pick)
       && termKeys.every(k => pick[k] === null || typeof pick[k] === 'string')
       && Object.values(pick).every(v => v === null || typeof v === 'string'));

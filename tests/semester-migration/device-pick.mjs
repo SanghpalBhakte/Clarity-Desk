@@ -930,5 +930,15 @@ for (const side of ['account', 'device']) {
   eq(changedKeys(before, R.store), [], 'the next start puts everything back');
   pass('a failed choice that cannot clean up locks and is put back at the next start');
 }
+// 52. Review (Codex): the record leaves no room for the delivery queue (setDelivery's
+// "Free up storage"). The choice is made again without the record. Both choices.
+for (const side of ['account', 'device']) {
+  const { L } = await stuckPC();
+  L.eval(`globalThis.__sss3 = safeSetStorage; safeSetStorage = (k, v) => k === KEY_TERM_DELIVERY && v && localStorage.getItem('cos_semester_pick') ? false : globalThis.__sss3(k, v)`);
+  await L.termPick(side);
+  assert.equal(conflict(L), null, `${side}: chosen`);
+  assert.ok(L.deliveryState()?.uid === 'A', `${side}: the queue is saved`);
+  pass(`"${side === 'account' ? 'Your account' : 'This device'}": a queue the record left no room for is saved on the second try`);
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
