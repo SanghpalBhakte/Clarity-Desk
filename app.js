@@ -5415,7 +5415,7 @@ function handleTimetableImageUpload(event) {
 
       if (schedule.length === 0) {
         // Extraction found no valid classes
-        showTimetableUploadErrorModal(scanFoundNothingMessage(false), base64Data, mimeType);
+        showTimetableUploadErrorModal(scanFoundNothingMessage(false), base64Data, mimeType, photoReading() !== 'online');
         return;
       }
 
@@ -5447,7 +5447,7 @@ function handleTimetableImageUpload(event) {
 // only the photo. Offline is the one case known for sure.
 function scanFoundNothingMessage(isRetry) {
   if (photoReading() !== 'online') {
-    return `Reading on ${THIS_PHONE} found no classes in this photo. A straight-on photo in good light, with the whole grid in frame, helps. You can also switch to Read online in Settings → About → Privacy, or type it in.`;
+    return `Reading on ${THIS_PHONE} found no classes in this photo. Try a straight-on photo in good light with the whole timetable in view, or switch to Read online in Settings → About → Privacy.`;
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'You’re offline, so your phone read this photo on its own and found no classes. Try again when you’re online, or type it in.';
@@ -5457,10 +5457,13 @@ function scanFoundNothingMessage(isRetry) {
 }
 
 // Non-blocking error dialog with Retry, Upload Again, and Enter Manually options.
-function showTimetableUploadErrorModal(reason, base64Data, mimeType) {
+function showTimetableUploadErrorModal(reason, base64Data, mimeType, preferNewPhoto = false) {
   if (_scanStartedAt) trackUsage('scan_failed', usageScanBucket());
   document.getElementById('tt-upload-error-backdrop')?.remove();
   const canRetry = !!(base64Data && mimeType);
+  const retryFirst = canRetry && !preferNewPhoto;
+  const retry = canRetry ? `<button class="${retryFirst ? 'btn-primary' : 'btn-secondary'}" id="tt-error-retry-btn">Try this photo again</button>` : '';
+  const upload = `<button class="${retryFirst ? 'btn-secondary' : 'btn-primary'}" id="tt-error-upload-btn">${icons.camera()} Use a different photo</button>`;
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.id = 'tt-upload-error-backdrop';
@@ -5470,8 +5473,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType) {
       <div style="font-weight:700;font-size:var(--text-md);margin-bottom:8px">Couldn’t read this timetable</div>
       <div style="font-size:var(--text-base);color:var(--text-muted);margin-bottom:20px;line-height:1.5">${reason}</div>
       <div style="display:flex;flex-direction:column;gap:10px">
-        ${canRetry ? `<button class="btn-primary" id="tt-error-retry-btn">Try this photo again</button>` : ''}
-        <button class="btn-secondary" id="tt-error-upload-btn">${icons.camera()} Use a different photo</button>
+        ${retryFirst ? retry + upload : upload + retry}
         <button class="btn-secondary" id="tt-error-manual-btn">${icons.edit()} Type it in instead</button>
         <button style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--text-sm);margin-top:4px"
                 onclick="document.getElementById('tt-upload-error-backdrop')?.remove()">Dismiss</button>
@@ -5491,7 +5493,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType) {
         document.getElementById('tt-loading-backdrop')?.remove();
         const schedule = result?.schedule;
         if (!Array.isArray(schedule) || schedule.length === 0) {
-          showTimetableUploadErrorModal(scanFoundNothingMessage(true), base64Data, mimeType);
+          showTimetableUploadErrorModal(scanFoundNothingMessage(true), base64Data, mimeType, photoReading() !== 'online');
         } else {
           pendingExtractionNeedsReview = result?.needsReview || false;
           showTimetablePreviewModal(schedule, { fromScan: true });
@@ -5561,7 +5563,10 @@ function showTimetablePreviewModal(schedule, opts = {}) {
       // this subject via the scan's own legend table or an OCR digit/letter
       // correction, rather than reading it directly off the grid.
       subjectInferred: !!item.subjectInferred,
-      rawSubject: (item.subject || '').trim()
+      rawSubject: (item.subject || '').trim(),
+      // The on-phone reader's cell text before clean-up (a room may already be
+      // in `room` by now). Used only to spot joined names; dropped below.
+      scanText: String(item.scanText || '').trim()
     };
   }).map(row => {
     // A row whose "subject" is really a room, a teacher, a batch, a time,
@@ -5571,11 +5576,21 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     // normalizeSubjectIdentity answers "General Subject" when it found no
     // subject text at all, so that placeholder counts too, and the row then
     // shows what was actually read ("Room 304") instead of the placeholder.
-    const { rawSubject, ...rest } = row;
+    const { rawSubject, scanText, ...rest } = row;
     const subj = (rest.subject || '').trim();
     const placeholder = subj === 'General Subject';
     if (subj && rest.type !== 'off' && (placeholder || isNonSubjectSlotName(subj) || isLikelyGarbledSubjectName(subj) || isNonSubjectSlotName(rawSubject))) {
       return { ...rest, subject: placeholder && rawSubject ? rawSubject : rest.subject, type: 'off', autoOff: true };
+    }
+    // Different room-like codes separated by words can mean several lab
+    // groups were read as one cell. Never split or rewrite a scanned name.
+    if (opts.fromScan && rest.type !== 'off') {
+      const src = scanText || rawSubject || subj;
+      const rooms = [...src.matchAll(/\b[A-Z]-?\d{3,4}[A-Z]?\b/g)];
+      if (rooms.some((room, i) => i && room[0] !== rooms[i - 1][0]
+        && /[a-z]{2}/i.test(src.slice(rooms[i - 1].index + rooms[i - 1][0].length, room.index)))) {
+        previewMixedNames.add(rest);
+      }
     }
     return rest;
   });
@@ -5607,8 +5622,10 @@ function showTimetablePreviewModal(schedule, opts = {}) {
 // 1280 px. Same rows, same edit/remove/add handlers as the table: only the
 // layout differs.
 // Which rows are open is kept per row object, so it survives redraws and
-// removals; a row the student hasn't touched starts open when it needs a check.
+// removals. Guessed or possibly joined names start closed with “Check”
+// unless another issue already requires the row to open.
 const previewRowOpen = new WeakMap();
+const previewMixedNames = new WeakSet();
 const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
 const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
@@ -5617,12 +5634,46 @@ function previewUsesListLayout() {
   return !!(window.matchMedia && window.matchMedia('(max-width: 1279px)').matches);
 }
 
+function previewNeedsCheck(item) {
+  if (item.type === 'off') return previewOverlapRows.has(item);
+  return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item);
+}
+
+function previewNameLabel(item) {
+  const dayName = PREVIEW_DAY_NAMES[item.day] || item.day;
+  return `Name looks right, ${dayName} ${formatDisplayTime(item.time)}`;
+}
+
+// Only a name doubt (guessed, or possibly joined) gets the note and "Name looks right".
+// The scan's other doubts (times, splits) stay until the student edits the row.
+function previewNameCheck(item) {
+  return item.type !== 'off' && !!item.subject.trim() && !!(item.subjectInferred || previewMixedNames.has(item));
+}
+
+function previewSubjectHelp(item, idx) {
+  if (!previewNameCheck(item)) return '';
+  const note = previewMixedNames.has(item) ? 'Names may be joined. Edit the subject for your batch.'
+    : 'Name guessed from the photo. Check it against your timetable.';
+  return `<div class="ttp-note ttp-check"><span id="ttp-help-${idx}">${note}</span>
+    <button type="button" aria-label="${escAttr_cd(previewNameLabel(item))}" onclick="acceptPreviewName(${idx})">Name looks right</button></div>`;
+}
+
+window.acceptPreviewName = function(idx) {
+  const input = document.getElementById(`preview-subject-${idx}`);
+  if (!input?.value.trim()) return;
+  updatePreviewEntry(idx, 'subject', input.value, { nameOnly: true });
+  const row = input.closest('details');
+  if (row && !previewNeedsCheck(pendingExtractedSchedule[idx])) {
+    row.open = false;
+    row.querySelector('summary').focus({ preventScroll: true });
+  } else input.focus({ preventScroll: true });
+};
+
 function previewRowSummaryHtml(item) {
-  const isRowUncertain = item.isUncertain || !item.subject;
+  const isRowUncertain = previewNeedsCheck(item);
   const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
   const status = item.type === 'off' && item.subject ? '<span>Not a subject</span>'
     : isRowUncertain ? '<span class="ttp-warn">Check</span>'
-    : item.subjectInferred ? '<span class="ttp-warn">Name guessed</span>'
     : '<span class="ttp-ok">Ready</span>';
   const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
   return `
@@ -5664,17 +5715,17 @@ function previewBreakOverlaps(rows) {
 
 function previewPhoneRowHtml(item, idx) {
   const overlaps = previewOverlapRows.has(item);
-  const isRowUncertain = item.isUncertain || !item.subject || overlaps;
-  const open = previewRowOpen.has(item) ? previewRowOpen.get(item) : isRowUncertain;
+  const isRowUncertain = previewNeedsCheck(item);
+  const open = previewRowOpen.has(item) ? previewRowOpen.get(item) : overlaps || item.isUncertain || !item.subject.trim();
   const val = (v) => (v || '').replace(/"/g, '&quot;');
   return `
     <details class="ttp-row${isRowUncertain ? ' is-check' : ''}" id="preview-row-${idx}"${open ? ' open' : ''} ontoggle="setPreviewRowOpen(${idx}, this.open)">
       <summary class="ttp-sum">${previewRowSummaryHtml(item)}</summary>
       <div class="ttp-edit">
         <label class="ttp-field ttp-wide">Subject
-          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${idx}" value="${val(item.subject)}" placeholder="Subject name" onchange="updatePreviewEntry(${idx}, 'subject', this.value)">
+          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${idx}" ${previewNameCheck(item) ? `aria-describedby="ttp-help-${idx}"` : ''} value="${val(item.subject)}" placeholder="Subject name" onchange="updatePreviewEntry(${idx}, 'subject', this.value)">
         </label>
-        ${item.subjectInferred ? '<p class="ttp-note">Worked out from the key on your photo, not read off the grid. Check the name.</p>' : ''}
+        ${previewSubjectHelp(item, idx)}
         <label class="ttp-field">Starts
           <input type="text" class="form-input" id="preview-time-${idx}" value="${formatDisplayTime(item.time || '10:00')}" placeholder="10:00 AM" onchange="updatePreviewEntry(${idx}, 'time', this.value)">
         </label>
@@ -5716,6 +5767,17 @@ function revealPreviewField(el) {
   if (row) row.open = true;
 }
 
+function previewTableStatus(item) {
+  const overlaps = previewOverlapRows.has(item);
+  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
+}
+
+function previewCheckLabel(count) {
+  if (count) return `${count} ${count === 1 ? 'row needs' : 'rows need'} a check`;
+  if (pendingExtractionNeedsReview) return '';
+  return pendingTimetableLink ? 'Check the times and breaks against your timetable.' : 'Nothing flagged. Check the times and breaks against your photo.';
+}
+
 function renderTimetablePreviewModalContent(backdrop) {
   const discoveredBatches = new Set();
   pendingExtractedSchedule.forEach(item => {
@@ -5728,7 +5790,7 @@ function renderTimetablePreviewModalContent(backdrop) {
     .filter(({ item }) => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
 
   previewOverlapRows = previewBreakOverlaps(visibleSchedule.map(({ item }) => item));
-  const uncertainCount = visibleSchedule.filter(({ item }) => item.isUncertain || !item.subject || previewOverlapRows.has(item)).length;
+  const uncertainCount = visibleSchedule.filter(({ item }) => previewNeedsCheck(item)).length;
   const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
 
   const list = previewUsesListLayout();
@@ -5740,8 +5802,7 @@ function renderTimetablePreviewModalContent(backdrop) {
     }).join('') : '';
 
   const rowsHtml = list ? '' : visibleSchedule.map(({ item, originalIdx }) => {
-    const overlaps = previewOverlapRows.has(item);
-    const isRowUncertain = item.isUncertain || !item.subject || overlaps;
+    const isRowUncertain = previewNeedsCheck(item);
     const batchLabel = (item.batches && item.batches.length > 0)
       ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${escHtml_cd(item.batches.join(', '))}</span>`
       : `<span style="font-size:var(--text-xs);color:var(--text-muted)">General</span>`;
@@ -5761,8 +5822,8 @@ function renderTimetablePreviewModalContent(backdrop) {
       </td>
       <td>
         <div class="ttp-t-subj">
-          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${originalIdx}" aria-label="Subject name" value="${(item.subject || '').replace(/"/g, '&quot;')}" placeholder="Subject name *" onchange="updatePreviewEntry(${originalIdx}, 'subject', this.value)">
-          ${item.subjectInferred ? '<span title="Resolved from this scan\'s legend/OCR-correction, not read directly off the grid. Please double-check it." class="ttp-t-hint">✨ Worked out from the key: check it</span>' : ''}
+          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${originalIdx}" ${previewNameCheck(item) ? `aria-describedby="ttp-help-${originalIdx}"` : ''} aria-label="Subject name" value="${(item.subject || '').replace(/"/g, '&quot;')}" placeholder="Subject name *" onchange="updatePreviewEntry(${originalIdx}, 'subject', this.value)">
+          ${previewSubjectHelp(item, originalIdx)}
         </div>
       </td>
       <td>
@@ -5786,8 +5847,8 @@ function renderTimetablePreviewModalContent(backdrop) {
       <td>
         <input type="text" class="form-input" aria-label="Faculty" value="${(item.teacher || '').replace(/"/g, '&quot;')}" placeholder="Faculty" onchange="updatePreviewEntry(${originalIdx}, 'teacher', this.value)">
       </td>
-      <td style="text-align:center">
-        ${overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : isRowUncertain ? '<span class="uncertain-badge" title="Please review or edit missing details">⚠️ Review</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>'}
+      <td class="ttp-status" style="text-align:center">
+        ${previewTableStatus(item)}
       </td>
       <td style="text-align:center">
         <button class="task-delete-btn" onclick="removePreviewEntry(${originalIdx})" title="Remove class entry">${icons.trash()}</button>
@@ -5801,7 +5862,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         <div>
           <h2 class="modal-title">${pendingTimetableLink ? 'Your class timetable' : 'Extracted Timetable Preview'}</h2>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} ${pendingExtractionNeedsReview ? '· <span style="color:var(--yellow);font-weight:600">Check every row</span>' : uncertainCount > 0 ? `· <span style="color:var(--yellow);font-weight:600">${uncertainCount} ${uncertainCount !== 1 ? 'rows need' : 'row needs'} a check</span>` : pendingTimetableLink ? '· Check the times and breaks against your timetable.' : '· Nothing flagged. Check the times and breaks against your photo.'}
+            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} <span id="ttp-check-count" role="status" class="${uncertainCount ? 'ttp-warn' : ''}">${previewCheckLabel(uncertainCount)}</span>
           </div>
         </div>
         <button class="modal-close" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
@@ -5825,7 +5886,7 @@ function renderTimetablePreviewModalContent(backdrop) {
         <span style="font-size:var(--text-md);line-height:1">⚠️</span>
         <div style="font-size:var(--text-sm);line-height:1.4">
           ${pendingExtractionNeedsReview === 'device'
-            ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed on ${THIS_PHONE}, and reading it here makes more mistakes. Check every row before saving.`
+            ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed here, and reading here makes more mistakes. Check every row before saving.`
             : pendingExtractionNeedsReview === 'backup-ai'
             ? `<strong>Read by a backup AI.</strong> The main AI was busy, and the backup makes more mistakes on timetables. Check every row before saving, or cancel and scan again in a few minutes.`
             : `<strong>Unverified scan.</strong> The AI that double-checks photos couldn't be reached, so your phone read this one alone and it may have mistakes. Check every row before saving, or cancel and scan again in a few minutes.`}
@@ -5920,7 +5981,7 @@ window.onTimetablePreviewBatchChange = function(val) {
   if (backdrop) renderTimetablePreviewModalContent(backdrop);
 };
 
-window.updatePreviewEntry = function(idx, key, val) {
+window.updatePreviewEntry = function(idx, key, val, opts = {}) {
   if (pendingExtractedSchedule[idx]) {
     if (key === 'time' || key === 'end') {
       // The input displays/accepts 12-hour AM/PM (formatDisplayTime, matching
@@ -5935,10 +5996,10 @@ window.updatePreviewEntry = function(idx, key, val) {
       pendingExtractedSchedule[idx][key] = val;
     }
     if (key === 'subject' && val.trim().length > 0) {
-      pendingExtractedSchedule[idx].isUncertain = false;
+      previewMixedNames.delete(pendingExtractedSchedule[idx]);
+      // "Name looks right" confirms the name only; a typed name clears the row as before.
+      if (!opts.nameOnly) pendingExtractedSchedule[idx].isUncertain = false;
       pendingExtractedSchedule[idx].subjectInferred = false;
-      const subjEl = document.getElementById(`preview-subject-${idx}`);
-      if (subjEl) subjEl.classList.remove('error');
     }
     const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
     const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
@@ -5960,7 +6021,26 @@ window.updatePreviewEntry = function(idx, key, val) {
       // In the list, the row's two lines follow what was just typed.
       const sum = document.querySelector(`#preview-row-${idx} > .ttp-sum`);
       if (sum) sum.innerHTML = previewRowSummaryHtml(pendingExtractedSchedule[idx]);
-      document.getElementById(`preview-row-${idx}`)?.classList.toggle('is-check', !!(pendingExtractedSchedule[idx].isUncertain || !pendingExtractedSchedule[idx].subject));
+      const row = document.getElementById(`preview-row-${idx}`);
+      const item = pendingExtractedSchedule[idx];
+      if (row && (key === 'time' || key === 'day')) {
+        row.querySelector('.ttp-check button')?.setAttribute('aria-label', previewNameLabel(item));
+      }
+      if (row && key === 'subject') {
+        const status = row.querySelector('.ttp-status');
+        if (status) status.innerHTML = previewTableStatus(item);
+        row.classList.toggle(status ? 'preview-row-uncertain' : 'is-check', !!previewNeedsCheck(item));
+        row.querySelector('.ttp-check')?.remove();
+        const field = document.getElementById(`preview-subject-${idx}`);
+        field?.removeAttribute('aria-describedby');
+        field?.classList.toggle('error', !val.trim() && item.type !== 'off');
+        const count = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch) && previewNeedsCheck(r)).length;
+        const label = document.getElementById('ttp-check-count');
+        if (label) {
+          label.textContent = previewCheckLabel(count);
+          label.classList.toggle('ttp-warn', count > 0);
+        }
+      }
     }
   }
 };
@@ -11422,6 +11502,12 @@ function tickBeacon() {
     renderPage('dashboard');
     return;
   }
+  const hint = card.querySelector('small[data-gap-start]');
+  if (hint && nowMin >= Number(hint.dataset.gapStart)) {
+    const next = c2GapSuggestion(Number(hint.dataset.gapStart), nowMin);
+    if (!next) hint.remove();
+    else if (hint.textContent !== next) hint.textContent = next;
+  }
   const num = card.querySelector('[data-beacon-count]');
   if (num) num.textContent = formatCountdown((kind === 'next' ? startMin : endMin) - nowMin);
   const bar = card.querySelector('[data-beacon-bar]');
@@ -12804,7 +12890,19 @@ function c2SmartLine({ mode = 'day', dayClasses = [], tomorrowClasses = [], acti
   return `Next: ${label(nextClass)} at ${formatDisplayTime(nextClass.time)}.`;
 }
 
-function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine, tomorrow = false, evening = false, gapTask = '' }) {
+// Keep all earlier days' catch-up tasks. Today's timed deadlines must still be ahead when work can start.
+function c2GapSuggestion(startMin, currentMin) {
+  const earliest = Math.max(startMin, currentMin);
+  const deadline = t => t.startTime ? timeToMinutes(t.startTime) : 1440;
+  const task = allTasks().filter(t => {
+    if (t.status !== 'pending' || t.noDeadline || !t.dueDate) return false;
+    const days = dueDaysLeft(t.dueDate);
+    return days !== null && days <= 3 && (days < 0 || !t.startTime || days > 0 || (days === 0 && deadline(t) > earliest));
+  }).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || deadline(a) - deadline(b))[0];
+  return task?.title ? `Work on ${task.title}` : '';
+}
+
+function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine, tomorrow = false, evening = false }) {
   try {
     const marks = attendanceData[dateStr] || {};
     const all = dayClasses.map((c, i) => {
@@ -12841,8 +12939,11 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
 
     // The longest free gap still ahead shows as a row, where it falls between classes.
     const gapInfo = layoutStrip(stripEntries, { width: 300 }).gap;
-    const gapRow = !tomorrow && gapInfo && gapInfo.to * 60 > currentMin   // tomorrow's list has no "free until" row: the strip shows the gap
-      ? `<li class="c2-gaprow"><div class="c2-face-static"><time>${formatDisplayTime(c2Hhmm(gapInfo.from))}</time><span class="c2-nm"><b>Free until ${formatDisplayTime(c2Hhmm(gapInfo.to))}</b>${gapTask ? `<small>${escHtml_cd(gapTask)} fits here</small>` : ''}</span><span></span></div></li>`
+    const showGap = !tomorrow && gapInfo && gapInfo.to * 60 > currentMin;
+    const gapStart = showGap ? Math.round(gapInfo.from * 60) : 0;
+    const hint = showGap ? c2GapSuggestion(gapStart, currentMin) : '';
+    const gapRow = showGap   // tomorrow's list has no "free until" row: the strip shows the gap
+      ? `<li class="c2-gaprow"><div class="c2-face-static"><time>${formatDisplayTime(c2Hhmm(gapInfo.from))}</time><span class="c2-nm"><b>Free until ${formatDisplayTime(c2Hhmm(gapInfo.to))}</b>${hint ? `<small data-gap-start="${gapStart}">${escHtml_cd(hint)}</small>` : ''}</span><span></span></div></li>`
       : '';
     let gapDone = !gapRow;
     const rowsHTML = shown.filter(x => x !== live).map(x => {
@@ -13185,14 +13286,19 @@ function c2WeekendKey() {
   return localDateKey(d);
 }
 
+function c2DueTime(t) {
+  return t.startTime && dueDaysLeft(t.dueDate) === 0 ? escHtml_cd(formatDisplayTime(t.startTime)) : '';
+}
+
 function c2MoveSheetHTML(t) {
   const id = c2Attr(t.id), own = state.customTasks.some(x => x.id === t.id);
   const real = t.subject && t.subject !== 'General' ? `${escHtml_cd(t.subject)} · ` : '';
   const rel = (t.noDeadline || !t.dueDate) ? 'Ongoing' : formatRelativeDueDate(t.dueDate).label;
+  const time = c2DueTime(t);
   const opt = (act, label, note) => `<button type="button" class="c2-opt" data-c2-task="${act}" data-id="${id}"><span>${label}${note ? `<small>${note}</small>` : ''}</span></button>`;
   let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
     <h3 id="c2-sheet-title">${escHtml_cd(t.title)}</h3>
-    <p class="c2-sheet-m">${real}${rel}</p>`;
+    <p class="c2-sheet-m">${real}${rel}${time ? ` · ${time}` : ''}</p>`;
   if (own) {
     h += `<p class="c2-sl">Move to</p>
       ${opt('tomorrow', 'Tomorrow')}${opt('weekend', 'This weekend')}
@@ -15943,15 +16049,9 @@ function renderDashboard(opts) {
   // One line, in words: the overall number and what it allows (every figure is already computed above).
   const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
     : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
-  // The free row says which task could go there: the first own task that is late or due within 3 days (display only).
-  const c2GapTask = (() => {
-    const t = allTasks().filter(a => a.status === 'pending' && a.dueDate && !a.noDeadline && dueDaysLeft(a.dueDate) !== null && dueDaysLeft(a.dueDate) <= 3)
-      .sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0];
-    return t ? t.title : '';
-  })();
   const railHTML = onHoliday ? '' : night
     ? c2DayHTML({ dayClasses: tomorrowClasses, attendanceData, dateStr: tomorrowKey, currentMin: -1, activeClass: null, nextClass: tomorrowClasses[0] || null, lookAhead: null, dayIdx: tomorrowDate.getDay(), attLine: c2AttLine, tomorrow: true })
-    : c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine: c2AttLine, evening, gapTask: c2GapTask });
+    : c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine: c2AttLine, evening });
   const markTodayHTML = night && endedUnmarkedClassKeys(dateStr).length
     ? `<p class="c2-tip">${endedUnmarkedClassKeys(dateStr).length === 1 ? "1 class from today isn't marked." : `${endedUnmarkedClassKeys(dateStr).length} classes from today aren't marked.`}</p><button type="button" class="dash-more-link c2-marktoday" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">Mark today</button>` : '';
   const classesOver = !onHoliday && dayClasses.length > 0 && !activeClass && !nextClass;
@@ -16232,9 +16332,10 @@ function renderDashboard(opts) {
               // Own tasks swipe left for Move; the Move sheet (openMoveSheet) is also behind a tap or hold on the name.
               const own = !done && state.customTasks.some(x => x.id === a.id);
               const tid = escAttr_cd(a.id);
+              const time = c2DueTime(a);
               const when = daysLeft !== null && daysLeft < 0
                 ? `<span class="c2-st bad due-badge ${rel.cls}">${icons.alert()}${rel.label.replace(' overdue', ' late')}</span>`
-                : `<span class="c2-st due-badge ${rel.cls}">${rel.label}</span>`;
+                : `<span class="c2-st due-badge ${rel.cls}">${rel.label}${time ? `<time>${time}</time>` : ''}</span>`;
               return `
                 <li class="c2-row t task-ledger-item ${pCls}${todaySettling(a.id) ? ' is-settling' : ''}" data-row="task:${tid}" data-task="${tid}">
                   ${done ? '' : `<div class="c2-ul" aria-hidden="true"><span class="c2-ul-l">${icons.check()}Done</span>${own ? `<span class="c2-ul-r"><button type="button" class="mo" tabindex="-1" data-c2-move data-id="${tid}">Move</button></span>` : ''}</div>`}

@@ -700,6 +700,82 @@ test.describe('evening and night details', () => {
   });
 });
 
+test.describe('free period deadlines', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' });
+  const friday = '2026-12-18';
+  const journal = (startTime: string) => T('journal', 'Lab journal', friday, 'CN', { startTime });
+  const schedule = every([cls('Database Systems', 'DBMS', '09:00', '10:00'), cls('Computer Networks', 'CN', '11:30', '12:30')]);
+
+  for (const [at, deadline, eligible] of [
+    ['08:20', '10:01', true],
+    ['08:20', '10:00', false],
+    ['08:20', '09:30', false],
+    ['10:20', '10:15', false],
+    ['10:20', '', true],
+  ] as const) {
+    test(`10 AM gap viewed at ${at}, deadline ${deadline || 'date only'}`, async ({ page }) => {
+      const today = await open(page, friday + 'T' + at + ':00+05:30', {
+        cos_custom_timetable: schedule, cos_custom_tasks: [journal(deadline)],
+      });
+      const gap = today.locator('.c2-gaprow');
+      await expect(gap).toContainText('Free until 11:30 AM');
+      if (eligible) await expect(gap.locator('small')).toContainText('Lab journal');
+      else await expect(gap.locator('small')).toHaveCount(0);
+    });
+  }
+
+  test('offers catch-up work with a timed deadline from yesterday', async ({ page }) => {
+    const today = await open(page, friday + 'T10:20:00+05:30', {
+      cos_custom_timetable: schedule,
+      cos_custom_tasks: [T('journal', 'Lab journal', '2026-12-17', 'CN', { startTime: '17:00' })],
+    });
+    await expect(today.locator('.c2-gaprow small')).toHaveText('Work on Lab journal');
+  });
+
+  test('prioritises the nearest time and switches at the deadline while Today stays open', async ({ page }) => {
+    const today = await open(page, friday + 'T10:14:00+05:30', {
+      cos_custom_timetable: schedule,
+      cos_custom_tasks: [T('quiz', 'Quiz', friday, 'DBMS', { startTime: '11:00' }), journal('10:15')],
+    }, { install: true });
+    const hint = today.locator('.c2-gaprow small');
+    await expect(hint).toHaveText('Work on Lab journal');
+    await page.clock.fastForward(61000);
+    await expect(hint).toHaveText('Work on Quiz');
+  });
+
+  test('shows the time only for timed work and keeps it through Move and Undo', async ({ page }) => {
+    const today = await open(page, friday + 'T08:20:00+05:30', {
+      cos_custom_tasks: [journal('09:30'), T('essay', 'Essay', friday)],
+    });
+    const row = today.locator('[data-task="journal"]');
+    await expect(row.locator('.due-badge time')).toHaveText('9:30 AM');
+    await expect(today.locator('[data-task="essay"] .due-badge')).toHaveText('Due today');
+    await row.locator('.c2-tname').press('Enter');
+    const sheet = page.locator('#c2-sheet');
+    await expect(sheet.locator('.c2-sheet-m')).toContainText('Due today · 9:30 AM');
+    await sheet.getByRole('button', { name: 'Tomorrow', exact: true }).press('Enter');
+    expect((await taskStore(page))[0]).toMatchObject({ dueDate: '2026-12-19', startTime: '09:30' });
+    await page.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+    await expect(row.locator('.due-badge time')).toHaveText('9:30 AM');
+    expect((await taskStore(page))[0]).toMatchObject({ dueDate: friday, startTime: '09:30' });
+  });
+
+  test('offers the next eligible task, including after offline reload', async ({ page }) => {
+    const today = await open(page, friday + 'T08:20:00+05:30', {
+      cos_custom_timetable: schedule,
+      cos_custom_tasks: [journal('09:30'), T('dbms', 'DBMS assignment', '2026-12-21', 'DBMS', { startTime: '17:00' })],
+    });
+    const hint = today.locator('.c2-gaprow small');
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText('DBMS assignment');
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await page.context().setOffline(true);
+    await page.reload();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    await expect(hint).toContainText('DBMS assignment');
+  });
+});
+
 test.describe('calm details', () => {
   test('section titles are sentence case, and late work says "Late", quietly', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-22')] });
@@ -713,7 +789,7 @@ test.describe('calm details', () => {
   });
   test('the free row names the task that could go there', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-26')] });
-    await expect(today.locator('.c2-gaprow')).toContainText('OS quiz fits here');
+    await expect(today.locator('.c2-gaprow')).toContainText('Work on OS quiz');
   });
   test('the free row has no second line when nothing is due soon', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'Far off', '2026-11-30')] });

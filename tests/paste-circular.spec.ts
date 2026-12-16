@@ -109,18 +109,27 @@ test.describe('a written PM time stays PM from paste to Calendar and the task ed
     await expect(page.getByTestId('wa-summary')).toContainText('Found 2 upcoming');
     const cn = page.locator('.wa-row').filter({ hasText: 'Computer Networks' });
     const dbms = page.locator('.wa-row').filter({ hasText: 'DBMS' });
+    await expect(cn.locator('.wa-title')).toHaveText('Computer Networks lab journal');
+    await expect(dbms.locator('.wa-title')).toHaveText('DBMS assignment');
     await expect(cn).toContainText('9:30 AM');
     await expect(dbms).toContainText('Thu 17 Dec');
     await expect(dbms).toContainText('5:00 PM');
     await expect(dbms).not.toContainText('5:00 AM');
     await dbms.locator('.wa-row-main').click();
+    await expect(dbms.locator('.wa-orig')).toHaveText(GROUP.split('\n')[2]);
+    await expect(dbms.locator('input[id^="wa-t-"]')).toHaveValue('DBMS assignment');
+    expect(await savedTasks(page)).toBe(0);
     await expect(dbms.locator('input[type="time"]').first()).toHaveValue('17:00');
 
     // Import
     await page.mouse.move(0, 0);
     await page.getByTestId('wa-import').click();
     await expect.poll(async () => (await tasks(page)).length).toBe(2);
+    expect(await tasks(page)).toContainEqual(expect.objectContaining({
+      title: 'Computer Networks lab journal', dueDate: '2026-12-14', startTime: '09:30', description: GROUP.split('\n')[1],
+    }));
     let t = await dbmsTask(page);
+    expect(t.title).toBe('DBMS assignment');
     expect(t).toMatchObject({ dueDate: '2026-12-17', startTime: '17:00', source: 'whatsapp' });
     expect(t.description).toContain('extended from 15 December 2026 to Thursday, 17 December 2026 at 5:00 PM');
 
@@ -174,4 +183,35 @@ test.describe('a written PM time stays PM from paste to Calendar and the task ed
     await dateOnly.click();
     await expect(page.getByTestId('task-due-time')).toHaveValue('');
   });
+});
+
+test('offline review keeps qualifications and recognises the previous long title', async ({ page, context }) => {
+  const previous = 'Please submit the OS lab journal by 25 October 2026';
+  await page.addInitScript(title => {
+    localStorage.setItem('cos_custom_tasks', JSON.stringify([{
+      id: 'old', title, dueDate: '2026-10-25', subject: 'OS', status: 'pending', taskType: 'assignment',
+    }]));
+  }, previous);
+  await openTasks(page);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  await page.reload();
+  await page.evaluate(() => (window as any).showWhatsAppImport());
+  const qualified = 'Do not submit the DBMS assignment by 26 October 2026';
+  await page.getByTestId('wa-paste').fill([previous, qualified, 'Please submit the CN report by 27 October 2026'].join('\n'));
+  await page.getByTestId('wa-find').click();
+  await expect(page.locator('.wa-title')).toHaveText(['OS lab journal', qualified, 'CN report']);
+  await expect(page.locator('.wa-row').filter({ hasText: 'OS lab journal' }).locator('.wa-dup')).toBeVisible();
+  expect(await savedTasks(page)).toBe(1);
+});
+
+test('a shorter title is offered only when the rest is just the deadline', async ({ page }) => {
+  await openTasks(page);
+  await page.evaluate(() => (window as any).showWhatsAppImport());
+  const withdrawn = 'DBMS assignment due 25 October 2026 has been withdrawn';
+  const byHand = 'Submit DBMS assignment by hand and CN report by 26 October 2026';
+  await page.getByTestId('wa-paste').fill([withdrawn, byHand, 'Submit the OS lab journal by 27 October 2026'].join('\n\n'));
+  await page.getByTestId('wa-find').click();
+  await expect(page.locator('.wa-title')).toHaveText([withdrawn, byHand, 'OS lab journal']);
+  expect(await savedTasks(page)).toBe(0);
 });
