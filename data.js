@@ -170,6 +170,222 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u522",
+    date: "2026-12-16",
+    title: "A nearly full device can still choose a desk, and startup problems say what they are",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A nearly full device can still choose a desk, and startup problems say what they are",
+    points: [
+
+    ]
+  },
+  {
+    id: "u521",
+    date: "2026-12-16",
+    title: "Choosing a desk is safe even if the device shuts down halfway",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "If the app is closed by a crash or power loss in the middle of choosing a desk, it comes back as it was and offers the choice again.",
+    points: [
+      "A failed choice now says \"Nothing changed. Try again.\", and a device too full to finish restoring says so instead of showing an app that does not respond."
+    ]
+  },
+  {
+    id: "u520",
+    date: "2026-12-16",
+    title: "Choosing your account's desk always keeps this device's desk for Undo",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Choosing your account's desk always keeps this device's desk for Undo",
+    points: [
+
+    ]
+  },
+  {
+    id: "u519",
+    date: "2026-12-16",
+    title: "Undo right after choosing your account's desk works even while a send waits",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Undo right after choosing your account's desk works even while a send waits",
+    points: [
+
+    ]
+  },
+  {
+    id: "u518",
+    date: "2026-12-16",
+    title: "A sync that waits for storage space now retries on its own",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A sync that waits for storage space now retries on its own",
+    points: [
+
+    ]
+  },
+  {
+    id: "u517",
+    date: "2026-12-16",
+    title: "Choosing your account's desk still sends tasks only this device has",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Choosing your account's desk still sends tasks only this device has",
+    points: [
+
+    ]
+  },
+  {
+    id: "u516",
+    date: "2026-12-16",
+    title: "Signing in on a new device and choosing a desk no longer gets stuck",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a device signs in for the first time and its desk differs from your account's, choosing a desk also answers the sign-in question.",
+    points: [
+      "A safety copy of the device as it was is kept first, and tasks from both sides stay."
+    ]
+  },
+  {
+    id: "u515",
+    date: "2026-12-16",
+    title: "A failed desk choice can always be finished safely after a reload",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "If putting things back after a failed desk choice runs out of space, the earlier copy is kept in the recovery record and restored when the app next starts.",
+    points: [
+      "A desk choice also waits until you answer the first sign-in question."
+    ]
+  },
+  {
+    id: "u514",
+    date: "2026-12-16",
+    title: "Choosing a desk offers Undo only when it can undo, and shows merged tasks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Undo after choosing a desk now appears only when there is an earlier desk to go back to, and a task or link the choice removed is offered back with the usual \"Undo last merge\" note.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u513",
+    date: "2026-12-16",
+    title: "A device that lost track of its last sync now gets the desk choice",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Within one semester, a device that could not save what it last agreed with your account no longer waits forever: it offers the desk choice, and taking your account's desk replaces its scans exactly instead of mixing them.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u512",
+    date: "2026-12-16",
+    title: "\"This device\" now always keeps this device's settings too",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Choosing this device's desk sends its settings even when the timetable and attendance on both sides already match, and a desk choice that fails on a nearly full device restores everything safely.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u511",
+    date: "2026-12-16",
+    title: "If choosing a desk fails part way, everything goes back as it was",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A desk choice that fails part way, for example because the device is full, now puts back your timetable, attendance, tasks and links exactly as they were, and offers the choice again.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u510",
+    date: "2026-12-16",
+    title: "A full device waits instead of sending an incomplete task list",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a device cannot save an update because it is full, it now waits and sends nothing until there is room, so your account's tasks stay safe.",
+    points: [
+      "If choosing your account's desk fails for lack of space, nothing changes and the choice stays on screen to try again."
+    ]
+  },
+  {
+    id: "u509",
+    date: "2026-12-16",
+    title: "A device that runs out of space never overwrites your other devices' tasks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When saving an update from your account fails because the device is full, it is no longer treated as synced: the next update tries again, and changes made meanwhile merge instead of replacing your account's tasks.",
+    points: [
+      "A deleted task or link can no longer come back because its delete note failed to save."
+    ]
+  },
+  {
+    id: "u508",
+    date: "2026-12-16",
+    title: "Switching desks on a full phone never loses or overwrites tasks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "If your device runs out of space while choosing a desk, it no longer sends an incomplete task list over your account's, and a switch that fails puts your tasks and links back exactly as they were.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u507",
+    date: "2026-12-16",
+    title: "Choosing this device's desk keeps tasks your other devices added",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "\"This device\" now merges your account's tasks and links in before it sends, so a task added on your phone is not lost.",
+    points: [
+      "If your device runs out of space while switching, nothing it has not sent yet is dropped."
+    ]
+  },
+  {
+    id: "u506",
+    date: "2026-12-16",
+    title: "Choosing your account's desk keeps tasks and links added on either device",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a device stuck on unsent changes takes your account's desk, tasks and links merge as they do for any update, and anything it never sent goes out once.",
+    points: [
+      "A change that reached your account just before a new semester began no longer leaves the device waiting forever."
+    ]
+  },
+  {
+    id: "u505",
+    date: "2026-12-16",
+    title: "A device stuck on \"Still syncing\" can now choose your account's desk",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A device that made changes on an old desk, after your phone started a new semester, could never send them, and \"Choose one desk\" kept saying \"Still syncing\".",
+    points: [
+      "It now asks you to choose, and either choice works: \"Your account\" keeps this device's desk (with those changes) in Past semesters, and \"This device\" sends it to your other devices. Taking your account's desk no longer writes anything to your account."
+    ]
+  },
+  {
     id: "u504",
     date: "2026-12-16",
     title: "A laptop joining a new semester resets its attendance in two more cases",
