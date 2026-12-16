@@ -387,6 +387,7 @@ async function stuckPC() {
   return { c, P, L, key, pcDesk: clone(L.termRecords()) };
 }
 const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
+const termOf = (copy) => { const { customTimetable, attendance, attendanceBaseline, attendanceLive, markSubjects } = copy; return { customTimetable, attendance, attendanceBaseline, attendanceLive, markSubjects }; };
 {
   const { c, P, L, key, pcDesk } = await stuckPC();
   assert.ok(L.deliveryState()?.pending, 'the PC still holds its unsent changes');
@@ -399,10 +400,12 @@ const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
   assert.equal(marks(L.termRecords()), 0, 'and its attendance');
   const mine = L.termMeta().history.find((h) => h.reason === 'This device');
   assert.ok(mine && pcMark(mine.records, key) && stableEq(mine.records, pcDesk), "the PC's desk, unsent change included, is in Past semesters");
-  assert.ok(!L.deliveryState().pending && !L.deliveryState().chain?.length, 'the stuck queue is gone');
-  assert.equal(L.deliveryState().base, activeBefore.token, 'the PC is on the account copy');
+  assert.ok(!(L.deliveryState().chain || []).some((t) => /^[abc]{32}$/.test(t)) && !/^a{32}$/.test(L.deliveryState().pending || ''), 'the stuck queue is gone');
+  // It had unsent changes, so it sends once: the account's own desk (with any tasks it kept).
   await L.sendSemester(); await settle(); await settle();
-  eq(c.docs.get(ACTIVE), activeBefore, '"Your account" writes nothing to the account, even after a send');
+  assert.ok(!L.deliveryState().pending, 'nothing left waiting on the PC');
+  eq(termOf(c.docs.get(ACTIVE).copy), termOf(activeBefore.copy), "the account's timetable and attendance are unchanged");
+  assert.ok(!pcMark(c.docs.get(ACTIVE).copy, key), "the PC's filed change never reaches the account");
   eq(P.termRecords(), phoneBefore, 'the phone is untouched');
   assert.equal(conflict(L), null, 'banner gone');
   // Syncing works again both ways: a phone mark reaches the PC.
@@ -410,7 +413,7 @@ const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
   P.eval(`setAttendance('2026-12-14','${P.attendanceKeyFor(row)}','attended')`);
   await P.sendSemester(); await settle(); await settle();
   assert.equal(marks(L.termRecords()), 1, 'a phone mark after the pick reaches the PC: ' + L.notes.join(' | '));
-  pass('a PC stuck on "Still syncing" picks "Your account": switches, files its desk with the unsent change, writes nothing');
+  pass('a PC stuck on "Still syncing" picks "Your account": switches and files its desk with the unsent change');
 }
 {
   const { c, P, L, key } = await stuckPC();
@@ -429,6 +432,7 @@ const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
 {
   const { c, L, key } = await stuckPC();
   await L.termPick('account'); await settle();
+  await L.sendSemester(); await settle();   // the pick's one send (80 ms in the app) goes before a tap on Undo
   await globalThis.__undo(); await settle(); await L.sendSemester(); await settle(); await settle();
   assert.ok(pcMark(L.termRecords(), key) && subjects(L.termRecords()) === OLD_SUBJECTS, "Undo: the PC's desk is back on the PC");
   assert.ok(pcMark(c.docs.get(ACTIVE).copy, key), 'and is sent as the chosen desk');
@@ -467,6 +471,50 @@ const pcMark = (r, key) => r?.attendance?.[PC_DAY]?.[key] === 'attended';
   assert.ok(conflict(L), 'banner stays');
   L.eval('semesterChannel.busy = null');
   pass('a send in flight: the pick waits and changes nothing');
+}
+// 24. Review (Codex): a send reached the account but its acknowledgment was lost, then the
+// phone started a new semester. The token is in the account's landed list, yet the send
+// can never be confirmed across semesters: the PC is offered the choice, never stuck.
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  const key = L.attendanceKeyFor(JSON.parse(SAMPLE_DESK.cos_custom_timetable)[1][0]);
+  L.eval(`clearTimeout(semesterChannel.timer);setAttendance('${PC_DAY}','${key}','attended');clearTimeout(semesterChannel.timer)`);
+  const unacknowledged = L.deliveryState();
+  await L.sendSemester(); await settle(); await settle();
+  assert.equal(c.docs.get(ACTIVE).token, unacknowledged.pending, 'the send landed');
+  L.stopSemesterSession();
+  L.store.cos_semester_delivery = JSON.stringify(unacknowledged);   // the acknowledgment was lost
+  P.carryClassIds(NEW_ROWS, null); P.termStart(NEW_ROWS, 'A2'); await P.sendSemester(); await settle();
+  assert.ok((c.docs.get(ACTIVE).landed || []).includes(unacknowledged.pending), "the token is in the new semester's landed list");
+  await L.connectSemesterEmulator(c, 'A', (m) => L.notes.push(m), false); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  assert.ok(conflict(L), 'the PC is offered the choice: ' + L.notes.join(' | '));
+  await L.termPick('account'); await settle();
+  eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), "the PC takes the account's desk");
+  assert.ok(L.termMeta().history.some((h) => h.reason === 'This device' && pcMark(h.records, key)), "its desk is in Past semesters");
+  pass('a send confirmed only in the new semester\'s landed list does not leave the PC stuck');
+}
+// 25. Review (Codex): the waiting send carries the whole desk. A task the PC added while
+// stuck and a task the phone added both survive "Your account", on the PC and the account.
+{
+  const { c, P, L } = await stuckPC();
+  const addTask = (a, id) => a.eval(`{ const t = loadCustomTasks(); t.push({id: '${id}', title: '${id}', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); state.customTasks = loadCustomTasks(); syncToCloud(); }`);
+  const ids = (list) => (list || []).map((t) => t.id).sort().join(',');
+  addTask(L, 'pc-task'); await L.sendSemester(); await settle();
+  assert.ok(conflict(L), 'still asked after the PC adds a task');
+  addTask(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  assert.ok(ids(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "the phone's task is in the account");
+  await L.termPick('account'); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  const here = ids(L.eval('loadCustomTasks()'));
+  assert.ok(here.includes('pc-task') && here.includes('phone-task'), 'the PC keeps its task and gets the phone task: ' + here);
+  const there = ids(c.docs.get(ACTIVE).copy.customTasks);
+  assert.ok(there.includes('pc-task') && there.includes('phone-task'), 'the account gets the PC task and keeps the phone task: ' + there);
+  assert.ok(!L.deliveryState().pending, 'nothing left waiting');
+  pass('"Your account" on a stuck PC keeps tasks added on both devices');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

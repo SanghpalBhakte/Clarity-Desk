@@ -512,7 +512,7 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
 // ---- L24: a PC stuck on "Still syncing" (the owner's case, 2026-12-16) ----
 // The PC joined the new sync, marked a class while offline, and meanwhile the
 // phone started a new semester. Its waiting send can never land; the pick
-// settles it, with the real rules, and "Your account" writes nothing.
+// settles it, with the real rules: "Your account" files the PC's desk in Past semesters.
 {
   const uid = 'live24';
   const seen = {cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify([uid])};
@@ -543,8 +543,11 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
   for (let i = 0; i < 5; i++) { ticker(L)(); await sleep(200); }
   check(subjectsOf(L.app.termRecords()) === newSubjects && L.marks() === 0, 'L24 the PC shows the new semester');
   check(L.app.termMeta().history.some(h => h.reason === 'This device' && h.records.attendance['2026-11-16']), "L24 the PC's unsent mark is in Past semesters");
+  await sendAll(L);   // it had unsent changes: one send of the account's own desk, with any tasks it kept
   check(!L.pending(), 'L24 nothing left waiting on the PC');
-  check(JSON.stringify(await P.get(P.refs().active)) === JSON.stringify(before), 'L24 "Your account" writes nothing');
+  const after = await P.get(P.refs().active);
+  check(subjectsOf(after.copy) === newSubjects && copyMarks(after.copy) === copyMarks(before.copy), "L24 the account's timetable and attendance are unchanged");
+  check(!after.copy.attendance['2026-11-16'], "L24 the PC's filed mark never reaches the account");
   // Syncing works again: a phone mark reaches the PC.
   P.setAttendance('2026-12-14', P.key(0), 'attended');
   await sendAll(P);

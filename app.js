@@ -1369,11 +1369,15 @@ function setDelivery(value) {
 // Tokens of earlier accepted writes, newest first. A device whose acknowledgment
 // was lost finds its own pending token here once another device built on it.
 // Where this device's waiting send `op` stands against the account's copy `prior`:
-// 'lands' (made on that copy or on one of its own earlier sends), 'behind' (same
+// 'saved' or 'landed' (already there), 'lands' (made on that copy or on one of
+// its own earlier sends), 'behind' (same
 // semester, another device sent since: merged or asked) or 'conflict' (it can never
 // land: the account moved to another desk). sendSemester and termPick share it.
 function deliveryFit(op, prior) {
   if (!prior) return op.base ? 'conflict' : 'lands';
+  if (prior.token === op.pending) return 'saved';
+  // Its acknowledgment was lost and another device built on it, in this semester.
+  if (prior.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
   const known = !!prior.token && (prior.token === op.base || (op.chain || []).includes(prior.token));
   if (prior.schema === 1 && prior.term === op.id && prior.token && op.base && !known) return 'behind';
   return prior.schema !== 1 || !known ? 'conflict' : 'lands';
@@ -1635,9 +1639,8 @@ async function sendSemester(ch = semesterChannel) {
         if (!active()) return 'superseded';
         const prior = snap.exists ? snap.data() : null;
         if (prior?.retired) return 'retired';
-        if (prior && prior.token === op.pending) return 'saved';
-        if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
         const fit = deliveryFit(op, prior);
+        if (fit === 'saved' || fit === 'landed') return fit;
         if (fit === 'behind') { behind = prior; return 'behind'; }
         // Reject stale work across devices even when the session was offline.
         // The account moved to another desk: the student chooses (termPick).
@@ -1803,7 +1806,7 @@ async function termPick(choice) {
   // "This device", or sent as the chosen desk.
   const op = deliveryState();
   if (op?.pending) {
-    if (op.uid !== uid || deliveryFit(op, fresh) !== 'conflict' || landedTokens(fresh).includes(op.pending)) { retrySemester(ch, 0); throw Error(syncing); }
+    if (op.uid !== uid || deliveryFit(op, fresh) !== 'conflict') { retrySemester(ch, 0); throw Error(syncing); }
     clearTimeout(ch.timer);
   }
   const account = termRecords(fresh.copy), local = termRecords();
@@ -1814,16 +1817,24 @@ async function termPick(choice) {
   const before = key(target) !== key(local) ? local : account;
   if (key(local) !== key(target)) termKeep(m, 'This device', local, m.id);
   if (key(account) !== key(target)) termKeep(m, 'Other device', account, fresh.term);
-  if (!joined && key(target) === key(account)) {
-    // The account's copy: join it as a covered device would.
+  if (key(target) === key(account)) {
+    // The account's copy: join it as a covered device would, so tasks, links
+    // and settings merge as on any copy that arrives. A device already on the
+    // new sync drops its queue first (its desk is in Past semesters, its tasks
+    // and links stay here) and, if it had unsent changes, sends once after.
+    const queue = joined ? deliveryState() : null;
     termTransaction({[KEY_TERM]: m});
+    if (queue) setDelivery(null);
     viewedTerm = m.id;
     semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
     receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
-    if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+    if (deliveryState()?.uid !== uid) {
+      if (queue && !deliveryState()) setDelivery(queue);
+      throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+    }
+    if (queue?.pending) enqueueSemester();
   } else {
-    // This desk (or a Past semesters copy) becomes the account's next revision;
-    // a joined device that takes the account's copy just moves onto it.
+    // This desk (or a Past semesters copy) becomes the account's next revision.
     m.id = fresh.term;
     const head = fresh.copy.semesterHead;
     const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
@@ -1837,8 +1848,7 @@ async function termPick(choice) {
     viewedTerm = fresh.term;
     semesterJoin = null;
     clearTimeout(syncDebounceTimer);
-    // The account's own copy is already there: nothing to send.
-    if (key(target) !== key(account)) enqueueSemester();
+    enqueueSemester();
   }
   semesterConflict = null;
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
