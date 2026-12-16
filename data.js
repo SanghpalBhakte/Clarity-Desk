@@ -170,6 +170,140 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u504",
+    date: "2026-12-16",
+    title: "A laptop joining a new semester resets its attendance in two more cases",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When the sign-in question was open as the new semester arrived, or the laptop still had an old \"waiting to sync\" mark, it kept last term's scans or attendance after joining.",
+    points: [
+      "Both now reset to the new semester. A laptop's old timetable is not added to Past semesters when only the timetable changed; it stays in the backup taken when the account moved."
+    ]
+  },
+  {
+    id: "u503",
+    date: "2026-12-16",
+    title: "Review fixes: an auto-join keeps a replaced timetable, clearer messages",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A laptop that joins with no question now keeps its old timetable or group in Past semesters when the account's copy has a different one, not only its marks.",
+    points: [
+      "The \"Choose one desk\" sheet also names mark subjects only one side has, and a full phone says \"No space to switch. Nothing changed.\" Message swipes use the app's own speed and curve."
+    ]
+  },
+  {
+    id: "u502",
+    date: "2026-12-16",
+    title: "Earlier weeks: keyboard focus starts on Close, and on narrow tablets a message beside the sheet stays fully on screen",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Earlier weeks: keyboard focus starts on Close, and on narrow tablets a message beside the sheet stays fully on screen",
+    points: [
+
+    ]
+  },
+  {
+    id: "u501",
+    date: "2026-12-16",
+    title: "Subject page: Earlier weeks shows each past week's count and names the classes you missed",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A quiet \"Earlier weeks\" link under a subject's This week strip opens a sheet: one line per past week (\"2 of 4\"), with only missed classes and waiting ODs named by day and time.",
+    points: [
+      "Labs are counted on their own. Weeks your ERP figures already include are left out, with one line saying so. It only reads your marks; nothing is saved or changed.",
+      "A countdown or other message no longer covers an open sheet: on a phone it moves above it, on a laptop it sits beside the panel."
+    ]
+  },
+  {
+    id: "u500",
+    date: "2026-12-16",
+    title: "This week names the right weekday for a task due later in the week, even across a clock change",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "This week names the right weekday for a task due later in the week, even across a clock change",
+    points: [
+
+    ]
+  },
+  {
+    id: "u499",
+    date: "2026-12-16",
+    title: "Only a new semester or a chosen desk resets scans on another device",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Old scans and mark subjects are now replaced only when a device takes another semester or a desk chosen on another device.",
+    points: [
+      "Within one semester they still combine as before, so nothing changes for students on the old sync. The \"Choose one desk\" sheet now names the first four subjects and \"and N more\" instead of listing every subject."
+    ]
+  },
+  {
+    id: "u498",
+    date: "2026-12-16",
+    title: "This week page: the next deadline or exam leads, and nothing repeats Today; Today's late line is quieter",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The Daily Briefing page is now This week: the next thing due or the exams first, then what's due, days to exams and the week's classes, in one column.",
+    points: [
+      "Overall attendance, subjects at risk and Late stay on Today. Today's Late line shows just the count and Look through."
+    ]
+  },
+  {
+    id: "u497",
+    date: "2026-12-16",
+    title: "Messages can be swiped away and keep their time under a finger or mouse",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Swipe a message left or right to close it, a failure too.",
+    points: [
+      "A short drag springs back. A message no longer stops its countdown when the mouse is over it or a finger rests on it; keyboard focus still holds it. A message shown while a sheet is opening no longer ends up over the sheet's main button."
+    ]
+  },
+  {
+    id: "u496",
+    date: "2026-12-16",
+    title: "A laptop stuck on last semester can now catch up with your phone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a device's desk is already in your account (every mark, scan and count it has is in the account's semester or the backup taken at the move), it now joins with no question, and a new semester started on another device resets its attendance, scans and mark subjects too.",
+    points: [
+      "When the two desks really differ, Today and Settings show one line: \"This device and your account have different desks. Choose one.\" It opens a sheet with both sides (subjects, marks, last mark, what only that side has). The one you pick is used on every device; the other goes to Past semesters, and Undo brings it back. Past semesters entries from another device get a \"Use this copy\" button. The dead-end \"Review required\" and \"Older device conflict\" messages are gone; an older app version writing marks now shows \"A device is on an old version. Open it and refresh.\" once.",
+      "For the owner: cdSemesterDiff() in the console lists what differs, read-only."
+    ]
+  },
+  {
+    id: "u495",
+    date: "2026-12-15",
+    title: "Today's overall attendance line shows a whole number like Subjects and Briefing; on a laptop it shows once, as the exact ERP figure",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today's overall attendance line shows a whole number like Subjects and Briefing; on a laptop it shows once, as the exact ERP figure",
+    points: [
+
+    ]
+  },
+  {
+    id: "u494",
+    date: "2026-12-15",
+    title: "The 7-days-to-exams note no longer covers the Present button on Today",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The 7-days-to-exams note no longer covers the Present button on Today",
+    points: [
+
+    ]
+  },
+  {
     id: "u493",
     date: "2026-12-15",
     title: "Past-semester copies on a stuck device are kept unless they are exact duplicates",
