@@ -546,5 +546,37 @@ const termOf = (copy) => { const { customTimetable, attendance, attendanceBaseli
   assert.ok(L.termMeta().history.some((h) => h.reason === 'This device'), "the PC's desk is in Past semesters");
   pass('a failure while joining keeps the waiting queue; picking again works');
 }
+// 28 and 29. Review (Codex): storage fails part way. "Your account" whose task write fails
+// sends nothing (its lists would replace the account's newer ones); "This device" whose
+// desk switch fails puts the merged tasks back, so "Nothing changed" is true.
+const addTaskTo = (a, id) => a.eval(`{ const t = loadCustomTasks(); t.push({id: '${id}', title: '${id}', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); state.customTasks = loadCustomTasks(); syncToCloud(); }`);
+const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
+{
+  const { c, P, L } = await stuckPC();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  // A full phone: the task save returns false (safeSetStorage), the rest of the switch works.
+  L.eval("globalThis.__sss = safeSetStorage; safeSetStorage = (k, v) => k === KEY_CUSTOM_TASKS ? false : globalThis.__sss(k, v)");
+  await L.termPick('account'); await settle();
+  assert.equal(L.eval('mergeWriteFailed'), true, 'the task save failed');
+  assert.equal(conflict(L), null, 'the switch itself went through');
+  await L.sendSemester(); await settle(); await settle();
+  L.eval('safeSetStorage = globalThis.__sss');
+  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "the account keeps the phone's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
+  pass('"Your account" with a failed task write never sends incomplete lists');
+}
+{
+  const { P, L } = await stuckPC();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  const tasksBefore = L.store.cos_custom_tasks, linksBefore = L.store.cos_custom_links, stonesBefore = L.store.cos_tombstones;
+  L.eval("globalThis.__tt = termTransaction; termTransaction = () => { throw Error('quota exceeded') }");
+  await assert.rejects(L.termPick('device'), /quota/);
+  L.eval('termTransaction = globalThis.__tt');
+  assert.equal(L.store.cos_custom_tasks, tasksBefore, 'tasks put back');
+  assert.equal(L.store.cos_custom_links, linksBefore, 'links put back');
+  assert.equal(L.store.cos_tombstones, stonesBefore, 'delete markers put back');
+  assert.ok(!taskIds(L.eval('state.customTasks')).includes('phone-task'), 'the tasks on screen match what is saved');
+  assert.ok(conflict(L), 'banner stays; picking again works');
+  pass('"This device" whose switch fails puts the merged tasks back');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

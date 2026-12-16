@@ -1836,14 +1836,22 @@ async function termPick(choice) {
       if (queue && deliveryState()?.base !== fresh.token) { try { setDelivery(queue); } catch { /* the original error says why */ } }
       throw e;
     }
-    if (queue?.pending) enqueueSemester();
+    // Send what it never sent, unless saving the account's lists failed: this
+    // device's lists would then replace the account's newer ones (sent whole).
+    if (queue?.pending && !mergeWriteFailed) enqueueSemester();
   } else {
     // This desk (or a Past semesters copy) becomes the account's next revision.
     // Its send replaces the account's lists whole, so the account's tasks, links
     // and delete markers merge in first, record by record as on any update.
     // Storage full: stop before anything changes rather than drop them.
+    // Tasks and links are outside the journal: put them back if the switch fails.
+    const lists = [KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_TOMBSTONES].map(k => [k, termRead(k)]);
+    const putBack = () => {
+      for (const [k, v] of lists) { try { termPut(k, v); } catch { /* left as merged: additive */ } }
+      state.customTasks = loadCustomTasks();
+    };
     mergeCloudIntoLocal(fresh.copy);
-    if (mergeWriteFailed) throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
+    if (mergeWriteFailed) { putBack(); throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'}); }
     m.id = fresh.term;
     const head = fresh.copy.semesterHead;
     const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
@@ -1851,7 +1859,7 @@ async function termPick(choice) {
     if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
       [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
       [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
-    termTransaction(updates);
+    try { termTransaction(updates); } catch (e) { putBack(); throw e; }
     setDelivery({uid, id: fresh.term, base: fresh.token});
     rememberShared(fresh.token, fresh.copy);
     viewedTerm = fresh.term;
