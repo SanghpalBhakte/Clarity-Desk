@@ -975,5 +975,49 @@ for (const side of ['account', 'device']) {
   eq(changedKeys(before, R.store), [], 'the next start puts everything back');
   pass('a rollback that cannot read storage locks and is finished at the next start');
 }
+// 55. Review (Codex): a tab already open when another tab starts a desk choice hears
+// of it (storage event), writes nothing meanwhile, and starts again.
+{
+  const heard = [];
+  const had = globalThis.addEventListener;
+  globalThis.addEventListener = (type, fn) => { if (type === 'storage') heard.push(fn); };
+  let open;
+  try { open = make(SAMPLE_DESK); } finally { if (had) globalThis.addEventListener = had; else delete globalThis.addEventListener; }
+  assert.ok(heard.length, 'it listens');
+  heard.at(-1)({ key: 'cos_semester_pick', newValue: '{}' });
+  assert.ok(open.eval('termLocked'), 'writes nothing meanwhile');
+  assert.ok(open.timers.some((t) => t.ms === 2500 && /reload/.test(String(t.fn))), 'then starts again');
+  pass('an open tab waits while another tab makes a desk choice');
+}
+// 56. Review (Codex): a clock set back after a crash (the record's time is ahead): the
+// record is put back as after any crash, not waited on forever.
+{
+  const { L } = await stuckPC();
+  const before = clone(L.store);
+  let crash = null;
+  globalThis.__snap3 = () => { if (!crash && L.store.cos_semester_pick) crash = clone(L.store); };
+  L.eval("{ const set = localStorage.setItem.bind(localStorage); localStorage.setItem = (k, v) => { set(k, v); if (k === 'cos_semester') globalThis.__snap3(); }; }");
+  await L.termPick('account');
+  const R = make(crash, '2026-11-10T09:00:00+05:30');   // an hour earlier
+  assert.ok(!R.eval('termLocked'), 'not waiting');
+  eq(changedKeys(before, R.store), [], 'put back');
+  pass('a clock set back does not stop a crashed choice from being put back');
+}
+// 57. Review (Codex): no room for the record, the switch fails, its own recovery locks,
+// and putting a value back fails too: the full journal is still written, so the next
+// start restores the desk as it was before the choice (not the switch's midpoint).
+{
+  const { P, L } = await stuckPC();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  const before = clone(L.store);
+  L.eval(`globalThis.__tp6 = termPut; globalThis.__noTasks = false;
+    termPut = (k, v) => { if (k === 'cos_semester_pick' && v !== null) throw Error('quota exceeded'); if (globalThis.__noTasks && k === 'cos_custom_tasks' && v !== null) throw Error('quota exceeded'); return globalThis.__tp6(k, v) };
+    termTransaction = () => { termLocked = true; globalThis.__noTasks = true; throw Error('quota exceeded') }`);
+  await assert.rejects(L.termPick('device'));
+  assert.ok(L.store.cos_semester_journal, 'the full journal waits');
+  const R = make(clone(L.store), '2026-11-10T10:01:00+05:30');
+  eq(changedKeys(before, R.store), [], 'the next start puts everything back');
+  pass('with no record and a locked inner recovery, the full journal still puts the desk back');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

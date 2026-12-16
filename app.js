@@ -774,6 +774,15 @@ function prepareSemesterImport(data, rollback) {
 }
 
 // Out of space: the browser's own error, or a save helper's "Free up storage".
+// Another tab is making a desk choice: nothing is written or sent here meanwhile,
+// then this tab starts again: that tab has finished (its result loads) or crashed
+// (startup puts its record back), so no edit here is undone by it later.
+function waitForOtherTab() {
+  if (termLocked) return;
+  termLocked = true;
+  setTimeout(() => { try { location.reload(); } catch { /* no page */ } }, 2500);
+}
+try { window.addEventListener('storage', e => { if (e.key === KEY_TERM_PICK && e.newValue) waitForOtherTab(); }); } catch { /* no page */ }
 const isQuotaError = e => e?.name === 'QuotaExceededError' || /quota|free up storage/i.test(String(e?.message || ''));
 // Startup stops so nothing writes over half-restored data: say why on the page,
 // instead of an app that does not respond.
@@ -808,13 +817,11 @@ function stopStartup(e) {
   // Under 2 seconds old: another tab is making this choice right now (it takes
   // milliseconds and removes the record), so neither record is touched here; a
   // crashed one is put back at the next start.
-  const live = readable && pick && Date.now() - Number(pick.at || 0) < 2000;
-  if (live) {
-    // Nothing written or sent here meanwhile; then start again: the other tab
-    // has finished (its result loads) or crashed (the record is restored).
-    termLocked = true;
-    setTimeout(() => { try { location.reload(); } catch { /* no page */ } }, 2500);
-  } else {
+  // A clock set back makes the age negative: not live (recover, as after a crash).
+  const age = pick ? Date.now() - Number(pick.at) : NaN;
+  const live = readable && Number.isFinite(age) && age >= 0 && age < 2000;
+  if (live) waitForOtherTab();
+  else {
     try { recoverSemester(); } catch (e) { stopStartup(e); }
     if (!readable) {
       console.warn('Unreadable desk choice record, dropped');
@@ -1975,8 +1982,7 @@ async function termPick(choice, {record = true} = {}) {
     // than nothing it covers, so it goes. Otherwise write the journal now.
     let from = null;
     // Not removable: keep both records for startup and lock (nothing more written).
-    if (termLocked) { /* the next start restores from the record */ }
-    else if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { termLocked = true; } }
+    if (pickSaved) { if (!termLocked) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { termLocked = true; } } }   // locked: the next start restores from the record
     else { try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); from = KEY_TERM_JOURNAL; } catch { /* no room: in place below */ } }
     if (from) { try { recoverSemester(from); } catch { termLocked = true; } }
     // Keys the journal does not cover (and every key when it could not be written).
