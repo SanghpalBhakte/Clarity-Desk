@@ -625,8 +625,14 @@ const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
   L.eval(`setAttendance('${PC_DAY}','${key}','attended'); syncToCloud()`);
   for (let i = 0; i < 3; i++) { await L.sendSemester(); await settle(); await settle(); }
   assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "while full, the account keeps the phone's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
+  assert.ok(L.notes.includes('Saved locally · retry pending'), 'the student sees it waits: ' + L.notes.slice(-3).join(' | '));
   L.eval('safeSetStorage = globalThis.__sss');
-  for (let i = 0; i < 3 && L.deliveryState()?.pending; i++) { await L.sendSemester(); await settle(); await settle(); }
+  // Nothing new happens on either device: the scheduled retry alone catches up.
+  for (let i = 0; i < 4 && L.deliveryState()?.pending; i++) {
+    const retry = [...L.timers].reverse().find((t) => /sendSemester\(ch\)/.test(String(t.fn)));
+    assert.ok(retry, 'a retry is scheduled');
+    L.timers.splice(L.timers.indexOf(retry), 1); retry.fn(); await settle(); await settle();
+  }
   const there = c.docs.get(ACTIVE).copy;
   assert.ok(taskIds(there.customTasks).includes('phone-task') && pcMark(there, key), 'with space, both the phone task and the PC mark reach the account');
   pass('a merge that cannot save its lists holds and sends nothing, then catches up');

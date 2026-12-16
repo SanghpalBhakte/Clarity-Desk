@@ -1477,8 +1477,9 @@ function mergeBehind(ch, op, mine, prior) {
   merged.semesterHead = {version:1, id:op.id, revision, parent:theirs.revision, ancestors, ...termPicksField({picks})};
   applyCloudDataToLocalState(merged, 'server');
   // Storage full: the merged lists were not saved, and a send writes them whole.
-  // Hold: nothing is sent and the queue stays, so the next send tries again.
-  if (mergeWriteFailed) return true;
+  // Hold: nothing is sent and the queue stays; sendSemester's catch retries
+  // with its backoff ("Saved locally · retry pending").
+  if (mergeWriteFailed) throw Object.assign(Error('No space to save the merged lists.'), {name: 'QuotaExceededError'});
   if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
   setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
   rememberShared(prior.token, prior.copy);
