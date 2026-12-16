@@ -106,8 +106,16 @@ _Avoid_: archive, history, old marks (that phrase means marks in this semester t
 **Marks** that match no subject, so they don't count in **Your count**. In Settings the student can assign each to a subject, remove them for good, hide the line on that device, or (with **New semester** on) move them to **Past semesters**.
 _Avoid_: unmatched marks, orphan marks
 
+**Subject**
+One course the student attends, known by its name. The course code is only a hint: two names that share a code are two subjects, and a lab with its theory's code is the same subject, counted as **Lab attendance**.
+_Avoid_: course, paper
+
 **Lab attendance**
-A subject's labs counted apart from its lectures. The 75% rule applies to each on its own.
+A **Subject**'s labs counted apart from its lectures. The 75% rule applies to each on its own.
+
+**Import from WhatsApp**
+Picking or pasting a class-group chat or message so the app lists the deadlines and links it finds; only the ones the student ticks are saved.
+_Avoid_: Deadline Catcher
 
 **Weekly Review**
 A look back over the last 7 days: tasks **Done**, classes left to **Mark**, and attendance this week next to **Your count** overall.
