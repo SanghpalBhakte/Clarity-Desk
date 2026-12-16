@@ -1830,13 +1830,17 @@ async function termPick(choice) {
   const saved = [...new Set([...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, ...deskRowsIn('restore').map(d => d.key),
     KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED])].filter(Boolean).map(k => [k, termRead(k)]);
   const shown = viewedTerm, queue = joined ? deliveryState() : null;
+  // Joining is for the account's copy ("Your account", or that copy in Past
+  // semesters). "This device" always sends this desk, settings included, even
+  // when its timetable and attendance equal the account's.
+  const joinAccount = choice !== 'device' && key(target) === key(account);
   const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
     mergeCloudIntoLocal(fresh.copy);
     if (mergeWriteFailed) throw noSpace();
-    if (key(target) === key(account)) {
+    if (joinAccount) {
       // The account's copy: join it as a covered device would. A device already
       // on the new sync drops its queue first (its desk is in Past semesters).
       termTransaction({[KEY_TERM]: m});
@@ -1865,9 +1869,14 @@ async function termPick(choice) {
     // "Your account" sends once only if this device had unsent changes (its tasks
     // and links); any other choice sends the chosen desk. Part of the switch:
     // a failed queue write puts everything back too.
-    if (key(target) !== key(account) || queue?.pending) enqueueSemester();
+    if (!joinAccount || queue?.pending) enqueueSemester();
   } catch (e) {
-    for (const [k, v] of saved) { try { termPut(k, v); } catch { /* best effort: the journal recovers the rest on reload */ } }
+    // Two passes, as recoverSemester: free what changed, then write the old values
+    // (they fitted before the pick). If one still does not fit, lock: nothing more
+    // is written or sent until a reload, so a half-restored desk never leaves.
+    const changed = saved.filter(([k, v]) => termRead(k) !== v);
+    for (const [k] of changed) { try { termPut(k, null); } catch { /* freed in the next pass */ } }
+    for (const [k, v] of changed) { try { termPut(k, v); } catch { termLocked = true; } }
     viewedTerm = shown;
     semesterJoin = null;
     // In memory as after the apply's own recovery (rollbackMigration).

@@ -654,5 +654,19 @@ for (const [label, inject] of [
   assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), `${label}: the account keeps its task`);
   pass(`a failure ${label} during "Your account" puts everything back and the choice stays`);
 }
+// 36. Review (Codex): "This device" is honoured when both desks have the same timetable and
+// attendance but different settings: the PC's attendance target reaches the account.
+{
+  const { c, L } = await stuckPC();
+  const acc = c.docs.get(ACTIVE).copy;
+  L.eval(`safeSetStorage(KEY_CUSTOM_TIMETABLE, ${JSON.stringify(acc.customTimetable)}); safeSetStorage(KEY_ATTENDANCE, ${JSON.stringify(acc.attendance)});
+    safeSetStorage(KEY_ATTENDANCE_BASELINE, ${JSON.stringify(acc.attendanceBaseline)}); safeSetStorage(KEY_ATTENDANCE_LIVE, ${JSON.stringify(acc.attendanceLive)});
+    safeSetStorage(KEY_MARK_SUBJECTS, ${JSON.stringify(acc.markSubjects)}); safeSetStorage(KEY_USER_BATCH, ${JSON.stringify(acc.profile?.batch || 'A2')}); safeSetStorage(KEY_ATT_TARGET, 90)`);
+  assert.equal(L.eval('termRecordKey(termRecords())'), L.eval(`termRecordKey(termRecords(${JSON.stringify(acc)}))`), 'same timetable and attendance on both');
+  await L.termPick('device'); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.equal(c.docs.get(ACTIVE).copy.attTarget, 90, "the PC's setting reaches the account: " + c.docs.get(ACTIVE).copy.attTarget);
+  assert.equal(L.eval('safeGetStorage(KEY_ATT_TARGET, null)'), 90, 'and stays on the PC');
+  pass('"This device" with the same records but other settings sends this desk');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
