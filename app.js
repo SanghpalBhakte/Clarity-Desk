@@ -1832,7 +1832,11 @@ async function termPick(choice) {
   const m = JSON.parse(JSON.stringify(termMeta() || nextTerm()));
   // Undo goes back to what this device showed, or (when that stays) to the account's copy.
   const before = key(target) !== key(local) ? local : account;
-  if (key(local) !== key(target)) termKeep(m, 'This device', local, m.id);
+  // Already filed as "Other device": relabel it, since joining drops "Other device"
+  // copies of the desks involved (adoptStrayJoinTerm) and Undo needs this one.
+  if (key(local) !== key(target) && !termKeep(m, 'This device', local, m.id)) {
+    m.history = m.history.map(h => { try { return h.reason === 'Other device' && key(h.records) === key(local) ? {...h, reason: 'This device'} : h; } catch { return h; } });
+  }
   if (key(account) !== key(target)) termKeep(m, 'Other device', account, fresh.term);
   // Everything the switch can write, as stored now. Any failure part way (storage
   // full, a copy held) puts all of it back and offers the choice again, so

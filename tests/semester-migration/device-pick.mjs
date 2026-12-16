@@ -809,5 +809,21 @@ for (const side of ['account', 'device']) {
   assert.ok(taskIds(P.eval('loadCustomTasks()')).includes('pc-only'), "the PC's own task reaches the phone");
   pass('"Your account" still sends a task only this device has, and Undo right after works');
 }
+// 44. Review (Codex): this device's desk is already in Past semesters as "Other device"
+// (filed by an earlier choice). "Your account" keeps it, as "This device", and Undo works.
+{
+  const { L } = await stuckPC();
+  const mine = clone(L.termRecords());
+  L.eval("{ const m = termMeta(); m.history.unshift(termArchive('Other device', termRecords(), m.id)); termPut(KEY_TERM, JSON.stringify(m)); }");
+  globalThis.__undo = undefined;
+  await L.termPick('account'); await settle();
+  const kept = L.termMeta().history.filter((h) => stableEq(h.records, mine));
+  assert.equal(kept.length, 1, 'kept once');
+  assert.equal(kept[0].reason, 'This device');
+  assert.ok(globalThis.__undo, 'Undo is offered');
+  await globalThis.__undo(); await settle(); await settle();
+  assert.ok(stableEq(L.termRecords(), mine), "Undo brings the PC's desk back");
+  pass('a desk already filed as "Other device" is kept as "This device" and Undo works');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
