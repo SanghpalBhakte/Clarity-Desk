@@ -15,6 +15,7 @@ const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DAY_MS = 864e5;
 
 // System lines and media placeholders carry no deadlines.
+const EDITED = /\s*<this message was edited>/gi;
 const SKIP = /(<media omitted>|this message was deleted|messages and calls are end-to-end encrypted|created group|added you|joined using this group|left$|changed the (?:subject|group)|image omitted|document omitted|null$)/i;
 
 // Order matters: the first kind whose pattern matches wins.
@@ -82,6 +83,8 @@ export function splitMessages(raw) {
       msgs.push(cur);
     }
   });
+  // Exports add "<This message was edited>" to edited messages.
+  msgs.forEach(m => { m.text = m.text.replace(EDITED, ''); });
   if (!found.length) return { msgs: splitPlain(raw), dayFirst: true, recognised: 0, plain: true };
   return { msgs, dayFirst: !monthFirst, recognised: found.length, plain: false };
 }
@@ -124,7 +127,8 @@ const HHMM = '(\\d{1,2})(?:[:.](\\d{2}))?';
 const RANGE = new RegExp(`\\b${HHMM}\\s*${AP}?\\s*(?:-|\\u2013|to|till|until|se)\\s*${HHMM}\\s*${AP}?(?:\\s*(?:hrs|hours|o'?clock|baje))?`, 'gi');
 // "at 5:00 PM": the at/by form keeps a written am/pm too (it matches first).
 const SINGLE = new RegExp(`\\b${HHMM}\\s*${AP}|\\b(?:at|by|before|till|until|@)\\s*(\\d{1,2})[:.](\\d{2})\\b(?:\\s*${AP})?|\\b(\\d{1,2})\\s*(?:o'?clock|baje)`, 'gi');
-const OTHER_DATE_WORD = new RegExp(`\\b(?:${MONTHS.join('|')})|\\d{1,2}\\/\\d{1,2}|\\b(?:${DAYS.join('|')})|tomorrow|tmrw|today`);
+const DATE_AFTER = new RegExp(`^\\s*(?:st|nd|rd|th)?\\s*(?:of\\s+)?(?:${MONTHS.join('|')})`);
+const OTHER_DATE_WORD =new RegExp(`\\b(?:${MONTHS.join('|')})|\\d{1,2}\\/\\d{1,2}|\\b(?:${DAYS.join('|')})|tomorrow|tmrw|today`);
 
 // College hours: a bare 1 to 6 means afternoon, 7 to 12 stays as is.
 function hourGuess(h, ap, college = true) {
@@ -151,6 +155,9 @@ export function findTimes(text) {
     const [all, h1, m1, ap1, h2, m2, ap2] = m;
     const a = +h1, b = +h2;
     if (a > 24 || b > 24) continue;
+    // Part of a date, not a time: "19/12 to 23/12" or "12-14 Jan".
+    const after = t.slice(m.index + all.length);
+    if (t[m.index - 1] === '/' || /^\/\d/.test(after) || DATE_AFTER.test(after)) continue;
     const ctxBefore = t.slice(Math.max(0, m.index - 12), m.index);
     const sepWord = /\b(to|till|until|se)\b/.test(all);
     const shortSpan = a <= 12 && b <= 12 && a < b && b - a <= 4;
@@ -190,7 +197,12 @@ const MON = MONTHS.join('|');
 const RE_NUMERIC = /\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/g;                                           // 21/10, 21-10-2026
 const RE_DAY_MONTH = new RegExp(`\\b(\\d{1,2})\\s*(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MON})[a-z]*\\.?(?:,?\\s*(\\d{4}))?`, 'g'); // 21st Oct
 const RE_MONTH_DAY = new RegExp(`\\b(${MON})[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*(\\d{4}))?`, 'g');      // Oct 21st
-const RE_ORDINAL = /\b(?:on|by|till|before|dated?)\s+(\d{1,2})(?:st|nd|rd|th)\b/g;                                  // on 21st
+const RE_ORDINAL = new RegExp(`\\b(?:on|by|till|before|dated?)\\s+(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s*(?:of\\s+)?(?:${MON}))`, 'g'); // on 21st (not "on 15th Dec")
+const RE_DAY_RANGE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\\u2013|to|till|and|&)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MON})[a-z]*\\.?(?:,?\\s*(\\d{4}))?`, 'g'); // 12-14 Jan: the first day
+const RE_IN_DAYS = /\b(?:in|within)\s+(\d{1,2}|two|three|four|five|six|seven)\s+days?\b/;                         // in 2 days
+const NUM_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+// A message that moves a deadline: the date after "to", "till" or "now" is the new one.
+const RE_CHANGE = /\b(?:extend|postpon|reschedul|shift|prepon|moved|changed|revised)/;
 const RE_WEEKDAY = new RegExp(`\\b(${DAYS.join('|')})(?:day|nesday|rsday|urday|sday)?\\b`);
 // Relative to the day the message was sent, not to today.
 const RELATIVE = [
@@ -236,6 +248,11 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   while ((m = RE_DAY_MONTH.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[2]), +m[1], 6, m.index, !!m[3], m[0].length);
   RE_MONTH_DAY.lastIndex = 0;
   while ((m = RE_MONTH_DAY.exec(masked))) make(year(m[3]), MONTHS.indexOf(m[1]), +m[2], 6, m.index, !!m[3], m[0].length);
+  RE_DAY_RANGE.lastIndex = 0;
+  while ((m = RE_DAY_RANGE.exec(masked))) {
+    const d1 = +m[1], d2 = +m[2];
+    if (d1 < d2 && d2 - d1 <= 15) make(year(m[4]), MONTHS.indexOf(m[3]), d1, 7, m.index, !!m[4], m[0].length);
+  }
   RE_ORDINAL.lastIndex = 0;
   while ((m = RE_ORDINAL.exec(masked))) {
     const d = +m[1];
@@ -245,6 +262,9 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   }
   for (const [re, n] of RELATIVE) {
     if ((m = masked.match(re))) { cands.push({ date: addDays(atMidnight(base), n), score: 4, idx: m.index, len: m[0].length }); break; }
+  }
+  if ((m = masked.match(RE_IN_DAYS))) {
+    cands.push({ date: addDays(atMidnight(base), NUM_WORDS[m[1]] || +m[1]), score: 4, idx: m.index, len: m[0].length });
   }
   const wm = masked.match(RE_WEEKDAY);
   const wd = wm ? DAYS.indexOf(wm[1]) : -1;
@@ -256,7 +276,11 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   if (!cands.length) return null;
 
   const b0 = atMidnight(base);
+  const changed = RE_CHANGE.test(masked);
   for (const c of cands) {
+    const before = masked.slice(Math.max(0, c.idx - 12), c.idx);
+    if (changed && /\b(?:to|till|until|upto|now)\s*$/.test(before)) c.score += 3; // "extended from 18 Dec to 22 Dec"
+    if (/\bnot\s*$/.test(before)) c.score -= 4;                                   // "on 23/12 not 22/12"
     if (wd >= 0 && !c.fromWeekday && c.date.getDay() === wd) c.score += 6; // "Wednesday 21st" must agree
     const days = (c.date - b0) / DAY_MS;
     if (days < -1) c.score -= 5;   // notices are about the future

@@ -313,5 +313,45 @@ console.log('\n11. Written AM/PM after "at" or "by" (pre-rollout review, 11 Dec 
   check('DBMS task fields: dueDate 2026-12-17, startTime 17:00, original notice kept', !!f && f.dueDate === '2026-12-17' && f.startTime === '17:00' && /extended from 15 December 2026/.test(f.description), JSON.stringify(f));
 }
 
+console.log('\n12. Changed dates, day ranges and edited messages (review, 17 Dec 2026)');
+{
+  // Messages sent Thu 17 Dec 2026, 9:15 am, in a chat and pasted as plain text.
+  const DEC17 = new Date(2026, 11, 17, 10, 0);
+  const chat17 = (msg) => `17/12/26, 9:15 am - Prof: ${msg}`;
+  const one = (s) => { const it = P.extractDeadlines(s, DEC17); return it.length === 1 ? describe(it[0]) : `${it.length} items: ${it.map(describe).join(' | ')}`; };
+  const CHANGES = [
+    // The new date wins when a message moves a deadline.
+    ['Submission deadline extended from 18 Dec to 22 Dec', 'sub, Tue 22 Dec, all day'],
+    ['Submission deadline 20/12 (extended till 24/12)', 'sub, Thu 24 Dec, all day'],
+    ['CN viva postponed from 19/12 to 23/12', 'exam, Wed 23 Dec, all day'],
+    ['Test on 23/12 not 22/12', 'exam, Wed 23 Dec, all day'],
+    // Without a change word the first date stays.
+    ['Exams from 12 Jan to 14 Jan', 'exam, Tue 12 Jan, all day'],
+    // A day range before a month is a date range, not a time; the first day is the due date.
+    ['Mid sem exams from 12-14 Jan', 'exam, Tue 12 Jan, all day'],
+    ['Mid sem exams from 12–14 Jan', 'exam, Tue 12 Jan, all day'],
+    ['Exams 12th to 14th Jan', 'exam, Tue 12 Jan, all day'],
+    ['Viva will be held on 22nd and 23rd December', 'exam, Tue 22 Dec, all day'],
+    // "on 15th Dec" is 15 December, not the 15th of next month.
+    ['Unit test on 15th Dec', 'exam, Tue 15 Dec, all day'],
+    ['Submit OS journal by 15th', 'sub, Fri 15 Jan, all day'],
+    // "in N days" counts from the day the message was sent.
+    ['Assignment due in 2 days', 'sub, Sat 19 Dec, all day'],
+    ['Submit the report within 3 days', 'sub, Sun 20 Dec, all day'],
+    // Times next to a slash date stay times when they really are times.
+    ['DBMS practical file submission on 23/12 between 2-4', 'sub, Wed 23 Dec, 14:00 to 16:00'],
+  ];
+  CHANGES.forEach(([s, want]) => {
+    check(`chat: "${s}" -> ${want}`, one(chat17(s)) === want, one(chat17(s)));
+    check(`plain: "${s}" -> ${want}`, one(s) === want, one(s));
+  });
+
+  // WhatsApp adds "<This message was edited>" to edited messages in exports.
+  const edited = P.extractDeadlines(chat17('Assignment due 21/12 <This message was edited>'), DEC17)[0];
+  check('edited marker left out of title and text', !!edited && !/edited/i.test(edited.title + edited.text), edited && edited.title);
+  const editedLink = P.extractLinks(chat17('Notes https://drive.google.com/file/d/abc <This message was edited>'))[0];
+  check('edited marker left out of link context', !!editedLink && !/edited/i.test(editedLink.context), editedLink && editedLink.context);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
