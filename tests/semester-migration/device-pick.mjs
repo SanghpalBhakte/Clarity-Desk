@@ -905,5 +905,30 @@ for (const side of ['account', 'device']) {
   assert.ok(!L.store.cos_semester_pick, 'no record left');
   pass('when the record leaves no room for the switch, it is made again without it');
 }
+// 50. Review (Codex): the record leaves no room for the sync base (cos_semester_shared).
+// The choice is made again without the record, and the base is saved. Both choices.
+for (const side of ['account', 'device']) {
+  const { L } = await stuckPC();
+  L.eval(`globalThis.__sss2 = safeSetStorage; safeSetStorage = (k, v) => k === KEY_TERM_SHARED && v && localStorage.getItem('cos_semester_pick') ? false : globalThis.__sss2(k, v)`);
+  globalThis.__toasts = [];
+  await L.termPick(side);
+  assert.ok(JSON.parse(L.store.cos_semester_shared || 'null')?.token, `${side}: the sync base is saved with the choice`);
+  assert.equal(conflict(L), null, `${side}: chosen`);
+  pass(`"${side === 'account' ? 'Your account' : 'This device'}": a sync base the record left no room for is saved on the second try`);
+}
+// 51. Review (Codex): a failed choice whose old journal cannot be removed locks the
+// desk and keeps the record, so the next start puts everything back.
+{
+  const { L } = await stuckPC();
+  const before = clone(L.store);
+  L.eval(`globalThis.__tt5 = termTransaction; termTransaction = () => { throw Error('switch failed') };
+    globalThis.__tp5 = termPut; termPut = (k, v) => { if (k === KEY_TERM_JOURNAL && v === null) throw Error('cannot remove'); return globalThis.__tp5(k, v) }`);
+  await assert.rejects(L.termPick('device'));
+  assert.ok(L.eval('termLocked'), 'locked');
+  assert.ok(L.store.cos_semester_pick, 'the record is kept');
+  const R = make(clone(L.store));
+  eq(changedKeys(before, R.store), [], 'the next start puts everything back');
+  pass('a failed choice that cannot clean up locks and is put back at the next start');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

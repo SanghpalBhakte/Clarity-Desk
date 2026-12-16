@@ -1919,6 +1919,7 @@ async function termPick(choice, {record = true} = {}) {
       receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
       if (mergeWriteFailed) throw noSpace();
       if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Nothing changed. Try again.');
+      if (pickSaved && safeGetStorage(KEY_TERM_SHARED, null)?.token !== fresh.token) throw noSpace();   // as below
     } else {
       // This desk (or a Past semesters copy) becomes the account's next revision.
       m.id = fresh.term;
@@ -1931,6 +1932,8 @@ async function termPick(choice, {record = true} = {}) {
       termTransaction(updates);
       setDelivery({uid, id: fresh.term, base: fresh.token});
       rememberShared(fresh.token, fresh.copy);
+      // The record may be what left no room for it: put back and made again without it.
+      if (pickSaved && safeGetStorage(KEY_TERM_SHARED, null)?.token !== fresh.token) throw noSpace();
       viewedTerm = fresh.term;
     }
     semesterJoin = null;
@@ -1952,7 +1955,8 @@ async function termPick(choice, {record = true} = {}) {
     // The choice's own record holds them already; the inner journal is older
     // than nothing it covers, so it goes. Otherwise write the journal now.
     let from = null;
-    if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { /* locked below */ } }
+    // Not removable: keep both records for startup and lock (nothing more written).
+    if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { termLocked = true; } }
     else { try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); from = KEY_TERM_JOURNAL; } catch { /* no room: in place below */ } }
     if (from) { try { recoverSemester(from); } catch { termLocked = true; } }
     // Keys the journal does not cover (and every key when it could not be written).
