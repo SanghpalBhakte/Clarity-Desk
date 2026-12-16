@@ -336,5 +336,32 @@ async function pickedDevice() {
   assert.equal(subjects(backup?.root), OLD_SUBJECTS, 'the old timetable is kept in the move-time backup');
   pass('a covered join that changes only the timetable: no stray entry, the old one stays in the backup');
 }
+// 17. Review (Codex): a laptop with the old sync's waiting mark and no record of when it
+// last matched the account still resets to the new semester when its desk is covered.
+{
+  const { c } = await phoneOnNewSemester();
+  const { L } = await laptop(c, { ...SAMPLE_DESK, cos_sync_waiting: JSON.stringify({ uid: 'A' }) });
+  assert.ok(L.deliveryState()?.uid === 'A', 'the laptop joins: ' + L.notes.join(' | '));
+  assert.equal(marks(L.termRecords()), 0, 'its attendance resets to the new semester');
+  eq(subjects(L.termRecords()), subjects(c.docs.get(ACTIVE).copy), 'it shows the new timetable');
+  assert.equal(conflict(L), null);
+  pass('a waiting mark from the old sync does not hold last term on a covered join');
+}
+// 18. Review (Codex): the sign-in question holds the new semester; "Keep both" then still
+// resets scans and mark subjects, not merges last term's into the new one.
+{
+  const { c } = await phoneOnNewSemester();
+  const L = make(SAMPLE_DESK);   // never signed in to this account here: the sign-in question shows
+  L.eval('showSigninReviewModal=()=>{globalThis.__held=true}');
+  globalThis.__held = false;
+  await L.startMigrationSession(c, 'A', (m) => L.notes.push(m), async () => true);
+  await settle(); await settle();
+  assert.ok(globalThis.__held || L.eval('!!signinHold'), 'the sign-in question holds the copy');
+  L.eval("applySigninChoice('both')");
+  await settle();
+  eq(L.termRecords().attendanceBaseline, {}, "last term's scans are not merged into the new semester");
+  eq(L.termRecords().markSubjects, {}, "nor last term's mark subjects");
+  pass('Keep both after the sign-in question still resets scans for a new semester');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

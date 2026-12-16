@@ -1709,10 +1709,12 @@ function receiveSemester(ch, snap) {
   const swapSeen = copy.semesterHead ? {revision: copy.semesterHead.revision, swap: termSwapping(copy.semesterHead)} : null;
   // Two different desks: kept as they are until the student chooses (termPick).
   if (guardTermCopy(copy)) { holdDeskConflict(ch.uid, snap.data()); return; }
+  // Kept until the held copy is applied, also when the sign-in question holds it
+  // first (applySigninChoice): it is keyed by revision, so it never applies to another copy.
+  termSwapSeen = swapSeen;
   if (signinGate(ch.uid,copy,true)) return;
   if (semesterConflict?.uid === ch.uid) { semesterConflict = null; deskConflictChanged(); }
-  termSwapSeen = swapSeen;
-  applyCloudDataToLocalState(copy,'server');
+  applyCloudDataToLocalState(copy,'server',{verified:true});
   termSwapSeen = null;
   if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
@@ -8018,7 +8020,7 @@ function locallyChangedWholeFields(uid) {
 // for this (`source`); sign-in choices and restores still apply the account's copy.
 let bootCloudSettled = false;
 let keepLocalWhole = null;   // Set of cloud field names that keep this phone's copy
-function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
+function applyCloudDataToLocalState(data, source, { pending = false, verified = false } = {}) {
   if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
@@ -8028,6 +8030,10 @@ function applyCloudDataToLocalState(data, source, { pending = false } = {}) {
   // base left by another account would make every field look changed here.
   const baseUid = safeGetStorage(KEY_SYNC_BASE, null)?.uid;
   keepLocalWhole = uid && (pending || (!!source && !bootCloudSettled && syncWaitingSaved() && (!baseUid || baseUid === uid))) ? locallyChangedWholeFields(uid) : null;
+  // verified: a semester-sync copy receiveSemester already checked (guardTermCopy,
+  // nothing waiting to send on the new sync): the old sync's waiting mark is not
+  // this device's unsent work there, so it must not keep last term's fields.
+  if (verified) keepLocalWhole = null;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
   if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
   if (source === 'server') bootCloudSettled = true;
