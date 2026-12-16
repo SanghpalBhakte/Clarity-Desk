@@ -1731,7 +1731,9 @@ function receiveSemester(ch, snap) {
   if (semesterConflict?.uid === ch.uid) { semesterConflict = null; deskConflictChanged(); }
   applyCloudDataToLocalState(copy,'server',{verified:true});
   termSwapSeen = null;
-  if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
+  // Synced only when this copy's tasks, links and delete markers were saved too: after
+  // a failed save the next read applies it again, and a send meanwhile merges (behind).
+  if (!mergeWriteFailed && termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
     finishRestoredWelcome();
@@ -7323,7 +7325,8 @@ function mergeCloudIntoLocal(data) {
   if (hasLinks && (rawLinks === null || stableStringify(links) !== stableStringify(rawLinks))) {
     if (!safeSetStorage(KEY_CUSTOM_LINKS, links)) { links = localLinks; mergeWriteFailed = true; }
   }
-  if (stableStringify(stones) !== stableStringify(localStones)) safeSetStorage(KEY_TOMBSTONES, stones);
+  // A delete marker not saved would let a stale device bring the record back: a failed write.
+  if (stableStringify(stones) !== stableStringify(localStones) && !safeSetStorage(KEY_TOMBSTONES, stones)) mergeWriteFailed = true;
   if (prevSnap) {
     // What was really saved: a failed write lost nothing. Old done tasks the
     // 14-day prune drops anyway are not offered back.

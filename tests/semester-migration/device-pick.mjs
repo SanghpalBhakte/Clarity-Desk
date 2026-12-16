@@ -552,17 +552,22 @@ const termOf = (copy) => { const { customTimetable, attendance, attendanceBaseli
 const addTaskTo = (a, id) => a.eval(`{ const t = loadCustomTasks(); t.push({id: '${id}', title: '${id}', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); state.customTasks = loadCustomTasks(); syncToCloud(); }`);
 const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
 {
-  const { c, P, L } = await stuckPC();
+  const { c, P, L, key } = await stuckPC();
   addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
-  // A full phone: the task save returns false (safeSetStorage), the rest of the switch works.
+  const queue = L.deliveryState();
+  // A full phone: the task save returns false (safeSetStorage), so the account's copy is not synced here.
   L.eval("globalThis.__sss = safeSetStorage; safeSetStorage = (k, v) => k === KEY_CUSTOM_TASKS ? false : globalThis.__sss(k, v)");
-  await L.termPick('account'); await settle();
-  assert.equal(L.eval('mergeWriteFailed'), true, 'the task save failed');
-  assert.equal(conflict(L), null, 'the switch itself went through');
-  await L.sendSemester(); await settle(); await settle();
+  await assert.rejects(L.termPick('account'));
+  eq(L.deliveryState(), queue, 'the waiting queue is kept, not marked synced');
+  // An edit while still full must not overwrite the account's lists either.
+  L.eval(`setAttendance('2026-11-23','${key}','attended')`); await L.sendSemester(); await settle(); await settle();
+  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "an edit while full keeps the account's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
   L.eval('safeSetStorage = globalThis.__sss');
-  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "the account keeps the phone's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
-  pass('"Your account" with a failed task write never sends incomplete lists');
+  await L.termPick('account'); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.equal(conflict(L), null, 'with space again, picking works');
+  assert.ok(taskIds(L.eval('loadCustomTasks()')).includes('phone-task'), 'the PC now has the phone task');
+  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "the account keeps the phone's task");
+  pass('"Your account" on a full phone: not marked synced, an edit meanwhile overwrites nothing, picking again works');
 }
 {
   const { P, L } = await stuckPC();
@@ -577,6 +582,23 @@ const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
   assert.ok(!taskIds(L.eval('state.customTasks')).includes('phone-task'), 'the tasks on screen match what is saved');
   assert.ok(conflict(L), 'banner stays; picking again works');
   pass('"This device" whose switch fails puts the merged tasks back');
+}
+// 30. Review (Codex): a delete marker that fails to save is a failed merge: "This device"
+// stops and puts the lists back, so the phone's deletion is never undone.
+{
+  const { c, P, L } = await stuckPC();
+  P.eval("safeSetStorage(KEY_TOMBSTONES, [...safeGetStorage(KEY_TOMBSTONES, []), {id: 'deleted-on-phone', deletedAt: Date.now()}]); syncToCloud()");
+  await P.sendSemester(); await settle(); await settle();
+  const stones = (copy) => (copy?.tombstones || []).map((t) => t.id);
+  assert.ok(stones(c.docs.get(ACTIVE).copy).includes('deleted-on-phone'), 'the account has the delete marker');
+  const listsBefore = [L.store.cos_custom_tasks, L.store.cos_custom_links, L.store.cos_tombstones];
+  L.eval("globalThis.__sss = safeSetStorage; safeSetStorage = (k, v) => k === KEY_TOMBSTONES ? false : globalThis.__sss(k, v)");
+  await assert.rejects(L.termPick('device'), /space/i);
+  eq([L.store.cos_custom_tasks, L.store.cos_custom_links, L.store.cos_tombstones], listsBefore, 'lists put back');
+  L.eval('safeSetStorage = globalThis.__sss');
+  await L.termPick('device'); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.ok(stones(c.docs.get(ACTIVE).copy).includes('deleted-on-phone'), 'the delete marker survives the pick');
+  pass('a delete marker that fails to save stops "This device"; with space, the deletion survives');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);
