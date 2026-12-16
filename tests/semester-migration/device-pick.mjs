@@ -663,7 +663,10 @@ for (const [label, inject] of [
     safeSetStorage(KEY_ATTENDANCE_BASELINE, ${JSON.stringify(acc.attendanceBaseline)}); safeSetStorage(KEY_ATTENDANCE_LIVE, ${JSON.stringify(acc.attendanceLive)});
     safeSetStorage(KEY_MARK_SUBJECTS, ${JSON.stringify(acc.markSubjects)}); safeSetStorage(KEY_USER_BATCH, ${JSON.stringify(acc.profile?.batch || 'A2')}); safeSetStorage(KEY_ATT_TARGET, 90)`);
   assert.equal(L.eval('termRecordKey(termRecords())'), L.eval(`termRecordKey(termRecords(${JSON.stringify(acc)}))`), 'same timetable and attendance on both');
-  await L.termPick('device'); await settle(); await L.sendSemester(); await settle(); await settle();
+  globalThis.__undo = undefined; globalThis.__toasts = [];
+  await L.termPick('device');
+  assert.equal(globalThis.__undo, undefined, 'no Undo that could do nothing');
+  assert.ok(globalThis.__toasts.some((t) => /this device’s desk/.test(t)), 'it still says what happened'); await settle(); await L.sendSemester(); await settle(); await settle();
   assert.equal(c.docs.get(ACTIVE).copy.attTarget, 90, "the PC's setting reaches the account: " + c.docs.get(ACTIVE).copy.attTarget);
   assert.equal(L.eval('safeGetStorage(KEY_ATT_TARGET, null)'), 90, 'and stays on the PC');
   pass('"This device" with the same records but other settings sends this desk');
@@ -695,6 +698,20 @@ for (const [label, inject] of [
   assert.ok(L.termMeta().history.some((h) => h.reason === 'This device' && h.records.attendanceBaseline.LOCAL_SCAN && pcMark(h.records, key)), 'its scan and mark are in Past semesters');
   assert.equal(conflict(L), null);
   pass('same semester, merge base lost: the choice is offered and "Your account" replaces scans whole');
+}
+// 38. Review (Codex): the pick's merge removes a task deleted on the phone: the usual
+// "Undo last merge" note is shown once the switch is done (either choice).
+for (const side of ['account', 'device']) {
+  const { P, L } = await stuckPC();
+  assert.ok(L.eval('loadCustomTasks()').some((t) => t.id === 't-lab'), 'the PC has the task');
+  P.eval("safeSetStorage(KEY_TOMBSTONES, [...safeGetStorage(KEY_TOMBSTONES, []), {id: 't-lab', deletedAt: Date.now() + 60000}]); syncToCloud()");
+  await P.sendSemester(); await settle(); await settle();
+  L.eval('showSyncUndoToast = (n) => { globalThis.__mergeNote = n }');
+  globalThis.__mergeNote = 0;
+  await L.termPick(side); await settle();
+  assert.ok(!L.eval('loadCustomTasks()').some((t) => t.id === 't-lab'), `${side}: the deleted task goes`);
+  assert.ok(globalThis.__mergeNote > 0, `${side}: the merge note offers it back`);
+  pass(`"${side === 'account' ? 'Your account' : 'This device'}": a task the merge removes is offered back`);
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

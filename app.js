@@ -1840,11 +1840,14 @@ async function termPick(choice) {
   // when its timetable and attendance equal the account's.
   const joinAccount = choice !== 'device' && key(target) === key(account);
   const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
+  let mergedAway;
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
     mergeCloudIntoLocal(fresh.copy);
     if (mergeWriteFailed) throw noSpace();
+    // Records the merge removed or replaced: offered back once the switch is done.
+    mergedAway = syncUndoNew; syncUndoNew = 0;
     if (joinAccount) {
       // The account's copy: join it as a covered device would. A device already
       // on the new sync drops its queue first (its desk is in Past semesters).
@@ -1895,8 +1898,11 @@ async function termPick(choice) {
   }
   semesterConflict = null;
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
-  showUndoToast(choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.',
-    () => undo ? termPick(undo).catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')) : undefined);
+  const said = choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.';
+  // Undo only when there is a desk to go back to (none is filed when both had the same records).
+  if (undo) showUndoToast(said, () => termPick(undo).catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')));
+  else showToast(said, 'success');
+  if (mergedAway) showSyncUndoToast(mergedAway);
   deskConflictChanged();
   return {undo};
 }
