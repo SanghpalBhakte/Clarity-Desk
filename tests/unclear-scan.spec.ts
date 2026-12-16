@@ -24,11 +24,17 @@ async function scanOnPhone(page: Page, ocrText: string, beforePhoto: () => Promi
   }, { ...MESSY_DESK, ...MESSY_FLAGS, cos_photo_reading: 'device' });
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).showBaselineModal === 'function');
+  // Opening the sheet on its scan tab doesn't fetch scanners.js; only the
+  // scan tab button does. Going offline first then worked only when the
+  // service worker had cached it already (#624), so load it like the tab does.
+  const scanners = page.waitForResponse(r => r.url().includes('scanners.js'));
   await page.evaluate((t) => {
     const w = window as any;
     w.Tesseract = { createWorker: async () => ({ recognize: async () => ({ data: { text: t, words: [] } }) }) };
     w.showBaselineModal(null, 'scan');
+    w.switchBaselineModalTab('scan');
   }, ocrText);
+  await (await scanners).finished();
   await beforePhoto();
   await page.locator('#ab-scan-file-input').setInputFiles(PHOTO);
   await page.locator('#scan-photo-anyway-btn').click();

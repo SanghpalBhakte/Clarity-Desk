@@ -1,7 +1,7 @@
 # Clarity Desk — Architecture (CD-01, 2026-10-28; line numbers removed 2026-11-03 because they drift: search by name)
 
 Offline-first PWA for students. Vanilla JS, no build step, no framework. `localStorage` is the source of truth; Firebase is optional.
-Deeper history and bug-fix intent: `PROJECT_MEMORY.md`. Known issues: `docs/AUDIT.md`.
+Deeper history and bug-fix intent (history only, not current): `PROJECT_MEMORY.md`. Known issues: `docs/AUDIT.md`. Words students see: `GLOSSARY.md`.
 
 ## Files
 - `index.html` (~530 lines): shell, nav, modal templates, theme bootstrap in `<head>`. Loads `firebase-config.js?v=N`, then `app.js` as a module. The Firebase compat SDK 10.8.0 (app, auth, firestore, ~150 KB) is not a plain script tag: an inline loader (`cdLoadFirebaseSdk`, copied in `404.html`) starts it alongside `app.js` only when `cdFirebaseWanted`: `cos_cloud_signed_in` is `true` (local-only, written on every auth state change; not in backups), or the key is missing and an older version left signs of a sign-in (`cos_sync_last_pushed`, `cos_signin_seen`, a `firebase:authUser:` key), or the address is an email sign-in link (`oobCode`), or a Google redirect is coming back (`cos_auth_redirect` in sessionStorage). `init()` calls `initFirebase` after that download (again on `online` if it failed). Signed-out phones load it only when sign-in is opened (`loginWithGoogle` / `showEmailSignInModal` await `loadFirebaseSdk`; Settings and the welcome Log in call `warmFirebaseSdk` first, online and not on data saver, so Google's popup still opens inside the tap).
