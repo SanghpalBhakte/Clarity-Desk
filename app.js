@@ -1810,6 +1810,11 @@ async function termPick(choice) {
   migrationCheck(client, uid);
   if (!validActive(fresh) || fresh.retired || semesterChannel !== ch) throw Error('Your account’s desk changed or could not be read. Nothing changed.');
   if (ch.busy) throw Error(syncing);
+  // The first sign-in question comes first: it keeps its own backup of this
+  // device, which the merge below would change.
+  if (signinHold?.uid === uid || (needsSigninReview(uid, localHasData(), cloudHasData(fresh.copy)) && !signinSameContent(fresh.copy))) {
+    throw Error('Answer the sign-in question first. Nothing changed.');
+  }
   // A waiting send that can still land (or already did) goes first: send it now
   // rather than wait. One the account can never take (it moved to another desk)
   // is part of this desk, so the pick settles it: filed in Past semesters as
@@ -1882,12 +1887,18 @@ async function termPick(choice) {
     // a failed queue write puts everything back too.
     if (!joinAccount || queue?.pending) enqueueSemester();
   } catch (e) {
-    // Two passes, as recoverSemester: free what changed, then write the old values
-    // (they fitted before the pick). If one still does not fit, lock: nothing more
-    // is written or sent until a reload, so a half-restored desk never leaves.
+    // The old values go into the recovery journal first, so a reload finishes the
+    // restore if this one cannot (startup runs recoverSemester); recoverSemester
+    // then frees what changed and writes the old values back (two passes). If
+    // even the journal does not fit, each value is put back in place, nothing
+    // freed first, and a value that still does not fit locks the desk (nothing
+    // more written or sent) rather than lose the copy still stored.
     const changed = saved.filter(([k, v]) => termRead(k) !== v);
-    for (const [k] of changed) { try { termPut(k, null); } catch { /* freed in the next pass */ } }
-    for (const [k, v] of changed) { try { termPut(k, v); } catch { termLocked = true; } }
+    let journaled = false;
+    try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); journaled = true; } catch { /* no room: in place below */ }
+    if (journaled) { try { recoverSemester(); } catch { termLocked = true; } }
+    // Keys the journal does not cover (and every key when it could not be written).
+    for (const [k, v] of changed) if (termRead(k) !== v) { try { termPut(k, v); } catch { termLocked = true; } }
     viewedTerm = shown;
     semesterJoin = null;
     termSwapSeen = null;

@@ -713,5 +713,38 @@ for (const side of ['account', 'device']) {
   assert.ok(globalThis.__mergeNote > 0, `${side}: the merge note offers it back`);
   pass(`"${side === 'account' ? 'Your account' : 'This device'}": a task the merge removes is offered back`);
 }
+// 40. Review (Codex): the switch fails, and putting a value back fails too. The old values
+// are in the recovery journal, so a reload (startup runs recoverSemester) restores them.
+{
+  const { P, L } = await stuckPC();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  const before = clone(L.store);
+  L.eval(`globalThis.__tp = termPut; termPut = (k, v) => { if (globalThis.__failTasks && k === KEY_CUSTOM_TASKS) throw Error('quota exceeded'); return globalThis.__tp(k, v) };
+    globalThis.__tt = termTransaction; termTransaction = () => { globalThis.__failTasks = true; throw Error('quota exceeded') }`);
+  await assert.rejects(L.termPick('device'));
+  assert.ok(L.eval('termLocked'), 'the desk is locked: nothing more is written or sent');
+  assert.notEqual(L.store.cos_custom_tasks, before.cos_custom_tasks, 'the tasks could not be put back here');
+  assert.ok(L.store.cos_semester_journal, 'the old values wait in the recovery journal');
+  globalThis.__failTasks = false;
+  const R = make(clone(L.store));   // reload
+  assert.equal(R.store.cos_custom_tasks, before.cos_custom_tasks, 'after a reload the tasks are back');
+  assert.ok(!R.store.cos_semester_journal, 'and the journal is done');
+  pass('a restore that fails is finished by the next start from the recovery journal');
+}
+// 41. Review (Codex): while the first sign-in question is open, a pick changes nothing.
+{
+  const { c } = await phoneOnNewSemester();
+  const store = clone(SAMPLE_DESK), att = JSON.parse(store.cos_attendance);
+  const key = make(SAMPLE_DESK).attendanceKeyFor(JSON.parse(store.cos_custom_timetable)[1][0]);
+  att['2026-11-07'] = { [key]: 'attended' }; store.cos_attendance = JSON.stringify(att);
+  const L = make(store);   // never signed in to this account here
+  L.eval('showSigninReviewModal=()=>{globalThis.__held=true}');
+  await L.startMigrationSession(c, 'A', (m) => L.notes.push(m), async () => true); await settle(); await settle();
+  L.eval('semesterConflict = semesterConflict || {uid: "A", term: "x", copy: {}}');
+  const before = clone(L.store);
+  await assert.rejects(L.termPick('account'), /sign-in question first/);
+  eq(L.store, before, 'nothing changed');
+  pass('a pick waits for the first sign-in question');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
