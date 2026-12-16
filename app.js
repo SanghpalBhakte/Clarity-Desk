@@ -1924,7 +1924,10 @@ async function termPick(choice) {
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
   const said = choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.';
   // Undo only when there is a desk to go back to (none is filed when both had the same records).
-  if (undo) showUndoToast(said, () => termPick(undo).catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')));
+  // A send this choice queued (tasks only this device had) goes first, so Undo
+  // is not refused as "Still syncing".
+  const undoPick = async () => { if (deliveryState()?.pending) await sendSemester(); return termPick(undo); };
+  if (undo) showUndoToast(said, () => undoPick().catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')));
   else showToast(said, 'success');
   if (mergedAway) showSyncUndoToast(mergedAway);
   deskConflictChanged();

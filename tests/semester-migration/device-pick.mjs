@@ -792,12 +792,22 @@ for (const side of ['account', 'device']) {
   const op = L.deliveryState();
   L.eval("{ const t = loadCustomTasks(); t.push({id: 'pc-only', title: 'pc-only', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); }");
   L.store.cos_semester_delivery = JSON.stringify({ uid: op.uid, id: op.id, base: op.base });   // nothing queued
+  const mine = clone(L.termRecords());
+  globalThis.__undo = undefined;
   await L.termPick('account'); await settle();
+  assert.ok(L.deliveryState()?.pending, 'the task waits to be sent');
+  // Undo at once, while that send still waits (L19 in the emulator): not "Still syncing".
+  const fails = [];
+  L.eval('globalThis.__st = showToast; showToast = (m, t) => { if (t === "fail") globalThis.__fails.push(m); return globalThis.__st(m, t) }');
+  globalThis.__fails = fails;
+  await globalThis.__undo(); await settle(); await settle();
+  eq(fails, [], 'Undo is not refused');
+  assert.ok(stableEq(L.termRecords(), mine), "Undo brings the PC's desk back");
   for (let i = 0; i < 3 && L.deliveryState()?.pending; i++) { await L.sendSemester(); await settle(); }
   assert.ok(!L.deliveryState()?.pending, 'sent');
   await P.sendSemester(); await settle(); await settle();
   assert.ok(taskIds(P.eval('loadCustomTasks()')).includes('pc-only'), "the PC's own task reaches the phone");
-  pass('"Your account" still sends a task only this device has');
+  pass('"Your account" still sends a task only this device has, and Undo right after works');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);
