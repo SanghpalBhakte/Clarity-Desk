@@ -818,7 +818,7 @@ function stopStartup(e) {
   // milliseconds and removes the record), so neither record is touched here; a
   // crashed one is put back at the next start.
   // A clock set back makes the age negative: not live (recover, as after a crash).
-  const age = pick ? Date.now() - Number(pick.at) : NaN;
+  const age = readable && typeof pick?.at === 'string' ? Date.now() - Number(pick.at) : NaN;
   const live = readable && Number.isFinite(age) && age >= 0 && age < 2000;
   if (live) waitForOtherTab();
   else {
@@ -1857,7 +1857,14 @@ function deskPickSheetHTML() {
 // The copy not chosen goes to Past semesters before anything changes, every
 // local write is one journalled termTransaction, and the server is only
 // written by the usual send. Undo picks the earlier desk back the same way.
-async function termPick(choice, {record = true} = {}) {
+// One desk choice at a time across this device's tabs (the browser's Web Locks):
+// another tab's choice finishes first, then this one sees its storage event and
+// refuses ("Reload, then choose"). Without the API, as before.
+function termPick(choice, opts) {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+  return locks?.request ? locks.request('clarity-desk-choice', () => termPickNow(choice, opts)) : termPickNow(choice, opts);
+}
+async function termPickNow(choice, {record = true} = {}) {
   const ch = semesterChannel;
   const uid = signedInUid();
   if (!uid || !ch || ch !== semesterChannel || ch.uid !== uid || termRead(migrationOwner) !== uid || ch.offline || navigator.onLine === false) throw Error('Connect to the internet to choose. Nothing changed.');
@@ -1913,7 +1920,8 @@ async function termPick(choice, {record = true} = {}) {
   // Kept until the switch is done, so even a crash part way is put back at the
   // next start. No room for it: the switch goes on, put back in place on failure.
   // `at`: when, so another tab starting meanwhile can tell a live choice from a crashed one.
-  if (record) { try { termPut(KEY_TERM_PICK, JSON.stringify({...Object.fromEntries(saved), at: String(Date.now())})); pickSaved = true; } catch { /* in place below */ } }
+  // Out of space: on without it (put back in place on failure). Any other failure: stop, nothing changed yet.
+  if (record) { try { termPut(KEY_TERM_PICK, JSON.stringify({...Object.fromEntries(saved), at: String(Date.now())})); pickSaved = true; } catch (e) { if (!isQuotaError(e)) throw e; } }
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
@@ -1997,7 +2005,7 @@ async function termPick(choice, {record = true} = {}) {
     holdDeskConflict(uid, fresh);
     // Out of space with the record held: the record itself may be what did not
     // fit, so once more without it (put back in place on failure, as before it).
-    if (pickSaved && isQuotaError(e) && !termLocked) return termPick(choice, {record: false});
+    if (pickSaved && isQuotaError(e) && !termLocked) return termPickNow(choice, {record: false});
     throw e;
   }
   semesterConflict = null;

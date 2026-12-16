@@ -1019,5 +1019,34 @@ for (const side of ['account', 'device']) {
   eq(changedKeys(before, R.store), [], 'the next start puts everything back');
   pass('with no record and a locked inner recovery, the full journal still puts the desk back');
 }
+// 58. Review (Codex): the record cannot be written for a reason other than space: the
+// choice stops before changing anything (no switch without its crash recovery).
+{
+  const { L } = await stuckPC();
+  const before = clone(L.store);
+  L.eval(`globalThis.__tp7 = termPut; termPut = (k, v) => { if (k === 'cos_semester_pick' && v !== null) throw Error('SecurityError'); return globalThis.__tp7(k, v) }`);
+  await assert.rejects(L.termPick('account'), /SecurityError/);
+  eq(changedKeys(before, L.store), [], 'nothing changed');
+  pass('a record that cannot be written (not for space) stops the choice before any change');
+}
+// 59. Review (Codex): a record whose time is not text is unreadable: dropped, the app starts.
+{
+  const base = make(SAMPLE_DESK);
+  const journal = Object.fromEntries(base.eval('termKeys').map((k) => [k, base.store[k] ?? null]));
+  const R = make({ ...SAMPLE_DESK, cos_semester_pick: JSON.stringify({ ...journal, at: { toString: null } }) });
+  assert.ok(!R.store.cos_semester_pick, 'dropped');
+  pass('a record with an odd time is dropped and the app starts');
+}
+// 60. Review (Codex): choices are one at a time across tabs (Web Locks), when the browser has them.
+{
+  const { L } = await stuckPC();
+  const names = [];
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { ...(globalThis.navigator || {}), locks: { request: (name, fn) => { names.push(name); return fn(); } } } });
+  try { await L.termPick('account'); } finally { if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator; }
+  eq(names, ['clarity-desk-choice'], 'the choice holds the lock');
+  assert.equal(conflict(L), null, 'chosen');
+  pass('a desk choice holds a lock shared by every tab');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);
