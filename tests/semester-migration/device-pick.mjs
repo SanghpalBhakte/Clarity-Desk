@@ -668,5 +668,33 @@ for (const [label, inject] of [
   assert.equal(L.eval('safeGetStorage(KEY_ATT_TARGET, null)'), 90, 'and stays on the PC');
   pass('"This device" with the same records but other settings sends this desk');
 }
+// 37. Review (Codex): the same semester. The PC lost the copy both devices started from (a
+// failed save on a full device), so its unsent scan and mark can neither merge nor be asked
+// about. It is offered the choice instead of "Still syncing" forever, and "Your account"
+// replaces its scans whole rather than merging them (which would never match the account).
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  L.stopSemesterSession();
+  const key = L.attendanceKeyFor(JSON.parse(SAMPLE_DESK.cos_custom_timetable)[1][0]);
+  L.eval(`safeSetStorage(KEY_ATTENDANCE_BASELINE, {...safeGetStorage(KEY_ATTENDANCE_BASELINE, {}), LOCAL_SCAN: {present: 3, absent: 1, updatedAt: 2}}); setAttendance('${PC_DAY}','${key}','attended'); safeSetStorage(KEY_TERM_SHARED, null)`);
+  L.store.cos_semester_delivery = JSON.stringify({ ...L.deliveryState(), pending: 'd'.repeat(32), chain: [] });
+  const tokenBefore = c.docs.get(ACTIVE).token;
+  P.eval("{ const a = safeGetStorage(KEY_ATTENDANCE, {}) || {}; a['2026-11-02'] = {X_0900: 'attended'}; safeSetStorage(KEY_ATTENDANCE, a); enqueueSemester(); }");
+  for (let i = 0; i < 3 && P.deliveryState()?.pending; i++) { await P.sendSemester(); await settle(); }
+  assert.notEqual(c.docs.get(ACTIVE).token, tokenBefore, 'the phone sent a change: ' + JSON.stringify(P.deliveryState()) + ' ' + P.notes.slice(-3).join(' | '));
+  assert.equal(c.docs.get(ACTIVE).term, L.deliveryState().id, 'the same semester on both');
+  await L.connectSemesterEmulator(c, 'A', (m) => L.notes.push(m), false); await settle();
+  await L.sendSemester(); await settle(); await settle();
+  assert.ok(conflict(L), 'the PC is offered the choice: ' + L.notes.join(' | '));
+  await L.termPick('account'); await settle();
+  eq(L.termRecords(), clone(L.eval(`termRecords(${JSON.stringify(c.docs.get(ACTIVE).copy)})`)), "the PC's desk is the account's");
+  assert.ok(!L.termRecords().attendanceBaseline.LOCAL_SCAN, 'its scan is not merged in');
+  assert.ok(L.termMeta().history.some((h) => h.reason === 'This device' && h.records.attendanceBaseline.LOCAL_SCAN && pcMark(h.records, key)), 'its scan and mark are in Past semesters');
+  assert.equal(conflict(L), null);
+  pass('same semester, merge base lost: the choice is offered and "Your account" replaces scans whole');
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

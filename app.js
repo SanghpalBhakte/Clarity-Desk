@@ -1379,7 +1379,12 @@ function deliveryFit(op, prior) {
   // Its acknowledgment was lost and another device built on it, in this semester.
   if (prior.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
   const known = !!prior.token && (prior.token === op.base || (op.chain || []).includes(prior.token));
-  if (prior.schema === 1 && prior.term === op.id && prior.token && op.base && !known) return 'behind';
+  if (prior.schema === 1 && prior.term === op.id && prior.token && op.base && !known) {
+    // Merging (mergeBehind) or asking (noteSemesterReview) needs the copy both
+    // started from; without it the send could never settle: a desk conflict.
+    const shared = safeGetStorage(KEY_TERM_SHARED, null);
+    return shared?.token === op.base && termMap(shared.copy) ? 'behind' : 'conflict';
+  }
   return prior.schema !== 1 || !known ? 'conflict' : 'lands';
 }
 function landedTokens(prior) {
@@ -1847,6 +1852,9 @@ async function termPick(choice) {
       if (queue) setDelivery(null);
       viewedTerm = m.id;
       semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
+      // A chosen desk replaces this one whole, also within one semester: scans and
+      // mark subjects are not merged entry by entry (termSwapping reads this).
+      termSwapSeen = {revision: fresh.copy.semesterHead.revision, swap: true};
       receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
       if (mergeWriteFailed) throw noSpace();
       if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
@@ -1879,6 +1887,7 @@ async function termPick(choice) {
     for (const [k, v] of changed) { try { termPut(k, v); } catch { termLocked = true; } }
     viewedTerm = shown;
     semesterJoin = null;
+    termSwapSeen = null;
     // In memory as after the apply's own recovery (rollbackMigration).
     try { state.customTasks = loadCustomTasks(); state.assignments = loadAssignments(); Object.assign(liveProfile, loadProfile()); attV2Cache = {sig: null, value: null}; } catch { /* shown after reload */ }
     holdDeskConflict(uid, fresh);
