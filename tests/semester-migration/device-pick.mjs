@@ -866,20 +866,39 @@ for (const side of ['account', 'device']) {
   assert.equal(conflict(L), null, 'chosen');
   pass('with no room for the recovery record, the choice still works');
 }
-// 48. Startup that cannot finish restoring stops (nothing writes over half-restored
-// data) and says why, instead of an app that does not respond.
+// 48. Startup recovery that cannot run stops (nothing writes over half-restored data)
+// and says why on the page. An unreadable desk-choice record is dropped instead.
 {
   const base = make(SAMPLE_DESK);
   const journal = Object.fromEntries(base.eval('termKeys').map((k) => [k, base.store[k] ?? null]));
-  // Keep the fake page the loader makes (it is put back after the start fails).
-  let page = null; const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { configurable: true, get: () => page, set: (d) => { if (d) page = d; } });
-  try {
-    assert.throws(() => make({ ...SAMPLE_DESK, cos_semester_pick: JSON.stringify({ ...journal, cos_semester: 5 }) }), /free up storage/i);
-  } finally { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; }
-  const said = page.body.children.map((n) => n.textContent).join(' ');
-  assert.ok(/needs a little free space/.test(said), 'the page says why: ' + said);
-  pass('startup that cannot restore stops and says why');
+  const start = (store) => {
+    // Keep the fake page the loader makes (it is put back after the start fails).
+    let page = null; const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, get: () => page, set: (d) => { if (d) page = d; } });
+    let error = null, app = null;
+    try { app = make(store); } catch (e) { error = e; } finally { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; }
+    return { error, app, said: page.body.children.map((n) => n.textContent).join(' ') };
+  };
+  // An unreadable journal: not a space problem, and the page does not say it is.
+  const bad = start({ ...SAMPLE_DESK, cos_semester_journal: JSON.stringify({ ...journal, cos_semester: 5 }) });
+  assert.match(String(bad.error?.message), /could not be read/);
+  assert.ok(/couldn’t finish an interrupted change/.test(bad.said) && !/free space/.test(bad.said), 'the page says what happened: ' + bad.said);
+  // An unreadable desk-choice record: dropped, the app starts with its current values.
+  const pick = start({ ...SAMPLE_DESK, cos_semester_pick: '{not json' });
+  assert.equal(pick.error, null, 'the app starts');
+  assert.ok(!pick.app.store.cos_semester_pick, 'the record is dropped');
+  assert.equal(pick.app.store.cos_custom_tasks, SAMPLE_DESK.cos_custom_tasks, 'nothing else changed');
+  pass('startup recovery that cannot run says why; an unreadable desk-choice record is dropped');
+}
+// 49. Review (Codex): room for the desk-choice record, but then not for the switch's
+// own journal. The choice is put back and made once more without the record.
+{
+  const { L } = await stuckPC();
+  L.eval(`globalThis.__tp4 = termPut; termPut = (k, v) => { if (k === KEY_TERM_JOURNAL && v !== null && localStorage.getItem('cos_semester_pick')) throw Object.assign(Error('full'), {name: 'QuotaExceededError'}); return globalThis.__tp4(k, v) }`);
+  await L.termPick('account'); await settle();
+  assert.equal(conflict(L), null, 'chosen on the second try');
+  assert.ok(!L.store.cos_semester_pick, 'no record left');
+  pass('when the record leaves no room for the switch, it is made again without it');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

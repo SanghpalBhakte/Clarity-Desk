@@ -773,19 +773,31 @@ function prepareSemesterImport(data, rollback) {
   return {...data,semester:m};
 }
 
-// The inner journal first (mid-switch values), then an interrupted desk choice.
-try { recoverSemester(); recoverSemester(KEY_TERM_PICK); } catch (e) {
+const isQuotaError = e => e?.name === 'QuotaExceededError' || /quota/i.test(String(e?.message || ''));
+// Startup stops so nothing writes over half-restored data: say why on the page,
+// instead of an app that does not respond.
+function stopStartup(e) {
   termLocked = true;
-  // Startup stops here so nothing writes over half-restored data: say why,
-  // instead of an app that does not respond.
+  const full = isQuotaError(e);
   try {
     const p = document.createElement('p');
     p.setAttribute('role', 'alert');
     p.style.cssText = 'position:fixed;inset:0;z-index:2147483647;margin:0;padding:32px 24px;background:Canvas;color:CanvasText;font:17px/1.5 system-ui,sans-serif';
-    p.textContent = 'Clarity Desk needs a little free space to finish restoring your attendance. Free up space on this device, then reopen the app. Nothing is lost.';
+    p.textContent = full
+      ? 'Clarity Desk needs a little free space to finish restoring your attendance. Free up space on this device, then reopen the app. Nothing is lost.'
+      : 'Clarity Desk couldn’t finish an interrupted change on this device. Reopen the app. If this message stays, please contact the Clarity Desk team before clearing anything.';
     document.body.appendChild(p);
   } catch { /* no page: the error below still stops startup */ }
-  throw Error('Attendance recovery paused. Free up storage and reload before continuing.',{cause:e});
+  throw Error(full ? 'Attendance recovery paused. Free up storage and reload before continuing.' : 'Attendance recovery paused. The recovery record could not be read.', {cause: e});
+}
+// The inner journal first (mid-switch values), then an interrupted desk choice.
+try { recoverSemester(); } catch (e) { stopStartup(e); }
+try { recoverSemester(KEY_TERM_PICK); } catch (e) {
+  // Unreadable: it cannot put anything back, and nothing was written from it
+  // (recoverSemester checks it first), so it goes and the current values stay.
+  if (isQuotaError(e)) stopStartup(e);
+  console.warn('Unreadable desk choice record, dropped', e);
+  try { termPut(KEY_TERM_PICK, null); } catch { /* removing frees space */ }
 }
 
 // Only the isolated browser harness injects this local emulator connection.
@@ -1813,7 +1825,7 @@ function deskPickSheetHTML() {
 // The copy not chosen goes to Past semesters before anything changes, every
 // local write is one journalled termTransaction, and the server is only
 // written by the usual send. Undo picks the earlier desk back the same way.
-async function termPick(choice) {
+async function termPick(choice, {record = true} = {}) {
   const ch = semesterChannel;
   const uid = signedInUid();
   if (!uid || !ch || ch !== semesterChannel || ch.uid !== uid || termRead(migrationOwner) !== uid || ch.offline || navigator.onLine === false) throw Error('Connect to the internet to choose. Nothing changed.');
@@ -1868,7 +1880,7 @@ async function termPick(choice) {
   let mergedAway, pickSaved = false;
   // Kept until the switch is done, so even a crash part way is put back at the
   // next start. No room for it: the switch goes on, put back in place on failure.
-  try { termPut(KEY_TERM_PICK, JSON.stringify(Object.fromEntries(saved))); pickSaved = true; } catch { /* in place below */ }
+  if (record) { try { termPut(KEY_TERM_PICK, JSON.stringify(Object.fromEntries(saved))); pickSaved = true; } catch { /* in place below */ } }
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
@@ -1943,6 +1955,9 @@ async function termPick(choice) {
     // In memory as after the apply's own recovery (rollbackMigration).
     try { state.customTasks = loadCustomTasks(); state.assignments = loadAssignments(); Object.assign(liveProfile, loadProfile()); attV2Cache = {sig: null, value: null}; } catch { /* shown after reload */ }
     holdDeskConflict(uid, fresh);
+    // Out of space with the record held: the record itself may be what did not
+    // fit, so once more without it (put back in place on failure, as before it).
+    if (pickSaved && isQuotaError(e) && !termLocked) return termPick(choice, {record: false});
     throw e;
   }
   semesterConflict = null;
