@@ -184,13 +184,13 @@ export const DEV_UPDATES = [
   {
     id: "u503",
     date: "2026-12-16",
-    title: "Review fixes: an auto-join keeps a replaced timetable, clearer messages",
+    title: "Clearer \"Choose one desk\" sheet and calmer message swipes",
     category: "Update",
     tag: "Update",
     tagColor: "var(--blue)",
-    summary: "A laptop that joins with no question now keeps its old timetable or group in Past semesters when the account's copy has a different one, not only its marks.",
+    summary: "The \"Choose one desk\" sheet now also names mark subjects only one side has, and a full phone says \"No space to switch. Nothing changed.\"",
     points: [
-      "The \"Choose one desk\" sheet also names mark subjects only one side has, and a full phone says \"No space to switch. Nothing changed.\" Message swipes use the app's own speed and curve."
+      "Swiping a message away uses the app's own speed and curve."
     ]
   },
   {
