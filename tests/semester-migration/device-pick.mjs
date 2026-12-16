@@ -625,5 +625,32 @@ const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
   assert.ok(taskIds(there.customTasks).includes('phone-task') && pcMark(there, key), 'with space, both the phone task and the PC mark reach the account');
   pass('a merge that cannot save its lists holds and sends nothing, then catches up');
 }
+// 32 and 33. Review (Codex): a failure part way through "Your account" (after the join
+// started, or when the switch's journal cannot be written) puts every stored value back.
+// The stamp clock only moves forward (observeStamp), so it is not put back.
+const changedKeys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'cos_sync_clock' && a[k] !== b[k]).sort();
+for (const [label, inject] of [
+  ['after the join started', "globalThis.__orig = applyDeskFromCloud; applyDeskFromCloud = () => { throw Error('quota exceeded') }; globalThis.__undoInject = () => { applyDeskFromCloud = globalThis.__orig }"],
+  ['when the journal cannot be written', "globalThis.__orig = termTransaction; termTransaction = () => { throw Error('quota exceeded') }; globalThis.__undoInject = () => { termTransaction = globalThis.__orig }"],
+]) {
+  const { c, P, L, key } = await stuckPC();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+  P.eval("safeSetStorage(KEY_TOMBSTONES, [...safeGetStorage(KEY_TOMBSTONES, []), {id: 't-lab', deletedAt: Date.now()}]); syncToCloud()");
+  await P.sendSemester(); await settle(); await settle();
+  const before = clone(L.store), queue = L.deliveryState();
+  L.eval(inject);
+  await assert.rejects(L.termPick('account'));
+  L.eval('globalThis.__undoInject()');
+  const diff = changedKeys(before, L.store);
+  assert.deepEqual(diff, [], `${label}: every stored value is back: ${diff.join(', ')}`);
+  assert.equal(L.eval('viewedTerm'), queue.id, `${label}: the desk on screen matches its queue`);
+  assert.ok(conflict(L), `${label}: the choice is offered again`);
+  L.eval(`setAttendance('2026-11-23','${key}','attended')`);
+  assert.ok(L.termRecords().attendance['2026-11-23'], `${label}: marking still works`);
+  await L.termPick('account'); await settle(); await L.sendSemester(); await settle(); await settle();
+  assert.equal(conflict(L), null, `${label}: picking again works`);
+  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), `${label}: the account keeps its task`);
+  pass(`a failure ${label} during "Your account" puts everything back and the choice stays`);
+}
 console.log(`ALL ${count} PASS`);
 process.exit(0);

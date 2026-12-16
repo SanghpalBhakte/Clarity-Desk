@@ -1822,71 +1822,55 @@ async function termPick(choice) {
   const before = key(target) !== key(local) ? local : account;
   if (key(local) !== key(target)) termKeep(m, 'This device', local, m.id);
   if (key(account) !== key(target)) termKeep(m, 'Other device', account, fresh.term);
-  if (key(target) === key(account)) {
-    // The account's copy: join it as a covered device would, so tasks, links
-    // and settings merge as on any copy that arrives. A device already on the
-    // new sync drops its queue first (its desk is in Past semesters, its tasks
-    // and links stay here) and, if it had unsent changes, sends once after.
-    const queue = joined ? deliveryState() : null;
-    // The account's lists first, as for "This device": storage full stops the
-    // pick here, before anything changes.
-    const lists = [KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_TOMBSTONES].map(k => [k, termRead(k)]);
+  // Everything the switch can write, as stored now. Any failure part way (storage
+  // full, a copy held) puts all of it back and offers the choice again, so
+  // "Nothing changed" is true and nothing this device never sent is dropped.
+  // (The stamp clock, KEY_SYNC_CLOCK, only moves forward and is left as it is.)
+  const saved = [...new Set([...termKeys, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED])].map(k => [k, termRead(k)]);
+  const shown = viewedTerm, queue = joined ? deliveryState() : null;
+  const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
+  try {
+    // Both choices merge the account's tasks, links and delete markers first,
+    // record by record as on any update: a send writes the lists whole.
     mergeCloudIntoLocal(fresh.copy);
-    if (mergeWriteFailed) {
-      for (const [k, v] of lists) { try { termPut(k, v); } catch { /* left as merged: additive */ } }
-      state.customTasks = loadCustomTasks();
-      throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
-    }
-    const shown = viewedTerm;
-    termTransaction({[KEY_TERM]: m});
-    try {
+    if (mergeWriteFailed) throw noSpace();
+    if (key(target) === key(account)) {
+      // The account's copy: join it as a covered device would. A device already
+      // on the new sync drops its queue first (its desk is in Past semesters).
+      termTransaction({[KEY_TERM]: m});
       if (queue) setDelivery(null);
       viewedTerm = m.id;
       semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
       receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
+      if (mergeWriteFailed) throw noSpace();
       if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
-    } catch (e) {
-      // Not joined (storage full, or the copy was held): the queue stays, so
-      // nothing this device never sent is dropped. Picking again retries.
-      if (queue && deliveryState()?.base !== fresh.token) {
-        try { setDelivery(queue); } catch { /* the original error says why */ }
-        // Still two desks: the queue's desk on screen and the choice offered again.
-        viewedTerm = shown;
-        holdDeskConflict(uid, fresh);
-      }
-      throw e;
+    } else {
+      // This desk (or a Past semesters copy) becomes the account's next revision.
+      m.id = fresh.term;
+      const head = fresh.copy.semesterHead;
+      const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
+        snapshot: stableStringify(account), ...termPicksField(head), ...(key(target) !== key(account) ? {pickNext: true} : {})}};
+      if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
+        [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
+        [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
+      termTransaction(updates);
+      setDelivery({uid, id: fresh.term, base: fresh.token});
+      rememberShared(fresh.token, fresh.copy);
+      viewedTerm = fresh.term;
     }
-    // Send what it never sent, unless saving the account's lists failed: this
-    // device's lists would then replace the account's newer ones (sent whole).
-    if (queue?.pending && !mergeWriteFailed) enqueueSemester();
-  } else {
-    // This desk (or a Past semesters copy) becomes the account's next revision.
-    // Its send replaces the account's lists whole, so the account's tasks, links
-    // and delete markers merge in first, record by record as on any update.
-    // Storage full: stop before anything changes rather than drop them.
-    // Tasks and links are outside the journal: put them back if the switch fails.
-    const lists = [KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_TOMBSTONES].map(k => [k, termRead(k)]);
-    const putBack = () => {
-      for (const [k, v] of lists) { try { termPut(k, v); } catch { /* left as merged: additive */ } }
-      state.customTasks = loadCustomTasks();
-    };
-    mergeCloudIntoLocal(fresh.copy);
-    if (mergeWriteFailed) { putBack(); throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'}); }
-    m.id = fresh.term;
-    const head = fresh.copy.semesterHead;
-    const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
-      snapshot: stableStringify(account), ...termPicksField(head), ...(key(target) !== key(account) ? {pickNext: true} : {})}};
-    if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
-      [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
-      [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
-    try { termTransaction(updates); } catch (e) { putBack(); throw e; }
-    setDelivery({uid, id: fresh.term, base: fresh.token});
-    rememberShared(fresh.token, fresh.copy);
-    viewedTerm = fresh.term;
+  } catch (e) {
+    for (const [k, v] of saved) { try { termPut(k, v); } catch { /* best effort: the journal recovers the rest on reload */ } }
+    viewedTerm = shown;
     semesterJoin = null;
-    clearTimeout(syncDebounceTimer);
-    enqueueSemester();
+    try { Object.assign(liveProfile, loadProfile()); state.customTasks = loadCustomTasks(); } catch { /* shown after reload */ }
+    holdDeskConflict(uid, fresh);
+    throw e;
   }
+  semesterJoin = null;
+  clearTimeout(syncDebounceTimer);
+  // "Your account" sends once only if this device had unsent changes (its tasks
+  // and links); any other choice sends the chosen desk.
+  if (key(target) !== key(account) || queue?.pending) enqueueSemester();
   semesterConflict = null;
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
   showUndoToast(choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.',
