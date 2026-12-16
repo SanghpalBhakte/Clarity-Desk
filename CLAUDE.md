@@ -64,6 +64,7 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 
 ## Shipping (batched: only when the user says "ship")
 - Open PRs with `gh pr create --draft`; run `gh pr ready <n>` only once the review is done and its fixes are pushed. merge-pr waits while a PR is a draft.
+- Run `codex review --base origin/main` before `gh pr ready` on changes to app logic, and fix or answer what it finds. Codex's GitHub app reviews again once the PR is ready (it skips drafts); merge-pr waits on its unresolved threads.
 - After every change, merge the `claude/*` PR with `npm run merge-pr -- <n> [<n> ...]` (rules and behaviour in its header), and confirm the folder matches `origin/main` (same `HEAD`, clean `git status`). Do not run `npm run ship` then: merged PRs wait on `main` (nothing goes live until ship).
 - Run `npm run ship` only when the user says to ship, so several PRs go out as one version: follow the `ship` skill. Exception: an urgent fix for something broken for students ships right away.
 - Commit messages and PR commit subjects: plain words for students, because they become Dev Notes. Start with `chore:` for tooling/test-only changes. Never add a version label like `(vN)`: Dev Notes show the date, and the cache number stays internal.
