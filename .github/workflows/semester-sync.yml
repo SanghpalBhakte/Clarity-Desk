@@ -1,0 +1,48 @@
+# Semester sync against the Firestore emulator and the real rules. These suites
+# need Java and the Firebase emulators, so the Tests workflow does not run them;
+# before this they ran only by hand. Runs on PRs that touch the app, the rules or
+# these tests, and on demand. Free GitHub runners only; demo projects, no secrets.
+name: Semester sync (emulator)
+
+on:
+  pull_request:
+    paths:
+      - app.js
+      - firestore.rules
+      - tests/semester-migration/**
+      - tests/app-loader.mjs
+      - .github/workflows/semester-sync.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semester-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FIREBASE_SDK_DIR: /tmp/fbsdk/node_modules
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Firebase SDK for the test clients
+        run: npm i --prefix /tmp/fbsdk firebase@10.8.0
+      - name: Rules
+        run: npx --yes firebase-tools@15.35.0 emulators:exec --project demo-clarity-verification --config tests/semester-migration/firebase.json "node tests/semester-migration/rules-test.mjs"
+      - name: Two clients
+        run: npx --yes firebase-tools@15.35.0 emulators:exec --project demo-clarity-verification --config tests/semester-migration/firebase.json "node tests/semester-migration/two-clients.mjs"
+      - name: Second device
+        run: npx --yes firebase-tools@15.35.0 emulators:exec --project demo-clarity-live --config tests/semester-migration/firebase.json "node tests/semester-migration/second-device.mjs"
+      - name: Live switch (two desks, stuck device)
+        run: npx --yes firebase-tools@15.35.0 emulators:exec --project demo-clarity-live --config tests/semester-migration/firebase.json "node tests/semester-migration/live-switch.mjs"

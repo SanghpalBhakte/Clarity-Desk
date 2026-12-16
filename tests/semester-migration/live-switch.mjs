@@ -509,5 +509,52 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
   await P.stop(); await L.stop(); await T.stop(); await O.stop();
 }
 
+// ---- L24: a PC stuck on "Still syncing" (the owner's case, 2026-12-16) ----
+// The PC joined the new sync, marked a class while offline, and meanwhile the
+// phone started a new semester. Its waiting send can never land; the pick
+// settles it, with the real rules: "Your account" files the PC's desk in Past semesters.
+{
+  const uid = 'live24';
+  const seen = {cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify([uid])};
+  const P = await client(uid + 'p', uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await P.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await P.boot();
+  check(await P.start() === 'migrated', 'L24 the phone moves');
+  const L = await laptopStart(uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await until(() => { ticker(L)(); return !!L.base(); }, 'L24 PC joins', 20000).catch(() => {});
+  check(!!L.base(), 'L24 the PC joins the new sync');
+  await L.offline();
+  L.setAttendance('2026-11-16', L.key(0), 'attended');
+  check(!!L.pending(), 'L24 the PC holds an unsent mark');
+  const rows = {1: [{subject: 'Compiler Design', code: 'CD', time: '09:00', end: '10:00', type: 'lecture'}], 2: [], 3: [], 4: [], 5: [], 6: [], 0: []};
+  P.app.carryClassIds(rows, null);
+  P.app.termStart(rows, 'A2');
+  await sendAll(P);
+  const newSubjects = subjectsOf(P.app.termRecords());
+  await L.online();
+  await until(() => { ticker(L)(); return L.app.eval('!!semesterConflict'); }, 'L24 banner', 20000).catch(() => {});
+  check(L.app.eval('!!semesterConflict'), 'L24 the stuck PC is offered the choice', L.notes.slice(-3).join(' | '));
+  check(!!L.pending() && subjectsOf(L.app.termRecords()) !== newSubjects, 'L24 nothing changed on the PC before the choice');
+  const before = await P.get(P.refs().active);
+  let err = null;
+  try { await L.app.termPick('account'); } catch (e) { err = e.message; }
+  check(!err, 'L24 "Your account" is accepted (no "Still syncing")', err);
+  for (let i = 0; i < 5; i++) { ticker(L)(); await sleep(200); }
+  check(subjectsOf(L.app.termRecords()) === newSubjects && L.marks() === 0, 'L24 the PC shows the new semester');
+  check(L.app.termMeta().history.some(h => h.reason === 'This device' && h.records.attendance['2026-11-16']), "L24 the PC's unsent mark is in Past semesters");
+  await sendAll(L);   // it had unsent changes: one send of the account's own desk, with any tasks it kept
+  check(!L.pending(), 'L24 nothing left waiting on the PC');
+  const after = await P.get(P.refs().active);
+  check(subjectsOf(after.copy) === newSubjects && copyMarks(after.copy) === copyMarks(before.copy), "L24 the account's timetable and attendance are unchanged");
+  check(!after.copy.attendance['2026-11-16'], "L24 the PC's filed mark never reaches the account");
+  // Syncing works again: a phone mark reaches the PC.
+  P.setAttendance('2026-12-14', P.key(0), 'attended');
+  await sendAll(P);
+  await until(() => { ticker(L)(); return L.marks() === 1; }, 'L24 phone mark reaches the PC', 15000).catch(() => {});
+  check(L.marks() === 1, 'L24 a phone mark after the pick reaches the PC');
+  await P.stop(); await L.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

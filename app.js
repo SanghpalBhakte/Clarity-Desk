@@ -313,7 +313,8 @@ function recoverSemester() {
   if (!raw) return;
   const before = JSON.parse(raw);
   if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
-  const allowed = [...termKeys, 'cos_semester_delivery', KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
+  // Literal names: KEY_TERM_SHARED is declared after startup runs this (line order).
+  const allowed = [...termKeys, 'cos_semester_delivery', 'cos_semester_shared', KEY_SYNC_PREV, KEY_SIGNIN_SEEN, 'cos_signin_backup', KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
     KEY_NOTIF_PREFS, KEY_NOTICE_CHANNELS, KEY_THEME, KEY_ACCENT];
   const keys = allowed.filter(k => Object.prototype.hasOwnProperty.call(before,k));
   if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
@@ -1368,6 +1369,25 @@ function setDelivery(value) {
 }
 // Tokens of earlier accepted writes, newest first. A device whose acknowledgment
 // was lost finds its own pending token here once another device built on it.
+// Where this device's waiting send `op` stands against the account's copy `prior`:
+// 'saved' or 'landed' (already there), 'lands' (made on that copy or on one of
+// its own earlier sends), 'behind' (same
+// semester, another device sent since: merged or asked) or 'conflict' (it can never
+// land: the account moved to another desk). sendSemester and termPick share it.
+function deliveryFit(op, prior) {
+  if (!prior) return op.base ? 'conflict' : 'lands';
+  if (prior.token === op.pending) return 'saved';
+  // Its acknowledgment was lost and another device built on it, in this semester.
+  if (prior.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
+  const known = !!prior.token && (prior.token === op.base || (op.chain || []).includes(prior.token));
+  if (prior.schema === 1 && prior.term === op.id && prior.token && op.base && !known) {
+    // Merging (mergeBehind) or asking (noteSemesterReview) needs the copy both
+    // started from; without it the send could never settle: a desk conflict.
+    const shared = safeGetStorage(KEY_TERM_SHARED, null);
+    return shared?.token === op.base && termMap(shared.copy) ? 'behind' : 'conflict';
+  }
+  return prior.schema !== 1 || !known ? 'conflict' : 'lands';
+}
 function landedTokens(prior) {
   return [prior?.token,...(Array.isArray(prior?.landed) ? prior.landed : [])]
     .filter(t => typeof t === 'string' && /^[a-f0-9]{32}$/.test(t)).slice(0,64);
@@ -1456,6 +1476,10 @@ function mergeBehind(ch, op, mine, prior) {
   const revision = termId(), picks = [...new Set([...termPicksAfter(revision, last), ...termPicks(theirs)])].slice(0,8);
   merged.semesterHead = {version:1, id:op.id, revision, parent:theirs.revision, ancestors, ...termPicksField({picks})};
   applyCloudDataToLocalState(merged, 'server');
+  // Storage full: the merged lists were not saved, and a send writes them whole.
+  // Hold: nothing is sent and the queue stays; sendSemester's catch retries
+  // with its backoff ("Saved locally · retry pending").
+  if (mergeWriteFailed) throw Object.assign(Error('No space to save the merged lists.'), {name: 'QuotaExceededError'});
   if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
   setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
   rememberShared(prior.token, prior.copy);
@@ -1618,20 +1642,19 @@ async function sendSemester(ch = semesterChannel) {
   ch.fullShown = false;
   ch.busy = (async () => {
     try {
-      let behind = null;
+      let behind = null, moved = null;
       const result = await ch.client.runTransaction(async tx => {
-        behind = null;
+        behind = null; moved = null;
         const snap = await tx.get(ch.ref);
         if (!active()) return 'superseded';
         const prior = snap.exists ? snap.data() : null;
         if (prior?.retired) return 'retired';
-        if (prior && prior.token === op.pending) return 'saved';
-        if (prior?.schema === 1 && prior.term === op.id && landedTokens(prior).includes(op.pending)) return 'landed';
-        if (prior?.schema === 1 && prior.term === op.id && prior.token && op.base &&
-            prior.token !== op.base && !op.chain.includes(prior.token)) { behind = prior; return 'behind'; }
+        const fit = deliveryFit(op, prior);
+        if (fit === 'saved' || fit === 'landed') return fit;
+        if (fit === 'behind') { behind = prior; return 'behind'; }
         // Reject stale work across devices even when the session was offline.
-        if (prior ? (prior.schema !== 1 || !prior.token ||
-          (prior.token !== op.base && !op.chain.includes(prior.token))) : !!op.base) return 'conflict';
+        // The account moved to another desk: the student chooses (termPick).
+        if (fit === 'conflict') { moved = prior && validActive(prior) && !prior.retired ? prior : null; return 'conflict'; }
         const refs=migrationRefs(ch.client,ch.uid);
         const bridge=verifiedSnapshot(await tx.get(refs.bridge));
         if (!prior && verifiedSnapshot(await tx.get(refs.root))) return 'conflict';
@@ -1667,6 +1690,8 @@ async function sendSemester(ch = semesterChannel) {
       }
       if (result !== 'saved') {
         ch.notify('Conflicting semester · local changes retained');
+        // Sending can never land on a desk the account moved to: offer the choice.
+        if (result === 'conflict' && moved) holdDeskConflict(ch.uid, moved);
         return;
       }
       setDelivery({uid:ch.uid,id:op.id,base:op.pending});
@@ -1716,7 +1741,9 @@ function receiveSemester(ch, snap) {
   if (semesterConflict?.uid === ch.uid) { semesterConflict = null; deskConflictChanged(); }
   applyCloudDataToLocalState(copy,'server',{verified:true});
   termSwapSeen = null;
-  if (termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
+  // Synced only when this copy's tasks, links and delete markers were saved too: after
+  // a failed save the next read applies it again, and a send meanwhile merges (behind).
+  if (!mergeWriteFailed && termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
     finishRestoredWelcome();
@@ -1777,48 +1804,136 @@ async function termPick(choice) {
   const uid = signedInUid();
   if (!uid || !ch || ch !== semesterChannel || ch.uid !== uid || termRead(migrationOwner) !== uid || ch.offline || navigator.onLine === false) throw Error('Connect to the internet to choose. Nothing changed.');
   if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload, then choose. Nothing changed.');
-  if (ch.busy || deliveryState()?.pending) throw Error('Still syncing. Try again in a moment.');
+  const syncing = 'Still syncing. Try again in a moment.';
+  if (ch.busy) throw Error(syncing);
   const client = ch.client;
   migrationCheck(client, uid);
   const fresh = await serverValue(migrationRefs(client, uid).active);
   migrationCheck(client, uid);
-  if (!validActive(fresh) || fresh.retired || semesterChannel !== ch || ch.busy || deliveryState()?.pending) throw Error('Your account’s desk changed or could not be read. Nothing changed.');
+  if (!validActive(fresh) || fresh.retired || semesterChannel !== ch) throw Error('Your account’s desk changed or could not be read. Nothing changed.');
+  if (ch.busy) throw Error(syncing);
+  // First sign-in here: the desk question comes first (the sign-in question waits
+  // for it), so this choice answers both. The sign-in backup keeps this device as
+  // it was, taken before the merge below; tasks and links are kept from both sides.
+  const firstSignin = signinHold?.uid === uid || (needsSigninReview(uid, localHasData(), cloudHasData(fresh.copy)) && !signinSameContent(fresh.copy));
+  const heldBefore = signinHold, seenBefore = signinSeenNow.has(uid), pushBefore = signinPushWaiting;
+  // A waiting send that can still land (or already did) goes first: send it now
+  // rather than wait. One the account can never take (it moved to another desk)
+  // is part of this desk, so the pick settles it: filed in Past semesters as
+  // "This device", or sent as the chosen desk.
+  const op = deliveryState();
+  if (op?.pending) {
+    if (op.uid !== uid || deliveryFit(op, fresh) !== 'conflict') { retrySemester(ch, 0); throw Error(syncing); }
+    clearTimeout(ch.timer);
+  }
   const account = termRecords(fresh.copy), local = termRecords();
   const target = choice === 'account' ? account : choice === 'device' ? local : termRecords(termDeskOf(choice?.records || {}));
   const joined = deliveryState()?.uid === uid, key = termRecordKey;
   const m = JSON.parse(JSON.stringify(termMeta() || nextTerm()));
   // Undo goes back to what this device showed, or (when that stays) to the account's copy.
   const before = key(target) !== key(local) ? local : account;
-  if (key(local) !== key(target)) termKeep(m, 'This device', local, m.id);
+  // Already filed as "Other device": relabel it, since joining drops "Other device"
+  // copies of the desks involved (adoptStrayJoinTerm) and Undo needs this one.
+  if (key(local) !== key(target) && !termKeep(m, 'This device', local, m.id)) {
+    m.history = m.history.map(h => { try { return h.reason === 'Other device' && key(h.records) === key(local) ? {...h, reason: 'This device'} : h; } catch { return h; } });
+  }
   if (key(account) !== key(target)) termKeep(m, 'Other device', account, fresh.term);
-  if (!joined && key(target) === key(account)) {
-    // The account's copy: join it as a covered device would.
-    termTransaction({[KEY_TERM]: m});
-    viewedTerm = m.id;
-    semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
-    receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
-    if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
-  } else {
-    // This desk (or a Past semesters copy) becomes the account's next revision.
-    m.id = fresh.term;
-    const head = fresh.copy.semesterHead;
-    const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
-      snapshot: stableStringify(account), ...termPicksField(head), ...(key(target) !== key(account) ? {pickNext: true} : {})}};
-    if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
-      [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
-      [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
-    termTransaction(updates);
-    setDelivery({uid, id: fresh.term, base: fresh.token});
-    rememberShared(fresh.token, fresh.copy);
-    viewedTerm = fresh.term;
+  // Everything the switch can write, as stored now. Any failure part way (storage
+  // full, a copy held) puts all of it back and offers the choice again, so
+  // "Nothing changed" is true and nothing this device never sent is dropped.
+  // The keys are the cloud apply's own journal set (applyDeskFromCloud) plus the
+  // sync state; the stamp clock (KEY_SYNC_CLOCK) only moves forward and is left.
+  const saved = [...new Set([...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, ...deskRowsIn('restore').map(d => d.key),
+    KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED, KEY_SIGNIN_SEEN, KEY_SIGNIN_BACKUP])].filter(Boolean).map(k => [k, termRead(k)]);
+  const shown = viewedTerm, queue = joined ? deliveryState() : null;
+  // Joining is for the account's copy ("Your account", or that copy in Past
+  // semesters). "This device" always sends this desk, settings included, even
+  // when its timetable and attendance equal the account's.
+  const joinAccount = choice !== 'device' && key(target) === key(account);
+  const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
+  let mergedAway;
+  try {
+    // Both choices merge the account's tasks, links and delete markers first,
+    // record by record as on any update: a send writes the lists whole.
+    if (firstSignin) {
+      if (!saveSigninBackup(uid)) throw noSpace();
+      signinPushWaiting = false;   // sent after the switch below, not halfway
+      markSigninSeen(uid);
+      signinHold = null;
+      closeSigninReviewModal();
+    }
+    // true when this device holds tasks, links or delete marks the account lacks.
+    const listsAhead = mergeCloudIntoLocal(fresh.copy);
+    if (mergeWriteFailed) throw noSpace();
+    // Records the merge removed or replaced: offered back once the switch is done.
+    mergedAway = syncUndoNew; syncUndoNew = 0;
+    if (joinAccount) {
+      // The account's copy: join it as a covered device would. A device already
+      // on the new sync drops its queue first (its desk is in Past semesters).
+      termTransaction({[KEY_TERM]: m});
+      if (queue) setDelivery(null);
+      viewedTerm = m.id;
+      semesterJoin = {uid, term: fresh.term, records: stableStringify(termRecords()), covered: true, archive: false};
+      // A chosen desk replaces this one whole, also within one semester: scans and
+      // mark subjects are not merged entry by entry (termSwapping reads this).
+      termSwapSeen = {revision: fresh.copy.semesterHead.revision, swap: true};
+      receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
+      if (mergeWriteFailed) throw noSpace();
+      if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+    } else {
+      // This desk (or a Past semesters copy) becomes the account's next revision.
+      m.id = fresh.term;
+      const head = fresh.copy.semesterHead;
+      const updates = {[KEY_TERM]: m, [KEY_TERM_REV]: {revision: head.revision, parent: head.parent, ancestors: termAncestors(head),
+        snapshot: stableStringify(account), ...termPicksField(head), ...(key(target) !== key(account) ? {pickNext: true} : {})}};
+      if (key(target) !== key(local)) Object.assign(updates, {[KEY_CUSTOM_TIMETABLE]: target.customTimetable, [KEY_ATTENDANCE]: target.attendance,
+        [KEY_ATTENDANCE_BASELINE]: target.attendanceBaseline, [KEY_ATTENDANCE_LIVE]: target.attendanceLive, [KEY_MARK_SUBJECTS]: target.markSubjects,
+        [KEY_ATTENDANCE_V2]: null, [KEY_USER_BATCH]: target.group, [KEY_PROFILE]: {...safeGetStorage(KEY_PROFILE, {}), batch: target.group}});
+      termTransaction(updates);
+      setDelivery({uid, id: fresh.term, base: fresh.token});
+      rememberShared(fresh.token, fresh.copy);
+      viewedTerm = fresh.term;
+    }
     semesterJoin = null;
     clearTimeout(syncDebounceTimer);
-    enqueueSemester();
+    // "Your account" sends once only if this device had unsent changes (its tasks
+    // and links); any other choice sends the chosen desk. Part of the switch:
+    // a failed queue write puts everything back too.
+    if (!joinAccount || queue?.pending || listsAhead) enqueueSemester();
+    if (firstSignin && pushBefore) syncToCloud();   // the change that waited for the first look
+  } catch (e) {
+    // The old values go into the recovery journal first, so a reload finishes the
+    // restore if this one cannot (startup runs recoverSemester); recoverSemester
+    // then frees what changed and writes the old values back (two passes). If
+    // even the journal does not fit, each value is put back in place, nothing
+    // freed first, and a value that still does not fit locks the desk (nothing
+    // more written or sent) rather than lose the copy still stored.
+    const changed = saved.filter(([k, v]) => termRead(k) !== v);
+    let journaled = false;
+    try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); journaled = true; } catch { /* no room: in place below */ }
+    if (journaled) { try { recoverSemester(); } catch { termLocked = true; } }
+    // Keys the journal does not cover (and every key when it could not be written).
+    for (const [k, v] of changed) if (termRead(k) !== v) { try { termPut(k, v); } catch { termLocked = true; } }
+    viewedTerm = shown;
+    semesterJoin = null;
+    termSwapSeen = null;
+    signinHold = heldBefore; signinPushWaiting = pushBefore;
+    if (!seenBefore) signinSeenNow.delete(uid);
+    // In memory as after the apply's own recovery (rollbackMigration).
+    try { state.customTasks = loadCustomTasks(); state.assignments = loadAssignments(); Object.assign(liveProfile, loadProfile()); attV2Cache = {sig: null, value: null}; } catch { /* shown after reload */ }
+    holdDeskConflict(uid, fresh);
+    throw e;
   }
   semesterConflict = null;
   const undo = termMeta().history.find(h => { try { return key(h.records) === key(before); } catch { return false; } });
-  showUndoToast(choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.',
-    () => undo ? termPick(undo).catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')) : undefined);
+  const said = choice === 'device' ? 'Using this device’s desk on all your devices.' : choice === 'account' ? 'Using your account’s desk.' : 'Using that copy on all your devices.';
+  // Undo only when there is a desk to go back to (none is filed when both had the same records).
+  // A send this choice queued (tasks only this device had) goes first, so Undo
+  // is not refused as "Still syncing".
+  const undoPick = async () => { if (deliveryState()?.pending) await sendSemester(); return termPick(undo); };
+  if (undo) showUndoToast(said, () => undoPick().catch(e => showToast(e?.message || 'Couldn’t undo. Both desks are in Past semesters.', 'fail')));
+  else showToast(said, 'success');
+  if (mergedAway) showSyncUndoToast(mergedAway);
   deskConflictChanged();
   return {undo};
 }
@@ -7271,7 +7386,8 @@ function mergeCloudIntoLocal(data) {
   if (hasLinks && (rawLinks === null || stableStringify(links) !== stableStringify(rawLinks))) {
     if (!safeSetStorage(KEY_CUSTOM_LINKS, links)) { links = localLinks; mergeWriteFailed = true; }
   }
-  if (stableStringify(stones) !== stableStringify(localStones)) safeSetStorage(KEY_TOMBSTONES, stones);
+  // A delete marker not saved would let a stale device bring the record back: a failed write.
+  if (stableStringify(stones) !== stableStringify(localStones) && !safeSetStorage(KEY_TOMBSTONES, stones)) mergeWriteFailed = true;
   if (prevSnap) {
     // What was really saved: a failed write lost nothing. Old done tasks the
     // 14-day prune drops anyway are not offered back.
