@@ -170,6 +170,30 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u524",
+    date: "2026-12-17",
+    title: "Timetable photo review shows an unreadable time as plain text",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "If a scan returned a time it could not read, the review put that text straight into the page.",
+    points: [
+      "It is now always shown as plain text."
+    ]
+  },
+  {
+    id: "u523",
+    date: "2026-12-17",
+    title: "Today suggests catch-up work and scan review flags joined subject names",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Free periods on Today suggest the nearest task you can do then, and tasks due today show their time.",
+    points: [
+      "Pasted submission messages can offer a shorter title only when the rest is just the deadline. Timetable photo review flags possibly joined subject names, including ones read on the phone, and \"Name looks right\" confirms the name without clearing other scan doubts."
+    ]
+  },
+  {
     id: "u522",
     date: "2026-12-16",
     title: "A nearly full device can still choose a desk, and startup problems say what they are",
