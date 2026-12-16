@@ -736,11 +736,11 @@ for (const side of ['account', 'device']) {
   await assert.rejects(L.termPick('device'));
   assert.ok(L.eval('termLocked'), 'the desk is locked: nothing more is written or sent');
   assert.notEqual(L.store.cos_custom_tasks, before.cos_custom_tasks, 'the tasks could not be put back here');
-  assert.ok(L.store.cos_semester_journal, 'the old values wait in the recovery journal');
+  assert.ok(L.store.cos_semester_pick, 'the old values wait in the desk choice record');
   globalThis.__failTasks = false;
   const R = make(clone(L.store));   // reload
   assert.equal(R.store.cos_custom_tasks, before.cos_custom_tasks, 'after a reload the tasks are back');
-  assert.ok(!R.store.cos_semester_journal, 'and the journal is done');
+  assert.ok(!R.store.cos_semester_pick && !R.store.cos_semester_journal, 'and the record is done');
   pass('a restore that fails is finished by the next start from the recovery journal');
 }
 // 41. Review (Codex): while the first sign-in question is open, a pick changes nothing.
@@ -824,6 +824,62 @@ for (const side of ['account', 'device']) {
   await globalThis.__undo(); await settle(); await settle();
   assert.ok(stableEq(L.termRecords(), mine), "Undo brings the PC's desk back");
   pass('a desk already filed as "Other device" is kept as "This device" and Undo works');
+}
+// 45. A crash part way through a desk choice (power loss, the browser killed): the
+// storage as it was at that moment is reloaded. The device is back as before the
+// choice, is offered it again, and choosing again works. Both choices, every write.
+for (const side of ['account', 'device']) {
+  for (const at of ['cos_custom_tasks', 'cos_semester_delivery', 'cos_semester', 'cos_semester_shared']) {
+    const { c, P, L } = await stuckPC();
+    addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle(); await settle();
+    const before = clone(L.store);
+    // Copy the storage the first time the choice writes `at`: what a crash right then leaves.
+    let crash = null;
+    globalThis.__snap = (k) => { if (!crash && k === at && L.store.cos_semester_pick) crash = clone(L.store); };
+    L.eval("{ const set = localStorage.setItem.bind(localStorage), del = localStorage.removeItem.bind(localStorage); localStorage.setItem = (k, v) => { set(k, v); globalThis.__snap(k); }; localStorage.removeItem = (k) => { del(k); globalThis.__snap(k); }; }");
+    await L.termPick(side); await settle();
+    if (!crash) continue;   // that write is not part of this choice
+    const R = make(crash);
+    eq(changedKeys(before, R.store), [], `${side}, crash at ${at}: back as before`);
+    await R.connectSemesterEmulator(c, 'A', (m) => R.notes.push(m), false); await settle(); await R.sendSemester(); await settle(); await settle();
+    assert.ok(conflict(R), `${side}, crash at ${at}: the choice is offered again`);
+    await R.termPick(side); await settle();
+    assert.equal(conflict(R), null, `${side}, crash at ${at}: choosing again works`);
+    assert.ok(!R.store.cos_semester_pick, 'no record left');
+    pass(`a crash during "${side === 'account' ? 'Your account' : 'This device'}" (at ${at}) is put back at the next start`);
+  }
+}
+// 46. A finished choice leaves no record: a reload changes nothing.
+{
+  const { L } = await stuckPC();
+  await L.termPick('account'); await settle();
+  assert.ok(!L.store.cos_semester_pick, 'no record left');
+  const after = clone(L.store), R = make(clone(after));
+  eq(changedKeys(after, R.store), [], 'a reload changes nothing');
+  pass('a finished desk choice leaves no recovery record');
+}
+// 47. No room for the record: the choice still works, as before it existed.
+{
+  const { L } = await stuckPC();
+  L.eval(`globalThis.__tp3 = termPut; termPut = (k, v) => { if (k === 'cos_semester_pick' && v !== null) throw Error('quota exceeded'); return globalThis.__tp3(k, v) }`);
+  await L.termPick('account'); await settle();
+  assert.equal(conflict(L), null, 'chosen');
+  pass('with no room for the recovery record, the choice still works');
+}
+// 48. Startup that cannot finish restoring stops (nothing writes over half-restored
+// data) and says why, instead of an app that does not respond.
+{
+  const base = make(SAMPLE_DESK);
+  const journal = Object.fromEntries(base.eval('termKeys').map((k) => [k, base.store[k] ?? null]));
+  // Keep the fake page the loader makes (it is put back after the start fails).
+  let page = null; const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, get: () => page, set: (d) => { if (d) page = d; } });
+  try {
+    assert.throws(() => make({ ...SAMPLE_DESK, cos_semester_pick: JSON.stringify({ ...journal, cos_semester: 5 }) }), /free up storage/i);
+  } finally { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; }
+  const said = page.body.children.map((n) => n.textContent).join(' ');
+  assert.ok(/needs a little free space/.test(said), 'the page says why: ' + said);
+  pass('startup that cannot restore stops and says why');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

@@ -241,6 +241,10 @@ function getDisplayName() {
 // Past terms never enter the active calculations or the routine cloud document.
 const KEY_TERM = 'cos_semester';
 const KEY_TERM_JOURNAL = 'cos_semester_journal';
+// A desk choice in progress (termPick): every value it may change, as before it.
+// Removed last; still there at startup = interrupted (crash, power loss), so
+// the device goes back to how it was and is offered the choice again.
+const KEY_TERM_PICK = 'cos_semester_pick';
 const KEY_TERM_REV = 'cos_semester_revision';
 const termMaps = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS];
 let restoringTerm = false;
@@ -308,8 +312,8 @@ function termOccupied() {
 }
 // Recovery runs before profile or timetable initialization. Keep the journal
 // until every old value is restored. Removing it last is the commit point.
-function recoverSemester() {
-  const raw = termRead(KEY_TERM_JOURNAL);
+function recoverSemester(journal = KEY_TERM_JOURNAL) {
+  const raw = termRead(journal);
   if (!raw) return;
   const before = JSON.parse(raw);
   if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
@@ -320,7 +324,7 @@ function recoverSemester() {
   if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
   for (const k of keys) if (termRead(k) !== before[k]) termPut(k, null);
   for (const k of keys) if (termRead(k) !== before[k]) termPut(k, before[k]);
-  termPut(KEY_TERM_JOURNAL, null);
+  termPut(journal, null);
 }
 function termTransaction(updates) {
   if (termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Reload to finish recovery');
@@ -769,8 +773,18 @@ function prepareSemesterImport(data, rollback) {
   return {...data,semester:m};
 }
 
-try { recoverSemester(); } catch (e) {
+// The inner journal first (mid-switch values), then an interrupted desk choice.
+try { recoverSemester(); recoverSemester(KEY_TERM_PICK); } catch (e) {
   termLocked = true;
+  // Startup stops here so nothing writes over half-restored data: say why,
+  // instead of an app that does not respond.
+  try {
+    const p = document.createElement('p');
+    p.setAttribute('role', 'alert');
+    p.style.cssText = 'position:fixed;inset:0;z-index:2147483647;margin:0;padding:32px 24px;background:Canvas;color:CanvasText;font:17px/1.5 system-ui,sans-serif';
+    p.textContent = 'Clarity Desk needs a little free space to finish restoring your attendance. Free up space on this device, then reopen the app. Nothing is lost.';
+    document.body.appendChild(p);
+  } catch { /* no page: the error below still stops startup */ }
   throw Error('Attendance recovery paused. Free up storage and reload before continuing.',{cause:e});
 }
 
@@ -1851,7 +1865,10 @@ async function termPick(choice) {
   // when its timetable and attendance equal the account's.
   const joinAccount = choice !== 'device' && key(target) === key(account);
   const noSpace = () => Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
-  let mergedAway;
+  let mergedAway, pickSaved = false;
+  // Kept until the switch is done, so even a crash part way is put back at the
+  // next start. No room for it: the switch goes on, put back in place on failure.
+  try { termPut(KEY_TERM_PICK, JSON.stringify(Object.fromEntries(saved))); pickSaved = true; } catch { /* in place below */ }
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
@@ -1879,7 +1896,7 @@ async function termPick(choice) {
       termSwapSeen = {revision: fresh.copy.semesterHead.revision, swap: true};
       receiveSemester(ch, {exists: true, metadata: {hasPendingWrites: false, fromCache: false}, data: () => JSON.parse(JSON.stringify(fresh))});
       if (mergeWriteFailed) throw noSpace();
-      if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Both desks are kept in Past semesters.');
+      if (deliveryState()?.uid !== uid) throw Error('Couldn’t switch. Nothing changed. Try again.');
     } else {
       // This desk (or a Past semesters copy) becomes the account's next revision.
       m.id = fresh.term;
@@ -1901,6 +1918,7 @@ async function termPick(choice) {
     // a failed queue write puts everything back too.
     if (!joinAccount || queue?.pending || listsAhead) enqueueSemester();
     if (firstSignin && pushBefore) syncToCloud();   // the change that waited for the first look
+    if (pickSaved) termPut(KEY_TERM_PICK, null);   // done: the commit point
   } catch (e) {
     // The old values go into the recovery journal first, so a reload finishes the
     // restore if this one cannot (startup runs recoverSemester); recoverSemester
@@ -1909,9 +1927,12 @@ async function termPick(choice) {
     // freed first, and a value that still does not fit locks the desk (nothing
     // more written or sent) rather than lose the copy still stored.
     const changed = saved.filter(([k, v]) => termRead(k) !== v);
-    let journaled = false;
-    try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); journaled = true; } catch { /* no room: in place below */ }
-    if (journaled) { try { recoverSemester(); } catch { termLocked = true; } }
+    // The choice's own record holds them already; the inner journal is older
+    // than nothing it covers, so it goes. Otherwise write the journal now.
+    let from = null;
+    if (pickSaved) { try { termPut(KEY_TERM_JOURNAL, null); from = KEY_TERM_PICK; } catch { /* locked below */ } }
+    else { try { termPut(KEY_TERM_JOURNAL, JSON.stringify(Object.fromEntries(saved))); from = KEY_TERM_JOURNAL; } catch { /* no room: in place below */ } }
+    if (from) { try { recoverSemester(from); } catch { termLocked = true; } }
     // Keys the journal does not cover (and every key when it could not be written).
     for (const [k, v] of changed) if (termRead(k) !== v) { try { termPut(k, v); } catch { termLocked = true; } }
     viewedTerm = shown;

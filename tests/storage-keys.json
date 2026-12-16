@@ -8,6 +8,7 @@
     "cos_semester_switch": { "why": "Device-only copy of this account's semester sync switch as last read (set from the console only), so a phone offline at startup uses the last value" },
   "cos_semester_review": { "why": "Device-only list of classes marked differently on two devices, with the answer the student picked, on the local emulator" },
     "cos_semester_journal": { "why": "Device recovery journal, removed after commit" },
+    "cos_semester_pick": { "why": "A desk choice in progress on this device: its old values, removed when the choice is done (crash recovery)" },
     "cos_semester_revision": { "why": "Last local semester snapshot used to detect conflicting changes" },
     "cos_attendance_v2": {
       "why": "reserved: attendance v2 store, nothing reads or writes it yet; add to backups before it goes live"
