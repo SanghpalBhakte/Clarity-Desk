@@ -741,10 +741,25 @@ for (const side of ['account', 'device']) {
   L.eval('showSigninReviewModal=()=>{globalThis.__held=true}');
   await L.startMigrationSession(c, 'A', (m) => L.notes.push(m), async () => true); await settle(); await settle();
   L.eval('semesterConflict = semesterConflict || {uid: "A", term: "x", copy: {}}');
-  const before = clone(L.store);
-  await assert.rejects(L.termPick('account'), /sign-in question first/);
-  eq(L.store, before, 'nothing changed');
-  pass('a pick waits for the first sign-in question');
+  const acc = clone(c.docs.get(ACTIVE).copy), mine = clone(L.termRecords()), myStore = clone(L.store);
+  // A failed choice puts the sign-in state back too.
+  L.eval('signinHold = {uid: "A", data: {}, backupOk: true, later: true}');   // "decide later" on the sign-in question
+  L.eval(`globalThis.__tt = termTransaction; termTransaction = () => { throw Error('quota exceeded') }`);
+  await assert.rejects(L.termPick('account'));
+  L.eval('termTransaction = globalThis.__tt');
+  assert.equal(L.eval('signinHold?.later'), true, 'the waiting sign-in question is kept');
+  eq(changedKeys(myStore, L.store), [], 'a failed choice changes nothing');
+  assert.ok(!L.eval('signinSeenNow.has("A")'), 'the first sign-in is still unanswered');
+  // The choice itself answers the first sign-in: no deadlock between the two questions.
+  await L.termPick('account'); await settle();
+  eq(L.termRecords(), clone(L.eval(`termRecords(${JSON.stringify(acc)})`)), "the account's desk");
+  assert.ok(L.termMeta().history.some((h) => stableEq(h.records, mine)), 'this device is in Past semesters');
+  assert.equal(L.eval('signinHold'), null, 'no sign-in question left waiting');
+  assert.ok(L.eval('signinSeenNow.has("A")'), 'first sign-in answered');
+  const backup = JSON.parse(L.store.cos_signin_backup);
+  assert.equal(backup.keys.cos_custom_tasks ?? null, myStore.cos_custom_tasks ?? null, 'the sign-in backup is this device as it was');
+  assert.equal(conflict(L), null);
+  pass('first sign-in: the desk choice answers it, with a backup of this device as it was');
 }
 // 42. Review (Codex): startup recovery also puts back the merge-undo copy and the shared
 // base a desk-choice journal holds (it runs before KEY_TERM_SHARED is declared).

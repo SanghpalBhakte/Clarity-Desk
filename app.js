@@ -314,7 +314,7 @@ function recoverSemester() {
   const before = JSON.parse(raw);
   if (!termKeys.every(k => before[k] === null || typeof before[k] === 'string')) throw Error('Incomplete semester journal');
   // Literal names: KEY_TERM_SHARED is declared after startup runs this (line order).
-  const allowed = [...termKeys, 'cos_semester_delivery', 'cos_semester_shared', KEY_SYNC_PREV, KEY_SIGNIN_SEEN, KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
+  const allowed = [...termKeys, 'cos_semester_delivery', 'cos_semester_shared', KEY_SYNC_PREV, KEY_SIGNIN_SEEN, 'cos_signin_backup', KEY_SYNC_CLOCK, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, KEY_ASSIGNMENTS, KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYLLABUS, KEY_ATT_TARGET,
     KEY_NOTIF_PREFS, KEY_NOTICE_CHANNELS, KEY_THEME, KEY_ACCENT];
   const keys = allowed.filter(k => Object.prototype.hasOwnProperty.call(before,k));
   if(keys.some(k=>before[k]!==null && typeof before[k]!=='string')) throw Error('Invalid recovery fields');
@@ -1811,11 +1811,11 @@ async function termPick(choice) {
   migrationCheck(client, uid);
   if (!validActive(fresh) || fresh.retired || semesterChannel !== ch) throw Error('Your account’s desk changed or could not be read. Nothing changed.');
   if (ch.busy) throw Error(syncing);
-  // The first sign-in question comes first: it keeps its own backup of this
-  // device, which the merge below would change.
-  if (signinHold?.uid === uid || (needsSigninReview(uid, localHasData(), cloudHasData(fresh.copy)) && !signinSameContent(fresh.copy))) {
-    throw Error('Answer the sign-in question first. Nothing changed.');
-  }
+  // First sign-in here: the desk question comes first (the sign-in question waits
+  // for it), so this choice answers both. The sign-in backup keeps this device as
+  // it was, taken before the merge below; tasks and links are kept from both sides.
+  const firstSignin = signinHold?.uid === uid || (needsSigninReview(uid, localHasData(), cloudHasData(fresh.copy)) && !signinSameContent(fresh.copy));
+  const heldBefore = signinHold, seenBefore = signinSeenNow.has(uid), pushBefore = signinPushWaiting;
   // A waiting send that can still land (or already did) goes first: send it now
   // rather than wait. One the account can never take (it moved to another desk)
   // is part of this desk, so the pick settles it: filed in Past semesters as
@@ -1839,7 +1839,7 @@ async function termPick(choice) {
   // The keys are the cloud apply's own journal set (applyDeskFromCloud) plus the
   // sync state; the stamp clock (KEY_SYNC_CLOCK) only moves forward and is left.
   const saved = [...new Set([...termKeys, KEY_ATT_DATEFIX_CUTOFF, KEY_ATT_DATEFIX_BACKUP, ...deskRowsIn('restore').map(d => d.key),
-    KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED])].filter(Boolean).map(k => [k, termRead(k)]);
+    KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_SYNC_PREV, KEY_TERM_DELIVERY, KEY_TERM_SHARED, KEY_SIGNIN_SEEN, KEY_SIGNIN_BACKUP])].filter(Boolean).map(k => [k, termRead(k)]);
   const shown = viewedTerm, queue = joined ? deliveryState() : null;
   // Joining is for the account's copy ("Your account", or that copy in Past
   // semesters). "This device" always sends this desk, settings included, even
@@ -1850,6 +1850,13 @@ async function termPick(choice) {
   try {
     // Both choices merge the account's tasks, links and delete markers first,
     // record by record as on any update: a send writes the lists whole.
+    if (firstSignin) {
+      if (!saveSigninBackup(uid)) throw noSpace();
+      signinPushWaiting = false;   // sent after the switch below, not halfway
+      markSigninSeen(uid);
+      signinHold = null;
+      closeSigninReviewModal();
+    }
     mergeCloudIntoLocal(fresh.copy);
     if (mergeWriteFailed) throw noSpace();
     // Records the merge removed or replaced: offered back once the switch is done.
@@ -1887,6 +1894,7 @@ async function termPick(choice) {
     // and links); any other choice sends the chosen desk. Part of the switch:
     // a failed queue write puts everything back too.
     if (!joinAccount || queue?.pending) enqueueSemester();
+    if (firstSignin && pushBefore) syncToCloud();   // the change that waited for the first look
   } catch (e) {
     // The old values go into the recovery journal first, so a reload finishes the
     // restore if this one cannot (startup runs recoverSemester); recoverSemester
@@ -1903,6 +1911,8 @@ async function termPick(choice) {
     viewedTerm = shown;
     semesterJoin = null;
     termSwapSeen = null;
+    signinHold = heldBefore; signinPushWaiting = pushBefore;
+    if (!seenBefore) signinSeenNow.delete(uid);
     // In memory as after the apply's own recovery (rollbackMigration).
     try { state.customTasks = loadCustomTasks(); state.assignments = loadAssignments(); Object.assign(liveProfile, loadProfile()); attV2Cache = {sig: null, value: null}; } catch { /* shown after reload */ }
     holdDeskConflict(uid, fresh);
