@@ -1252,6 +1252,8 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
             endSlot: span.endIdx,
             durationInSlots: span.durationInSlots,
             subject: norm.canonicalName,
+            // Raw cell text, for the review's joined-name check only; the review never saves it.
+            scanText: fragmentText,
             code: norm.canonicalCode,
             room: norm.room,
             teacher: norm.teacher,
@@ -1368,6 +1370,8 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
             endSlot: span.endIdx,
             durationInSlots: span.durationInSlots,
             subject: norm.canonicalName,
+            // Raw cell text, for the review's joined-name check only; the review never saves it.
+            scanText: fragmentText,
             code: norm.canonicalCode,
             room: norm.room,
             teacher: norm.teacher,

@@ -2148,6 +2148,7 @@ a.card:hover,
 .ttp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ttp-subj, .ttp-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ttp-subj { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
+.ttp-row.is-check[open] .ttp-subj { white-space: normal; overflow-wrap: anywhere; }
 .ttp-subj.is-missing { color: var(--yellow); }
 .ttp-meta { font-size: 0.875rem; color: var(--text-muted); }
 .ttp-ok { color: var(--green); font-weight: 600; }
@@ -2183,7 +2184,9 @@ a.card:hover,
 .ttp-t-time { display: flex; flex-direction: column; gap: 4px; }
 .ttp-t-time .form-input { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .ttp-t-subj { display: flex; flex-direction: column; gap: 4px; }
-.ttp-t-hint { font-size: var(--text-xs); color: var(--text-muted); }
+#ttp-check-count:not(:empty)::before { content: " · "; }
+.ttp-check { display: flex; align-items: center; gap: 8px; }
+.ttp-check button { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--brand-primary); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 .type-lecture    { background: var(--surface-2); color: var(--text-secondary); }
 .type-lab        { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
@@ -9470,6 +9473,13 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-tface .task-checkbox svg { position: relative; width: 14px; height: 14px; color: #fff; stroke-width: 3; }
 .c2-tface .task-checkbox:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; border-radius: 10px; }
 .c2-tface .c2-st { font-size: 14px; }
+.c2-tface .due-badge time { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
+@media (min-width: 768px) {
+  .c2-tface .due-badge time::before { content: "· "; }
+}
+@media (max-width: 767px) {
+  .c2-tface .due-badge.today { flex-direction: column; align-items: flex-end; gap: 0; line-height: 18px; }
+}
 /* No pill on Today, so no pill padding: status words end on the same edge as "All tasks →". */
 :is(#page-dashboard, .today-preview) .c2-tface .due-badge { padding-right: 0; }
 .c2-pick { position: relative; }

@@ -209,7 +209,10 @@ export function createWhatsAppImport(deps) {
     const existing = allTasks();
     const sel = new Set(), dup = new Set();
     for (const c of result.items) {
-      if (waIsDuplicate(P, c, existing)) dup.add(c.id);
+      // Preserve matches against titles saved before the shorter review wording.
+      const previous = c.title;
+      if (result.stats.plain && c.kind === 'sub') c.title = waSubmissionTitle(c);
+      if (waIsDuplicate(P, c, existing, previous)) dup.add(c.id);
       else if (waMidnight(c.date) >= today && !c.unsure) sel.add(c.id);
     }
     const links = Array.isArray(result.links) ? result.links : [];
@@ -229,10 +232,38 @@ export function createWhatsAppImport(deps) {
   function waMidnight(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function waNormTitle(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 
+  // Only shorten a named deliverable followed by a deadline. Leave ambiguous
+  // instructions, cancellations and generic titles in the student's own words.
+  // The cut-off part must be only the deadline (date, day, time, "extended
+  // from ... to ..."); anything else, such as "by hand" or "has been
+  // withdrawn", keeps the full title.
+  const WA_DEADLINE_WORD = /^(?:\d{1,4}(?:st|nd|rd|th)?|(?:jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)|january|february|march|april|may|june|july|august|september|october|november|december|(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|am|pm|noon|midnight|on|at|by|before|till|until|from|to|of|the|is|due|deadline|last|date|extended|today|tonight|tomorrow|next|this)$/;
+  function waOnlyDeadline(rest) {
+    const words = rest.toLowerCase().replace(/\b([ap])\.\s?m\b\.?/g, '$1m').split(/[\s,.;:()/-]+/).filter(Boolean);
+    return words.length > 0 && words.every(w => WA_DEADLINE_WORD.test(w));
+  }
+  function waSubmissionTitle(c) {
+    const name = c.title.split(/\s+(?:by|(?:is\s+)?due|deadline|last date)\b/i, 1)[0];
+    if (name === c.title) return c.title;
+    let rest = c.title.slice(name.length);
+    // A long title is cut off ("…"): judge the rest of its sentence from the message itself.
+    if (rest.endsWith('…')) {
+      const text = String(c.text || '').replace(/\s+/g, ' ');
+      const at = text.indexOf(name);
+      if (at < 0) return c.title;
+      rest = text.slice(at + name.length).split(/[.!?](?:\s|$)/, 1)[0];
+    }
+    if (!waOnlyDeadline(rest)) return c.title;
+    if (/\b(?:not|never|cancelled|canceled|withdrawn|postponed|no longer|optional|except|only|if|unless)\b/i.test(c.text)) return c.title;
+    const title = name.replace(/^(?:please\s+|kindly\s+)?submit\s+(?:the\s+|your\s+)?/i, '');
+    return /\S\s+(?:assignment|journal|report|record|lab file|practical file|write-up)(?:\s+#?\d+)?$/i.test(title) ? title : c.title;
+  }
+
   // Same day and a similar title as a task already on the desk.
-  function waIsDuplicate(P, c, tasks) {
+  function waIsDuplicate(P, c, tasks, previous) {
     const day = P.ymd(c.date);
     const t = waNormTitle(c.title);
+    const old = previous === c.title ? t : waNormTitle(previous);
     if (!t) return false;
     const original = String(c.text || '').slice(0, 300);
     return tasks.some(x => {
@@ -241,8 +272,8 @@ export function createWhatsAppImport(deps) {
       if (x.source === 'whatsapp' && original && x.description === original) return true;
       const n = waNormTitle(x.title);
       if (!n) return false;
-      const k = Math.min(20, n.length, t.length);
-      return n === t || n.slice(0, k) === t.slice(0, k);
+      const k = Math.min(20, n.length, old.length);
+      return n === t || (k > 0 && n.slice(0, k) === old.slice(0, k));
     });
   }
 

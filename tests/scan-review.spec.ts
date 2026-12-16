@@ -15,7 +15,7 @@ const SCAN = [
   { day: 'Tue', time: '10:00', end: '11:00', subject: 'Database Management Systems', code: 'DBMS', room: '210', teacher: 'Dr. Patil', type: 'lecture' },
 ];
 
-async function openReview(page: Page, viewport: { width: number; height: number }, rows: unknown[] = SCAN) {
+async function openReview(page: Page, viewport: { width: number; height: number }, rows: unknown[] = SCAN, fromScan = false) {
   await page.setViewportSize(viewport);
   await page.clock.install({ time: new Date(MESSY_AT) });
   await page.addInitScript((d) => {
@@ -25,7 +25,7 @@ async function openReview(page: Page, viewport: { width: number; height: number 
   }, { ...MESSY_DESK, ...MESSY_FLAGS });
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).showTimetablePreviewModal === 'function');
-  await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), rows);
+  await page.evaluate(({ rows, fromScan }) => (window as any).showTimetablePreviewModal(rows, { fromScan }), { rows, fromScan });
   return page.locator('#tt-preview-backdrop');
 }
 
@@ -221,3 +221,151 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     expect(tt[1].filter((c: any) => c.type === 'lab').map((c: any) => c.room).sort()).toEqual(['Lab 1', 'Lab 2']);
   });
 }
+
+const mixed = 'Int to Web Prg AI W5067 BS ED WS BKM Int AI ML W504 Lab';
+for (const width of [320, 1280]) {
+  test(`Photo review at ${width}: accept or edit a possible merge without saving`, async ({ page }) => {
+    const rows = [
+      { ...SCAN[0], subject: mixed },
+      { ...SCAN[1], subject: 'ED AI WS MAM ED B212A RDM Statistics A1043 Lab', batches: [] },
+      { ...SCAN[3], subject: 'Statistics W101' },
+    ];
+    const review = await openReview(page, { width, height: 820 }, rows, true);
+    const before = await savedTimetable(page);
+    const first = review.locator('#preview-row-0');
+    const second = review.locator('#preview-row-1');
+    await expect(review).toContainText('2 rows need a check');
+    await expect(review.locator('#preview-row-2')).toContainText('Ready');
+    if (width < 1280) {
+      await expect(review.locator('details[open]')).toHaveCount(0);
+      await first.locator('summary').click();
+    }
+    const name = first.locator('#preview-subject-0');
+    const value = await name.inputValue();
+    await expect(name).toHaveAccessibleDescription(/Names may be joined/);
+    await first.getByRole('button', { name: /^Name looks right/ }).press('Enter');
+    await expect(first).toContainText('Ready');
+    await expect(name).toHaveValue(value);
+    await expect(review).toContainText('1 row needs a check');
+    if (width < 1280) await second.locator('summary').click();
+    const field = second.locator('#preview-subject-1');
+    await field.fill('Statistics');
+    await field.press('Tab');
+    await expect(second).toContainText('Ready');
+    await expect(review).toContainText('Nothing flagged');
+    await expect(review.locator('.ttp-check')).toHaveCount(0);
+    await review.locator('#tt-preview-batch-select').selectOption('A1');
+    await expect(review.locator('#preview-subject-1')).toHaveValue('Statistics');
+    await expect(review).toContainText('Nothing flagged');
+    expect(await savedTimetable(page)).toEqual(before);
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`Photo review at ${width}: name confirmation follows time and day edits`, async ({ page }) => {
+    const review = await openReview(page, { width, height: 820 }, [
+      { ...SCAN[0], subject: mixed, end: '15:00' },
+    ], true);
+    const row = review.locator('#preview-row-0');
+    if (width === 360) await row.locator('summary').click();
+    const confirm = row.getByRole('button', { name: /^Name looks right/ });
+    const start = row.locator('#preview-time-0');
+    await expect(confirm).toHaveAccessibleName('Name looks right, Monday 9:00 AM');
+    await start.fill('10:30 AM');
+    await start.press('Tab');
+    await expect(confirm).toHaveAccessibleName('Name looks right, Monday 10:30 AM');
+    if (width === 1280) {
+      await row.getByLabel('Day', { exact: true }).selectOption('Wed');
+      await expect(confirm).toHaveAccessibleName('Name looks right, Wednesday 10:30 AM');
+      await start.fill('2:00 PM');
+      await start.press('Tab');
+      await expect(confirm).toHaveAccessibleName('Name looks right, Wednesday 2:00 PM');
+    }
+  });
+
+  test(`Photo review at ${width}: hyphenated rooms flag joined names before cleanup`, async ({ page }) => {
+    const review = await openReview(page, { width, height: 820 }, [
+      { ...SCAN[0], subject: 'DBMS Lab A-101 then CN Lab B-202' },
+      { ...SCAN[1], subject: 'DBMS A-101 CN B-202', batches: [] },
+    ], true);
+    for (const [i, time] of ['9:00 AM', '11:15 AM'].entries()) {
+      const row = review.locator(`#preview-row-${i}`);
+      await expect(row.getByText('Check', { exact: true })).toBeVisible();
+      if (width === 360) await row.locator('summary').click();
+      await expect(row.getByText(/Names may be joined/)).toBeVisible();
+      await expect(row.getByRole('button', { name: `Name looks right, Monday ${time}`, exact: true })).toBeVisible();
+    }
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`Photo review at ${width}: "Name looks right" confirms the name only, never a scan doubt about the time`, async ({ page }) => {
+    const review = await openReview(page, { width, height: 820 }, [
+      { ...SCAN[0], isUncertain: true },
+      { ...SCAN[1], subject: 'DBMS A101 then CN B202', batches: [], isUncertain: true },
+      { ...SCAN[3], subject: mixed },
+    ], true);
+    const [timeDoubt, both, nameOnly] = [0, 1, 2].map(i => review.locator(`#preview-row-${i}`));
+    await expect(review).toContainText('3 rows need a check');
+    if (width < 1280) for (const r of [timeDoubt, both, nameOnly]) if (!(await r.evaluate((e: any) => e.open))) await r.locator('summary').click();
+    // A doubt that is not about the name has no one-tap confirm, as before.
+    await expect(timeDoubt.getByRole('button', { name: /^Name looks right/ })).toHaveCount(0);
+    await expect(timeDoubt.locator('#preview-subject-0')).not.toHaveAttribute('aria-describedby', /.+/);
+    // Joined names plus a scan doubt: confirming the name keeps the row flagged.
+    await both.getByRole('button', { name: /^Name looks right/ }).press('Enter');
+    await expect(both.getByRole('button', { name: /^Name looks right/ })).toHaveCount(0);
+    await expect(both.getByText('Check', { exact: true })).toBeVisible();
+    await expect(review).toContainText('3 rows need a check');
+    // A name-only doubt clears.
+    await nameOnly.getByRole('button', { name: /^Name looks right/ }).press('Enter');
+    await expect(nameOnly).toContainText('Ready');
+    await expect(review).toContainText('2 rows need a check');
+    // Typing a name still settles the row, as before.
+    const field = timeDoubt.locator('#preview-subject-0');
+    await field.fill('Probability and Statistics');
+    await field.press('Tab');
+    await expect(timeDoubt).toContainText('Ready');
+    await expect(review).toContainText('1 row needs a check');
+  });
+
+  test(`Photo review at ${width}: joined names from the on-phone grid reader are flagged, and the cell text is never saved`, async ({ page }) => {
+    // Exactly what reconstructTimetable2DGrid returns for that cell: the first room is
+    // already in the room field. tests/verify_scan_joined_names.mjs pins this output.
+    const review = await openReview(page, { width, height: 820 }, [{
+      day: 'Mon', time: '09:00', end: '10:00', subject: 'DBMS then CN B-202 Lab', code: '', room: 'A-101',
+      teacher: '', type: 'lab', batches: [], isUncertain: false, subjectInferred: false,
+      scanText: 'DBMS Lab A-101 then CN Lab B-202',
+    }], true);
+    const row = review.locator('#preview-row-0');
+    await expect(row.getByText('Check', { exact: true })).toBeVisible();
+    if (width < 1280) await row.locator('summary').click();
+    await expect(row.getByText(/Names may be joined/)).toBeVisible();
+    await row.getByRole('button', { name: /^Name looks right/ }).press('Enter');
+    await review.getByRole('button', { name: /Confirm & Save/ }).click();
+    await confirmReplace(page);
+    await expect(review).toHaveCount(0);
+    const saved = await page.evaluate(() => localStorage.getItem('cos_custom_timetable') || '');
+    expect(saved).toContain('DBMS');
+    expect(saved).not.toContain('scanText');
+  });
+}
+
+test('A room list, a repeated room and a long subject alone are not merged names', async ({ page }) => {
+  const review = await openReview(page, { width: 360, height: 780 }, [
+    SCAN[0], { ...SCAN[1], subject: 'Data Structures B212 W504' },
+    { ...SCAN[3], subject: 'Networks B212 Lab B212' },
+  ], true);
+  await expect(review.locator('.ttp-ok')).toHaveCount(3);
+});
+
+test('The photo picker leads recovery for an empty local read, while a temporary failure offers retry first', async ({ page }) => {
+  await page.goto('/');
+  const error = page.locator('#tt-upload-error-backdrop');
+  for (const preferNewPhoto of [true, false]) {
+    await page.evaluate(prefer => (window as any).showTimetableUploadErrorModal('No classes', 'data', 'image/png', prefer), preferNewPhoto);
+    const action = error.getByRole('button').first();
+    await expect(action).toHaveText(preferNewPhoto ? 'Use a different photo' : 'Try this photo again');
+    await expect(action).toHaveClass(/btn-primary/);
+    await expect(error.getByRole('button', { name: 'Type it in instead' })).toBeVisible();
+  }
+});
