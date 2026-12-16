@@ -13,7 +13,8 @@ async function account(email) {
   const j = await r.json(); if (!j.idToken) throw Error('sign-up failed');
   return {uid: j.localId, token: j.idToken};
 }
-const fields = o => ({fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'boolean' ? {booleanValue: v} : {stringValue: String(v)}]))});
+const value = v => typeof v === 'boolean' ? {booleanValue: v} : Array.isArray(v) ? {arrayValue: {values: v.map(value)}} : {stringValue: String(v)};
+const fields = o => ({fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, value(v)]))});
 async function call(token, method, path, body, query = '') {
   const r = await fetch(`${DOCS}/${path}${query}`, {
     method, headers: {'content-type': 'application/json', ...(token ? {authorization: `Bearer ${token}`} : {})},
@@ -56,6 +57,8 @@ check(denied(await call(a.token, 'DELETE', `${sem}/legacyOriginal`)), 'original 
 check(allowed(await call(a.token, 'GET', `${sem}/legacyOriginal`)), 'original backup can be read');
 check(allowed(await create(a.token, sem, 'active', {term: 't1'})), 'active semester can be created');
 check(allowed(await call(a.token, 'PATCH', `${sem}/active`, {term: 't1', retired: true})), 'active semester can be updated');
+// A revision chosen on one device (termPick) carries a list of pick ids: the rules take any fields.
+check(allowed(await call(a.token, 'PATCH', `${sem}/active`, {term: 't1', picks: ['ab'.repeat(16)]})), 'active semester takes the picks list');
 check(allowed(await call(a.token, 'PATCH', `${sem}/legacyBridge`, {x: '1'})), 'bridge can be written');
 check(denied(await call(b.token, 'GET', `${sem}/active`)), 'another account cannot read the semester');
 check(denied(await call(b.token, 'PATCH', `${sem}/active`, {term: 'x'})), 'another account cannot write the semester');

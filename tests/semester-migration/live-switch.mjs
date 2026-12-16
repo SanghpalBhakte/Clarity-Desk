@@ -39,7 +39,7 @@ const console_ = async (uid, on) => {
 const NAMES = ['startMigrationSession', 'sendSemester', 'setSemesterOffline', 'deliveryState', 'termMeta', 'termRecords',
   'loadTimetable', 'attendanceKeyFor', 'stopSemesterSession', 'migrationState', 'deskCloudCopy', 'migrationRefs',
   'readSemesterSwitch', 'applySemesterSwitch', 'semesterOff', 'rollbackMigration', 'semesterSwitchOn',
-  'deskBackupSnapshot', 'restoreDeskFromBackup', 'subscribeUserCloudData'];
+  'deskBackupSnapshot', 'restoreDeskFromBackup', 'subscribeUserCloudData', 'termStart', 'carryClassIds', 'termPick'];
 async function client(name, uid, store = {}, config = PROJECT) {
   const app = loadApp(NAMES, {store});
   const setAttendance = window.setAttendance;
@@ -371,6 +371,142 @@ await differs('L10', 'live10', synced('live10', {...withMark(SAMPLE_DESK, '2026-
   check(A.marks() === copyMarks(legacy), 'L14 the phone shows A\'s copy', `phone ${A.marks()}`);
   A.app.eval('cloudUnsubscribe && cloudUnsubscribe()');
   await A.stop();
+}
+
+// ---- L19 to L22: when two devices disagree (the owner's case, 2026-12-16) ----
+// A phone moved the desk and started a new semester (new timetable, attendance
+// reset). A laptop still on last semester starts the app.
+const subjectsOf = r => [...new Set(Object.values(r?.customTimetable || {}).flat().map(c => c.subject))].sort().join(',');
+const ticker = c => () => { for (const t of c.app.timers.filter(x => !x.repeat)) { c.app.timers.splice(c.app.timers.indexOf(t), 1); try { t.fn(); } catch { /* shows in the checks */ } } };
+const sendAll = async c => { for (let i = 0; i < 40 && c.pending(); i++) { ticker(c)(); await c.app.sendSemester(); await sleep(100); } };
+async function phoneOnNewSemester(uid) {
+  const seen = {cos_cloud_signed_in: 'true', cos_signin_seen: JSON.stringify([uid])};
+  const P = await client(uid + 'p', uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await P.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await P.boot();
+  check(await P.start() === 'migrated', uid + ' the phone moves');
+  const rows = {1: [{subject: 'Compiler Design', code: 'CD', time: '09:00', end: '10:00', type: 'lecture'}], 2: [], 3: [], 4: [], 5: [], 6: [], 0: []};
+  P.app.carryClassIds(rows, null);
+  P.app.termStart(rows, 'A2');
+  await sendAll(P);
+  return {P, seen};
+}
+async function laptopStart(uid, store) {
+  const L = await client(uid + 'l' + Math.random().toString(36).slice(2, 6), uid, store);
+  L.app.eval("window.__toasts=[]; showToast=(m)=>window.__toasts.push(m); showUndoToast=(m,fn)=>{window.__toasts.push(m); globalThis.__undo=fn}");
+  await L.boot();
+  realStart(L, uid);
+  return L;
+}
+const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11-07'), ...seen});
+{
+  const uid = 'live19';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  const rootBefore = await P.get(P.refs().root), newSubjects = subjectsOf(P.app.termRecords());
+  const L = await laptopStart(uid, laptopOnly(uid, seen));
+  await until(() => { ticker(L)(); return L.app.eval('!!semesterConflict'); }, 'L19 banner', 20000).catch(() => {});
+  check(L.app.eval('!!semesterConflict'), 'L19 the laptop with a laptop-only mark gets the banner', JSON.stringify(L.app.eval('window.__toasts')));
+  check(!L.app.eval('window.__toasts').some(t => /Review|conflict/i.test(t)), 'L19 no dead-end toast', JSON.stringify(L.app.eval('window.__toasts')));
+  check(subjectsOf(L.app.termRecords()) !== newSubjects && L.marks() === copyMarks(legacy) + 1, 'L19 nothing changed on the laptop before the choice');
+  check(JSON.stringify(await P.get(P.refs().root)) === JSON.stringify(rootBefore), 'L19 the laptop never writes the old record');
+  await L.app.termPick('account');
+  await until(() => { ticker(L)(); return L.marks() === 0; }, 'L19 laptop takes the account', 10000).catch(() => {});
+  check(subjectsOf(L.app.termRecords()) === newSubjects && L.marks() === 0, 'L19 "Your account": the laptop shows the new semester, attendance reset');
+  check(L.app.termMeta().history.some(h => h.reason === 'This device' && h.records.attendance['2026-11-07']), 'L19 the laptop-only mark is in Past semesters');
+  check(!!L.app.deliveryState() && !L.app.eval('!!semesterConflict'), 'L19 the laptop joined the new sync, banner gone');
+  // Undo: the laptop's desk again, sent to every device; the phone keeps its copy in Past.
+  await globalThis.__undo();
+  await sendAll(L);
+  await until(() => subjectsOf(P.app.termRecords()) !== newSubjects, 'L19 the phone takes the laptop desk', 15000).catch(() => {});
+  check(subjectsOf(P.app.termRecords()) !== newSubjects && !!P.app.termRecords().attendance['2026-11-07'], 'L19 Undo ("This device"): the phone receives the laptop desk');
+  check(P.app.termMeta().history.some(h => h.reason === 'This device' && subjectsOf(h.records) === newSubjects), "L19 the phone's own copy is in its Past semesters");
+  check(JSON.stringify(await P.get(P.refs().root)) === JSON.stringify(rootBefore), 'L19 the old record is still untouched');
+  await P.stop(); await L.stop();
+}
+{
+  const uid = 'live20';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  // An older version changed the old record since the move: the laptop's desk is still covered by the move-time backup.
+  const root = await P.get(P.refs().root); delete root.attSummary; root.attendance['2026-11-09'] = {OLD_0900: 'attended'};
+  await P.db.collection('users').doc(uid).set(root);
+  const L = await laptopStart(uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await until(() => { ticker(L)(); return L.marks() === 0; }, 'L20 joins', 20000).catch(() => {});
+  check(L.marks() === 0 && subjectsOf(L.app.termRecords()) === subjectsOf(P.app.termRecords()), 'L20 a covered laptop joins with no question and resets its attendance', JSON.stringify(L.app.eval('window.__toasts')));
+  check(JSON.stringify(L.app.termRecords().attendanceBaseline) === '{}', "L20 last semester's scans are cleared on the laptop");
+  check(L.app.termMeta()?.history.some(h => h.reason === 'Past semester' && copyMarks(h.records) === copyMarks(legacy)), 'L20 last semester is in Past semesters on the laptop');
+  check(!L.app.eval('!!semesterConflict'), 'L20 no banner');
+  await P.stop(); await L.stop();
+}
+{
+  const uid = 'live21';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  const L = await laptopStart(uid, laptopOnly(uid, seen));
+  await until(() => { ticker(L)(); return L.app.eval('!!semesterConflict'); }, 'L21 banner', 20000).catch(() => {});
+  await L.app.termPick('device');
+  // The phone marks a class before the laptop's send lands.
+  const cd = P.app.attendanceKeyFor(P.app.loadTimetable()[1][0]);
+  P.setAttendance('2026-11-09', cd, 'attended');
+  check(P.app.termRecords().attendance['2026-11-09']?.[cd] === 'attended', 'L21 the phone marks a class');
+  await sendAll(P);
+  check(!!(await P.get(P.refs().active)).copy.attendance['2026-11-09']?.[cd], 'L21 the phone mark reaches the account first');
+  await sendAll(L);
+  await sleep(1500);
+  const act = await L.get(L.refs().active);
+  const both = act.copy.attendance['2026-11-09']?.[cd] === 'attended' && !!act.copy.attendance['2026-11-07'];
+  const asked = !!L.app.eval('safeGetStorage(KEY_TERM_REVIEW, null)');
+  check(both || asked, 'L21 a pick racing a phone mark: both marks kept, or the choice is asked', JSON.stringify(Object.keys(act.copy.attendance).slice(-3)));
+  check(P.app.termRecords().attendance['2026-11-09']?.[cd] === 'attended' || P.app.termMeta().history.some(h => h.records.attendance['2026-11-09']?.[cd]), "L21 the phone's mark is never lost");
+  await P.stop(); await L.stop();
+}
+{
+  const uid = 'live22';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  const L = await laptopStart(uid, laptopOnly(uid, seen));
+  const M = await laptopStart(uid, synced(uid, {...withMark(SAMPLE_DESK, '2026-11-06'), ...seen}));
+  await until(() => { ticker(L)(); ticker(M)(); return L.app.eval('!!semesterConflict') && M.app.eval('!!semesterConflict'); }, 'L22 banners', 20000).catch(() => {});
+  await Promise.all([L.app.termPick('device'), M.app.termPick('device')]);
+  await Promise.all([sendAll(L), sendAll(M)]);
+  await sleep(1500);
+  const act = await L.get(L.refs().active);
+  const kept = c => !!act.copy.attendance[c === L ? '2026-11-07' : '2026-11-06'] || !!c.app.termRecords().attendance[c === L ? '2026-11-07' : '2026-11-06'];
+  check(kept(L) && kept(M), 'L22 two devices choosing at once: each mark is in the account or still on its device');
+  check([L, M].every(c => c.app.termMeta().history.some(h => h.reason === 'Other device')), "L22 both keep the account's earlier copy in Past semesters");
+  await P.stop(); await L.stop(); await M.stop();
+}
+
+// ---- L23: three devices and a second account ----
+// The phone starts a new semester; a laptop with its own mark and a tablet that was
+// offline during the pick. The laptop picks "This device": the phone and, once back
+// online, the tablet both take it and keep their own copy in Past semesters. Another
+// student's account, on the same server, is never read or written by any of them.
+{
+  const uid = 'live23', other = 'live23other';
+  const {P, seen} = await phoneOnNewSemester(uid);
+  const O = await client('l23o', other, structuredClone(SAMPLE_DESK));
+  const oRef = O.db.collection('users').doc(other);
+  await oRef.set(json(legacy));
+  const otherBefore = JSON.stringify((await oRef.get({source: 'server'})).data());
+  check(!!(await fails(P.db.collection('users').doc(other).get({source: 'server'}))), "L23 one student's device cannot read another's account");
+  const T = await laptopStart(uid, synced(uid, {...structuredClone(SAMPLE_DESK), ...seen}));
+  await until(() => { ticker(T)(); return T.marks() === 0; }, 'L23 tablet joins', 20000).catch(() => {});
+  check(T.marks() === 0 && !!T.app.deliveryState(), 'L23 the tablet joins the new semester on its own');
+  await T.offline();
+  const L = await laptopStart(uid, laptopOnly(uid, seen));
+  await until(() => { ticker(L)(); return L.app.eval('!!semesterConflict'); }, 'L23 banner', 20000).catch(() => {});
+  await L.app.termPick('device');
+  await sendAll(L);
+  await until(() => !!P.app.termRecords().attendance['2026-11-07'], 'L23 phone takes the pick', 15000).catch(() => {});
+  check(!!P.app.termRecords().attendance['2026-11-07'], 'L23 the phone takes the laptop desk');
+  await T.online();
+  await until(() => { ticker(T)(); return !!T.app.termRecords().attendance['2026-11-07']; }, 'L23 tablet catches up', 20000).catch(() => {});
+  check(!!T.app.termRecords().attendance['2026-11-07'], 'L23 the tablet, offline during the pick, takes it when back online');
+  check([P, T].every(c => c.app.termMeta().history.some(h => h.reason === 'This device')), 'L23 phone and tablet each keep their earlier desk in Past semesters');
+  const subs = c => subjectsOf(c.app.termRecords());
+  check(subs(P) === subs(L) && subs(T) === subs(L), 'L23 all three devices end on one desk');
+  check(JSON.stringify((await oRef.get({source: 'server'})).data()) === otherBefore, "L23 the other student's account is untouched");
+  check(!(await oRef.collection('semesterV1').doc('active').get({source: 'server'})).exists, 'L23 no semester record appears for the other student');
+  await P.stop(); await L.stop(); await T.stop(); await O.stop();
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');

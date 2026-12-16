@@ -286,7 +286,7 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   const B = await client('b8', uid);
   check(['active', 'migrated'].includes(await B.start()), 'S8 B joins the moved account');
   await sleep(500);
-  const OLD = 'Update your other phone. Marks made there aren\'t syncing.';
+  const OLD = 'A device is on an old version. Open it and refresh.';
   const oldWrite = async change => { const d = (await rootRef.get({source: 'server'})).data(); delete d.attSummary; change(d); await rootRef.set(d); };
   const k = A.key(0), before = await A.active();
   await oldWrite(d => { d.attendance['2026-11-20'] = {[k]: 'attended'}; });
@@ -307,9 +307,10 @@ const serverMarks = d => Object.values(d?.copy?.attendance || {}).flatMap(v => O
   check(!B.notes.slice(nb).includes(OLD), 'S8 no second notice on the other phone either', B.notes.slice(nb).join(' | '));
   const m = A.notes.length, mb = B.notes.length;
   await oldWrite(d => { d.attendance['2026-11-21'] = {[k]: 'skipped'}; });
-  await until(() => A.notes.length > m && B.notes.includes(OLD, mb), 'second notice');
-  check(A.notes.slice(m).join('|') === OLD, 'S8 a later old-version mark shows the notice again', A.notes.slice(m).join(' | '));
-  check(B.notes.slice(mb).filter(x => x === OLD).length === 1, 'S8 the other phone shows the later notice once', B.notes.slice(mb).join(' | '));
+  // Owner's rule (2026-12-16): the old-version message shows once, not again for every write.
+  await sleep(2500);
+  check(!A.notes.slice(m).includes(OLD), 'S8 a later old-version mark does not repeat the message on this visit', A.notes.slice(m).join(' | '));
+  check(!B.notes.slice(mb).includes(OLD), 'S8 nor on the other phone', B.notes.slice(mb).join(' | '));
   await A.stop(); await B.stop();
 }
 

@@ -110,27 +110,19 @@ test.describe('toast core', () => {
     expect(await page.locator('#toast-container').getAttribute('aria-live')).toBeNull();
   });
 
-  test('pause: hover holds it, leaving resumes the remainder', async ({ page }) => {
+  // Owner's rule (2026-12-16): a cursor or finger on a toast never stops it.
+  test('hover does not pause: it closes on time', async ({ page }) => {
     await show(page, 'a'.repeat(20), 'note');   // 5200 ms
     await page.clock.runFor(2000);
     await page.locator('#toast-container .toast').hover();
-    await page.clock.runFor(10000);
-    expect(await toastCount(page)).toBe(1);
-    await page.mouse.move(5, 5);
-    await page.clock.runFor(3000);
-    expect(await toastCount(page)).toBe(1);
-    await page.clock.runFor(600);
+    await page.clock.runFor(3300);
     await expect(page.locator('#toast-container .toast')).toHaveCount(0);
   });
 
-  test('pause: touch tap then release resumes', async ({ page }) => {
+  test('a finger held on it does not pause: it closes on time', async ({ page }) => {
     await show(page, 'a'.repeat(20), 'note');
     const t = page.locator('#toast-container .toast');
-    await t.dispatchEvent('pointerdown', { pointerType: 'touch' });
-    await page.clock.runFor(8000);
-    expect(await toastCount(page)).toBe(1);
-    await t.dispatchEvent('pointerup', { pointerType: 'touch' });
-    await t.dispatchEvent('pointerleave', { pointerType: 'touch' });
+    await t.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100 });
     await page.clock.runFor(5300);
     await expect(t).toHaveCount(0);
   });
@@ -147,19 +139,78 @@ test.describe('toast core', () => {
   });
 
   test('paused then updated is not left paused', async ({ page }) => {
-    await show(page, 'a'.repeat(20), 'note', { key: 'p1' });
-    await page.locator('#toast-container .toast').hover();
-    await show(page, 'b'.repeat(20), 'note', { key: 'p1' });
-    await page.mouse.move(5, 5);
-    await page.clock.runFor(5300);
+    await page.evaluate(() => (window as any).showUndoToast('Lab record is done', () => {}, 'done', { key: 'p1' }));
+    await page.locator('.toast-action').focus();
+    await page.evaluate(() => (window as any).showUndoToast('Lab record is done again', () => {}, 'done', { key: 'p1' }));
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.evaluate(() => document.body.focus());
+    await page.clock.runFor(12100);
     await expect(page.locator('#toast-container .toast')).toHaveCount(0);
   });
 
-  test('pointer safety net releases a lost pointerup', async ({ page }) => {
-    await show(page, 'a'.repeat(20), 'note');
-    await page.locator('#toast-container .toast').dispatchEvent('pointerdown', { pointerType: 'touch' });
-    await page.clock.runFor(20000 + 5300);
+  // Swipe sideways to close. Drags are slow (time passes between moves) unless said otherwise.
+  const drag = async (page: Page, dx: number, dy = 0, slow = true) => {
+    const box = (await page.locator('#toast-container .toast').boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) {
+      await page.mouse.move(x + (dx * i) / 5, y + (dy * i) / 5);
+      if (slow) await page.clock.runFor(100);
+    }
+    await page.mouse.up();
+    return box.width;
+  };
+
+  for (const dir of [-1, 1]) {
+    test(`swipe ${dir < 0 ? 'left' : 'right'} closes it`, async ({ page }) => {
+      await show(page, 'a'.repeat(20), 'note');
+      const w = (await page.locator('#toast-container .toast').boundingBox())!.width;
+      await drag(page, dir * w * 0.5);
+      await page.clock.runFor(300);
+      await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+    });
+  }
+
+  test('a sticky failure swipes away like its ×', async ({ page }) => {
+    await show(page, 'Couldn’t sync', 'fail');
+    const w = (await page.locator('#toast-container .toast').boundingBox())!.width;
+    await drag(page, -w * 0.5);
+    await page.clock.runFor(300);
     await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+  });
+
+  test('a short slow drag springs back and the countdown runs on', async ({ page }) => {
+    await show(page, 'a'.repeat(20), 'note');   // 5200 ms
+    await drag(page, 40);
+    const t = page.locator('#toast-container .toast');
+    await expect(t).toHaveCount(1);
+    expect(await t.evaluate((el) => (el as HTMLElement).style.transform)).toBe('');
+    await page.clock.runFor(5300 - 500);
+    await expect(t).toHaveCount(0);
+  });
+
+  test('a quick flick closes it', async ({ page }) => {
+    await show(page, 'a'.repeat(20), 'note');
+    await drag(page, 60, 0, false);
+    await page.clock.runFor(300);
+    await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+  });
+
+  test('a vertical drag leaves it alone', async ({ page }) => {
+    await show(page, 'a'.repeat(20), 'note');
+    await drag(page, 10, 80);
+    await expect(page.locator('#toast-container .toast')).toHaveCount(1);
+  });
+
+  test('a swipe that starts on Undo does not undo', async ({ page }) => {
+    await page.evaluate(() => { (window as any).__undone = 0; (window as any).showUndoToast('Lab record is done', () => { (window as any).__undone++; }); });
+    const b = (await page.locator('.toast-action').boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) { await page.mouse.move(b.x + b.width / 2 - i * 12, b.y + b.height / 2); await page.clock.runFor(100); }
+    await page.mouse.up();
+    expect(await page.evaluate(() => (window as any).__undone)).toBe(0);
   });
 
   test('hidden tab pauses and resumes the remainder', async ({ page }) => {
