@@ -1470,6 +1470,9 @@ function mergeBehind(ch, op, mine, prior) {
   const revision = termId(), picks = [...new Set([...termPicksAfter(revision, last), ...termPicks(theirs)])].slice(0,8);
   merged.semesterHead = {version:1, id:op.id, revision, parent:theirs.revision, ancestors, ...termPicksField({picks})};
   applyCloudDataToLocalState(merged, 'server');
+  // Storage full: the merged lists were not saved, and a send writes them whole.
+  // Hold: nothing is sent and the queue stays, so the next send tries again.
+  if (mergeWriteFailed) return true;
   if (termMeta()?.id !== op.id || stableStringify(termRecords()) !== stableStringify(termRecords(merged))) return false;
   setDelivery({uid:ch.uid, id:op.id, base:prior.token, pending:termId(), chain:[]});
   rememberShared(prior.token, prior.copy);
@@ -1825,6 +1828,16 @@ async function termPick(choice) {
     // new sync drops its queue first (its desk is in Past semesters, its tasks
     // and links stay here) and, if it had unsent changes, sends once after.
     const queue = joined ? deliveryState() : null;
+    // The account's lists first, as for "This device": storage full stops the
+    // pick here, before anything changes.
+    const lists = [KEY_CUSTOM_TASKS, KEY_CUSTOM_LINKS, KEY_TOMBSTONES].map(k => [k, termRead(k)]);
+    mergeCloudIntoLocal(fresh.copy);
+    if (mergeWriteFailed) {
+      for (const [k, v] of lists) { try { termPut(k, v); } catch { /* left as merged: additive */ } }
+      state.customTasks = loadCustomTasks();
+      throw Object.assign(Error('No space to switch. Nothing changed.'), {name: 'QuotaExceededError'});
+    }
+    const shown = viewedTerm;
     termTransaction({[KEY_TERM]: m});
     try {
       if (queue) setDelivery(null);
@@ -1835,7 +1848,12 @@ async function termPick(choice) {
     } catch (e) {
       // Not joined (storage full, or the copy was held): the queue stays, so
       // nothing this device never sent is dropped. Picking again retries.
-      if (queue && deliveryState()?.base !== fresh.token) { try { setDelivery(queue); } catch { /* the original error says why */ } }
+      if (queue && deliveryState()?.base !== fresh.token) {
+        try { setDelivery(queue); } catch { /* the original error says why */ }
+        // Still two desks: the queue's desk on screen and the choice offered again.
+        viewedTerm = shown;
+        holdDeskConflict(uid, fresh);
+      }
       throw e;
     }
     // Send what it never sent, unless saving the account's lists failed: this

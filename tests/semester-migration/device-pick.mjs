@@ -557,10 +557,13 @@ const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
   const queue = L.deliveryState();
   // A full phone: the task save returns false (safeSetStorage), so the account's copy is not synced here.
   L.eval("globalThis.__sss = safeSetStorage; safeSetStorage = (k, v) => k === KEY_CUSTOM_TASKS ? false : globalThis.__sss(k, v)");
-  await assert.rejects(L.termPick('account'));
+  await assert.rejects(L.termPick('account'), /space/i);
   eq(L.deliveryState(), queue, 'the waiting queue is kept, not marked synced');
-  // An edit while still full must not overwrite the account's lists either.
-  L.eval(`setAttendance('2026-11-23','${key}','attended')`); await L.sendSemester(); await settle(); await settle();
+  assert.ok(conflict(L), 'the choice is still offered');
+  assert.equal(L.eval('viewedTerm'), queue.id, "the queue still matches the desk on screen");
+  // Edits and repeated sends while still full must not overwrite the account's lists either.
+  L.eval(`setAttendance('2026-11-23','${key}','attended'); syncToCloud()`);
+  for (let i = 0; i < 2; i++) { await L.sendSemester(); await settle(); await settle(); }
   assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "an edit while full keeps the account's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
   L.eval('safeSetStorage = globalThis.__sss');
   await L.termPick('account'); await settle(); await L.sendSemester(); await settle(); await settle();
@@ -599,6 +602,28 @@ const taskIds = (list) => (list || []).map((t) => t.id).sort().join(',');
   await L.termPick('device'); await settle(); await L.sendSemester(); await settle(); await settle();
   assert.ok(stones(c.docs.get(ACTIVE).copy).includes('deleted-on-phone'), 'the delete marker survives the pick');
   pass('a delete marker that fails to save stops "This device"; with space, the deletion survives');
+}
+// 31. Review (Codex): the same semester, another device sent meanwhile (mergeBehind), and
+// this device cannot save the merged lists: it holds and sends nothing, then catches up.
+{
+  const c = db(legacy), P = make(SAMPLE_DESK);
+  eq(await P.reviewMigration(c, 'A', async () => true), 'migrated');
+  await P.connectSemesterEmulator(c, 'A', (m) => P.notes.push(m), false);
+  const { L } = await laptop(c, SAMPLE_DESK);
+  L.stopSemesterSession();
+  addTaskTo(P, 'phone-task'); await P.sendSemester(); await settle();
+  const key = L.attendanceKeyFor(JSON.parse(SAMPLE_DESK.cos_custom_timetable)[1][0]);
+  L.eval("globalThis.__sss = safeSetStorage; safeSetStorage = (k, v) => k === KEY_CUSTOM_TASKS ? false : globalThis.__sss(k, v)");
+  await L.connectSemesterEmulator(c, 'A', (m) => L.notes.push(m), false); await settle();
+  assert.ok(!L.eval('loadCustomTasks()').some((t) => t.id === 'phone-task'), 'the PC could not save the phone task');
+  L.eval(`setAttendance('${PC_DAY}','${key}','attended'); syncToCloud()`);
+  for (let i = 0; i < 3; i++) { await L.sendSemester(); await settle(); await settle(); }
+  assert.ok(taskIds(c.docs.get(ACTIVE).copy.customTasks).includes('phone-task'), "while full, the account keeps the phone's task: " + taskIds(c.docs.get(ACTIVE).copy.customTasks));
+  L.eval('safeSetStorage = globalThis.__sss');
+  for (let i = 0; i < 3 && L.deliveryState()?.pending; i++) { await L.sendSemester(); await settle(); await settle(); }
+  const there = c.docs.get(ACTIVE).copy;
+  assert.ok(taskIds(there.customTasks).includes('phone-task') && pcMark(there, key), 'with space, both the phone task and the PC mark reach the account');
+  pass('a merge that cannot save its lists holds and sends nothing, then catches up');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);
