@@ -155,8 +155,14 @@ async function differing() {
   const mine = L.termMeta().history.find((h) => h.reason === 'This device');
   assert.ok(mine && marks(mine.records) === before && mine.records.attendance['2026-11-07'][key] === 'attended', 'laptop desk in Past as This device');
   assert.equal(conflict(L), null, 'banner gone');
-  assert.ok(L.deliveryState()?.uid === 'A' && !L.deliveryState().pending, 'joined, nothing to send');
-  eq(c.docs.get(ROOT), rootBefore, 'old record untouched'); eq(c.docs.get(ACTIVE), activeBefore, 'account untouched');
+  assert.equal(L.deliveryState()?.uid, 'A', 'joined');
+  // Lists are kept from both sides: here the laptop saved the sample's file under its own id,
+  // so that link goes up. The account's timetable and attendance stay exactly as they were.
+  for (let i = 0; i < 3 && L.deliveryState()?.pending; i++) { await L.sendSemester(); await settle(); }
+  assert.ok(!L.deliveryState()?.pending, 'nothing left to send');
+  eq(c.docs.get(ROOT), rootBefore, 'old record untouched');
+  eq(L.eval(`termRecords(${JSON.stringify(c.docs.get(ACTIVE).copy)})`), L.eval(`termRecords(${JSON.stringify(activeBefore.copy)})`), "account's desk untouched");
+  assert.ok(!c.docs.get(ACTIVE).copy.attendance?.['2026-11-07'], "the laptop's mark did not reach the account");
   assert.ok(keysBefore.every((k) => storeKeys(L).includes(k)), 'no stored key removed');
   pass('"Your account" makes the account copy current and files this device in Past semesters');
 }
@@ -772,6 +778,20 @@ for (const side of ['account', 'device']) {
   assert.equal(R.store.cos_sync_prev, '{"at":1}', 'merge-undo copy put back');
   assert.ok(!R.store.cos_semester_journal, 'journal done');
   pass('startup recovery puts back the shared base and the merge-undo copy');
+}
+// 43. Review (Codex): "Your account" on a device with nothing waiting to send but a task
+// only it has: the task still reaches the account (the merge's push is kept).
+{
+  const { P, L } = await stuckPC();
+  const op = L.deliveryState();
+  L.eval("{ const t = loadCustomTasks(); t.push({id: 'pc-only', title: 'pc-only', dueDate: '2026-12-20', taskType: 'assignment', updatedAt: Date.now()}); safeSetStorage(KEY_CUSTOM_TASKS, t); }");
+  L.store.cos_semester_delivery = JSON.stringify({ uid: op.uid, id: op.id, base: op.base });   // nothing queued
+  await L.termPick('account'); await settle();
+  for (let i = 0; i < 3 && L.deliveryState()?.pending; i++) { await L.sendSemester(); await settle(); }
+  assert.ok(!L.deliveryState()?.pending, 'sent');
+  await P.sendSemester(); await settle(); await settle();
+  assert.ok(taskIds(P.eval('loadCustomTasks()')).includes('pc-only'), "the PC's own task reaches the phone");
+  pass('"Your account" still sends a task only this device has');
 }
 console.log(`ALL ${count} PASS`);
 process.exit(0);

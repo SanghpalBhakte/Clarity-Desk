@@ -1857,7 +1857,8 @@ async function termPick(choice) {
       signinHold = null;
       closeSigninReviewModal();
     }
-    mergeCloudIntoLocal(fresh.copy);
+    // true when this device holds tasks, links or delete marks the account lacks.
+    const listsAhead = mergeCloudIntoLocal(fresh.copy);
     if (mergeWriteFailed) throw noSpace();
     // Records the merge removed or replaced: offered back once the switch is done.
     mergedAway = syncUndoNew; syncUndoNew = 0;
@@ -1893,7 +1894,7 @@ async function termPick(choice) {
     // "Your account" sends once only if this device had unsent changes (its tasks
     // and links); any other choice sends the chosen desk. Part of the switch:
     // a failed queue write puts everything back too.
-    if (!joinAccount || queue?.pending) enqueueSemester();
+    if (!joinAccount || queue?.pending || listsAhead) enqueueSemester();
     if (firstSignin && pushBefore) syncToCloud();   // the change that waited for the first look
   } catch (e) {
     // The old values go into the recovery journal first, so a reload finishes the
