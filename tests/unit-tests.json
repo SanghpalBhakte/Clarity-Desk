@@ -96,6 +96,8 @@
   "tests/verify_corrupt_copies.mjs",
   "tests/verify_pwa_consistency.mjs",
   "tests/verify_ci_scope.mjs",
+  "tests/verify_test_changed.mjs",
+  "tests/verify_ci_log.mjs",
   "tests/verify_ci_minutes.mjs",
   "tests/verify_merge_pr.mjs",
   "tests/verify_tidy.mjs",
