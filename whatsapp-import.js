@@ -211,9 +211,10 @@ export function createWhatsAppImport(deps) {
     for (const c of result.items) {
       // Preserve matches against titles saved before the shorter review wording.
       const previous = c.title;
-      if (result.stats.plain && c.kind === 'sub') c.title = waSubmissionTitle(c);
+      if (c.kind === 'sub') c.title = waSubmissionTitle(c);
       if (waIsDuplicate(P, c, existing, previous)) dup.add(c.id);
-      else if (waMidnight(c.date) >= today && !c.unsure) sel.add(c.id);
+      // Moved by a later message, or called off: shown, but starts unticked.
+      else if (waMidnight(c.date) >= today && !c.unsure && !c.movedTo && !c.cancelled) sel.add(c.id);
     }
     const links = Array.isArray(result.links) ? result.links : [];
     const subjects = waLinkSubjects();
@@ -298,6 +299,8 @@ export function createWhatsAppImport(deps) {
       <span class="wa-what">
         <span class="wa-chip wa-chip-${c.kind}">${WA_KIND_LABEL[c.kind] || 'Notice'}</span>
         ${_wa.dup.has(c.id) ? '<span class="wa-dup">Already in tasks</span>' : ''}
+        ${c.movedTo ? `<span class="wa-dup">Moved to ${waEsc(waDayLabel(c.movedTo, _wa.now))}</span>` : ''}
+        ${c.cancelled ? '<span class="wa-dup">Cancelled</span>' : ''}
         <span class="wa-title">${waEsc(c.title || 'Untitled')}</span>
       </span>`;
   }

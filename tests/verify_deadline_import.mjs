@@ -353,5 +353,113 @@ console.log('\n12. Changed dates, day ranges and edited messages (review, 17 Dec
   check('edited marker left out of link context', !!editedLink && !/edited/i.test(editedLink.context), editedLink && editedLink.context);
 }
 
+console.log('\n13. Moved deadlines, end of day and polls (17 Dec 2026)');
+{
+  const DEC17 = new Date(2026, 11, 17, 10, 0);
+  const at = (hm, msg) => `17/12/26, ${hm} - Prof: ${msg}`;
+  // A later message moves a deadline: the earlier row is marked, not removed.
+  const moved = P.extractDeadlines([
+    at('9:00 am', 'DBMS assignment 3 due 20/12'),
+    at('9:05 am', 'OS journal due 20/12'),
+    at('6:00 pm', 'DBMS assignment 3 deadline extended to 24/12'),
+  ].join('\n'), DEC17);
+  const old = moved.find(i => /due 20\/12/.test(i.text) && /DBMS/.test(i.text));
+  const os = moved.find(i => /OS journal/.test(i.text));
+  const neu = moved.find(i => /extended/.test(i.text));
+  check('three rows kept', moved.length === 3, moved.map(describe).join(' | '));
+  check('old DBMS row says it moved to Thu 24 Dec', !!old && !!old.movedTo && fmtDay(old.movedTo) === 'Thu 24 Dec', old && String(old.movedTo));
+  check('OS row (other subject) is not marked', !!os && !os.movedTo);
+  check('new DBMS row is not marked', !!neu && !neu.movedTo);
+  // A different assignment number of the same subject is a different deadline.
+  const other = P.extractDeadlines([at('9:00 am', 'DBMS assignment 2 due 20/12'), at('6:00 pm', 'DBMS assignment 3 deadline extended to 24/12')].join('\n'), DEC17);
+  check('assignment 2 not marked by a change to assignment 3', other.every(i => !i.movedTo), other.map(i => i.title + ':' + !!i.movedTo).join(' | '));
+  // A move only looks backwards: a later message is never marked by an earlier one.
+  const order = P.extractDeadlines([at('9:00 am', 'CN viva postponed to 23/12'), at('6:00 pm', 'CN viva on 28/12')].join('\n'), DEC17);
+  check('a later message is not marked by an earlier move', order.every(i => !i.movedTo), order.map(describe).join(' | '));
+  // Pasted text: order in the paste decides.
+  const pasted = P.extractDeadlines('CN viva on 19/12\n\nCN viva postponed from 19/12 to 23/12', DEC17);
+  check('pasted: earlier CN viva marked moved to Wed 23 Dec', pasted.some(i => i.movedTo && fmtDay(i.movedTo) === 'Wed 23 Dec'), pasted.map(describe).join(' | '));
+
+  // End of day, midnight and noon get a time.
+  const one = (s) => { const it = P.extractDeadlines(s, DEC17); return it.length === 1 ? describe(it[0]) : `${it.length} items: ${it.map(describe).join(' | ')}`; };
+  [
+    ['Assignment due tomorrow EOD', 'sub, Fri 18 Dec, 23:59'],
+    ['Submit the report by end of day on 21/12', 'sub, Mon 21 Dec, 23:59'],
+    ['Report submission 21/12 by midnight', 'sub, Mon 21 Dec, 23:59'],
+    ['Journal submission 21/12 by noon', 'sub, Mon 21 Dec, 12:00'],
+    ['Submit by EOD', 'sub, Thu 17 Dec, 23:59'],
+  ].forEach(([s, want]) => check(`"${s}" -> ${want}`, one(s) === want, one(s)));
+
+  // WhatsApp polls are votes, not deadlines.
+  const poll = P.extractDeadlines(at('9:00 am', 'POLL:\nWhen should the test be?\nOPTION: Test on Monday (3 votes)\nOPTION: Test on 23/12 (5 votes)'), DEC17);
+  check('poll options are skipped', poll.length === 0, poll.map(describe).join(' | '));
+}
+
+console.log('\n14. Heavy review: more date and time styles, lists, cancels, numbers (17 Dec 2026)');
+{
+  const DEC17 = new Date(2026, 11, 17, 10, 0);
+  const chat17 = (msg) => `17/12/26, 9:15 am - Prof: ${msg}`;
+  const one = (s) => { const it = P.extractDeadlines(s, DEC17); return it.length === 1 ? describe(it[0]) + (it[0].unsure ? ' (unsure)' : '') + (it[0].cancelled ? ' (cancelled)' : '') : `${it.length} items: ${it.map(describe).join(' | ')}`; };
+  const BOTH = [
+    ['Submission by 21-Dec-2026', 'sub, Mon 21 Dec, all day'],
+    ['Assignment due on 2026-12-21', 'sub, Mon 21 Dec, all day'],
+    ['Exam on Tues', 'exam, Tue 22 Dec, all day'],
+    ['Submission on Thurs', 'sub, Thu 24 Dec, all day'],
+    ['Practical exam 22 tarikh ko hai', 'exam, Tue 22 Dec, all day'],
+    ['Assignment deadline: 21st Dec, 23:59', 'sub, Mon 21 Dec, 23:59'],
+    ['Report submission till 6 today', 'sub, Thu 17 Dec, 18:00'],
+    ['Submit report till 11 tonight', 'sub, Thu 17 Dec, 23:00'],
+    ['Quizzes on 21/12', 'exam, Mon 21 Dec, all day'],
+    // A cancelled exam or submission is shown, but starts unticked.
+    ['Tomorrow\'s test is cancelled', 'exam, Fri 18 Dec, all day (cancelled)'],
+    // Numbers that are not dates.
+    ['Only 2-3 pages for the assignment', '0 items: '],
+    ['Section 3.2 for quiz', '0 items: '],
+    ['Version 1.2.3 of the report', '0 items: '],
+    ['Test syllabus: unit 1-3', '0 items: '],
+    ['Read pages 12-14 for test', '0 items: '],
+  ];
+  BOTH.forEach(([s, want]) => {
+    check(`chat: "${s}" -> ${want}`, one(chat17(s)) === want, one(chat17(s)));
+    check(`plain: "${s}" -> ${want}`, one(s) === want, one(s));
+  });
+  // Still a time: "at 10.30", and a real "-" date with a year.
+  check('"Test at 10.30 on 21/12" keeps its time', one(chat17('Test at 10.30 on 21/12')) === 'exam, Mon 21 Dec, 10:30', one(chat17('Test at 10.30 on 21/12')));
+  check('"Exam on 5-1-2027" is a date', one(chat17('Exam on 5-1-2027')) === 'exam, Tue 5 Jan, all day', one(chat17('Exam on 5-1-2027')));
+
+  // A changed date over two lines stays one message: the new date wins.
+  check('two-line "extended till" keeps the new date', one(chat17('Assignment due 20/12\n(extended till 24/12)')) === 'sub, Thu 24 Dec, all day', one(chat17('Assignment due 20/12\n(extended till 24/12)')));
+  check('two-line "now extended to" keeps the new date', one(chat17('DBMS assignment deadline was 20/12\nNow extended to 24/12')) === 'sub, Thu 24 Dec, all day', one(chat17('DBMS assignment deadline was 20/12\nNow extended to 24/12')));
+  // A list under a heading: one row per line, the heading gives the type.
+  const LIST = 'Submissions:\n1. DBMS - 21/12\n2. OS - 23/12\n3. CN - 24/12';
+  for (const [label, raw] of [['chat', chat17(LIST)], ['plain', LIST]]) {
+    const it = P.extractDeadlines(raw, DEC17);
+    const got = it.map(i => `${describe(i)}${i.unsure ? ' (unsure)' : ''} "${i.title}"`).join(' | ');
+    check(`${label}: list gives three submissions`, got === 'sub, Mon 21 Dec, all day "DBMS - 21/12" | sub, Wed 23 Dec, all day "OS - 23/12" | sub, Thu 24 Dec, all day "CN - 24/12"', got);
+  }
+}
+
+console.log('\n15. A realistic class group (fixtures/deadline-import/class-group-dec.txt)');
+{
+  const r = P.scanChat(fs.readFileSync(path.join(FIX, 'class-group-dec.txt'), 'utf8'), new Date(2026, 11, 17, 10, 0));
+  const rows = r.items.map(i => `${describe(i)}${i.movedTo ? ` moved to ${fmtDay(i.movedTo)}` : ''}${i.cancelled ? ' cancelled' : ''}: ${i.title}`);
+  const WANT = [
+    'exam, Wed 16 Dec, all day cancelled: Tomorrow\'s OS quiz is cancelled',
+    'sub, Thu 17 Dec, all day: OS journal submission on Thurs',
+    'exam, Sat 19 Dec, 10:00 to 13:00 moved to Wed 23 Dec: CN viva on 19/12 from 10 to 1',
+    'sub, Sun 20 Dec, 17:00 moved to Thu 24 Dec: DBMS assignment 3 due 20/12 by 5 pm',
+    'sub, Tue 22 Dec, all day: CN - 22/12',
+    'exam, Tue 22 Dec, all day: Practical exam 22 tarikh ko hai',
+    'sub, Wed 23 Dec, all day: SE - 23/12',
+    'exam, Wed 23 Dec, all day: CN viva postponed from 19/12 to 23/12',
+    'sub, Thu 24 Dec, all day: DBMS assignment 3 deadline extended to 24/12',
+    'exam, Tue 12 Jan, all day: Mid sem exams from 12-14 Jan',
+  ];
+  check(`${WANT.length} rows, in order`, rows.length === WANT.length, rows.join(' | '));
+  WANT.forEach((w, i) => check(w, rows[i] === w, rows[i]));
+  check('poll, chatter, media and page numbers give no rows', !rows.some(x => /POLL|pages|ok sir|Media/i.test(x)));
+  check('the Drive link is still found', r.links.length === 1 && r.links[0].kind === 'drive');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

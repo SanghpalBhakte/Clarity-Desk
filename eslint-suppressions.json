@@ -10,11 +10,6 @@
       "count": 15
     }
   },
-  "deadline-import.js": {
-    "no-useless-escape": {
-      "count": 2
-    }
-  },
   "scanners.js": {
     "no-useless-escape": {
       "count": 2
