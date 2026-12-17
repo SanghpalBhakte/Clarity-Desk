@@ -5557,8 +5557,9 @@ function showTimetablePreviewModal(schedule, opts = {}) {
       teacher: norm.teacher || item.teacher || '',
       type: norm.classType || item.type || 'lecture',
       batches,
-      // A break has no subject to match, so only the scan's own doubt counts.
-      isUncertain: ((norm.classType || item.type) !== 'off' && !norm.canonicalName) || !!item.isUncertain,
+      isUncertain: !norm.canonicalName || !!item.isUncertain,
+      // The scan's own doubt, kept for breaks (previewBreakDoubt); dropped below.
+      scanDoubt: !!item.isUncertain,
       // Carries forward (not recomputed here -- this re-normalization pass
       // has no legend context) whether the OCR extraction step resolved
       // this subject via the scan's own legend table or an OCR digit/letter
@@ -5577,7 +5578,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     // normalizeSubjectIdentity answers "General Subject" when it found no
     // subject text at all, so that placeholder counts too, and the row then
     // shows what was actually read ("Room 304") instead of the placeholder.
-    const { rawSubject, scanText, ...rest } = row;
+    const { rawSubject, scanText, scanDoubt, ...rest } = row;
     const subj = (rest.subject || '').trim();
     const placeholder = subj === 'General Subject';
     if (subj && rest.type !== 'off' && (placeholder || isNonSubjectSlotName(subj) || isLikelyGarbledSubjectName(subj) || isNonSubjectSlotName(rawSubject))) {
@@ -5593,6 +5594,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
         previewMixedNames.add(rest);
       }
     }
+    if (scanDoubt && rest.type === 'off') previewBreakDoubt.add(rest);
     return rest;
   });
 
@@ -5627,6 +5629,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
 // unless another issue already requires the row to open.
 const previewRowOpen = new WeakMap();
 const previewMixedNames = new WeakSet();
+// Breaks the scan itself was unsure of. Settled by editing the name or the type.
+const previewBreakDoubt = new WeakSet();
 const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
 const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
@@ -5637,7 +5641,7 @@ function previewUsesListLayout() {
 
 function previewNeedsCheck(item) {
   // A break needs a check when it sits inside a class or the scan was unsure of it.
-  if (item.type === 'off') return previewOverlapRows.has(item) || !!item.isUncertain;
+  if (item.type === 'off') return previewOverlapRows.has(item) || previewBreakDoubt.has(item);
   return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item);
 }
 
@@ -5674,7 +5678,7 @@ window.acceptPreviewName = function(idx) {
 function previewRowSummaryHtml(item) {
   const isRowUncertain = previewNeedsCheck(item);
   const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
-  const status = item.type === 'off' && item.subject && !item.isUncertain ? '<span>Not a subject</span>'
+  const status = item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span>Not a subject</span>'
     : isRowUncertain ? '<span class="ttp-warn">Check</span>'
     : '<span class="ttp-ok">Ready</span>';
   const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
@@ -5771,7 +5775,7 @@ function revealPreviewField(el) {
 
 function previewTableStatus(item) {
   const overlaps = previewOverlapRows.has(item);
-  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject && !item.isUncertain ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
+  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
 }
 
 function previewCheckLabel(count) {
@@ -6000,11 +6004,14 @@ window.updatePreviewEntry = function(idx, key, val, opts = {}) {
     if (key === 'subject' && val.trim().length > 0) {
       previewMixedNames.delete(pendingExtractedSchedule[idx]);
       // "Name looks right" confirms the name only; a typed name clears the row as before.
-      if (!opts.nameOnly) pendingExtractedSchedule[idx].isUncertain = false;
+      if (!opts.nameOnly) {
+        pendingExtractedSchedule[idx].isUncertain = false;
+        previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
+      }
       pendingExtractedSchedule[idx].subjectInferred = false;
     }
-    // Choosing Off is the student's own call on the row: no scan doubt is left.
-    if (key === 'type' && val === 'off') pendingExtractedSchedule[idx].isUncertain = false;
+    // Choosing a type is the student's own call on a doubtful break.
+    if (key === 'type') previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
     const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
     const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
     if (overlapsMoved && key !== 'type' && key !== 'day') {

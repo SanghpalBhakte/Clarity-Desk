@@ -649,6 +649,23 @@ console.log('\n19. Release review fixes: cancellations, same-day moves, numbered
   check('  "extended" to an earlier day does not', !find(it, /due 22/).movedTo && !find(it, /due 22/).mayHaveMoved);
   it = P.extractDeadlines('DBMS assignment due 20/12\n(extended till 24/12)', DEC17);
   check('pasted "due 20/12" + "(extended till 24/12)" is one row on 24 Dec', it.length === 1 && fmtDay(it[0].date) === 'Thu 24 Dec' && !it[0].unsure, it.map(describe).join(' | '));
+  // Spec review probes (PR #661): unrelated rows stay eligible.
+  it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('9:05 am', 'DBMS lab exam on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 cancelled')]);
+  check('  a lab exam the same day is not called off by a quiz cancellation', !find(it, /lab exam/).cancelled && find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'Is DBMS quiz on 21/12 cancelled?', 'Rahul')]);
+  check('  a student asking if it is cancelled calls nothing off', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 is not cancelled')]);
+  check('  "not cancelled" does not call off the earlier row', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 cancelled', 'Rahul')]);
+  check('  another sender cannot call off the teacher\'s quiz', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  it = scan([at('1:00 pm', 'DBMS assignment due 21/12\n- submit on moodle by 21/12\n- hard copy 21/12')]);
+  check('  bullets under one deadline stay one row', it.length === 1, it.map(i => i.title).join(' | '));
+  it = scan([at('1:00 pm', 'Reminder:\n- DBMS assignment due 21/12\n- Bring printout on 21/12')]);
+  check('  a reminder list about one deadline stays one row', it.length === 1, it.map(i => i.title).join(' | '));
+  it = scan([at('1:00 pm', 'Submissions:\n1. Computer Networks - 21/12\n2. Operating Systems - 21/12')]);
+  check('  a "Submissions:" list of full names is two rows', it.length === 2 && it.every(i => i.kind === 'sub'), it.map(i => i.title).join(' | '));
+  it = scan([at('1:00 pm', 'DBMS report extended from 5 pm on 20 Dec to 8 pm on 22 Dec')]);
+  check('"from 5 pm on 20 Dec to 8 pm on 22 Dec" is 22 Dec, 8 pm', it.length === 1 && describe(it[0]) === 'sub, Tue 22 Dec, 20:00', it.map(describe).join(' | '));
   it = P.extractDeadlines('DBMS assignment due 20/12\nOS assignment extended to 24/12', DEC17);
   check('  a pasted change naming its own subject stays its own row', it.length === 2, it.map(describe).join(' | '));
 }

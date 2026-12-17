@@ -411,3 +411,12 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 900 
     expect((await savedTimetable(page))[1].filter((c: any) => c.type === 'off').map((c: any) => c.time)).toEqual(['10:00']);
   });
 }
+
+// Spec review (PR #661): the break doubt never leaks into class rows.
+test('A doubtful class switched to Off and back still asks for a check', async ({ page }) => {
+  const review = await openReview(page, { width: 1280, height: 900 }, SCAN);
+  await expect(review).toContainText('1 row needs a check');
+  await page.evaluate(() => (window as any).updatePreviewEntry(2, 'type', 'off'));
+  await page.evaluate(() => (window as any).updatePreviewEntry(2, 'type', 'lecture'));
+  await expect(review).toContainText('1 row needs a check');
+});
