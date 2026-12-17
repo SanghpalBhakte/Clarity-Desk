@@ -102,16 +102,34 @@ function splitPlain(raw) {
 
 // A list with one deadline per line ("Submissions:\n1. DBMS - 21/12\n2. OS -
 // 23/12") is one row per line; the undated heading lines are kept as a hint
-// for the type. Pasted text splits on 2+ dated lines; a chat message only
-// when they give 2+ different days ("due 21/12 … late after 21/12" stays one).
+// for the type. Pasted text splits on 2+ dated lines; a chat message when they
+// give 2+ different days or are a list (listedItems); "due 21/12 … late after 21/12" stays one.
 const LIST_MARK = /^(?:\d{1,2}[.)]|[-*\u2022\u25aa\u25cf])\s+/;
+// Same-day list items are separate deadlines only when every dated line is an
+// item and each names a different subject in capitals ("1. DBMS - 21/12"), or a
+// heading names the deadline ("Submissions:") and the items name none of their own.
+function listedItems(lines, dates) {
+  const items = lines.filter((l, i) => dates[i]);
+  if (items.length < 2 || !items.every(l => LIST_MARK.test(l))) return false;
+  const names = items.map(l => [...subjectAcronyms(l)].sort().join(','));
+  if (names.every(Boolean) && new Set(names).size === names.length) return true;
+  const kindOf = (l) => KINDS.some(([, re]) => re.test(l));
+  return lines.some((l, i) => !dates[i] && kindOf(l)) && !items.some(kindOf);
+}
 function splitDatedLines(text, plain = false) {
-  const lines = String(text).split('\n').map(l => l.trim()).filter(Boolean);
+  let lines = String(text).split('\n').map(l => l.trim()).filter(Boolean);
   // "due 20/12\n(extended till 24/12)" is one deadline that moved: keep it whole.
   if (lines.length < 2 || (!plain && RE_CHANGE.test(String(text).toLowerCase()))) return lines.length ? [{ text: lines.join('\n'), hint: '' }] : [];
+  // Pasted text: a change line naming nothing of its own stays with the line above.
+  if (plain) lines = lines.reduce((acc, l) => {
+    if (acc.length && RE_CHANGE.test(l.toLowerCase()) && !KINDS.some(([, re]) => re.test(l)) && !namesSubject(l)) acc[acc.length - 1] += ' ' + l;
+    else acc.push(l);
+    return acc;
+  }, []);
+  if (lines.length < 2) return [{ text: lines.join('\n'), hint: '' }];
   const dates = lines.map(l => findDate(findTimes(l).masked, new Date(), true, plain));
   const dated = dates.filter(Boolean);
-  const split = plain ? dated.length >= 2 : new Set(dated.map(d => d.getTime())).size >= 2;
+  const split = plain ? dated.length >= 2 : new Set(dated.map(d => d.getTime())).size >= 2 || listedItems(lines, dates);
   if (!split) return [{ text: lines.join('\n'), hint: '' }];
   const hint = lines.filter((l, i) => !dates[i]).join(' ');
   return lines.map(l => ({ text: l.replace(LIST_MARK, ''), hint }));
@@ -163,7 +181,9 @@ export function findTimes(text) {
   const t = String(text).toLowerCase();
   const spans = [];
   let start = null, end = null, m;
+  const times = []; // every time read, with where it was written
   const hasOtherDate = OTHER_DATE_WORD.test(t);
+  const changed = RE_CHANGE.test(t);
   RANGE.lastIndex = 0;
   while ((m = RANGE.exec(t))) {
     const [all, h1, m1, ap1, h2, m2, ap2] = m;
@@ -172,6 +192,8 @@ export function findTimes(text) {
     // Part of a date, not a time: "19/12 to 23/12" or "12-14 Jan".
     const after = t.slice(m.index + all.length);
     if (t[m.index - 1] === '/' || /^\/\d/.test(after) || DATE_AFTER.test(after)) continue;
+    // "extended from 20.12 to 22.12": two days, not 20:12 to 22:12.
+    if (changed && !ap1 && !ap2 && /^\d{1,2}\.\d{2}\s*(?:-|\u2013|to|till|until)\s*\d{1,2}\.\d{2}$/.test(all) && +m1 >= 1 && +m1 <= 12 && +m2 >= 1 && +m2 <= 12) continue;
     const ctxBefore = t.slice(Math.max(0, m.index - 12), m.index);
     const sepWord = /\b(to|till|until|se)\b/.test(all);
     const shortSpan = a <= 12 && b <= 12 && a < b && b - a <= 4;
@@ -181,14 +203,12 @@ export function findTimes(text) {
     // "21-10" style with a valid month is a date unless the context says time
     if (!timey) continue;
     spans.push([m.index, m.index + all.length]);
-    if (start === null) {
-      let e = hourGuess(b, ap2);
-      let s = hourGuess(a, ap1 || (ap2 && a <= b ? ap2 : null));
-      if (!ap1 && !ap2 && a > b && a <= 12 && s < 12) e = b + 12 <= 23 ? b + 12 : b; // "11 to 1" is 11 am to 1 pm
-      if (s > e && !ap1) s = a; // "10-12 pm": start is morning
-      start = [s, +(m1 || 0)];
-      end = [e, +(m2 || 0)];
-    }
+    let e = hourGuess(b, ap2);
+    let s = hourGuess(a, ap1 || (ap2 && a <= b ? ap2 : null));
+    if (!ap1 && !ap2 && a > b && a <= 12 && s < 12) e = b + 12 <= 23 ? b + 12 : b; // "11 to 1" is 11 am to 1 pm
+    if (s > e && !ap1) s = a; // "10-12 pm": start is morning
+    times.push({ idx: m.index, start: [s, +(m1 || 0)], end: [e, +(m2 || 0)] });
+    if (start === null) { start = [s, +(m1 || 0)]; end = [e, +(m2 || 0)]; }
   }
   SINGLE.lastIndex = 0;
   while ((m = SINGLE.exec(t))) {
@@ -203,14 +223,15 @@ export function findTimes(text) {
       if (/^(?:by|before|till|until)\s*\d{1,2}\.\d{2}$/.test(m[0]) && h >= 1 && mi >= 1 && mi <= 12 && !OTHER_DATE_WORD.test(rest) && !RE_DOT_DATE.test(rest)) continue;
     }
     spans.push([idx, idx + m[0].length]);
-    if (start === null) {
-      if (m[1] !== undefined) start = [hourGuess(+m[1], m[3]), +(m[2] || 0)];
-      else if (m[4] !== undefined) start = [m[6] ? hourGuess(+m[4], m[6]) : +m[4], +m[5]];
-      else if (m[7] !== undefined) start = [hourGuess(+m[7], null), 0];
-      else if (m[8] !== undefined) start = [hourGuess(+m[8], null), +m[9]];  // 23:59
-      else if (+m[10] <= 23) start = [/^\s*tonight/.test(t.slice(idx + m[0].length)) && +m[10] < 12 ? +m[10] + 12 : hourGuess(+m[10], null), 0]; // till 6 today
-    }
+    let s = null;
+    if (m[1] !== undefined) s = [hourGuess(+m[1], m[3]), +(m[2] || 0)];
+    else if (m[4] !== undefined) s = [m[6] ? hourGuess(+m[4], m[6]) : +m[4], +m[5]];
+    else if (m[7] !== undefined) s = [hourGuess(+m[7], null), 0];
+    else if (m[8] !== undefined) s = [/^0\d$/.test(m[8]) ? +m[8] : hourGuess(+m[8], null), +m[9]];  // 23:59; "05:30" is written 24-hour
+    else if (+m[10] <= 23) s = [/^\s*tonight/.test(t.slice(idx + m[0].length)) && +m[10] < 12 ? +m[10] + 12 : hourGuess(+m[10], null), 0]; // till 6 today
+    if (s) { times.push({ idx, start: s, end: null }); if (start === null) start = s; }
   }
+  times.sort((a, b) => a.idx - b.idx);
   // "by EOD", "by midnight": the end of that day; "by noon": midday.
   if (start === null) {
     if (/\b(?:eod|end of (?:the )?day|midnight)\b/.test(t)) start = [23, 59];
@@ -218,7 +239,7 @@ export function findTimes(text) {
   }
   let masked = t;
   for (const [a, b] of spans) masked = masked.slice(0, a) + ' '.repeat(b - a) + masked.slice(b);
-  return { start, end, masked };
+  return { start, end, masked, times };
 }
 
 // ── Dates ─────────────────────────────────────────────────────
@@ -316,7 +337,11 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   if ((m = masked.match(RE_IN_DAYS))) {
     cands.push({ date: addDays(atMidnight(base), NUM_WORDS[m[1]] || +m[1]), score: 4, idx: m.index, len: m[0].length });
   }
-  const wm = masked.match(RE_WEEKDAY);
+  const changed = RE_CHANGE.test(masked);
+  // "extended from Monday to Tuesday": the day after "to" is the new one.
+  const toDay = changed && masked.match(new RegExp(`\\b(?:to|till|until|upto|now)\\s+(?=${RE_WEEKDAY.source})`));
+  const wm = toDay ? masked.slice(toDay.index + toDay[0].length).match(RE_WEEKDAY) : masked.match(RE_WEEKDAY);
+  if (toDay && wm) wm.index += toDay.index + toDay[0].length;
   const wd = wm ? DAYS.indexOf(wm[1]) : -1;
   if (wd >= 0) {
     let diff = (wd - base.getDay() + 7) % 7;
@@ -329,10 +354,10 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   if (!cands.length) return null;
 
   const b0 = atMidnight(base);
-  const changed = RE_CHANGE.test(masked);
   for (const c of cands) {
     const before = masked.slice(Math.max(0, c.idx - 12), c.idx);
-    if (changed && /\b(?:to|till|until|upto|now)\s*$/.test(before)) c.score += 3; // "extended from 18 Dec to 22 Dec"
+    // "extended from 18 Dec to 22 Dec", "to 8 pm on 22 Dec" (the time is blanked out)
+    if (changed && /\b(?:to|till|until|upto|now)\s*(?:(?:on|by)\s+)?$/.test(masked.slice(Math.max(0, c.idx - 24), c.idx))) c.score += 3;
     if (/\bnot\s*$/.test(before)) c.score -= 4;                                   // "on 23/12 not 22/12"
     if (wd >= 0 && !c.fromWeekday && c.date.getDay() === wd) c.score += 6; // "Wednesday 21st" must agree
     const days = (c.date - b0) / DAY_MS;
@@ -438,7 +463,8 @@ export function extractLinks(raw) {
 //     hasTime, title, text, who, sent: Date|null, unsure?: true }
 // unsure: pasted text with a date but no deadline word; starts unticked.
 // movedTo: a later message moved this deadline to that date; starts unticked.
-// cancelled: an exam, submission or presentation the message calls off; starts unticked.
+// cancelled: an exam, submission or presentation the message (or a later one
+// about the same subject and day) calls off; starts unticked.
 // movedBy: the message that moved it (or may have). mayHaveMoved: a change
 // message named no subject and more than one earlier row fits; starts unticked.
 // dayCheck + altDate: "next Friday", "kal", "parso" can mean two days; the
@@ -457,13 +483,24 @@ export function scanChat(raw, now = new Date()) {
     const kind = (KINDS.find(([, re]) => re.test(text)) || KINDS.find(([, re]) => part.hint && re.test(part.hint)) || [])[0];
     if (!kind && !plain) continue;
     const base = msg.sent || now;
-    const { start, end, masked } = findTimes(text);
+    const found = findTimes(text);
+    const { masked, times } = found;
+    let { start, end } = found;
     // A pasted circular may give a date with no deadline word: offer it as an
     // unticked Notice so the student decides.
     if (!kind && !CLEAR_DATE.test(masked)) continue;
     const hit = findDateMatch(masked, base, dayFirst, plain);
     if (!hit) continue;
     const date = hit.date;
+    // "extended from 20 Dec at 5 pm to 22 Dec at 8 pm" or "from 5 pm on 20 Dec
+    // to 8 pm on 22 Dec": the time on the new date's side of "to" goes with it.
+    if (times.length > 1 && RE_CHANGE.test(masked)) {
+      const from = Math.min(...hit.spans.map(([a]) => a));
+      let cut = from;
+      for (const b of masked.matchAll(/\b(?:to|till|until|upto|now)\b/g)) if (b.index < from) cut = b.index;
+      const next = times.find(x => x.idx >= cut);
+      if (next) ({ start, end } = next);
+    }
     let endDate = null;
     if (start) {
       date.setHours(start[0], start[1], 0, 0);
@@ -559,18 +596,46 @@ function couldBeShortFor(a, b) {
   const wa = words(a), wb = words(b);
   return [...subjectAcronyms(a)].some(x => abbreviates(x, wb)) || [...subjectAcronyms(b)].some(x => abbreviates(x, wa));
 }
+// No different number: "assignment 2" is not "assignment 3"; an unnumbered one fits either.
+const numbersCompatible = (a, b) => { const x = itemNumbers(a), y = itemNumbers(b); return !(x.size && y.size && ![...x].some(n => y.has(n))); };
+const namesSubject = (t) => subjectWords(t).size > 0 || subjectAcronyms(t).size > 0;
+const sameDay = (a, b) => atMidnight(a).getTime() === atMidnight(b).getTime();
+// The word for what is due ("quiz", "lab exam" → "exam"): a quiz is not an exam.
+const deadlineWord = (t) => (String(t).toLowerCase().match(/\b(quiz|test|viva|exam|mid[- ]?sem|end[- ]?sem|internal|oral|practical|assignment|journal|report|record|write[- ]?up|presentation|ppt|seminar|submission)/) || [])[1] || '';
+const numberKey = (t) => [...itemNumbers(t)].sort().join(',');
 function markMoved(out) {
+  // "DBMS quiz on 21/12 cancelled" after "DBMS quiz on 21/12": the earlier row
+  // is called off too. Same sender, kind, deadline word and day, an earlier
+  // message, the same subject (strong evidence only), no different number or time.
+  // A question ("is it cancelled?") or "not / hasn't been / isn't cancelled" calls nothing off.
+  for (const n of out.filter(o => o.item.cancelled)) {
+    const t = n.item.text;
+    if (!namesSubject(t) || /\?|(?:\bnot|n['’]t|\bnever)\s+(?:(?:been|be|being)\s+)?(?:cancell?ed|called off)/i.test(t) || !deadlineWord(t)) continue;
+    for (const o of out) {
+      if (o === n || o.order >= n.order || o.item.cancelled || o.item.kind !== n.item.kind) continue;
+      if (n.item.sent && o.item.who !== n.item.who) continue;
+      if (!sameDay(o.item.date, n.item.date) || deadlineWord(o.item.text) !== deadlineWord(t)) continue;
+      if (o.item.hasTime && n.item.hasTime && o.item.date.getTime() !== n.item.date.getTime()) continue;
+      if (numbersCompatible(t, o.item.text) && sameSubject(t, o.item.text)) o.item.cancelled = true;
+    }
+  }
   for (const n of out.filter(o => o.change)) {
-    const named = subjectWords(n.item.text).size > 0 || subjectAcronyms(n.item.text).size > 0;
+    const named = namesSubject(n.item.text);
     const nums = itemNumbers(n.item.text);
-    const newDay = atMidnight(n.item.date).getTime();
-    const earlier = out.filter(o => o !== n && (!o.change || o.item.date < n.item.date) && o.order < n.order && o.item.kind === n.item.kind
-      && atMidnight(o.item.date).getTime() !== newDay
-      && !(nums.size && itemNumbers(o.item.text).size && ![...nums].some(x => itemNumbers(o.item.text).has(x))));
+    const before = out.filter(o => o !== n && (!o.change || o.item.date < n.item.date) && o.order < n.order && o.item.kind === n.item.kind
+      && numbersCompatible(n.item.text, o.item.text));
+    const earlier = before.filter(o => !sameDay(o.item.date, n.item.date));
+    // "moved to 21/12 at 15:00" after "due 21/12 at 13:00": a new time the same day.
+    const retimed = before.filter(o => sameDay(o.item.date, n.item.date) && o.item.hasTime && n.item.hasTime
+      && o.item.date.getTime() !== n.item.date.getTime());
     const movedBy = String(n.item.text).slice(0, 300);
     if (named) {
-      let hit = false;
-      for (const o of earlier) if (sameSubject(n.item.text, o.item.text)) { Object.assign(o.item, { movedTo: new Date(n.item.date), movedBy }); hit = true; }
+      const hits = [...earlier, ...retimed].filter(o => sameSubject(n.item.text, o.item.text));
+      const hit = hits.length > 0;
+      // "DBMS assignment extended" with "assignment 1" and "assignment 2" earlier:
+      // the subject does not say which one moved.
+      const unsure = !nums.size && new Set(hits.map(o => numberKey(o.item.text)).filter(Boolean)).size >= 2;
+      for (const o of hits) Object.assign(o.item, unsure ? { mayHaveMoved: new Date(n.item.date), movedBy } : { movedTo: new Date(n.item.date), movedBy });
       // "CN assignment extended" after "Computer Networks assignment due": no
       // shared word. Keep the earlier rows from the same sender so the review
       // can decide with the student's subject list (resolveMoves).
@@ -580,7 +645,10 @@ function markMoved(out) {
     // "Assignment extended to Monday": no subject named. One earlier row from
     // the same sender (any earlier row in pasted text) is the one that moved;
     // with several, each is flagged so the student decides.
-    const from = earlier.filter(o => (n.item.sent ? o.item.who === n.item.who : true) && o.item.date < n.item.date);
+    // A move goes to a later day, unless it says preponed (an earlier one).
+    const earlierDay = /\bprepon/.test(String(n.item.text).toLowerCase());
+    const from = earlier.filter(o => (n.item.sent ? o.item.who === n.item.who : true)
+      && (earlierDay ? o.item.date > n.item.date : o.item.date < n.item.date));
     if (from.length === 1) Object.assign(from[0].item, { movedTo: new Date(n.item.date), movedBy });
     else for (const o of from) Object.assign(o.item, { mayHaveMoved: new Date(n.item.date), movedBy });
   }
