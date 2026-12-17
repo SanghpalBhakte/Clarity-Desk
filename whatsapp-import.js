@@ -209,12 +209,9 @@ export function createWhatsAppImport(deps) {
     const existing = allTasks();
     const subjects = waLinkSubjects();
     const sel = new Set(), dup = new Set();
+    // Moves the words alone could not settle are decided with the subject list.
+    P.resolveMoves(result.items, (t) => waGuessLinkSubject(t, subjects));
     for (const c of result.items) {
-      // Both messages name a known subject, and not the same one: not a move.
-      if (c.movedBy && (c.movedTo || c.mayHaveMoved)) {
-        const a = waGuessLinkSubject(c.text, subjects), b = waGuessLinkSubject(c.movedBy, subjects);
-        if (a !== 'General' && b !== 'General' && a !== b) { delete c.movedTo; delete c.mayHaveMoved; delete c.movedBy; }
-      }
       // Preserve matches against titles saved before the shorter review wording.
       const previous = c.title;
       if (c.kind === 'sub') c.title = waSubmissionTitle(c);
@@ -309,6 +306,7 @@ export function createWhatsAppImport(deps) {
         ${c.cancelled ? '<span class="wa-dup">Cancelled</span>' : ''}
         ${c.mayHaveMoved ? `<span class="wa-dup">May have moved to ${waEsc(waDayLabel(c.mayHaveMoved, _wa.now))}</span>` : ''}
         ${c.dayCheck ? '<span class="wa-dup">Check the day</span>' : ''}
+        ${c.changeCheck ? '<span class="wa-dup">Check which deadline moved</span>' : ''}
         <span class="wa-title">${waEsc(c.title || 'Untitled')}</span>
       </span>`;
   }

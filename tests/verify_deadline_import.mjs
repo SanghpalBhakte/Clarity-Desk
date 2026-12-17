@@ -523,5 +523,51 @@ console.log('\n16. Uncertain reads are shown, never saved silently (17 Dec 2026)
   check('task fields stay the same shape', JSON.stringify(Object.keys(f).sort()) === JSON.stringify(['description', 'dueDate', 'source', 'taskType', 'title']), JSON.stringify(Object.keys(f)));
 }
 
+console.log('\n17. Short name vs full name: the student\'s subject list decides (17 Dec 2026)');
+{
+  const DEC17 = new Date(2026, 11, 17, 10, 0);
+  const at = (hm, who, msg) => `17/12/26, ${hm} - ${who}: ${msg}`;
+  const SUBJECTS = [{ name: 'Computer Networks', code: 'CN' }, { name: 'Operating Systems', code: 'OS' }];
+  // Same rule as waGuessLinkSubject in app.js: full name, or the code as a word.
+  const guess = (t) => {
+    const text = ` ${String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+    for (const x of SUBJECTS) {
+      if (text.includes(` ${x.name.toLowerCase()} `)) return x.name;
+      if (new RegExp(`\\s${x.code.toLowerCase()}\\s`).test(text)) return x.name;
+    }
+    return 'General';
+  };
+  const run = (lines, g = guess) => { const r = P.scanChat(lines.join('\n'), DEC17); P.resolveMoves(r.items, g); return r.items; };
+
+  const a = run([at('9:00 am', 'Prof', 'Computer Networks assignment due 20/12'), at('6:00 pm', 'Prof', 'CN assignment extended to 24/12')]);
+  const aOld = a.find(i => /due 20\/12/.test(i.text));
+  check('"CN" change moves the "Computer Networks" row (same subject in the list)', !!aOld && !!aOld.movedTo && fmtDay(aOld.movedTo) === 'Thu 24 Dec', aOld && String(aOld.movedTo));
+  check('  and says which message moved it', !!aOld && /CN assignment extended/.test(aOld.movedBy || ''));
+
+  const b = run([at('9:00 am', 'Prof', 'Operating Systems assignment due 20/12'), at('6:00 pm', 'Prof', 'CN assignment extended to 24/12')]);
+  check('"CN" change does not move an Operating Systems row', b.every(i => !i.movedTo && !i.mayHaveMoved), b.map(i => `${i.title}:${!!i.movedTo}:${!!i.mayHaveMoved}`).join(' | '));
+  const bNew = b.find(i => /extended/.test(i.text));
+  check('  the change row asks the student to check', !!bNew && bNew.changeCheck === true);
+
+  // No subject list (or it does not know the subject): never decide silently.
+  const c = run([at('9:00 am', 'Prof', 'Computer Networks assignment due 20/12'), at('6:00 pm', 'Prof', 'CN assignment extended to 24/12')], () => 'General');
+  const cOld = c.find(i => /due 20\/12/.test(i.text)), cNew = c.find(i => /extended/.test(i.text));
+  check('unknown subjects: old row "may have moved", change row "check"', !!cOld && !!cOld.mayHaveMoved && !cOld.movedTo && !!cNew && cNew.changeCheck === true, `${cOld && cOld.mayHaveMoved} ${cNew && cNew.changeCheck}`);
+
+  // Another teacher's row is never a candidate.
+  const d = run([at('9:00 am', 'Prof. A', 'Computer Networks assignment due 20/12'), at('6:00 pm', 'Prof. B', 'CN assignment extended to 24/12')], () => 'General');
+  check('another sender\'s row is not flagged', d.every(i => !i.mayHaveMoved && !i.movedTo), d.map(i => `${i.title}:${!!i.mayHaveMoved}`).join(' | '));
+
+  // A link the parser made, between two known different subjects, is dropped.
+  const e = run([at('9:00 am', 'Prof', 'DBMS lab file due 20/12'), at('6:00 pm', 'Prof', 'DBMS and CN lab file deadline extended to 24/12')], (t) => /\bCN\b/.test(t) ? 'Computer Networks' : /DBMS/.test(t) ? 'Database' : 'General');
+  check('parser link between two different known subjects is dropped', e.every(i => !i.movedTo), e.map(i => `${i.title}:${!!i.movedTo}`).join(' | '));
+
+  // Already-matched moves are left alone; nothing new reaches the task.
+  const f = run([at('9:00 am', 'Prof', 'DBMS assignment 3 due 20/12'), at('6:00 pm', 'Prof', 'DBMS assignment 3 deadline extended to 24/12')], () => 'General');
+  check('a clear DBMS move stays moved, no check chip', f.some(i => i.movedTo) && f.every(i => !i.changeCheck));
+  const keys = Object.keys(P.candidateToTaskFields(aOld)).sort().join(',');
+  check('task fields unchanged', keys === 'description,dueDate,source,taskType,title', keys);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

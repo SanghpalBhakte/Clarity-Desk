@@ -551,7 +551,12 @@ function markMoved(out) {
       && !(nums.size && itemNumbers(o.item.text).size && ![...nums].some(x => itemNumbers(o.item.text).has(x))));
     const movedBy = String(n.item.text).slice(0, 300);
     if (named) {
-      for (const o of earlier) if (sameSubject(n.item.text, o.item.text)) Object.assign(o.item, { movedTo: new Date(n.item.date), movedBy });
+      let hit = false;
+      for (const o of earlier) if (sameSubject(n.item.text, o.item.text)) { Object.assign(o.item, { movedTo: new Date(n.item.date), movedBy }); hit = true; }
+      // "CN assignment extended" after "Computer Networks assignment due": no
+      // shared word. Keep the earlier rows from the same sender so the review
+      // can decide with the student's subject list (resolveMoves).
+      if (!hit) n.item.linkCands = earlier.filter(o => !n.item.sent || o.item.who === n.item.who).map(o => o.item);
       continue;
     }
     // "Assignment extended to Monday": no subject named. One earlier row from
@@ -561,6 +566,34 @@ function markMoved(out) {
     if (from.length === 1) Object.assign(from[0].item, { movedTo: new Date(n.item.date), movedBy });
     else for (const o of from) Object.assign(o.item, { mayHaveMoved: new Date(n.item.date), movedBy });
   }
+}
+
+// Runs in the review screen with the student's subjects. guess(text) gives a
+// subject name, or 'General' when the text names none it knows.
+//  - A move between two different known subjects is dropped.
+//  - A change message that matched nothing moves the earlier rows of its own
+//    known subject. Otherwise it is flagged changeCheck ("Check which deadline
+//    moved") and the rows it could mean say "May have moved" (start unticked).
+export function resolveMoves(items, guess) {
+  const inList = new Set(items);
+  for (const c of items) {
+    if (!c.movedBy || !(c.movedTo || c.mayHaveMoved)) continue;
+    const a = guess(c.text), b = guess(c.movedBy);
+    if (a !== 'General' && b !== 'General' && a !== b) { delete c.movedTo; delete c.mayHaveMoved; delete c.movedBy; }
+  }
+  for (const n of items) {
+    const cands = (n.linkCands || []).filter(o => inList.has(o) && !o.movedTo);
+    delete n.linkCands;
+    if (!cands.length) continue;
+    const movedBy = String(n.text).slice(0, 300);
+    const s = guess(n.text);
+    const same = s === 'General' ? [] : cands.filter(o => guess(o.text) === s);
+    if (same.length) { same.forEach(o => Object.assign(o, { movedTo: new Date(n.date), movedBy })); continue; }
+    n.changeCheck = true;
+    cands.filter(o => s === 'General' || guess(o.text) === 'General')
+      .forEach(o => { if (!o.mayHaveMoved) Object.assign(o, { mayHaveMoved: new Date(n.date), movedBy }); });
+  }
+  return items;
 }
 
 export function extractDeadlines(raw, now = new Date()) {
