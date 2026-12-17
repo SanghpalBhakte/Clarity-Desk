@@ -207,16 +207,20 @@ export function createWhatsAppImport(deps) {
 
     const today = waMidnight(now);
     const existing = allTasks();
+    const subjects = waLinkSubjects();
     const sel = new Set(), dup = new Set();
+    // Moves the words alone could not settle are decided with the subject list.
+    P.resolveMoves(result.items, (t) => waGuessLinkSubject(t, subjects));
     for (const c of result.items) {
       // Preserve matches against titles saved before the shorter review wording.
       const previous = c.title;
-      if (result.stats.plain && c.kind === 'sub') c.title = waSubmissionTitle(c);
+      if (c.kind === 'sub') c.title = waSubmissionTitle(c);
       if (waIsDuplicate(P, c, existing, previous)) dup.add(c.id);
-      else if (waMidnight(c.date) >= today && !c.unsure) sel.add(c.id);
+      // Moved (or maybe moved) by a later message, called off, or a day that
+      // can mean two dates: shown, but starts unticked.
+      else if (waMidnight(c.date) >= today && !c.unsure && !c.movedTo && !c.mayHaveMoved && !c.cancelled && !c.dayCheck) sel.add(c.id);
     }
     const links = Array.isArray(result.links) ? result.links : [];
-    const subjects = waLinkSubjects();
     const saved = waSavedLinkUrls();
     const linkSel = new Set(), linkDup = new Set();
     for (const l of links) {
@@ -298,6 +302,11 @@ export function createWhatsAppImport(deps) {
       <span class="wa-what">
         <span class="wa-chip wa-chip-${c.kind}">${WA_KIND_LABEL[c.kind] || 'Notice'}</span>
         ${_wa.dup.has(c.id) ? '<span class="wa-dup">Already in tasks</span>' : ''}
+        ${c.movedTo ? `<span class="wa-dup">Moved to ${waEsc(waDayLabel(c.movedTo, _wa.now))}</span>` : ''}
+        ${c.cancelled ? '<span class="wa-dup">Cancelled</span>' : ''}
+        ${c.mayHaveMoved ? `<span class="wa-dup">May have moved to ${waEsc(waDayLabel(c.mayHaveMoved, _wa.now))}</span>` : ''}
+        ${c.dayCheck ? '<span class="wa-dup">Check the day</span>' : ''}
+        ${c.changeCheck ? '<span class="wa-dup">Check which deadline moved</span>' : ''}
         <span class="wa-title">${waEsc(c.title || 'Untitled')}</span>
       </span>`;
   }
@@ -308,6 +317,8 @@ export function createWhatsAppImport(deps) {
     return `
       <div class="wa-edit">
         <div class="wa-orig">${c.who ? `<strong>${waEsc(c.who)}:</strong> ` : ''}${waEsc(c.text)}</div>
+        ${c.movedBy ? `<div class="wa-orig"><strong>Moved by:</strong> ${waEsc(c.movedBy)}</div>` : ''}
+        ${c.altDate ? `<div class="form-group"><button type="button" class="btn-secondary" id="wa-alt-${c.id}" onclick="waEdit('${c.id}','swapDay')">Use ${waEsc(waDayLabel(c.altDate, _wa.now))} instead</button></div>` : ''}
         <div class="form-group">
           <label class="form-label" for="wa-t-${c.id}">Title</label>
           <input class="form-input" id="wa-t-${c.id}" maxlength="150" value="${waEsc(c.title)}" onchange="waEdit('${c.id}','title',this.value)">
@@ -416,6 +427,20 @@ export function createWhatsAppImport(deps) {
       const shift = (x) => { const n = new Date(x); n.setFullYear(y, m - 1, d); return n; };
       c.date = shift(c.date);
       if (c.end) c.end = shift(c.end);
+    } else if (field === 'swapDay' && c.altDate) {
+      // "next Friday", "kal": swap to the other day the words can mean, same time.
+      // Keep the time the row has now (the student may have changed it).
+      const other = c.altDate;
+      const len = c.end ? c.end - c.date : 0;
+      const h = c.date.getHours(), mi = c.date.getMinutes();
+      c.altDate = new Date(c.date);
+      c.date = new Date(other);
+      c.date.setHours(h, mi, 0, 0);
+      if (c.end) c.end = new Date(c.date.getTime() + len);
+      const input = document.getElementById(`wa-d-${id}`);
+      if (input) input.value = _wa.P.ymd(c.date);
+      const btn = document.getElementById(`wa-alt-${id}`);
+      if (btn) btn.textContent = `Use ${waDayLabel(c.altDate, _wa.now)} instead`;
     } else if (field === 'start') {
       if (/^\d{2}:\d{2}$/.test(value)) {
         const [h, mi] = value.split(':').map(Number);
