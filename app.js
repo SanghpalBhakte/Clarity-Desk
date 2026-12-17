@@ -5557,7 +5557,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
       teacher: norm.teacher || item.teacher || '',
       type: norm.classType || item.type || 'lecture',
       batches,
-      isUncertain: !norm.canonicalName || !!item.isUncertain,
+      // A break has no subject to match, so only the scan's own doubt counts.
+      isUncertain: ((norm.classType || item.type) !== 'off' && !norm.canonicalName) || !!item.isUncertain,
       // Carries forward (not recomputed here -- this re-normalization pass
       // has no legend context) whether the OCR extraction step resolved
       // this subject via the scan's own legend table or an OCR digit/letter
@@ -5635,7 +5636,8 @@ function previewUsesListLayout() {
 }
 
 function previewNeedsCheck(item) {
-  if (item.type === 'off') return previewOverlapRows.has(item);
+  // A break needs a check when it sits inside a class or the scan was unsure of it.
+  if (item.type === 'off') return previewOverlapRows.has(item) || !!item.isUncertain;
   return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item);
 }
 
@@ -5672,7 +5674,7 @@ window.acceptPreviewName = function(idx) {
 function previewRowSummaryHtml(item) {
   const isRowUncertain = previewNeedsCheck(item);
   const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
-  const status = item.type === 'off' && item.subject ? '<span>Not a subject</span>'
+  const status = item.type === 'off' && item.subject && !item.isUncertain ? '<span>Not a subject</span>'
     : isRowUncertain ? '<span class="ttp-warn">Check</span>'
     : '<span class="ttp-ok">Ready</span>';
   const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
@@ -5769,7 +5771,7 @@ function revealPreviewField(el) {
 
 function previewTableStatus(item) {
   const overlaps = previewOverlapRows.has(item);
-  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
+  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject && !item.isUncertain ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
 }
 
 function previewCheckLabel(count) {
@@ -6001,6 +6003,8 @@ window.updatePreviewEntry = function(idx, key, val, opts = {}) {
       if (!opts.nameOnly) pendingExtractedSchedule[idx].isUncertain = false;
       pendingExtractedSchedule[idx].subjectInferred = false;
     }
+    // Choosing Off is the student's own call on the row: no scan doubt is left.
+    if (key === 'type' && val === 'off') pendingExtractedSchedule[idx].isUncertain = false;
     const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
     const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
     if (overlapsMoved && key !== 'type' && key !== 'day') {

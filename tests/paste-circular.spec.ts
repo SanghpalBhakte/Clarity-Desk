@@ -215,3 +215,49 @@ test('a shorter title is offered only when the rest is just the deadline', async
   await expect(page.locator('.wa-title')).toHaveText([withdrawn, byHand, 'OS lab journal']);
   expect(await savedTasks(page)).toBe(0);
 });
+
+// Release review (17 Dec 2026): what starts ticked when a later message cancels,
+// re-times or extends an earlier one. Only the live deadline may be ticked.
+test.describe('later messages that change an earlier deadline', () => {
+  const at = (hm: string, msg: string) => `17/12/26, ${hm} - Prof. Kulkarni: ${msg}`;
+  const review = async (page: Page, chat: string[]) => {
+    await page.clock.setFixedTime(new Date('2026-12-17T10:00:00+05:30'));
+    await page.addInitScript(() => {
+      localStorage.setItem('cos_onboarding_dismissed', 'true');
+      localStorage.setItem('cos_onboarding_done', '1');
+    });
+    await page.goto('/#assignments', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof (window as any).showWhatsAppImport === 'function');
+    await page.evaluate(() => (window as any).showWhatsAppImport());
+    await page.getByTestId('wa-paste').fill(chat.join('\n'));
+    await page.getByTestId('wa-find').click();
+    await expect(page.locator('.wa-row')).toHaveCount(2);
+  };
+
+  test('a cancelled quiz leaves nothing ticked', async ({ page }) => {
+    await review(page, [at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 cancelled')]);
+    await expect(page.locator('.wa-check input:checked')).toHaveCount(0);
+    await expect(page.locator('.wa-row').filter({ hasText: 'Cancelled' })).toHaveCount(2);
+    await expect(page.getByTestId('wa-import')).toBeDisabled();
+  });
+
+  test('a new time the same day ticks only the new time', async ({ page }) => {
+    await review(page, [at('9:00 am', 'DBMS assignment due 21/12 at 13:00'), at('1:00 pm', 'DBMS assignment moved to 21/12 at 15:00')]);
+    const [before, after] = [page.locator('.wa-row').nth(0), page.locator('.wa-row').nth(1)];
+    await expect(before.locator('.wa-time')).toHaveText('by 1:00 PM');
+    await expect(before).toContainText('Moved to 3:00 PM');
+    await expect(before.locator('.wa-check input')).not.toBeChecked();
+    await expect(after.locator('.wa-time')).toHaveText('by 3:00 PM');
+    await expect(after.locator('.wa-check input')).toBeChecked();
+    await expect(page.getByTestId('wa-import')).toHaveText('Import 1 task');
+  });
+
+  test('"Check which deadline moved" starts unticked but can still be ticked', async ({ page }) => {
+    await review(page, [at('9:00 am', 'Computer Networks assignment due 21/12'), at('1:00 pm', 'CN assignment extended to 24/12')]);
+    const change = page.locator('.wa-row').filter({ hasText: 'Check which deadline moved' });
+    await expect(change).toHaveCount(1);
+    await expect(page.locator('.wa-check input:checked')).toHaveCount(0);
+    await change.locator('.wa-check input').check();
+    await expect(page.getByTestId('wa-import')).toHaveText('Import 1 task');
+  });
+});
