@@ -656,6 +656,10 @@ console.log('\n19. Release review fixes: cancellations, same-day moves, numbered
   check('  a student asking if it is cancelled calls nothing off', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
   it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 is not cancelled')]);
   check('  "not cancelled" does not call off the earlier row', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  for (const neg of ["hasn't been cancelled", 'isn’t cancelled', "won't be cancelled", 'has never been cancelled']) {
+    it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', `DBMS quiz on 21/12 ${neg}`)]);
+    check(`  "${neg}" does not call off the earlier row`, !find(it, /^DBMS quiz on 21\/12$/).cancelled);
+  }
   it = scan([at('9:00 am', 'DBMS quiz on 21/12'), at('1:00 pm', 'DBMS quiz on 21/12 cancelled', 'Rahul')]);
   check('  another sender cannot call off the teacher\'s quiz', !find(it, /^DBMS quiz on 21\/12$/).cancelled);
   it = scan([at('1:00 pm', 'DBMS assignment due 21/12\n- submit on moodle by 21/12\n- hard copy 21/12')]);

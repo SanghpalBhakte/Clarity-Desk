@@ -607,10 +607,10 @@ function markMoved(out) {
   // "DBMS quiz on 21/12 cancelled" after "DBMS quiz on 21/12": the earlier row
   // is called off too. Same sender, kind, deadline word and day, an earlier
   // message, the same subject (strong evidence only), no different number or time.
-  // A question ("is it cancelled?") or "not cancelled" calls nothing off.
+  // A question ("is it cancelled?") or "not / hasn't been / isn't cancelled" calls nothing off.
   for (const n of out.filter(o => o.item.cancelled)) {
     const t = n.item.text;
-    if (!namesSubject(t) || /\?|\bnot\s+(?:been\s+|be\s+)?(?:cancell?ed|called off)/i.test(t) || !deadlineWord(t)) continue;
+    if (!namesSubject(t) || /\?|(?:\bnot|n['’]t|\bnever)\s+(?:(?:been|be|being)\s+)?(?:cancell?ed|called off)/i.test(t) || !deadlineWord(t)) continue;
     for (const o of out) {
       if (o === n || o.order >= n.order || o.item.cancelled || o.item.kind !== n.item.kind) continue;
       if (n.item.sent && o.item.who !== n.item.who) continue;
