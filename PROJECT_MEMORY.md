@@ -300,7 +300,7 @@ Students paste or pick an exported WhatsApp class-group chat; the app lists the 
 - **Privacy (hard rule)**: the raw chat is never stored, uploaded, logged or synced. It lives only in local variables, the paste box, and the worker for the length of one scan. `tests/verify_deadline_import.mjs` checks the parser, worker, import block and SW share handler for storage/network/console calls.
 - **Android share target**: `manifest.json` `share_target` POSTs the file to `./share-target`; `sw.js` keeps it in a memory variable (never the Cache API), redirects to `index.html?share=whatsapp#assignments`, and hands it over once on a `wa-share-get` message. If the worker restarted in between, the page just opens the normal first step. iPhone PWAs have no share target.
 - **Tests**: `tests/verify_deadline_import.mjs` (in `npm test`), fixtures in `tests/fixtures/deadline-import/` (Android, iPhone, Web copy, 24-hour layouts).
-- **Known limits**: Hinglish "kal" is ignored on purpose (yesterday or tomorrow). Task cards do not show `startTime` yet; the time is kept on the task and in the `.ics` export.
+- **Known limits**: Hinglish "kal" is ignored on purpose (yesterday or tomorrow). *(Superseded 2026-12-17, PR #659: "kal"/"parso" are read with a future word and shown as "Check the day", unticked, with a one-tap swap.)* Task cards do not show `startTime` yet; the time is kept on the task and in the `.ics` export.
 
 ## 13. Syllabus tracker (v196)
 

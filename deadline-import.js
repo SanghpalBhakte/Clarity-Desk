@@ -141,6 +141,7 @@ const RANGE = new RegExp(`\\b${HHMM}\\s*${AP}?\\s*(?:-|\\u2013|to|till|until|se)
 // "at 5:00 PM": the at/by form keeps a written am/pm too (it matches first).
 const SINGLE = new RegExp(`\\b${HHMM}\\s*${AP}|\\b(?:at|by|before|till|until|@)\\s*(\\d{1,2})[:.](\\d{2})\\b(?:\\s*${AP})?|\\b(\\d{1,2})\\s*(?:o'?clock|baje)|\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b|\\b(?:at|by|before|till|until)\\s+(\\d{1,2})\\s+(?=today|tonight|tomorrow|tmrw|tmr|sharp)`, 'gi');
 const DATE_AFTER = new RegExp(`^\\s*(?:st|nd|rd|th)?\\s*(?:of\\s+)?(?:${MONTHS.join('|')})`);
+const RE_DOT_DATE = /\b\d{1,2}[.-]\d{1,2}\b/;
 const OTHER_DATE_WORD =new RegExp(`\\b(?:${MONTHS.join('|')})|\\d{1,2}\\/\\d{1,2}|\\b(?:${DAYS.join('|')})|tomorrow|tmrw|today`);
 
 // College hours: a bare 1 to 6 means afternoon, 7 to 12 stays as is.
@@ -193,6 +194,14 @@ export function findTimes(text) {
   while ((m = SINGLE.exec(t))) {
     const idx = m.index;
     if (spans.some(([a, b]) => idx >= a && idx < b)) continue;
+    if (m[4] !== undefined && !m[6]) {
+      const h = +m[4], mi = +m[5];
+      if (h > 23) continue; // "by 25.12" is never a time: the date reader takes it
+      // "by 21.12" with no other date in the text names a day, not 21:12
+      // (read as a time, the row would have no date and be lost).
+      const rest = t.slice(0, idx) + ' ' + t.slice(idx + m[0].length);
+      if (/^(?:by|before|till|until)\s*\d{1,2}\.\d{2}$/.test(m[0]) && h >= 1 && mi >= 1 && mi <= 12 && !OTHER_DATE_WORD.test(rest) && !RE_DOT_DATE.test(rest)) continue;
+    }
     spans.push([idx, idx + m[0].length]);
     if (start === null) {
       if (m[1] !== undefined) start = [hourGuess(+m[1], m[3]), +(m[2] || 0)];
@@ -220,6 +229,9 @@ const RE_ISO = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g;                              
 const RE_MONTH_DAY = new RegExp(`\\b(${MON})[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*(\\d{4}))?`, 'g');      // Oct 21st
 const RE_ORDINAL = new RegExp(`\\b(?:on|by|till|before|dated?)\\s+(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s*(?:of\\s+)?(?:${MON}))`, 'g'); // on 21st (not "on 15th Dec")
 const RE_DAY_RANGE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\\u2013|to|till|and|&)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MON})[a-z]*\\.?(?:,?\\s*(\\d{4}))?`, 'g'); // 12-14 Jan: the first day
+const RE_KAL = /\b(kal|parso|parson)\b/;
+const RE_FUTURE_HI = /\b(?:tak|hai|hain|hoga|hogi|honge|hoge|karna|karni|karne|lana|lani|lane|dena|deni|dene|jama|submit|rakhna|rakhni|rakhne|aana|aani)\b/;
+const RE_PAST_HI = /\b(?:tha|thi|thhe|hua|hui|hue|gaya|gayi|gaye|kiya|kia|kiye|liya|liye)\b/;
 const RE_IN_DAYS = /\b(?:in|within)\s+(\d{1,2}|two|three|four|five|six|seven)\s+days?\b/;                         // in 2 days
 const NUM_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 // A message that moves a deadline: the date after "to", "till" or "now" is the new one.
@@ -294,6 +306,13 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   for (const [re, n] of RELATIVE) {
     if ((m = masked.match(re))) { cands.push({ date: addDays(atMidnight(base), n), score: 4, idx: m.index, len: m[0].length }); break; }
   }
+  // Hinglish kal (tomorrow or yesterday) and parso (in two days or two days
+  // ago): read only when the words around say future, never when they say past.
+  // The other day is kept as alt so the review can offer a one-tap swap.
+  if ((m = masked.match(RE_KAL)) && RE_FUTURE_HI.test(masked) && !RE_PAST_HI.test(masked)) {
+    const n = /^kal$/.test(m[1]) ? 1 : 2;
+    cands.push({ date: addDays(atMidnight(base), n), alt: addDays(atMidnight(base), -n), score: 4, idx: m.index, len: m[0].length });
+  }
   if ((m = masked.match(RE_IN_DAYS))) {
     cands.push({ date: addDays(atMidnight(base), NUM_WORDS[m[1]] || +m[1]), score: 4, idx: m.index, len: m[0].length });
   }
@@ -302,7 +321,10 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   if (wd >= 0) {
     let diff = (wd - base.getDay() + 7) % 7;
     if (diff === 0 && !/\btoday\b/.test(masked)) diff = 7;
-    cands.push({ date: addDays(atMidnight(base), diff), score: 2, idx: wm.index, len: wm[0].length, fromWeekday: true });
+    const c = { date: addDays(atMidnight(base), diff), score: 2, idx: wm.index, len: wm[0].length, fromWeekday: true };
+    // "next Friday" within the coming week: that Friday or the one after.
+    if (diff <= 6 && /\bnext\s*$/.test(masked.slice(Math.max(0, wm.index - 8), wm.index))) c.alt = addDays(c.date, 7);
+    cands.push(c);
   }
   if (!cands.length) return null;
 
@@ -320,7 +342,10 @@ export function findDateMatch(masked, base, dayFirst = true, swapImpossible = fa
   cands.sort((x, y) => y.score - x.score || x.idx - y.idx);
   const best = cands[0].date;
   const spans = cands.filter(c => c.date.getTime() === best.getTime()).map(c => [c.idx, c.idx + c.len]);
-  return { date: new Date(best), spans };
+  // alt: only when no written date agrees with the chosen day.
+  const agreed = cands.some(c => c !== cands[0] && c.date.getTime() === best.getTime());
+  const alt = cands[0].alt && !agreed ? new Date(cands[0].alt) : null;
+  return { date: new Date(best), spans, alt };
 }
 
 // "CN quiz tomorrow" -> "CN quiz": the title without the date that was read
@@ -414,6 +439,11 @@ export function extractLinks(raw) {
 // unsure: pasted text with a date but no deadline word; starts unticked.
 // movedTo: a later message moved this deadline to that date; starts unticked.
 // cancelled: an exam, submission or presentation the message calls off; starts unticked.
+// movedBy: the message that moved it (or may have). mayHaveMoved: a change
+// message named no subject and more than one earlier row fits; starts unticked.
+// dayCheck + altDate: "next Friday", "kal", "parso" can mean two days; the
+// likelier one is date, the other altDate; starts unticked. None of these
+// fields reach the saved task (candidateToTaskFields).
 // stats: { messages, recognised, plain, ignored, first, last } for the review header.
 // ignored: messages with no deadline in them ("ok", "thanks", media...).
 export function scanChat(raw, now = new Date()) {
@@ -431,8 +461,9 @@ export function scanChat(raw, now = new Date()) {
     // A pasted circular may give a date with no deadline word: offer it as an
     // unticked Notice so the student decides.
     if (!kind && !CLEAR_DATE.test(masked)) continue;
-    const date = findDate(masked, base, dayFirst, plain);
-    if (!date) continue;
+    const hit = findDateMatch(masked, base, dayFirst, plain);
+    if (!hit) continue;
+    const date = hit.date;
     let endDate = null;
     if (start) {
       date.setHours(start[0], start[1], 0, 0);
@@ -448,6 +479,12 @@ export function scanChat(raw, now = new Date()) {
       title: shortTitle(text), who: msg.who, sent: msg.sent,
     };
     if (!kind) item.unsure = true;
+    // A day that can mean two dates: the likelier one, the other kept for a one-tap swap.
+    if (hit.alt) {
+      item.altDate = hit.alt;
+      if (start) item.altDate.setHours(start[0], start[1], 0, 0);
+      item.dayCheck = true;
+    }
     // "Tomorrow's test is cancelled": shown, but starts unticked.
     if (/^(?:exam|sub|pres)$/.test(item.kind) && /\b(?:cancell?ed|called off|withdrawn|will not be (?:held|conducted))\b/.test(masked)) item.cancelled = true;
     out.push({ item, order, change: RE_CHANGE.test(masked) });
@@ -479,27 +516,50 @@ const NOT_SUBJECT = new Set(`
   extended extend extension postponed postpone rescheduled reschedule shifted shift preponed prepone moved changed revised new old
   the and for from with this that will has have been are was were not now till until upto before after all your our please kindly also dear students everyone hello note notice reminder update important
   today tomorrow tonight day days week next coming
+  kal parso hai tak karna karni hoga hogi ko eod midnight noon link sir mam maam
   ${MONTHS.join(' ')} january february march april june july august september october november december
   mon tue wed thu fri sat sun monday tuesday wednesday thursday friday saturday sunday
 `.split(/\s+/).filter(Boolean));
 function subjectWords(text) {
   return new Set(String(text).toLowerCase().match(/[a-z]{2,}/g)?.filter(w => !NOT_SUBJECT.has(w) && (w.length >= 3 || /^(?:os|cn|ai|ml|ds|se|dl|ip)$/.test(w))) || []);
 }
+// Short names written in capitals (DBMS, CN, OS): the strongest sign of a subject.
+const NOT_ACRONYM = new Set(['am', 'pm', 'eod', 'ok', 'pdf', 'imp', 'ca', 'ut', 'all', 'note', 'pls', 'asap']);
+function subjectAcronyms(text) {
+  return new Set((String(text).match(/\b[A-Z][A-Z&]{1,5}\b/g) || []).map(w => w.toLowerCase()).filter(w => !NOT_SUBJECT.has(w) && !NOT_ACRONYM.has(w)));
+}
 function itemNumbers(text) {
   return new Set([...String(text).toLowerCase().matchAll(/\b(?:assignment|assign|unit test|ut|experiment|exp|practical|journal|quiz|test|ca|tutorial|lab|no\.?)\s*[-#]?\s*(\d{1,2})\b(?![/.-]\d)/g)].map(m => m[1]));
 }
+// Strong evidence only: a shared short name in capitals, two shared subject
+// words, or every subject word of the change message found in the old row.
+// "Computer Networks" moving does not move "Computer Graphics".
+function sameSubject(newText, oldText) {
+  const na = subjectAcronyms(newText), oa = subjectAcronyms(oldText);
+  if ([...na].some(w => oa.has(w))) return true;
+  const nw = subjectWords(newText), ow = subjectWords(oldText);
+  const shared = [...nw].filter(w => ow.has(w)).length;
+  return shared >= 2 || (nw.size > 0 && shared === nw.size);
+}
 function markMoved(out) {
   for (const n of out.filter(o => o.change)) {
-    const words = subjectWords(n.item.text), nums = itemNumbers(n.item.text);
-    if (!words.size) continue;
-    for (const o of out) {
-      if (o === n || o.change || o.order >= n.order || o.item.kind !== n.item.kind) continue;
-      if (o.item.date.getTime() === n.item.date.getTime()) continue;
-      const ow = subjectWords(o.item.text), on = itemNumbers(o.item.text);
-      if (![...words].some(w => ow.has(w))) continue;
-      if (nums.size && on.size && ![...nums].some(x => on.has(x))) continue;
-      o.item.movedTo = new Date(n.item.date);
+    const named = subjectWords(n.item.text).size > 0 || subjectAcronyms(n.item.text).size > 0;
+    const nums = itemNumbers(n.item.text);
+    const newDay = atMidnight(n.item.date).getTime();
+    const earlier = out.filter(o => o !== n && !o.change && o.order < n.order && o.item.kind === n.item.kind
+      && atMidnight(o.item.date).getTime() !== newDay
+      && !(nums.size && itemNumbers(o.item.text).size && ![...nums].some(x => itemNumbers(o.item.text).has(x))));
+    const movedBy = String(n.item.text).slice(0, 300);
+    if (named) {
+      for (const o of earlier) if (sameSubject(n.item.text, o.item.text)) Object.assign(o.item, { movedTo: new Date(n.item.date), movedBy });
+      continue;
     }
+    // "Assignment extended to Monday": no subject named. One earlier row from
+    // the same sender (any earlier row in pasted text) is the one that moved;
+    // with several, each is flagged so the student decides.
+    const from = earlier.filter(o => (n.item.sent ? o.item.who === n.item.who : true) && o.item.date < n.item.date);
+    if (from.length === 1) Object.assign(from[0].item, { movedTo: new Date(n.item.date), movedBy });
+    else for (const o of from) Object.assign(o.item, { mayHaveMoved: new Date(n.item.date), movedBy });
   }
 }
 

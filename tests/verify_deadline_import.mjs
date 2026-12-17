@@ -442,12 +442,15 @@ console.log('\n14. Heavy review: more date and time styles, lists, cancels, numb
 console.log('\n15. A realistic class group (fixtures/deadline-import/class-group-dec.txt)');
 {
   const r = P.scanChat(fs.readFileSync(path.join(FIX, 'class-group-dec.txt'), 'utf8'), new Date(2026, 11, 17, 10, 0));
-  const rows = r.items.map(i => `${describe(i)}${i.movedTo ? ` moved to ${fmtDay(i.movedTo)}` : ''}${i.cancelled ? ' cancelled' : ''}: ${i.title}`);
+  const rows = r.items.map(i => `${describe(i)}${i.movedTo ? ` moved to ${fmtDay(i.movedTo)}` : ''}${i.mayHaveMoved ? ` may have moved to ${fmtDay(i.mayHaveMoved)}` : ''}${i.cancelled ? ' cancelled' : ''}${i.dayCheck ? ` check or ${fmtDay(i.altDate)}` : ''}: ${i.title}`);
   const WANT = [
     'exam, Wed 16 Dec, all day cancelled: Tomorrow\'s OS quiz is cancelled',
-    'sub, Thu 17 Dec, all day: OS journal submission on Thurs',
+    'sub, Thu 17 Dec, all day moved to Mon 21 Dec: OS journal submission on Thurs',
+    'exam, Thu 17 Dec, all day check or Tue 15 Dec: Kal DBMS practical exam hai',
+    'pres, Fri 18 Dec, all day check or Fri 25 Dec: CN presentation next Friday',
     'exam, Sat 19 Dec, 10:00 to 13:00 moved to Wed 23 Dec: CN viva on 19/12 from 10 to 1',
     'sub, Sun 20 Dec, 17:00 moved to Thu 24 Dec: DBMS assignment 3 due 20/12 by 5 pm',
+    'sub, Mon 21 Dec, all day: Journal submission extended to Monday',
     'sub, Tue 22 Dec, all day: CN - 22/12',
     'exam, Tue 22 Dec, all day: Practical exam 22 tarikh ko hai',
     'sub, Wed 23 Dec, all day: SE - 23/12',
@@ -459,6 +462,65 @@ console.log('\n15. A realistic class group (fixtures/deadline-import/class-group
   WANT.forEach((w, i) => check(w, rows[i] === w, rows[i]));
   check('poll, chatter, media and page numbers give no rows', !rows.some(x => /POLL|pages|ok sir|Media/i.test(x)));
   check('the Drive link is still found', r.links.length === 1 && r.links[0].kind === 'drive');
+}
+
+console.log('\n16. Uncertain reads are shown, never saved silently (17 Dec 2026)');
+{
+  const DEC17 = new Date(2026, 11, 17, 10, 0); // a Thursday
+  const chat17 = (msg) => `17/12/26, 9:15 am - Prof: ${msg}`;
+  const one = (s) => { const it = P.extractDeadlines(s, DEC17); return it.length === 1 ? describe(it[0]) : `${it.length} items: ${it.map(describe).join(' | ')}`; };
+
+  // Dotted dates after by/till: read as a date when nothing else in the text is one.
+  [
+    ['Submit by 21.12', 'sub, Mon 21 Dec, all day'],
+    ['Submit by 25.12', 'sub, Fri 25 Dec, all day'],
+    ['Submit by 10.12', 'sub, Thu 10 Dec, all day'],
+    ['Submit at 10.10 on 21/12', 'sub, Mon 21 Dec, 10:10'],
+    ['Submit by 10.30 on 21/12', 'sub, Mon 21 Dec, 10:30'],
+  ].forEach(([s, want]) => {
+    check(`chat: "${s}" -> ${want}`, one(chat17(s)) === want, one(chat17(s)));
+    check(`plain: "${s}" -> ${want}`, one(s) === want, one(s));
+  });
+  const t25 = P.findTimes('submit by 25.12');
+  check('no hour over 23 is ever a time', t25.start === null, JSON.stringify(t25.start));
+
+  // Two-way days: the likelier date, the other one kept, flagged for a check.
+  const two = (s) => { const i = P.extractDeadlines(chat17(s), DEC17); return i.length === 1 ? `${describe(i[0])}${i[0].dayCheck ? ' check' : ''}${i[0].altDate ? ' or ' + fmtDay(i[0].altDate) : ''}` : `${i.length} items`; };
+  [
+    ['Presentation next Friday', 'pres, Fri 18 Dec, all day check or Fri 25 Dec'],
+    ['Assignment kal tak submit karna hai', 'sub, Fri 18 Dec, all day check or Wed 16 Dec'],
+    ['Kal test hai', 'exam, Fri 18 Dec, all day check or Wed 16 Dec'],
+    ['parso viva hai', 'exam, Sat 19 Dec, all day check or Tue 15 Dec'],
+    ['kal test tha', '0 items'],
+    ['Presentation this Friday', 'pres, Fri 18 Dec, all day'],
+    ['Presentation on Friday', 'pres, Fri 18 Dec, all day'],
+  ].forEach(([s, want]) => check(`"${s}" -> ${want}`, two(s) === want, two(s)));
+  // A far "next Monday" (4 days away) is still two-way; the existing reading stays the main date.
+  check('"Assignment submission next Monday" -> Mon 21 Dec, or Mon 28 Dec', two('Assignment submission next Monday') === 'sub, Mon 21 Dec, all day check or Mon 28 Dec', two('Assignment submission next Monday'));
+
+  // Moved deadlines: only on strong evidence, and the reason is kept.
+  const at = (hm, who, msg) => `17/12/26, ${hm} - ${who}: ${msg}`;
+  const cg = P.extractDeadlines([at('9:00 am', 'Prof', 'Computer Graphics assignment due 20/12'), at('6:00 pm', 'Prof', 'Computer Networks assignment deadline extended to 24/12')].join('\n'), DEC17);
+  check('Computer Networks change does not move Computer Graphics', cg.every(i => !i.movedTo && !i.mayHaveMoved), cg.map(i => i.title + ':' + !!i.movedTo).join(' | '));
+  const db = P.extractDeadlines([at('9:00 am', 'Prof', 'DBMS assignment 3 due 20/12'), at('6:00 pm', 'Prof', 'Dear students, DBMS assignment 3 deadline extended to 24/12 due to server issue')].join('\n'), DEC17);
+  const dbOld = db.find(i => /due 20\/12/.test(i.text));
+  check('DBMS (shared short name) still moves', !!dbOld && !!dbOld.movedTo && fmtDay(dbOld.movedTo) === 'Thu 24 Dec', dbOld && String(dbOld.movedTo));
+  check('moved row keeps the message that moved it', !!dbOld && /extended to 24\/12/.test(dbOld.movedBy || ''), dbOld && dbOld.movedBy);
+  const cn2 = P.extractDeadlines([at('9:00 am', 'Prof', 'Computer Networks lab report due 20/12'), at('6:00 pm', 'Prof', 'Computer Networks lab report deadline extended to 24/12')].join('\n'), DEC17);
+  check('two shared subject words still move', cn2.some(i => i.movedTo), cn2.map(i => i.title + ':' + !!i.movedTo).join(' | '));
+
+  // A change message that names no subject.
+  const solo = P.extractDeadlines([at('9:00 am', 'Prof. Rao', 'OS assignment due 18/12'), at('9:30 am', 'Prof. Mehta', 'CN assignment due 19/12'), at('6:00 pm', 'Prof. Rao', 'Assignment extended to Monday')].join('\n'), DEC17);
+  const os = solo.find(i => /OS/.test(i.text)), cn = solo.find(i => /CN/.test(i.text));
+  check('no subject named, one earlier row from the same teacher: it moves', !!os && !!os.movedTo && fmtDay(os.movedTo) === 'Mon 21 Dec', os && String(os.movedTo));
+  check('  the other teacher\'s row is untouched', !!cn && !cn.movedTo && !cn.mayHaveMoved);
+  const many = P.extractDeadlines([at('9:00 am', 'Prof', 'OS assignment due 18/12'), at('9:30 am', 'Prof', 'CN assignment due 19/12'), at('6:00 pm', 'Prof', 'Assignment extended to Monday')].join('\n'), DEC17);
+  const older = many.filter(i => /due 1[89]\/12/.test(i.text));
+  check('no subject named, two earlier rows: both "may have moved", neither moved', older.length === 2 && older.every(i => i.mayHaveMoved && fmtDay(i.mayHaveMoved) === 'Mon 21 Dec' && !i.movedTo), older.map(i => `${i.title}:${String(i.mayHaveMoved)}:${!!i.movedTo}`).join(' | '));
+
+  // Nothing new reaches the saved task.
+  const f = P.candidateToTaskFields(Object.assign({}, dbOld));
+  check('task fields stay the same shape', JSON.stringify(Object.keys(f).sort()) === JSON.stringify(['description', 'dueDate', 'source', 'taskType', 'title']), JSON.stringify(Object.keys(f)));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
