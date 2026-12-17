@@ -546,8 +546,21 @@ console.log('\n17. Short name vs full name: the student\'s subject list decides 
 
   const b = run([at('9:00 am', 'Prof', 'Operating Systems assignment due 20/12'), at('6:00 pm', 'Prof', 'CN assignment extended to 24/12')]);
   check('"CN" change does not move an Operating Systems row', b.every(i => !i.movedTo && !i.mayHaveMoved), b.map(i => `${i.title}:${!!i.movedTo}:${!!i.mayHaveMoved}`).join(' | '));
-  const bNew = b.find(i => /extended/.test(i.text));
-  check('  the change row asks the student to check', !!bNew && bNew.changeCheck === true);
+  // "CN" cannot stand for "Operating Systems": nothing to check either.
+  check('  and no check chip (no row it could mean)', b.every(i => !i.changeCheck));
+
+  // CI case (tests/paste-circular.spec.ts): a CN journal and a DBMS extension in one paste.
+  // "DBMS" cannot stand for "Computer Networks": the CN row stays as it is.
+  const grp = P.scanChat([
+    'SY AI&DS class group',
+    'Please submit the Computer Networks lab journal by Monday, 14 December 2026 at 9:30 AM. Bring your signed practical sheets.',
+    'DBMS assignment deadline extended from 15 December 2026 to Thursday, 17 December 2026 at 5:00 PM. Submit on the college portal.',
+  ].join('\n'), new Date(2026, 11, 11, 10, 0)).items;
+  P.resolveMoves(grp, () => 'General');
+  check('DBMS extension leaves the CN journal alone', grp.every(i => !i.mayHaveMoved && !i.movedTo && !i.changeCheck), grp.map(i => `${i.title}:${!!i.mayHaveMoved}:${!!i.changeCheck}`).join(' | '));
+  // "DBMS" can stand for "Database Management Systems".
+  const dbm = run([at('9:00 am', 'Prof', 'Database Management Systems assignment due 20/12'), at('6:00 pm', 'Prof', 'DBMS assignment extended to 24/12')], () => 'General');
+  check('"DBMS" may be "Database Management Systems"', dbm.some(i => i.mayHaveMoved) && dbm.some(i => i.changeCheck), dbm.map(i => `${i.title}:${!!i.mayHaveMoved}`).join(' | '));
 
   // No subject list (or it does not know the subject): never decide silently.
   const c = run([at('9:00 am', 'Prof', 'Computer Networks assignment due 20/12'), at('6:00 pm', 'Prof', 'CN assignment extended to 24/12')], () => 'General');
@@ -567,6 +580,18 @@ console.log('\n17. Short name vs full name: the student\'s subject list decides 
   check('a clear DBMS move stays moved, no check chip', f.some(i => i.movedTo) && f.every(i => !i.changeCheck));
   const keys = Object.keys(P.candidateToTaskFields(aOld)).sort().join(',');
   check('task fields unchanged', keys === 'description,dueDate,source,taskType,title', keys);
+}
+
+console.log('\n18. Review fixes: chained extensions, "ke liye" (17 Dec 2026)');
+{
+  const DEC17 = new Date(2026, 11, 17, 10, 0);
+  const at = (hm, msg) => `17/12/26, ${hm} - Prof: ${msg}`;
+  const it = P.extractDeadlines([at('9:00 am', 'DBMS assignment due 20/12'), at('1:00 pm', 'DBMS assignment extended to 24/12'), at('6:00 pm', 'DBMS assignment extended again to 26/12')].join('\n'), DEC17);
+  const d24 = it.find(i => /to 24\/12/.test(i.text)), d26 = it.find(i => /to 26\/12/.test(i.text));
+  check('a second extension moves the first one too', !!d24 && !!d24.movedTo && fmtDay(d24.movedTo) === 'Sat 26 Dec', d24 && String(d24.movedTo));
+  check('  the latest one is not moved', !!d26 && !d26.movedTo);
+  const liye = P.extractDeadlines(at('9:00 am', 'Kal ke liye DBMS ppt banana hai'), DEC17);
+  check('"kal ke liye … hai" is tomorrow, to check', liye.length === 1 && fmtDay(liye[0].date) === 'Fri 18 Dec' && liye[0].dayCheck === true, liye.map(describe).join(' | '));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

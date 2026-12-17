@@ -429,10 +429,13 @@ export function createWhatsAppImport(deps) {
       if (c.end) c.end = shift(c.end);
     } else if (field === 'swapDay' && c.altDate) {
       // "next Friday", "kal": swap to the other day the words can mean, same time.
+      // Keep the time the row has now (the student may have changed it).
       const other = c.altDate;
-      c.altDate = new Date(c.date);
       const len = c.end ? c.end - c.date : 0;
+      const h = c.date.getHours(), mi = c.date.getMinutes();
+      c.altDate = new Date(c.date);
       c.date = new Date(other);
+      c.date.setHours(h, mi, 0, 0);
       if (c.end) c.end = new Date(c.date.getTime() + len);
       const input = document.getElementById(`wa-d-${id}`);
       if (input) input.value = _wa.P.ymd(c.date);

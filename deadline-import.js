@@ -231,7 +231,7 @@ const RE_ORDINAL = new RegExp(`\\b(?:on|by|till|before|dated?)\\s+(\\d{1,2})(?:s
 const RE_DAY_RANGE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\\u2013|to|till|and|&)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MON})[a-z]*\\.?(?:,?\\s*(\\d{4}))?`, 'g'); // 12-14 Jan: the first day
 const RE_KAL = /\b(kal|parso|parson)\b/;
 const RE_FUTURE_HI = /\b(?:tak|hai|hain|hoga|hogi|honge|hoge|karna|karni|karne|lana|lani|lane|dena|deni|dene|jama|submit|rakhna|rakhni|rakhne|aana|aani)\b/;
-const RE_PAST_HI = /\b(?:tha|thi|thhe|hua|hui|hue|gaya|gayi|gaye|kiya|kia|kiye|liya|liye)\b/;
+const RE_PAST_HI = /\b(?:tha|thi|thhe|hua|hui|hue|gaya|gayi|gaye|kiya|kia|kiye|liya)\b/;
 const RE_IN_DAYS = /\b(?:in|within)\s+(\d{1,2}|two|three|four|five|six|seven)\s+days?\b/;                         // in 2 days
 const NUM_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
 // A message that moves a deadline: the date after "to", "till" or "now" is the new one.
@@ -541,12 +541,30 @@ function sameSubject(newText, oldText) {
   const shared = [...nw].filter(w => ow.has(w)).length;
   return shared >= 2 || (nw.size > 0 && shared === nw.size);
 }
+// "CN" can stand for "Computer Networks", "DBMS" for "Database Management
+// Systems" (letters start consecutive words or continue inside one), but "DBMS"
+// cannot stand for "Computer Networks lab journal". Either side may be short.
+function abbreviates(acr, words) {
+  const go = (ai, wi, ci) => {
+    if (ai === acr.length) return true;
+    if (wi + 1 < words.length && words[wi + 1][0] === acr[ai] && go(ai + 1, wi + 1, 1)) return true;
+    const w = words[wi];
+    for (let k = ci; k < w.length; k++) if (w[k] === acr[ai] && go(ai + 1, wi, k + 1)) return true;
+    return false;
+  };
+  return words.some((w, s) => w[0] === acr[0] && go(1, s, 1));
+}
+function couldBeShortFor(a, b) {
+  const words = (t) => (String(t).toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length >= 3 && !NOT_SUBJECT.has(w)).slice(0, 40);
+  const wa = words(a), wb = words(b);
+  return [...subjectAcronyms(a)].some(x => abbreviates(x, wb)) || [...subjectAcronyms(b)].some(x => abbreviates(x, wa));
+}
 function markMoved(out) {
   for (const n of out.filter(o => o.change)) {
     const named = subjectWords(n.item.text).size > 0 || subjectAcronyms(n.item.text).size > 0;
     const nums = itemNumbers(n.item.text);
     const newDay = atMidnight(n.item.date).getTime();
-    const earlier = out.filter(o => o !== n && !o.change && o.order < n.order && o.item.kind === n.item.kind
+    const earlier = out.filter(o => o !== n && (!o.change || o.item.date < n.item.date) && o.order < n.order && o.item.kind === n.item.kind
       && atMidnight(o.item.date).getTime() !== newDay
       && !(nums.size && itemNumbers(o.item.text).size && ![...nums].some(x => itemNumbers(o.item.text).has(x))));
     const movedBy = String(n.item.text).slice(0, 300);
@@ -556,7 +574,7 @@ function markMoved(out) {
       // "CN assignment extended" after "Computer Networks assignment due": no
       // shared word. Keep the earlier rows from the same sender so the review
       // can decide with the student's subject list (resolveMoves).
-      if (!hit) n.item.linkCands = earlier.filter(o => !n.item.sent || o.item.who === n.item.who).map(o => o.item);
+      if (!hit) n.item.linkCands = earlier.filter(o => (!n.item.sent || o.item.who === n.item.who) && couldBeShortFor(n.item.text, o.item.text)).map(o => o.item);
       continue;
     }
     // "Assignment extended to Monday": no subject named. One earlier row from
