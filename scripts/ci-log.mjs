@@ -14,10 +14,11 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const FAIL = /✘|\bFAIL\b|##\[error\]|Error:|expect\(|^\s*(?:Expected|Received):|\d+ failed\b|^\s+\d+\) \[|Timed out|ELIFECYCLE/;
+const COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'); // terminal colour codes
 
 // Failing lines plus `around` lines of context, timestamps stripped, gaps marked with "...".
 export function failures(log, around = 2) {
-  const lines = log.split('\n').map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '').replace(/\x1b\[[0-9;]*m/g, ''));
+  const lines = log.split('\n').map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '').replace(COLOUR, ''));
   const keep = new Set();
   lines.forEach((l, i) => {
     if (!FAIL.test(l)) return;

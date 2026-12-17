@@ -37,7 +37,15 @@ const strict = {
 
 export default [
   {
-    ignores: ['node_modules/**', 'tests/**', 'scripts/**', 'ai-proxy/**', 'firebase-config.local.example.js', 'motion/**', 'docs/**', 'test-results/**', 'playwright-report/**', '.claude/**'], // .claude/worktrees/ holds other sessions' copies of the app
+    ignores: ['node_modules/**', 'tests/**/*', 'scripts/**/*', 'ai-proxy/**', 'firebase-config.local.example.js', 'motion/**', 'docs/**', 'test-results/**', 'playwright-report/**', '.claude/**',
+      '!scripts/test-changed.mjs', '!scripts/ci-log.mjs', '!tests/verify_test_changed.mjs', '!tests/verify_ci_log.mjs'], // .claude/worktrees/ holds other sessions' copies of the app
+  },
+  // Agent tooling added 2026-12-17 (#660) is linted too; older scripts/ and tests/ files stay
+  // ignored above (the ! entries re-include the new files).
+  {
+    files: ['scripts/test-changed.mjs', 'scripts/ci-log.mjs', 'tests/verify_test_changed.mjs', 'tests/verify_ci_log.mjs'],
+    languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.node } },
+    rules: { ...js.configs.recommended.rules, 'no-unused-vars': 'error', eqeqeq: 'error', 'prefer-const': 'error' },
   },
   {
     files: ['*.js'],
