@@ -170,6 +170,52 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u532",
+    date: "2026-12-17",
+    title: "Deadline import: \"hasn't been cancelled\" or \"isn't cancelled\" no longer unticks the earlier deadline",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Deadline import: \"hasn't been cancelled\" or \"isn't cancelled\" no longer unticks the earlier deadline",
+    points: [
+
+    ]
+  },
+  {
+    id: "u531",
+    date: "2026-12-17",
+    title: "Deadline import: only the teacher's own matching cancellation calls off an earlier deadline, and bullet notes under one deadline stay one row",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Deadline import: only the teacher's own matching cancellation calls off an earlier deadline, and bullet notes under one deadline stay one row",
+    points: [
+      "A cancellation must come from the same sender, be about the same kind of deadline (a quiz is not a lab exam), and not be a question or \"not cancelled\".",
+      "Same-day lists split only when each item names a different subject, or a \"Submissions:\" heading lists bare names.",
+      "\"from 5 pm on 20 Dec to 8 pm on 22 Dec\" reads 22 Dec, 8 pm.",
+      "Timetable review: the scan's doubt about a break is kept apart from class rows, so switching a doubtful class to Off and back still asks for a check."
+    ]
+  },
+  {
+    id: "u530",
+    date: "2026-12-17",
+    title: "Deadline import: a cancelled or re-timed deadline no longer stays ticked, and scan breaks the photo reader was unsure of ask for a check",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Deadline import: a cancelled or re-timed deadline no longer stays ticked, and scan breaks the photo reader was unsure of ask for a check",
+    points: [
+      "A later \"cancelled\" message unticks the earlier matching quiz or submission too.",
+      "A new time on the same day ticks only the new time (\"Moved to 3:00 PM\").",
+      "\"Check which deadline moved\" starts unticked.",
+      "\"DBMS assignment extended\" with assignments 1 and 2 earlier marks both \"May have moved\".",
+      "\"from 20 Dec at 5 pm to 22 Dec at 8 pm\" reads 8 pm; \"05:30\" stays morning.",
+      "Numbered lists of submissions on the same day become separate rows.",
+      "\"from Monday to Tuesday\", \"from 20.12 to 22.12\", \"preponed\" and a pasted \"(extended till …)\" line read correctly.",
+      "Timetable review: a break the scan was unsure of shows Check instead of \"Nothing flagged\"."
+    ]
+  },
+  {
     id: "u529",
     date: "2026-12-17",
     title: "Keep the right deadlines ticked when a teacher extends twice",
