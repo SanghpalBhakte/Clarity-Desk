@@ -170,6 +170,66 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u529",
+    date: "2026-12-17",
+    title: "Keep the right deadlines ticked when a teacher extends twice",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A second extension now also marks the first one as moved, so only the latest date starts ticked.",
+    points: [
+      "\"Kal ke liye\" is read as tomorrow again, a changed time is kept when you swap the day, and a \"DBMS\" extension no longer flags an unrelated Computer Networks deadline."
+    ]
+  },
+  {
+    id: "u528",
+    date: "2026-12-17",
+    title: "Match \"CN\" to \"Computer Networks\" when a deadline moves",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a teacher moves a deadline using a short name and the first message used the full name, the app now uses your subjects to link them.",
+    points: [
+      "If it still cannot tell which deadline moved, the new message says \"Check which deadline moved\" and the ones it could mean start unticked."
+    ]
+  },
+  {
+    id: "u527",
+    date: "2026-12-17",
+    title: "Flag deadlines the app is not sure about instead of guessing silently",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "\"next Friday\", \"kal\" and \"parso\" can mean two days: the likelier one is shown with \"Check the day\" and a one-tap button for the other, and the row starts unticked.",
+    points: [
+      "\"Submit by 21.12\" is now read as 21 December. A moved deadline is only linked when the subject clearly matches, and the message that moved it is shown. When a message like \"Assignment extended to Monday\" names no subject and more than one deadline could be meant, each says \"May have moved\" and starts unticked."
+    ]
+  },
+  {
+    id: "u526",
+    date: "2026-12-17",
+    title: "Spot moved and cancelled deadlines when reading class messages",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a later message moves a deadline, the old row now says \"Moved to\" the new day and starts unticked; a cancelled test or submission says \"Cancelled\" and starts unticked too.",
+    points: [
+      "\"EOD\" and \"by midnight\" mean 11:59 pm, polls are skipped, and a list of deadlines in one message gives one row each. More date styles are read (21-Dec-2026, 2026-12-21, Tues, Thurs, \"22 tarikh\", 23:59, \"till 6 today\"), and page, unit and section numbers are no longer mistaken for dates."
+    ]
+  },
+  {
+    id: "u525",
+    date: "2026-12-17",
+    title: "Read moved and multi-day deadlines from class messages correctly",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "\"Extended from 18 Dec to 22 Dec\" and \"postponed from 19/12 to 23/12\" now give the new date.",
+    points: [
+      "\"12-14 Jan\" exams are found and start on the 12th. \"On 15th Dec\" stays in December, \"due in 2 days\" is read, and the \"This message was edited\" note no longer ends up in task titles."
+    ]
+  },
+  {
     id: "u524",
     date: "2026-12-17",
     title: "Timetable photo review shows an unreadable time as plain text",
