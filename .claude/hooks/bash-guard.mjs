@@ -28,8 +28,9 @@ if (cd) {
 
 // The exclusions match only a command that IS the tool: first word, one line, no pipe, nothing
 // chained before or after. Quoted text is blanked first so `--title "a | b"` is fine.
-// The body file sits in test-results/ (git-ignored): gh runs outside the sandbox, where
-// $TMPDIR is a different folder, so a body written to $TMPDIR is not found.
+// The body file sits in .pr/ (git-ignored): gh runs outside the sandbox, where $TMPDIR is a
+// different folder, so a body written to $TMPDIR is not found. Not test-results/: every
+// Playwright run empties it (PR #659 lost its body twice, retro 2026-12-17).
 const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 // `npm --prefix <worktree> run test*` does not start with `npm run test`, so the exclusion
@@ -43,6 +44,6 @@ const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+test)`;
 const first = new RegExp('^' + TOOL).test(bare);
 const later = new RegExp(String.raw`(?:&&|\|\|?|;|\n)\s*` + TOOL).test(bare);
 if (later || (first && (cmd.includes('\n') || /\||;|&&/.test(bare)))) {
-  console.error('Run gh / npx playwright / npm run test* as the whole command: first word, one line, no pipe, nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write test-results/pr-body.md with the Write tool and pass --body-file test-results/pr-body.md.');
+  console.error('Run gh / npx playwright / npm run test* as the whole command: first word, one line, no pipe, nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write .pr/pr-body.md with the Write tool and pass --body-file .pr/pr-body.md. For a failed CI run, `npm run test:ci-log -- <run-id>` saves the log and prints only the failures.');
   process.exit(2);
 }
