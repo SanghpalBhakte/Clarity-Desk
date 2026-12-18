@@ -8754,13 +8754,13 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
    an empty ring still reads as a ring. State is always also written in words. */
 :root {
   --att-risk: #ff3b30;  --att-risk-ink: #d70015;
-  --att-watch: #cc7000; --att-watch-ink: #a45a00;
-  --att-safe: #1b9a46;  --att-safe-ink: #1f7a3a;
+  --att-watch: #cc7000; --att-watch-ink: #9a5300; /* 4.9:1 or more on every light page */
+  --att-safe: var(--c2-ok-tone);  --att-safe-ink: var(--c2-ok-tone); /* the Theme's green (C2 tokens) */
 }
 :root[data-theme="midnight-ink"] {
   --att-risk: #ff453a;  --att-risk-ink: #ff6b61;
   --att-watch: #ff9f0a; --att-watch-ink: #ffb340;
-  --att-safe: #30d158;  --att-safe-ink: #4ae07a;
+  --att-safe: var(--c2-ok-tone);  --att-safe-ink: var(--c2-ok-tone);
 }
 .sj-ring.risk .sj-ring-fill { stroke: var(--att-risk); }
 .sj-ring.watch .sj-ring-fill { stroke: var(--att-watch); }
@@ -8794,7 +8794,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
    faint to hold a ring. They are now a deeper marigold and leaf green (about
    3.4:1). In the Rose palette the "now" colour is an olive, so there the safe
    green leans toward teal and the two can't be mixed up. */
-:root[data-theme="paper-slate"][data-accent="rose"] { --att-safe: #0a9068; --att-safe-ink: #0b6e55; }
+/* (Old Campus's teal-leaning green now comes from its --c2-ok-tone.) */
 
 /* ── Phone feel: small things you touch every day ──
    - The top bar blends into the page at rest and gets its hairline only once
@@ -9076,8 +9076,10 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 :root, :root[data-theme="paper-slate"] {
   --c2-s1: #ffffff; --c2-mut: #5d6460; --c2-line: #e1e1d9; --c2-acc-ink: #1d1405;
   --c2-now-ink: #f4f4ef; --c2-now-mut: #b5c0ba;
-  --c2-blk: #dedcd3; --c2-blk-end: #ebeae3;
-  --c2-ok: #15784e; --c2-ok-bg: #dcf1e6; --c2-bad: #bd3a20; --c2-bad-bg: #fbe6df;
+  /* The strip's track and blocks are a tint of each Theme's own page and ink, not one grey for all */
+  --c2-blk: color-mix(in srgb, var(--c2-ink) 10%, var(--c2-bg)); --c2-blk-end: color-mix(in srgb, var(--c2-ink) 4%, var(--c2-bg));
+  --c2-ok-tone: #0b6e55; /* "present / safe" green; each Theme sets its own below */
+  --c2-ok: var(--c2-ok-tone); --c2-ok-bg: #dcf1e6; --c2-bad: #b2361d; --c2-bad-bg: #fbe6df;
   --c2-now-ok: #5fe0a1; --c2-now-bad: #ff8a78;
   --c2-dock: rgba(255, 255, 255, 0.84); --c2-sheet: #ffffff; --c2-scrim: rgba(12, 14, 13, 0.32);
 }
@@ -9089,8 +9091,9 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 :root[data-theme="midnight-ink"] {
   --c2-s1: #17191e; --c2-ink: #f1f2f4; --c2-mut: #a3a8b0; --c2-line: #25282f; --c2-acc-ink: #1c1406;
   --c2-now-ink: #f1f2f4; --c2-now-mut: #a3a8b0;
-  --c2-blk: #363a44; --c2-blk-end: #24272e;
-  --c2-ok: #5fe0a1; --c2-ok-bg: #163628; --c2-bad: #ff8a78; --c2-bad-bg: #3a1f1a;
+  --c2-blk: color-mix(in srgb, var(--c2-ink) 18%, var(--c2-bg)); --c2-blk-end: color-mix(in srgb, var(--c2-ink) 10%, var(--c2-bg));
+  --c2-ok-tone: #5fe0a1;
+  --c2-ok: var(--c2-ok-tone); --c2-ok-bg: #163628; --c2-bad: #ff8a78; --c2-bad-bg: #3a1f1a;
   --c2-dock: rgba(28, 30, 35, 0.86); --c2-sheet: #1b1d22; --c2-scrim: rgba(0, 0, 0, 0.5);
 }
 
@@ -9102,34 +9105,42 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 /* Highlighter (terracotta) */
 :root[data-theme="paper-slate"][data-accent="terracotta"] {
   --c2-bg: #f3f1ea; --c2-bar: #f3f1ea; --c2-ink: #1d2024; --c2-now: #25292f; --c2-acc: #e9a00c; --c2-acc-soft: #f7e4b8; --c2-ring: #a86f00;
+  --c2-ok-tone: #137349;
 }
 :root[data-theme="midnight-ink"][data-accent="terracotta"] {
   --c2-bg: #0d0e10; --c2-bar: #0d0e10; --c2-now: #1e2126; --c2-acc: #f2b13a; --c2-acc-soft: color-mix(in srgb, #f2b13a 22%, #0d0e10);
   --c2-live-chip: #f0b13d; --c2-live-chip-ink: #15161a; /* the live block on the strip: a solid marigold chip, 9.5:1 */
+  --c2-ok-tone: #5fe0a1;
 }
 
 /* Old Campus (rose) · Wada 124: Pale Burnt Lake + Olive Yellow */
 :root[data-theme="paper-slate"][data-accent="rose"] {
   --c2-bg: #eef0e4; --c2-bar: #eef0e4; --c2-ink: #2e3428; --c2-now: #802626; --c2-acc: #a6a159; --c2-acc-soft: #ebe8cc; --c2-ring: #8a8640;
+  --c2-ok-tone: #0b6e55; /* teal-leaning, so "safe" never reads as the olive "now" */
 }
 :root[data-theme="midnight-ink"][data-accent="rose"] {
   --c2-bg: #140c0c; --c2-bar: #140c0c; --c2-now: #301a1a; --c2-acc: #bdb86c; --c2-acc-soft: color-mix(in srgb, #bdb86c 22%, #140c0c);
+  --c2-ok-tone: #5cd6b2;
 }
 
 /* Campus Sunset (lavender) · Wada 314: Deep Lyons Blue + Eosine Pink */
 :root[data-theme="paper-slate"][data-accent="lavender"] {
   --c2-bg: #eaeef2; --c2-bar: #eaeef2; --c2-ink: #1d3346; --c2-now: #1c4286; --c2-acc: #f37f94; --c2-acc-soft: #fcdfe4; --c2-ring: #c8475e;
+  --c2-ok-tone: #0d6b5e;
 }
 :root[data-theme="midnight-ink"][data-accent="lavender"] {
   --c2-bg: #0a0f1c; --c2-bar: #0a0f1c; --c2-now: #142d5c; --c2-acc: #f79aab; --c2-acc-soft: color-mix(in srgb, #f79aab 22%, #0a0f1c);
+  --c2-ok-tone: #5ed8c4;
 }
 
 /* Lo-fi (apricot) · Wada 307: Cotinga Purple + Grayish Lavender */
 :root[data-theme="paper-slate"][data-accent="apricot"] {
   --c2-bg: #eeebf1; --c2-bar: #eeebf1; --c2-ink: #2b1f30; --c2-now: #501345; --c2-acc: #b5b1d8; --c2-acc-soft: #e9e8f3; --c2-ring: #6f68b0;
+  --c2-ok-tone: #17704f;
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] {
   --c2-bg: #120a11; --c2-bar: #120a11; --c2-now: #3a1033; --c2-acc: #c9c5e6; --c2-acc-soft: color-mix(in srgb, #c9c5e6 22%, #120a11);
+  --c2-ok-tone: #7fdcaf;
 }
 
 /* ═══ C2 shell: floating tab bar (phone), floating sidebar (laptop), large title ═══
@@ -9294,7 +9305,7 @@ html body .bottom-nav, html body .sidebar {
 .c2-blk.p { color: var(--c2-ok); }
 .c2-blk.a { color: var(--c2-bad); }
 .c2-blk.p::after, .c2-blk.a::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--c2-ok); }
-.c2-blk.a::after { background: var(--c2-bad); }
+.c2-blk.a::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c2-bad); } /* missed is a ring, present a dot: not colour alone */
 .c2-blk.c { background-color: var(--c2-blk-end); color: var(--c2-mut); box-shadow: none; background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--c2-blk) 5px 6px); }
 .c2-blk.live { background: var(--c2-now); color: var(--c2-now-ink); }
 .c2-blk.next { box-shadow: inset 0 0 0 2px var(--c2-ink); }
@@ -9740,7 +9751,7 @@ body:has(section[data-page="dashboard"].c2-lamp.active)::before {
 :root[data-theme="midnight-ink"] body:has(section[data-page="dashboard"].c2-lamp.active)::before { mix-blend-mode: screen; opacity: 0.6; }
 /* Under the lamp the paper is a shade darker, so status colours go a step deeper to
    keep their contrast; on dark themes grey text dims a little. Real Today only. */
-:root:not([data-theme="midnight-ink"]) section[data-page="dashboard"].c2-lamp { --c2-bad: color-mix(in srgb, #bd3a20 84%, black); --c2-ok: color-mix(in srgb, #15784e 84%, black); --att-safe-ink: color-mix(in srgb, #1f7a3a 84%, black); }
+:root:not([data-theme="midnight-ink"]) section[data-page="dashboard"].c2-lamp { --c2-bad: color-mix(in srgb, #b2361d 84%, black); --c2-ok: color-mix(in srgb, var(--c2-ok-tone) 84%, black); --att-safe-ink: color-mix(in srgb, var(--c2-ok-tone) 84%, black); }
 :root[data-theme="midnight-ink"] section[data-page="dashboard"].c2-lamp { --c2-mut: color-mix(in srgb, var(--c2-ink) 60%, var(--c2-bg)); }
 @media (prefers-reduced-motion: no-preference) {
   .cd-mark-draw .ob-arc { stroke-dasharray: 1; animation: ob-draw 0.6s cubic-bezier(0.65, 0, 0.35, 1) 0.2s backwards; }
