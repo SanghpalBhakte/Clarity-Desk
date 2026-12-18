@@ -170,6 +170,59 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u536",
+    date: "2026-12-18",
+    title: "The phone's top bar shows the new Theme colours from the first moment the app opens",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The phone's top bar shows the new Theme colours from the first moment the app opens",
+    points: [
+
+    ]
+  },
+  {
+    id: "u535",
+    date: "2026-12-18",
+    title: "Lo-fi: the class you're in, today's date and your name now glow lavender instead of amber",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Lo-fi: the class you're in, today's date and your name now glow lavender instead of amber",
+    points: [
+
+    ]
+  },
+  {
+    id: "u534",
+    date: "2026-12-18",
+    title: "Campus Sunset and Lo-fi in Dark: Settings, forms and the welcome screen now match their Theme (navy and plum instead of teal-grey)",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Campus Sunset and Lo-fi in Dark: Settings, forms and the welcome screen now match their Theme (navy and plum instead of teal-grey)",
+    points: [
+
+    ]
+  },
+  {
+    id: "u533",
+    date: "2026-12-18",
+    title: "Fresher colours for three Themes: Campus Sunset is now blue and pink, Lo-fi is plum and lavender, and Old Campus has a warmer brick red",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Fresher colours for three Themes: Campus Sunset is now blue and pink, Lo-fi is plum and lavender, and Old Campus has a warmer brick red",
+    points: [
+      "Campus Sunset: Wada 314 (Deep Lyons Blue + Eosine Pink), so it no longer looks like a blue Highlighter.",
+      "Lo-fi: Wada 307 (Cotinga Purple + Grayish Lavender). In Dark, buttons take a soft violet so lavender only marks \"now\".",
+      "Old Campus: Wada 124 (Pale Burnt Lake + Olive Yellow), including the welcome screen button.",
+      "Dark pages lean toward each Theme's own colour; Highlighter stays neutral.",
+      "Ticks in sheets and focus rings on light pages use a deeper shade of each accent so they are easy to see (3:1). This also fixes Highlighter and Lo-fi, which were below that before.",
+      "Settings swatches show the new colours."
+    ]
+  },
+  {
     id: "u532",
     date: "2026-12-17",
     title: "Deadline import: \"hasn't been cancelled\" or \"isn't cancelled\" no longer unticks the earlier deadline",
