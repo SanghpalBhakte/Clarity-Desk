@@ -10777,7 +10777,7 @@ const PALETTE_SWATCHES = [
   { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
   { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#802626'], acc: '#A6A159' },
   { accent: 'lavender',   note: 'Blue · pink',          colors: ['#EAEEF2', '#1D3346', '#1C4286'], acc: '#F37F94' },
-  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#E7EDEB', '#1D3433', '#501345'], acc: '#B5B1D8' }
+  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#EEEBF1', '#2B1F30', '#501345'], acc: '#B5B1D8' }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)
@@ -12653,7 +12653,7 @@ function c2WayBackNowHTML(x, st) {
   const up = c2UpcomingFor(c);
   const g = computeNowGuidance(st.attended, st.held, t);
   if (!st.low) {
-    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : `right on ${t}%`}`;
+    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : Number(st.pct) > t ? `above ${t}%, none to spare` : `right on ${t}%`}`;
     return up.length ? `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${st.pct}% in ${classShortName(c)}. See your next classes`)}">${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
   }
   const plan = wayBackPlan(st.attended, st.held, t, up.length);
@@ -13135,6 +13135,7 @@ function c2SheetHTML(x) {
       const under = g.isSafe === false;
       const verdict = under ? `Skipping puts you under the ${st.target}% rule. Go to this one.`
         : g.safeSkips > 0 ? `Both keep you above ${st.target}%. After skipping you could still miss ${g.safeSkips} more.`
+        : skip > st.target ? `Skipping keeps you above ${st.target}%, with none left to miss.`
         : `Skipping leaves you right on ${st.target}%, with none left to miss.`;
       h += `<p class="c2-sl">Can I skip this?</p>
         <div class="c2-cmp"><div><small>If you go</small><b>${go}%</b></div><div${under ? ' class="low"' : ''}><small>If you skip</small><b>${skip}%</b></div></div>
@@ -16059,7 +16060,7 @@ function renderDashboard(opts) {
   })();
   // One line, in words: the overall number and what it allows (every figure is already computed above).
   const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
-    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
+    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : Math.floor(Number(overallAtt.exactPct ?? overallAtt.pct)) > attTarget ? `above ${attTarget}%, none to spare` : 'right on the line'}`;
   const railHTML = onHoliday ? '' : night
     ? c2DayHTML({ dayClasses: tomorrowClasses, attendanceData, dateStr: tomorrowKey, currentMin: -1, activeClass: null, nextClass: tomorrowClasses[0] || null, lookAhead: null, dayIdx: tomorrowDate.getDay(), attLine: c2AttLine, tomorrow: true })
     : c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine: c2AttLine, evening });
@@ -16192,7 +16193,9 @@ function renderDashboard(opts) {
       const k = dashGuidance.safeSkips;
       attSentence = k > 0
         ? (monthCheck ? `On track for ${monthCheck.month}'s check: you can miss <strong>${plural(k)}</strong>.` : `You can miss <strong>${plural(k)}</strong> and stay at ${attTarget}%+.`)
-        : `Right at target. Attend your next class to build a buffer.`;
+        : Math.floor(Number(overallAtt.exactPct ?? overallAtt.pct)) > attTarget   // the figure Today shows
+          ? `Above ${attTarget}%, with none to spare yet. Attend your next class to build a buffer.`
+          : `Right at target. Attend your next class to build a buffer.`;
     }
   }
 
@@ -20520,7 +20523,7 @@ function renderSubjectsOverview(el, subjects) {
   // Laptops: the open subject (else the first At risk one) sits in a sheet beside the list.
   const paneSubject = !paneWide() || subjectManageMode ? null
     : ranked.find(r => r.s.name === subjectPaneName) || ranked.find(r => r.tier === 'risk' || r.tier === 'watch') || ranked[0] || null;
-  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
+  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : Math.floor(Number(a.exactPct ?? a.pct)) > a.targetPct ? 'Safe · none to spare' : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
   const rowHTML = ({ s, att, tier }) => {
     const shown = labIsWorse(att) ? att.labPart : att;
     // Whole percent, rounded down, so a row never reads 75% while it is still under the line.
@@ -20800,7 +20803,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
 
   // One plain sentence about where the student stands.
   const storyFor = (a, who) => a.pct === null ? `No ${escHtml_cd(who)} classes marked yet. Your line is ${a.targetPct}%.`
-    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : `Right on the line. Attend the next one to build a buffer.`)
+    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : Number(a.pctLabel ?? a.exactPct ?? a.pct) > a.targetPct ? `Above the line, with none to spare yet. Attend the next one to build a buffer.` : `Right on the line. Attend the next one to build a buffer.`)
     : `Below the line. Attend the next ${a.classesToAttend} ${escHtml_cd(who)} class${a.classesToAttend !== 1 ? 'es' : ''} to get back to ${a.targetPct}%.`;
   const projection = [att.projection ? attV2ProjectionText(att, true) : '', att.labPart && att.labPart.projection ? `Lab: ${attV2ProjectionText(att.labPart, true)}` : ''].filter(Boolean).join('<br>');
   const liveTaps = att.liveAdj.present > 0 || att.liveAdj.missed > 0 || att.liveAdj.leave > 0;
