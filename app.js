@@ -10777,7 +10777,7 @@ const PALETTE_SWATCHES = [
   { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
   { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#802626'], acc: '#A6A159' },
   { accent: 'lavender',   note: 'Blue · pink',          colors: ['#EAEEF2', '#1D3346', '#1C4286'], acc: '#F37F94' },
-  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#E7EDEB', '#1D3433', '#501345'], acc: '#B5B1D8' }
+  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#EEEBF1', '#2B1F30', '#501345'], acc: '#B5B1D8' }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)

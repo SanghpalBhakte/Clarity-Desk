@@ -9112,7 +9112,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 
 /* Lo-fi (apricot) · Wada 307: Cotinga Purple + Grayish Lavender */
 :root[data-theme="paper-slate"][data-accent="apricot"] {
-  --c2-bg: #e7edeb; --c2-bar: #e7edeb; --c2-ink: #1d3433; --c2-now: #501345; --c2-acc: #b5b1d8; --c2-acc-soft: #e9e8f3; --c2-ring: #6f68b0;
+  --c2-bg: #eeebf1; --c2-bar: #eeebf1; --c2-ink: #2b1f30; --c2-now: #501345; --c2-acc: #b5b1d8; --c2-acc-soft: #e9e8f3; --c2-ring: #6f68b0;
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] {
   --c2-bg: #120a11; --c2-bar: #120a11; --c2-now: #3a1033; --c2-acc: #c9c5e6; --c2-acc-soft: color-mix(in srgb, #c9c5e6 22%, #120a11);

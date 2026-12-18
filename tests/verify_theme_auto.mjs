@@ -60,6 +60,6 @@ check('old flat theme values still map to a Theme', Object.values(app.LEGACY_ACC
 const note = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.note]));
 check('palette notes', note.terracotta === 'Charcoal · marigold' && note.rose === 'Wine · olive' && note.lavender === 'Blue · pink' && note.apricot === 'Plum · lavender');
 const sw = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.colors.join(',').toLowerCase()]));
-check('swatch colours (page, ink, now card)', sw.terracotta === '#f3f1ea,#1d2024,#25292f' && sw.rose === '#eef0e4,#2e3428,#802626' && sw.lavender === '#eaeef2,#1d3346,#1c4286' && sw.apricot === '#e7edeb,#1d3433,#501345');
+check('swatch colours (page, ink, now card)', sw.terracotta === '#f3f1ea,#1d2024,#25292f' && sw.rose === '#eef0e4,#2e3428,#802626' && sw.lavender === '#eaeef2,#1d3346,#1c4286' && sw.apricot === '#eeebf1,#2b1f30,#501345');
 if (fails) { console.error(`${fails} theme check(s) failed`); process.exit(1); }
 console.log('All theme auto checks passed.');
