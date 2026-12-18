@@ -42,8 +42,8 @@ test('other palettes keep their welcome as it was', async ({ page }) => {
 
 test('name step: That\'s me is quiet until a name is typed, then turns red-bean', async ({ page }) => {
   await open(page);
-  await page.getByRole('group').getByText('More setup options').click().catch(() => {});
-  await page.getByRole('button', { name: 'Show me around' }).click();
+  await page.locator('#onboarding-backdrop').getByText('More options').click();
+  await page.getByRole('button', { name: 'Tour the full app' }).click();
   const btn = page.getByRole('button', { name: "That's me" });
   await expect(btn).toBeVisible();
   const quiet = await btn.evaluate((e) => getComputedStyle(e).backgroundColor);

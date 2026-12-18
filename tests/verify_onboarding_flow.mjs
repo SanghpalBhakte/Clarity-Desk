@@ -143,17 +143,17 @@ check('Pruning old reminder keys never drops onb_ flags', () => {
 // ── Task 2: welcome and name screen ──
 check('Welcome is value first: headline, add field, paste, optional setup', () => {
   seed(); makeApp(); const html = welcomeHtml();
-  const want = ['What’s due next?', 'Save a deadline so it’s easy to find on Today.', 'Deadline', 'Review deadline', 'Paste a class group message', 'Use a photo as reference',
-    'More setup options', 'Add my timetable', 'Study without a timetable', 'See an example day', 'Look around first',
-    'Made by a student, for students. No account needed. Your desk stays in this browser.', 'Show me around', 'Log in'];
+  const want = ['What’s due next?', 'Start with one task. Add a date if you know it.', 'Task or deadline', 'Review deadline', 'Paste a class group message', 'Use a photo as reference',
+    'More options', 'Add my timetable', 'Study without a timetable', 'Example day', 'Tour Today',
+    'Made by a student, for students. No account needed. Your desk stays in this browser.', 'Tour the full app', 'Log in'];
   const t = visibleText(html).replace(/\s+/g, ' ');
   const missing = want.filter(w => !t.includes(w));
   if (missing.length) return `missing: ${missing.join(' | ')}`;
-  return html.includes('placeholder="e.g. Assignment due Friday"') && html.indexOf('Review deadline') < html.indexOf('Add my timetable')
-    && html.indexOf('Add my timetable') < html.indexOf('More setup options') && html.indexOf('More setup options') < html.indexOf('Study without a timetable') && !html.includes('Try a sample day') && !html.includes('Physics assignment') && html.includes('onboardingSampleDay(this)') ? true : 'order or placeholder wrong';
+  return html.includes('placeholder="e.g. Lab report Friday at 5 PM"') && html.indexOf('Review deadline') < html.indexOf('Add my timetable')
+    && html.indexOf('Add my timetable') < html.indexOf('More options') && html.indexOf('More options') < html.indexOf('Study without a timetable') && !html.includes('Try a sample day') && !html.includes('Physics assignment') && html.includes('onboardingSampleDay(this)') ? true : 'order or placeholder wrong';
 });
 
-check('Welcome keeps Show me around and log in, and the add action only calls globals', () => {
+check('Welcome keeps Tour the full app and log in, and the add action only calls globals', () => {
   seed(); makeApp(); const html = welcomeHtml();
   return html.includes('onboardingShowName()') && html.includes('onboardingLogin()') && html.includes('onboardingAddDue()') && html.includes('onboardingPasteMessage()') && html.includes('onboardingTakePhoto()') && !html.includes('onboarding-step-2') && !html.includes('ob-bunk') ? true : 'actions missing';
 });
@@ -167,7 +167,7 @@ check('Name screen asks what friends call you, with a skip', () => {
   return ok ? true : t.slice(0, 200);
 });
 
-check('Show me around counts the explore choice and its onclick only calls globals', () => {
+check('Tour the full app counts the explore choice and its onclick only calls globals', () => {
   seed(); makeApp(); const html = welcomeHtml();
   const calls = [...html.matchAll(/onclick="([^"]+)"/g)].flatMap(m => [...m[1].matchAll(/([A-Za-z_]\w*)\(/g)].map(x => x[1]));
   const notGlobal = calls.filter(n => typeof globalThis[n] !== 'function');
@@ -215,12 +215,13 @@ check('After the name step the welcome never comes back, even mid tour', () => {
 
 // ── Task 3: one timetable card and the "how to add it" dialog ──
 const todayHtml = (app) => { app.state.currentPage = 'dashboard'; app.renderDashboard(); return domCache['page-dashboard'].innerHTML; };
-check('A new Today shows the three add rows and an example day; self-study lives on the welcome screen and the Timetable page', () => {
+check('A new Today offers timetable and deadline first, then attendance and an example day', () => {
   seed(); const html = todayHtml(makeApp());
   const cards = (html.match(/class="c2-empty"/g) || []).length;
   const t = visibleText(html).replace(/\s+/g, ' ');
   const ok = cards === 1 && t.includes('Add timetable') && !html.includes('desk-setup-guide') && html.indexOf('c2-empty') < html.indexOf('quick-add-input')
-    && html.includes('onclick="showAddTimetableChoice()"') && t.includes('See an example day') && !t.includes('Study without a timetable');
+    && html.includes('onclick="showAddTimetableChoice()"') && t.includes('Add a deadline') && t.includes('Add attendance')
+    && t.indexOf('Add a deadline') < t.indexOf('Add attendance') && t.includes('See an example day') && !t.includes('Study without a timetable');
   return ok ? true : `cards=${cards} ${t.slice(0, 160)}`;
 });
 
