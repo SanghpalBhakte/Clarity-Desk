@@ -5626,6 +5626,20 @@ body::before {
   --color-now-ink: #f7d58a;
 }
 
+/* Highlighter's buttons (Save, Add, the + button) take its own charcoal and paper, not the old board green.
+   Marigold stays for "now" only (docs/POLISH.md, polish test accent-only-now); --accent follows these too.
+   Only with the palette set: before that the C2 colours are Old Campus's. */
+:root[data-theme="paper-slate"][data-accent="terracotta"] {
+  --color-action-primary: var(--c2-now);
+  --color-action-primary-hover: color-mix(in srgb, var(--c2-now) 88%, white);
+  --color-action-primary-text: var(--c2-bg);
+}
+:root[data-theme="midnight-ink"][data-accent="terracotta"] {
+  --color-action-primary: var(--c2-ink);
+  --color-action-primary-hover: color-mix(in srgb, var(--c2-ink) 86%, var(--c2-bg));
+  --color-action-primary-text: var(--c2-now);
+}
+
 /* Tasks: grouped list, one title line + one meta line */
 .tk-group { margin-bottom: var(--ds-space-4); }
 
