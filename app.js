@@ -10775,9 +10775,9 @@ const ACCENT_LABELS = {
 // Settings preview colours: page, ink, now-card colour; acc is the Theme's accent dot. Order as on the #458 board.
 const PALETTE_SWATCHES = [
   { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
-  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#683238'], acc: '#8A9645' },
-  { accent: 'lavender',   note: 'Navy · persimmon',     colors: ['#EAEEF2', '#1D3346', '#223F5D'], acc: '#D0794F' },
-  { accent: 'apricot',    note: 'Iron teal · lilac',    colors: ['#E7EDEB', '#1D3433', '#1C4A4E'], acc: '#B3A5EE' }
+  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#802626'], acc: '#A6A159' },
+  { accent: 'lavender',   note: 'Blue · pink',          colors: ['#EAEEF2', '#1D3346', '#1C4286'], acc: '#F37F94' },
+  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#E7EDEB', '#1D3433', '#501345'], acc: '#B5B1D8' }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)
