@@ -25,7 +25,7 @@
         var dark = t === 'auto' ? !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) : m[t] === 'midnight-ink';
         document.documentElement.setAttribute('data-theme', dark ? 'midnight-ink' : 'paper-slate');
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', dark ? '#0e0f0c' : '#eef0e4');
+        if (meta) meta.setAttribute('content', dark ? '#140c0c' : '#eef0e4');
       } catch(e) {}
     })();
 

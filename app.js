@@ -10861,7 +10861,7 @@ function applyThemeColorMeta(theme) {
   // A browser tab follows the active palette's bar colour (--c2-bar), so the browser's own bar continues it.
   const rootStyle = getComputedStyle(document.documentElement);
   const barColor = rootStyle.getPropertyValue('--c2-bar').trim();
-  meta.setAttribute('content', isStandalone ? '#101613' : (barColor || (theme === 'midnight-ink' ? '#0e0f0c' : '#eef0e4')));
+  meta.setAttribute('content', isStandalone ? '#101613' : (barColor || (theme === 'midnight-ink' ? '#140c0c' : '#eef0e4')));
 }
 
 function initTheme() {
