@@ -30,7 +30,7 @@
         // Palette before first paint, so a chosen palette doesn't flash the default.
         var a = localStorage.getItem('cos_accent');
         // No saved or an unknown palette: Highlighter (terracotta), same as DEFAULT_ACCENT in app.js.
-        var bars = { terracotta: ['#f3f1ea', '#0d0e10'], rose: ['#eef0e4', '#0e0f0c'], lavender: ['#eaeef2', '#0b0e12'], apricot: ['#e7edeb', '#0a0f0f'] };
+        var bars = { terracotta: ['#f3f1ea', '#0d0e10'], rose: ['#eef0e4', '#140c0c'], lavender: ['#eaeef2', '#0a0f1c'], apricot: ['#e7edeb', '#120a11'] };
         if (!Object.prototype.hasOwnProperty.call(bars, a)) a = 'terracotta';
         document.documentElement.setAttribute('data-accent', a);
         var meta = document.querySelector('meta[name="theme-color"]');

@@ -231,7 +231,7 @@
    backups and sync are unchanged: terracotta = Register (the default set
    above), rose = Azuki & Matcha, lavender = Ai & Kaki, apricot = Tetsu
    lamp. Each palette sets the whole paper, ink and brand, not just a hue. ── */
-/* Ai & Kaki: indigo ink with persimmon */
+/* Campus Sunset: Wada 314, Deep Lyons Blue with Eosine Pink */
 :root[data-theme="paper-slate"][data-accent="lavender"] {
   --raw-bg-0: #e4e9ee;
   --raw-bg-1: #f8fafb;
@@ -241,12 +241,12 @@
   --raw-ink-2: #3e5366;
   --raw-ink-3: #4f6375;
   --raw-ink-inverse: #f8fafb;
-  --raw-brand-1: #2c4f73;
-  --raw-brand-2: #223f5d;
-  --raw-brand-3: #d7e2ee;
-  --raw-accent-1: #d0794f;
-  --raw-accent-2: #9a4523;
-  --raw-accent-3: #f6dccd;
+  --raw-brand-1: #2a52a0;
+  --raw-brand-2: #1c4286;
+  --raw-brand-3: #d6e0f1;
+  --raw-accent-1: #f37f94;
+  --raw-accent-2: #b23a52;
+  --raw-accent-3: #fcdfe4;
   --raw-success: #3b6a5e;
   --raw-warning: #7f5b0e;
   --raw-error: #a63a3a;
@@ -261,14 +261,14 @@
   --shadow-paper-md: 0 2px 5px rgba(29, 51, 70, 0.08), 0 10px 24px -8px rgba(29, 51, 70, 0.16);
   --shadow-paper-lg: 0 6px 14px rgba(29, 51, 70, 0.10), 0 24px 48px -14px rgba(29, 51, 70, 0.22);
   --sheen-bottom: rgba(29, 51, 70, 0.14);
-  --color-action-secondary-hover: #f0cdb9;
-  --color-accent-text: #9a4523;
+  --color-action-secondary-hover: #f9c6cf;
+  --color-accent-text: #b23a52;
   --color-surface-overlay: #fafbfc;
-  --color-focus-ring: #223f5d;
-  --color-hover-fill: rgba(34, 63, 93, 0.06);
-  --color-pressed-fill: rgba(34, 63, 93, 0.10);
+  --color-focus-ring: #1c4286;
+  --color-hover-fill: rgba(28, 66, 134, 0.06);
+  --color-pressed-fill: rgba(28, 66, 134, 0.10);
 }
-/* Tetsu lamp: iron teal with amber light */
+/* Lo-fi: Wada 307, Cotinga Purple with Grayish Lavender (dark buttons take its Aconite Violet, so lavender stays for "now") */
 :root[data-theme="paper-slate"][data-accent="apricot"] {
   --raw-bg-0: #e8e6df;
   --raw-bg-1: #f7f6f1;
@@ -278,12 +278,12 @@
   --raw-ink-2: #43504e;
   --raw-ink-3: #54605e;
   --raw-ink-inverse: #f7f6f1;
-  --raw-brand-1: #2f625c;
-  --raw-brand-2: #244f4a;
-  --raw-brand-3: #d3e3df;
-  --raw-accent-1: #d39a4e;
-  --raw-accent-2: #85570f;
-  --raw-accent-3: #f4e3c4;
+  --raw-brand-1: #6a2a5d;
+  --raw-brand-2: #501345;
+  --raw-brand-3: #ead7e4;
+  --raw-accent-1: #b5b1d8;
+  --raw-accent-2: #5a5494;
+  --raw-accent-3: #e9e8f3;
   --raw-success: #41643a;
   --raw-warning: #85570f;
   --raw-error: #a63a3a;
@@ -298,14 +298,14 @@
   --shadow-paper-md: 0 2px 5px rgba(34, 48, 47, 0.08), 0 10px 24px -8px rgba(34, 48, 47, 0.16);
   --shadow-paper-lg: 0 6px 14px rgba(34, 48, 47, 0.10), 0 24px 48px -14px rgba(34, 48, 47, 0.22);
   --sheen-bottom: rgba(34, 48, 47, 0.14);
-  --color-action-secondary-hover: #ecd6ad;
-  --color-accent-text: #85570f;
+  --color-action-secondary-hover: #d9d6ec;
+  --color-accent-text: #5a5494;
   --color-surface-overlay: #f9f8f4;
-  --color-focus-ring: #244f4a;
-  --color-hover-fill: rgba(36, 79, 74, 0.06);
-  --color-pressed-fill: rgba(36, 79, 74, 0.10);
+  --color-focus-ring: #501345;
+  --color-hover-fill: rgba(80, 19, 69, 0.06);
+  --color-pressed-fill: rgba(80, 19, 69, 0.10);
 }
-/* Azuki & Matcha: red bean and tea leaf */
+/* Old Campus: Wada 124, Pale Burnt Lake with Olive Yellow */
 :root[data-theme="paper-slate"][data-accent="rose"] {
   --raw-bg-0: #e9ecdd;
   --raw-bg-1: #fafbf2;
@@ -315,12 +315,12 @@
   --raw-ink-2: #4c5345;
   --raw-ink-3: #5b6254;
   --raw-ink-inverse: #fafbf2;
-  --raw-brand-1: #7d3f45;
-  --raw-brand-2: #683238;
-  --raw-brand-3: #efd6d6;
-  --raw-accent-1: #9aa65a;
-  --raw-accent-2: #5e6a22;
-  --raw-accent-3: #e4ebc8;
+  --raw-brand-1: #8f3a36;
+  --raw-brand-2: #802626;
+  --raw-brand-3: #f0d8d4;
+  --raw-accent-1: #a6a159;
+  --raw-accent-2: #625d1c;
+  --raw-accent-3: #ebe8cc;
   --raw-success: #486631;
   --raw-warning: #7a5f12;
   --raw-error: #a63a3a;
@@ -335,12 +335,12 @@
   --shadow-paper-md: 0 2px 5px rgba(46, 52, 40, 0.08), 0 10px 24px -8px rgba(46, 52, 40, 0.16);
   --shadow-paper-lg: 0 6px 14px rgba(46, 52, 40, 0.10), 0 24px 48px -14px rgba(46, 52, 40, 0.22);
   --sheen-bottom: rgba(46, 52, 40, 0.14);
-  --color-action-secondary-hover: #d7e1b0;
-  --color-accent-text: #5e6a22;
+  --color-action-secondary-hover: #dedab0;
+  --color-accent-text: #625d1c;
   --color-surface-overlay: #fbfcf6;
-  --color-focus-ring: #683238;
-  --color-hover-fill: rgba(104, 50, 56, 0.06);
-  --color-pressed-fill: rgba(104, 50, 56, 0.10);
+  --color-focus-ring: #802626;
+  --color-hover-fill: rgba(128, 38, 38, 0.06);
+  --color-pressed-fill: rgba(128, 38, 38, 0.10);
 }
 
 /* ── 2) Midnight Ink — Canonical Night Study Theme ─────────── */
@@ -501,61 +501,61 @@
 }
 
 /* ── 2b) Palettes (dark mode) — each palette's night twin. ── */
-/* Ai & Kaki: indigo ink with persimmon */
+/* Campus Sunset: Wada 314, Deep Lyons Blue with Eosine Pink */
 :root[data-theme="midnight-ink"][data-accent="lavender"] {
-  --raw-bg-0: #16252a;
-  --raw-bg-1: #1f3237;
-  --raw-bg-2: #243a40;
-  --raw-bg-3: #2a4148;
+  --raw-bg-0: #141c2e;
+  --raw-bg-1: #1b2540;
+  --raw-bg-2: #212c4a;
+  --raw-bg-3: #273352;
   --raw-ink-1: #e9efee;
-  --raw-ink-2: #bccbcb;
-  --raw-ink-3: #9cb0b1;
-  --raw-ink-inverse: #16252a;
-  --raw-brand-1: #f29372;
-  --raw-brand-2: #f6aa8e;
-  --raw-brand-3: #3a2a24;
+  --raw-ink-2: #c0c8d8;
+  --raw-ink-3: #a0abc0;
+  --raw-ink-inverse: #141c2e;
+  --raw-brand-1: #f79aab;
+  --raw-brand-2: #f9b3bf;
+  --raw-brand-3: #22304d;
   --raw-accent-1: #d9a46f;
   --raw-accent-2: #e6b98c;
-  --raw-accent-3: #33302a;
+  --raw-accent-3: #3a2530;
   --raw-success: #90b6b0;
   --raw-warning: #d9a46f;
   --raw-error: #f0948a;
   --raw-info: #8fb0c0;
-  --raw-rule: #2f454b;
-  --color-surface-overlay: #22373c;
-  --color-focus-ring: #f29372;
-  --color-hover-fill: rgba(242, 147, 114, 0.10);
-  --color-pressed-fill: rgba(242, 147, 114, 0.16);
+  --raw-rule: #2e3a5a;
+  --color-surface-overlay: #1f2a46;
+  --color-focus-ring: #f79aab;
+  --color-hover-fill: rgba(247, 154, 171, 0.10);
+  --color-pressed-fill: rgba(247, 154, 171, 0.16);
   --color-accent-text: #d9a46f;
 }
-/* Tetsu lamp: iron teal with amber light */
+/* Lo-fi: Wada 307, Cotinga Purple with Grayish Lavender (dark buttons take its Aconite Violet, so lavender stays for "now") */
 :root[data-theme="midnight-ink"][data-accent="apricot"] {
-  --raw-bg-0: #141e1d;
-  --raw-bg-1: #1d2927;
-  --raw-bg-2: #243230;
-  --raw-bg-3: #101817;
+  --raw-bg-0: #1e121c;
+  --raw-bg-1: #281a26;
+  --raw-bg-2: #30202e;
+  --raw-bg-3: #170d15;
   --raw-ink-1: #efe9dc;
-  --raw-ink-2: #c9cdc4;
-  --raw-ink-3: #b0b8b1;
-  --raw-ink-inverse: #1d2625;
-  --raw-brand-1: #e3a66f;
-  --raw-brand-2: #ecbb8c;
-  --raw-brand-3: #45392c;
-  --raw-accent-1: #d8b45f;
+  --raw-ink-2: #cdc6cf;
+  --raw-ink-3: #b5adb7;
+  --raw-ink-inverse: #281a26;
+  --raw-brand-1: #d3add4;
+  --raw-brand-2: #e0c4e0;
+  --raw-brand-3: #3f2a3d;
+  --raw-accent-1: #d3add4;
   --raw-accent-2: #e5c681;
-  --raw-accent-3: #423b2a;
+  --raw-accent-3: #35304a;
   --raw-success: #9cc1ba;
   --raw-warning: #d8b45f;
   --raw-error: #f5a193;
   --raw-info: #a3bec6;
-  --raw-rule: #45524f;
-  --color-surface-overlay: #3a4745;
-  --color-focus-ring: #e3a66f;
-  --color-hover-fill: rgba(227, 166, 111, 0.10);
-  --color-pressed-fill: rgba(227, 166, 111, 0.16);
-  --color-accent-text: #d8b45f;
+  --raw-rule: #4d3a4a;
+  --color-surface-overlay: #42303f;
+  --color-focus-ring: #c9c5e6;
+  --color-hover-fill: rgba(211, 173, 212, 0.10);
+  --color-pressed-fill: rgba(211, 173, 212, 0.16);
+  --color-accent-text: #d3add4;
 }
-/* Azuki & Matcha: red bean and tea leaf */
+/* Old Campus: Wada 124, Pale Burnt Lake with Olive Yellow */
 :root[data-theme="midnight-ink"][data-accent="rose"] {
   --raw-bg-0: #1f1517;
   --raw-bg-1: #2b1e21;
@@ -565,11 +565,11 @@
   --raw-ink-2: #c3c6c0;
   --raw-ink-3: #a8ada9;
   --raw-ink-inverse: #1f1517;
-  --raw-brand-1: #dc9a92;
-  --raw-brand-2: #e6b2ab;
+  --raw-brand-1: #e09a8e;
+  --raw-brand-2: #e9b2a8;
   --raw-brand-3: #3a2a29;
-  --raw-accent-1: #c9b56b;
-  --raw-accent-2: #d8c78a;
+  --raw-accent-1: #bdb86c;
+  --raw-accent-2: #cfca88;
   --raw-accent-3: #38352a;
   --raw-success: #9db58a;
   --raw-warning: #c9b56b;
@@ -577,10 +577,10 @@
   --raw-info: #8fb0c0;
   --raw-rule: #3a4043;
   --color-surface-overlay: #30363a;
-  --color-focus-ring: #dc9a92;
-  --color-hover-fill: rgba(220, 154, 146, 0.10);
-  --color-pressed-fill: rgba(220, 154, 146, 0.16);
-  --color-accent-text: #c9b56b;
+  --color-focus-ring: #e09a8e;
+  --color-hover-fill: rgba(224, 154, 142, 0.10);
+  --color-pressed-fill: rgba(224, 154, 142, 0.16);
+  --color-accent-text: #bdb86c;
 }
 
 /* ── Theme-switch wipe — consumed by setTheme() in app.js ────
@@ -7332,8 +7332,8 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 :root[data-theme="paper-slate"][data-accent="apricot"],
 :root[data-theme="paper-slate"][data-accent="rose"] { --color-thread: #9f4129; }
 :root[data-theme="midnight-ink"] { --color-thread: #a9dcbd; }
-:root[data-theme="midnight-ink"][data-accent="lavender"] { --color-thread: #f29372; }
-:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-thread: #ef9c7b; }
+:root[data-theme="midnight-ink"][data-accent="lavender"] { --color-thread: #f79aab; }
+:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-thread: #d3add4; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --color-thread: #e8957a; }
 
 .desk-greeting .desk-greeting-name { color: var(--color-thread); }
@@ -7350,17 +7350,17 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   background-position: left bottom;
 }
 
-/* Tetsu lamp: the class you're in sits in a pool of brass light. */
+/* Lo-fi: the class you're in sits in a soft pool of lavender light. */
 :root[data-accent="apricot"] .chrono-beacon.is-live,
 :root[data-accent="apricot"] .schedule-slot.is-now,
 :root[data-accent="apricot"] #page-timetable .tt-entry.current {
   border-radius: 14px;
-  background-image: radial-gradient(130% 160% at 12% 40%, rgba(211, 154, 78, 0.22), rgba(211, 154, 78, 0.07) 45%, transparent 75%);
+  background-image: radial-gradient(130% 160% at 12% 40%, rgba(181, 177, 216, 0.34), rgba(181, 177, 216, 0.11) 45%, transparent 75%);
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] .chrono-beacon.is-live,
 :root[data-theme="midnight-ink"][data-accent="apricot"] .schedule-slot.is-now,
 :root[data-theme="midnight-ink"][data-accent="apricot"] #page-timetable .tt-entry.current {
-  background-image: radial-gradient(130% 160% at 12% 40%, rgba(227, 166, 111, 0.18), rgba(227, 166, 111, 0.05) 45%, transparent 75%);
+  background-image: radial-gradient(130% 160% at 12% 40%, rgba(201, 197, 230, 0.18), rgba(201, 197, 230, 0.05) 45%, transparent 75%);
 }
 
 /* Azuki & Matcha: faint tea-leaf flecks over the paper grain. */
@@ -8484,13 +8484,13 @@ body:has(#page-timetable.active .tt-open) .fab { display: none !important; }
   --board-signal: #f2b230;
 }
 :root[data-theme="paper-slate"] { --raw-bg-0: #f9f8f3; --raw-bg-1: #fffefb; }
-:root[data-theme="paper-slate"][data-accent="lavender"] { --board: #203b58; --board-ink: #eef1f4; --board-ink-dim: rgba(238, 241, 244, .76); --board-signal: #f29b78; --raw-bg-0: #f6f8fa; --raw-bg-1: #ffffff; }
-:root[data-theme="paper-slate"][data-accent="apricot"] { --board: #23403d; --board-ink: #f2f0e8; --board-ink-dim: rgba(242, 240, 232, .75); --board-signal: #e6b266; --raw-bg-0: #f8f7f2; --raw-bg-1: #fffefb; }
+:root[data-theme="paper-slate"][data-accent="lavender"] { --board: #183a75; --board-ink: #eef1f4; --board-ink-dim: rgba(238, 241, 244, .76); --board-signal: #f37f94; --raw-bg-0: #f6f8fa; --raw-bg-1: #ffffff; }
+:root[data-theme="paper-slate"][data-accent="apricot"] { --board: #44103b; --board-ink: #f2f0e8; --board-ink-dim: rgba(242, 240, 232, .75); --board-signal: #b5b1d8; --raw-bg-0: #f8f7f2; --raw-bg-1: #fffefb; }
 :root[data-theme="paper-slate"][data-accent="rose"] { --board: #58292f; --board-ink: #f6efe9; --board-ink-dim: rgba(246, 239, 233, .76); --board-signal: #c3cd82; --raw-bg-0: #f9f9f1; --raw-bg-1: #fffffa; }
 /* Dark: the board sits a step below the sheet and keeps a trace of the palette. */
 :root[data-theme="midnight-ink"] { --board: #080d0a; --board-ink: #e8ece5; --board-ink-dim: rgba(232, 236, 229, .70); --board-fill: rgba(255, 255, 255, .08); --board-rule: rgba(255, 255, 255, .12); --board-signal: #f2b230; }
-:root[data-theme="midnight-ink"][data-accent="lavender"] { --board: #0c161a; --board-signal: #f29372; }
-:root[data-theme="midnight-ink"][data-accent="apricot"] { --board: #0d1514; --board-signal: #e6b266; }
+:root[data-theme="midnight-ink"][data-accent="lavender"] { --board: #080d18; --board-signal: #f79aab; }
+:root[data-theme="midnight-ink"][data-accent="apricot"] { --board: #0f080e; --board-signal: #c9c5e6; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --board: #120b0d; --board-signal: #c3cd82; }
 
 .app-shell, .main-wrapper { background: var(--board); }
@@ -8534,10 +8534,10 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
    one) is the only tinted row. Marked classes step back. Each palette's
    "now" colour is its own signal, tuned to read on the sheet; red stays late. */
 :root[data-theme="paper-slate"][data-accent="lavender"] { --color-now: #b87b00; --color-now-wash: rgba(232, 160, 64, .22); --color-now-ink: #5a3d00; }
-:root[data-theme="paper-slate"][data-accent="apricot"] { --color-now: #a8741a; --color-now-wash: rgba(230, 178, 102, .22); --color-now-ink: #5c3f08; }
+:root[data-theme="paper-slate"][data-accent="apricot"] { --color-now: #6f68b0; --color-now-wash: rgba(181, 177, 216, .34); --color-now-ink: #3f3a7a; }
 :root[data-theme="paper-slate"][data-accent="rose"] { --color-now: #b87b00; --color-now-wash: rgba(232, 160, 64, .22); --color-now-ink: #5a3d00; }
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --color-now: #f2b230; --color-now-wash: rgba(242, 178, 48, .16); --color-now-ink: #f7d58a; }
-:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-now: #e6b266; --color-now-wash: rgba(230, 178, 102, .14); --color-now-ink: #f1d3a3; }
+:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-now: #c9c5e6; --color-now-wash: rgba(201, 197, 230, .14); --color-now-ink: #dcd9f0; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --color-now: #f2b230; --color-now-wash: rgba(242, 178, 48, .16); --color-now-ink: #f7d58a; }
 .rail-row.is-live { margin-right: -8px; padding-right: 8px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--color-now-wash, var(--accent-dim)) 55%, transparent); }
 .rail-row.is-live .rail-name { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; }
@@ -8947,8 +8947,8 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-value .ob-when { color: #4f6a1f; }
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-hero,
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-big { color: #26301b; }
-:root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .btn-primary { background: #8a2a36; border-color: #8a2a36; color: #fff; box-shadow: 0 6px 16px rgba(138, 42, 54, .22); }
-:root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .btn-primary:hover { background: #7a2430; border-color: #7a2430; }
+:root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .btn-primary { background: #802626; border-color: #802626; color: #fff; box-shadow: 0 6px 16px rgba(128, 38, 38, .22); }
+:root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .btn-primary:hover { background: #6e1f1f; border-color: #6e1f1f; }
 /* Name step: quiet until there is a name. Still works as "continue" (a name is optional). */
 :root[data-theme="paper-slate"][data-accent="rose"] #onboarding-backdrop .ob-name-step-quiet:not(.ob-has-name) .ob-actions .btn-primary { background: #dfe6cc; border-color: #dfe6cc; color: #26301b; box-shadow: none; }
 :root[data-theme="paper-slate"][data-accent="rose"] .ob-name-input:focus-visible { border-color: #4f6a1f; box-shadow: 0 0 0 3px rgba(79, 106, 31, .22); }
@@ -9053,6 +9053,11 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   --font-mono: var(--font-ui);
 }
 
+/* Focus rings and sheet ticks: the accent, except on light pages, where each Theme sets a deeper shade of it (3:1). */
+:root { --c2-ring: var(--c2-acc); }
+:root[data-theme="midnight-ink"] { --c2-ring: var(--c2-acc); }
+.c2-now { --c2-ring: var(--c2-acc); } /* the now card is dark in every Theme */
+
 /* Shared light values */
 :root, :root[data-theme="paper-slate"] {
   --c2-s1: #ffffff; --c2-mut: #5d6460; --c2-line: #e1e1d9; --c2-acc-ink: #1d1405;
@@ -9077,39 +9082,39 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 
 /* Before data-accent is set: Old Campus, light */
 :root {
-  --c2-bg: #eef0e4; --c2-bar: #eef0e4; --c2-ink: #2e3428; --c2-now: #683238; --c2-acc: #8a9645; --c2-acc-soft: #e4ebc8;
+  --c2-bg: #eef0e4; --c2-bar: #eef0e4; --c2-ink: #2e3428; --c2-now: #802626; --c2-acc: #a6a159; --c2-acc-soft: #ebe8cc; --c2-ring: #8a8640;
 }
 
 /* Highlighter (terracotta) */
 :root[data-theme="paper-slate"][data-accent="terracotta"] {
-  --c2-bg: #f3f1ea; --c2-bar: #f3f1ea; --c2-ink: #1d2024; --c2-now: #25292f; --c2-acc: #e9a00c; --c2-acc-soft: #f7e4b8;
+  --c2-bg: #f3f1ea; --c2-bar: #f3f1ea; --c2-ink: #1d2024; --c2-now: #25292f; --c2-acc: #e9a00c; --c2-acc-soft: #f7e4b8; --c2-ring: #a86f00;
 }
 :root[data-theme="midnight-ink"][data-accent="terracotta"] {
   --c2-bg: #0d0e10; --c2-bar: #0d0e10; --c2-now: #1e2126; --c2-acc: #f2b13a; --c2-acc-soft: color-mix(in srgb, #f2b13a 22%, #0d0e10);
 }
 
-/* Old Campus (rose) */
+/* Old Campus (rose) · Wada 124: Pale Burnt Lake + Olive Yellow */
 :root[data-theme="paper-slate"][data-accent="rose"] {
-  --c2-bg: #eef0e4; --c2-bar: #eef0e4; --c2-ink: #2e3428; --c2-now: #683238; --c2-acc: #8a9645; --c2-acc-soft: #e4ebc8;
+  --c2-bg: #eef0e4; --c2-bar: #eef0e4; --c2-ink: #2e3428; --c2-now: #802626; --c2-acc: #a6a159; --c2-acc-soft: #ebe8cc; --c2-ring: #8a8640;
 }
 :root[data-theme="midnight-ink"][data-accent="rose"] {
-  --c2-bg: #0e0f0c; --c2-bar: #0e0f0c; --c2-now: #2a1d1f; --c2-acc: #b5c46a; --c2-acc-soft: color-mix(in srgb, #b5c46a 22%, #0e0f0c);
+  --c2-bg: #140c0c; --c2-bar: #140c0c; --c2-now: #301a1a; --c2-acc: #bdb86c; --c2-acc-soft: color-mix(in srgb, #bdb86c 22%, #140c0c);
 }
 
-/* Last Bench (lavender) */
+/* Campus Sunset (lavender) · Wada 314: Deep Lyons Blue + Eosine Pink */
 :root[data-theme="paper-slate"][data-accent="lavender"] {
-  --c2-bg: #eaeef2; --c2-bar: #eaeef2; --c2-ink: #1d3346; --c2-now: #223f5d; --c2-acc: #d0794f; --c2-acc-soft: #f6dccd;
+  --c2-bg: #eaeef2; --c2-bar: #eaeef2; --c2-ink: #1d3346; --c2-now: #1c4286; --c2-acc: #f37f94; --c2-acc-soft: #fcdfe4; --c2-ring: #c8475e;
 }
 :root[data-theme="midnight-ink"][data-accent="lavender"] {
-  --c2-bg: #0b0e12; --c2-bar: #0b0e12; --c2-now: #18263a; --c2-acc: #f29372; --c2-acc-soft: color-mix(in srgb, #f29372 22%, #0b0e12);
+  --c2-bg: #0a0f1c; --c2-bar: #0a0f1c; --c2-now: #142d5c; --c2-acc: #f79aab; --c2-acc-soft: color-mix(in srgb, #f79aab 22%, #0a0f1c);
 }
 
-/* Lo-fi (apricot) */
+/* Lo-fi (apricot) · Wada 307: Cotinga Purple + Grayish Lavender */
 :root[data-theme="paper-slate"][data-accent="apricot"] {
-  --c2-bg: #e7edeb; --c2-bar: #e7edeb; --c2-ink: #1d3433; --c2-now: #1c4a4e; --c2-acc: #b3a5ee; --c2-acc-soft: #e6e1fa;
+  --c2-bg: #e7edeb; --c2-bar: #e7edeb; --c2-ink: #1d3433; --c2-now: #501345; --c2-acc: #b5b1d8; --c2-acc-soft: #e9e8f3; --c2-ring: #6f68b0;
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] {
-  --c2-bg: #0a0f0f; --c2-bar: #0a0f0f; --c2-now: #16363a; --c2-acc: #c3b8f7; --c2-acc-soft: color-mix(in srgb, #c3b8f7 22%, #0a0f0f);
+  --c2-bg: #120a11; --c2-bar: #120a11; --c2-now: #3a1033; --c2-acc: #c9c5e6; --c2-acc-soft: color-mix(in srgb, #c9c5e6 22%, #120a11);
 }
 
 /* ═══ C2 shell: floating tab bar (phone), floating sidebar (laptop), large title ═══
@@ -9200,7 +9205,7 @@ html body .bottom-nav, html body .sidebar {
   .c2-back { margin-left: -10px; }
   .c2-ask { width: 36px; height: 36px; background: var(--c2-s1); border: 1px solid var(--c2-line); }
   body.c2-pinned .content-area { padding-top: calc(52px + env(safe-area-inset-top, 0px) + 12px); }
-  .c2-compact button:focus-visible, .c2-lt-actions button:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+  .c2-compact button:focus-visible, .c2-lt-actions button:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
 
   /* More sheet floats above the bar and carries the parts the topbar used to hold */
   .more-sheet { max-height: calc(100vh - var(--nav-h) - env(safe-area-inset-bottom, 0px) - 24px); overflow-y: auto; border-radius: 24px; background: var(--c2-sheet); border-color: var(--c2-line); }
@@ -9212,7 +9217,7 @@ html body .bottom-nav, html body .sidebar {
     font: inherit; font-size: 0.92rem; font-weight: 600; text-align: left; cursor: pointer;
   }
   .more-sheet-slots > *:active { background: var(--c2-blk-end); }
-  .more-sheet-slots > *:focus-visible { outline: 2px solid var(--c2-acc); outline-offset: -2px; }
+  .more-sheet-slots > *:focus-visible { outline: 2px solid var(--c2-ring); outline-offset: -2px; }
   .more-sheet-slots .c2-slot-title { display: inline; order: 1; }
   .more-sheet-slots .theme-toggle-label, .more-sheet-slots #sync-text { display: inline; order: 2; margin-left: auto; font-size: 0.76rem; font-weight: 500; color: var(--c2-mut); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .more-sheet-slots .storage-status-dot { display: none; }
@@ -9242,7 +9247,7 @@ html body .bottom-nav, html body .sidebar {
   .c2-side-brand .brand-desk { color: inherit; }
   .c2-side-brand img { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; }
   html.sidebar-collapsed .c2-side-brand { justify-content: center; padding: 2px 0 12px; }
-  .c2-side-brand:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+  .c2-side-brand:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
 
   html body .sidebar .nav-item { min-height: 44px; padding: 0 12px; border-radius: 99px; font-size: 0.9375rem; font-weight: 500; color: var(--c2-mut); gap: 12px; border-bottom: 0; }
   html body .sidebar .nav-item svg { width: 20px; height: 20px; color: currentColor; }
@@ -9250,7 +9255,7 @@ html body .bottom-nav, html body .sidebar {
   html:not(.sidebar-collapsed) body .sidebar .nav-item.active, html body .sidebar .nav-item.active { background: var(--c2-on-bg); color: var(--c2-on-ink); font-weight: 500; box-shadow: none; }
   html body .sidebar .nav-item.active svg { color: currentColor; }
   html body .sidebar .nav-item.active::before { content: none; }
-  html body .sidebar .nav-item:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+  html body .sidebar .nav-item:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
   html body .sidebar .sidebar-section-label { font-size: 0.75rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--c2-mut); padding: 18px 12px 4px; margin: 0; }
   html.sidebar-collapsed body .sidebar .nav-item { justify-content: center; padding: 0; }
   html body .sidebar .nav-item .nav-alert-dot { background: var(--c2-bad); }
@@ -9299,7 +9304,7 @@ html body .bottom-nav, html body .sidebar {
 .c2-face.settle { transition: transform var(--motion-slow) cubic-bezier(0.23, 1, 0.32, 1), background var(--motion-fast) var(--ease-calm); }
 .c2-row .c2-face:active { background: var(--c2-blk-end); }
 .c2-face.c2-lift { transform: scale(0.975); background: var(--c2-blk-end); transition: transform var(--motion-base) cubic-bezier(0.23, 1, 0.32, 1), background var(--motion-base) var(--ease-calm); }
-.c2-face:focus-visible, .c2-day button:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; border-radius: 10px; }
+.c2-face:focus-visible, .c2-day button:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; border-radius: 10px; }
 .c2-face time, .c2-face-static time, .ew-ex { font-size: 14px; color: var(--c2-mut); font-variant-numeric: tabular-nums; }
 .c2-nm { min-width: 0; }
 .c2-nm b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; line-height: 1.3; font-size: 16px; } /* one line: c2FitNames swaps in the short name */
@@ -9409,7 +9414,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-sheet h3 { font-size: 20px; font-weight: 600; margin: 0; padding-right: 40px; line-height: 1.2; color: var(--c2-ink); }
 .c2-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--c2-mut); cursor: pointer; }
 .c2-x svg { width: 20px; height: 20px; }
-.c2-x:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; }
+.c2-x:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; }
 .c2-sheet-m, .ew-top { font-size: 15px; }
 .c2-sheet-m { color: var(--c2-mut); margin: 2px 0 0; }
 .c2-sheet-fx { margin: 16px 0 4px; }
@@ -9426,14 +9431,14 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--c2-line); border-radius: 0; background: none; font: inherit; font-weight: 500; font-size: 16px; color: var(--c2-ink); text-align: left; cursor: pointer; }
 .c2-opt svg { width: 20px; height: 20px; }
 .c2-opt small, .ew-foot { display: block; font-size: 13px; color: var(--c2-mut); font-weight: 400; }
-.c2-opt .chk { margin-left: auto; color: var(--c2-acc); }
+.c2-opt .chk { margin-left: auto; color: var(--c2-ring); }
 .c2-opt:active { background: var(--c2-blk-end); }
 .c2-opt.c2-ans { border-top: 0; border-radius: 14px; margin: 6px 0; padding: 0 14px; background: var(--c2-blk-end); }
 .c2-opt.c2-ans.ok { background: var(--c2-ok-bg); }
 .c2-opt.c2-ans.bad { background: var(--c2-bad-bg); }
 .c2-opt.c2-ans small { color: var(--c2-ink); }
 .c2-opt.c2-ans + .c2-opt:not(.c2-ans) { border-top: 0; }
-.c2-opt:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; }
+.c2-opt:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; }
 .c2-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 8px; }
 .c2-cmp div { border-radius: 16px; padding: 10px 12px; border: 1px solid var(--c2-line); }
 .c2-cmp small { display: block; font-size: 13px; color: var(--c2-mut); }
@@ -9461,7 +9466,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-trows { margin-top: 0; }
 .c2-face.c2-tface { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 6px; cursor: default; }
 .c2-tface .c2-tname { display: block; width: 100%; min-height: 24px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.c2-tface .c2-tname:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+.c2-tface .c2-tname:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
 .c2-tface .c2-nm { display: flex; flex-direction: column; justify-content: center; }
 .c2-tface .c2-tname b { margin-top: 0; }
 .c2-tface .task-ledger-meta { display: block; margin-top: 0; font-size: 14px; color: var(--c2-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -9471,7 +9476,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-tface .task-checkbox:hover::before { border-color: var(--c2-ink); }
 .c2-tface .task-checkbox.checked::before { background: var(--c2-ok); border-color: var(--c2-ok); }
 .c2-tface .task-checkbox svg { position: relative; width: 14px; height: 14px; color: #fff; stroke-width: 3; }
-.c2-tface .task-checkbox:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: -2px; border-radius: 10px; }
+.c2-tface .task-checkbox:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; border-radius: 10px; }
 .c2-tface .c2-st { font-size: 14px; }
 .c2-tface .due-badge time { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
 @media (min-width: 768px) {
@@ -9487,7 +9492,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 .c2-namerow b { font-weight: 600; }
 .c2-namefield:not([hidden]) { display: flex; align-items: center; gap: 14px; padding: 0 0 6px; }
 .c2-namefield input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--c2-line); border-radius: 12px; background: var(--c2-bg); color: var(--c2-ink); font: inherit; font-size: 16px; }
-.c2-namefield input:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 0; }
+.c2-namefield input:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 0; }
 .c2-namefield .c2-all { margin-top: 0; }
 .c2-tface .c2-tname b { -webkit-line-clamp: 1; }
 .c2-empty { margin: 8px 0 16px; }
@@ -9586,7 +9591,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 
   html body .sidebar .side-me { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 10px; background: none; font: inherit; color: var(--c2-ink); text-align: left; cursor: pointer; }
   html body .sidebar .side-me:hover { background: var(--c2-blk-end); }
-  html body .sidebar .side-me:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+  html body .sidebar .side-me:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
   .side-av { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--c2-blk-end); border: 1px solid var(--c2-line); font-size: 0.75rem; font-weight: 600; }
   .side-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
   .side-who b { font-weight: 500; font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -9621,7 +9626,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
   html body .topbar .btn-assistant-toggle { width: 38px; height: 38px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--c2-s1); border: 1px solid var(--c2-line); color: var(--c2-ink); box-shadow: none; }
   html body .topbar .btn-assistant-toggle span { display: none; }
   html body .topbar .btn-assistant-toggle svg { width: 18px; height: 18px; }
-  html body .topbar .btn-assistant-toggle:focus-visible, html body .topbar .btn-back:focus-visible { outline: 2.5px solid var(--c2-acc); outline-offset: 2px; }
+  html body .topbar .btn-assistant-toggle:focus-visible, html body .topbar .btn-back:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
   html body .topbar .btn-back { width: 38px; height: 38px; background: var(--c2-s1); border-color: var(--c2-line); color: var(--c2-ink); }
   html body .content-area { padding-top: 64px; }
 }
@@ -9664,7 +9669,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 
 /* One detail per Theme: the older stitched section rules of this palette are off (they read as clutter next to the sun). */
 :root[data-theme="paper-slate"][data-accent="lavender"] .panel-header, :root[data-theme="paper-slate"][data-accent="lavender"] .section-heading { background-image: none; }
-/* Campus Sunset dark: buttons and links were the same persimmon as "now"; they take a light navy sky instead (Light uses navy too). */
+/* Campus Sunset dark: buttons and links would be the same pink as "now"; they take a light navy sky instead (Light uses navy too). */
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --raw-brand-1: #a9c0da; --raw-brand-2: #c0d2e6; --color-thread: #a9c0da; --color-hover-fill: rgba(169, 192, 218, 0.10); --color-pressed-fill: rgba(169, 192, 218, 0.16); }
 
 /* Settings → Look (board #458): Theme as a plain list (swatch, name, its two colours, a tick on the chosen one),
