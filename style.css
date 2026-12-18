@@ -231,6 +231,29 @@
    backups and sync are unchanged: terracotta = Register (the default set
    above), rose = Azuki & Matcha, lavender = Ai & Kaki, apricot = Tetsu
    lamp. Each palette sets the whole paper, ink and brand, not just a hue. ── */
+/* Highlighter: warm paper, ink and charcoal (marigold stays "now"). Without this it took the base layer's board green. */
+:root[data-theme="paper-slate"][data-accent="terracotta"] {
+  --raw-bg-2: #f1efe9;
+  --raw-bg-3: #e3e1da;
+  --raw-ink-1: #1d2024;
+  --raw-ink-2: #3d4147;
+  --raw-ink-3: #565b61;
+  --raw-ink-inverse: #fbfaf7;
+  --raw-brand-1: #25292f;
+  --raw-brand-2: #3a3f46;
+  --raw-brand-3: #e3e1da;
+  --raw-rule: #dad8d0;
+  --raw-border-soft: rgba(29, 32, 36, 0.10);
+  --raw-border-strong: rgba(29, 32, 36, 0.18);
+  --raw-shadow-sm: 0 1px 2px rgba(29, 32, 36, 0.05);
+  --raw-shadow-md: 0 10px 24px -8px rgba(29, 32, 36, 0.14);
+  --raw-shadow-lg: 0 18px 40px -10px rgba(29, 32, 36, 0.18);
+  --color-surface-overlay: #fbfaf7;
+  --color-focus-ring: #25292f;
+  --color-hover-fill: rgba(37, 41, 47, 0.06);
+  --color-pressed-fill: rgba(37, 41, 47, 0.10);
+  --color-thread: #25292f;
+}
 /* Campus Sunset: Wada 314, Deep Lyons Blue with Eosine Pink */
 :root[data-theme="paper-slate"][data-accent="lavender"] {
   --raw-bg-0: #e4e9ee;
@@ -270,14 +293,14 @@
 }
 /* Lo-fi: Wada 307, Cotinga Purple with Grayish Lavender (dark buttons take its Aconite Violet, so lavender stays for "now") */
 :root[data-theme="paper-slate"][data-accent="apricot"] {
-  --raw-bg-0: #e8e6df;
-  --raw-bg-1: #f7f6f1;
-  --raw-bg-2: #efeee8;
-  --raw-bg-3: #dedcd3;
-  --raw-ink-1: #22302f;
-  --raw-ink-2: #43504e;
-  --raw-ink-3: #54605e;
-  --raw-ink-inverse: #f7f6f1;
+  --raw-bg-0: #e7e4ea;
+  --raw-bg-1: #faf9fb;
+  --raw-bg-2: #f1eff3;
+  --raw-bg-3: #e0dde4;
+  --raw-ink-1: #2b1f30;
+  --raw-ink-2: #4a3f4f;
+  --raw-ink-3: #5c5262;
+  --raw-ink-inverse: #faf9fb;
   --raw-brand-1: #6a2a5d;
   --raw-brand-2: #501345;
   --raw-brand-3: #ead7e4;
@@ -288,19 +311,19 @@
   --raw-warning: #85570f;
   --raw-error: #a63a3a;
   --raw-info: #4f6a70;
-  --raw-rule: #d6d4ca;
-  --raw-border-soft: rgba(34, 48, 47, 0.10);
-  --raw-border-strong: rgba(34, 48, 47, 0.18);
-  --raw-shadow-sm: 0 1px 2px rgba(34, 48, 47, 0.05);
-  --raw-shadow-md: 0 10px 24px -8px rgba(34, 48, 47, 0.14);
-  --raw-shadow-lg: 0 18px 40px -10px rgba(34, 48, 47, 0.18);
-  --shadow-paper-sm: 0 1px 2px rgba(34, 48, 47, 0.07), 0 1px 1px rgba(34, 48, 47, 0.05);
-  --shadow-paper-md: 0 2px 5px rgba(34, 48, 47, 0.08), 0 10px 24px -8px rgba(34, 48, 47, 0.16);
-  --shadow-paper-lg: 0 6px 14px rgba(34, 48, 47, 0.10), 0 24px 48px -14px rgba(34, 48, 47, 0.22);
-  --sheen-bottom: rgba(34, 48, 47, 0.14);
+  --raw-rule: #d9d5dd;
+  --raw-border-soft: rgba(43, 31, 48, 0.10);
+  --raw-border-strong: rgba(43, 31, 48, 0.18);
+  --raw-shadow-sm: 0 1px 2px rgba(43, 31, 48, 0.05);
+  --raw-shadow-md: 0 10px 24px -8px rgba(43, 31, 48, 0.14);
+  --raw-shadow-lg: 0 18px 40px -10px rgba(43, 31, 48, 0.18);
+  --shadow-paper-sm: 0 1px 2px rgba(43, 31, 48, 0.07), 0 1px 1px rgba(43, 31, 48, 0.05);
+  --shadow-paper-md: 0 2px 5px rgba(43, 31, 48, 0.08), 0 10px 24px -8px rgba(43, 31, 48, 0.16);
+  --shadow-paper-lg: 0 6px 14px rgba(43, 31, 48, 0.10), 0 24px 48px -14px rgba(43, 31, 48, 0.22);
+  --sheen-bottom: rgba(43, 31, 48, 0.14);
   --color-action-secondary-hover: #d9d6ec;
   --color-accent-text: #5a5494;
-  --color-surface-overlay: #f9f8f4;
+  --color-surface-overlay: #faf9fb;
   --color-focus-ring: #501345;
   --color-hover-fill: rgba(80, 19, 69, 0.06);
   --color-pressed-fill: rgba(80, 19, 69, 0.10);
@@ -501,6 +524,26 @@
 }
 
 /* ── 2b) Palettes (dark mode) — each palette's night twin. ── */
+/* Highlighter dark: neutral charcoal surfaces and paper ink. Without this it took the base layer's green-black and mint. */
+:root[data-theme="midnight-ink"][data-accent="terracotta"] {
+  --raw-bg-0: #121316;
+  --raw-bg-1: #17191e;
+  --raw-bg-2: #1d1f24;
+  --raw-bg-3: #24262c;
+  --raw-ink-1: #f1f2f4;
+  --raw-ink-2: #c5c8ce;
+  --raw-ink-3: #9a9fa7;
+  --raw-ink-inverse: #121316;
+  --raw-brand-1: #f1f2f4;
+  --raw-brand-2: #ffffff;
+  --raw-brand-3: #2a2d33;
+  --raw-rule: #2a2d33;
+  --color-surface-overlay: #1d1f24;
+  --color-focus-ring: #f1f2f4;
+  --color-hover-fill: rgba(241, 242, 244, 0.08);
+  --color-pressed-fill: rgba(241, 242, 244, 0.14);
+  --color-thread: #f1f2f4;
+}
 /* Campus Sunset: Wada 314, Deep Lyons Blue with Eosine Pink */
 :root[data-theme="midnight-ink"][data-accent="lavender"] {
   --raw-bg-0: #141c2e;
@@ -8499,13 +8542,15 @@ body:has(#page-timetable.active .tt-open) .fab { display: none !important; }
 }
 :root[data-theme="paper-slate"] { --raw-bg-0: #f9f8f3; --raw-bg-1: #fffefb; }
 :root[data-theme="paper-slate"][data-accent="lavender"] { --board: #183a75; --board-ink: #eef1f4; --board-ink-dim: rgba(238, 241, 244, .76); --board-signal: #f37f94; --raw-bg-0: #f6f8fa; --raw-bg-1: #ffffff; }
-:root[data-theme="paper-slate"][data-accent="apricot"] { --board: #44103b; --board-ink: #f2f0e8; --board-ink-dim: rgba(242, 240, 232, .75); --board-signal: #b5b1d8; --raw-bg-0: #f8f7f2; --raw-bg-1: #fffefb; }
+:root[data-theme="paper-slate"][data-accent="apricot"] { --board: #44103b; --board-ink: #f2f0e8; --board-ink-dim: rgba(242, 240, 232, .75); --board-signal: #b5b1d8; --raw-bg-0: #f8f7fa; --raw-bg-1: #fefdff; }
+:root[data-theme="paper-slate"][data-accent="terracotta"] { --board: #25292f; --board-ink: #f3f1ea; --board-ink-dim: rgba(243, 241, 234, .74); }
 :root[data-theme="paper-slate"][data-accent="rose"] { --board: #58292f; --board-ink: #f6efe9; --board-ink-dim: rgba(246, 239, 233, .76); --board-signal: #c3cd82; --raw-bg-0: #f9f9f1; --raw-bg-1: #fffffa; }
 /* Dark: the board sits a step below the sheet and keeps a trace of the palette. */
 :root[data-theme="midnight-ink"] { --board: #080d0a; --board-ink: #e8ece5; --board-ink-dim: rgba(232, 236, 229, .70); --board-fill: rgba(255, 255, 255, .08); --board-rule: rgba(255, 255, 255, .12); --board-signal: #f2b230; }
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --board: #080d18; --board-signal: #f79aab; }
 :root[data-theme="midnight-ink"][data-accent="apricot"] { --board: #0f080e; --board-signal: #c9c5e6; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --board: #120b0d; --board-signal: #c3cd82; }
+:root[data-theme="midnight-ink"][data-accent="terracotta"] { --board: #0b0c0e; --board-ink: #f1f2f4; --board-ink-dim: rgba(241, 242, 244, .70); }
 
 .app-shell, .main-wrapper { background: var(--board); }
 .topbar, .sidebar, .bottom-nav {
@@ -9074,8 +9119,8 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 
 /* Shared light values */
 :root, :root[data-theme="paper-slate"] {
-  --c2-s1: #ffffff; --c2-mut: #5d6460; --c2-line: #e1e1d9; --c2-acc-ink: #1d1405;
-  --c2-now-ink: #f4f4ef; --c2-now-mut: #b5c0ba;
+  --c2-s1: #ffffff; --c2-mut: color-mix(in srgb, var(--c2-ink) 76%, var(--c2-bg)); --c2-line: #e1e1d9; --c2-acc-ink: #1d1405; /* muted text from each Theme's ink: 4.8:1+ on page, track and selected row */
+  --c2-now-ink: #f4f4ef; --c2-now-mut: color-mix(in srgb, var(--c2-now-ink) 72%, var(--c2-now)); /* 5.1:1+ on every now card */
   /* The strip's track and blocks are a tint of each Theme's own page and ink, not one grey for all */
   --c2-blk: color-mix(in srgb, var(--c2-ink) 10%, var(--c2-bg)); --c2-blk-end: color-mix(in srgb, var(--c2-ink) 4%, var(--c2-bg));
   --c2-ok-tone: #116c45; /* "present / safe" green: one for light, one for dark, the same in every Theme (docs/POLISH.md); 4.9:1 or more */
