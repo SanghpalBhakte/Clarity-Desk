@@ -13135,6 +13135,7 @@ function c2SheetHTML(x) {
       const under = g.isSafe === false;
       const verdict = under ? `Skipping puts you under the ${st.target}% rule. Go to this one.`
         : g.safeSkips > 0 ? `Both keep you above ${st.target}%. After skipping you could still miss ${g.safeSkips} more.`
+        : st.attended * 100 > (st.held + 1) * st.target ? `Skipping keeps you above ${st.target}%, with none left to miss.`
         : `Skipping leaves you right on ${st.target}%, with none left to miss.`;
       h += `<p class="c2-sl">Can I skip this?</p>
         <div class="c2-cmp"><div><small>If you go</small><b>${go}%</b></div><div${under ? ' class="low"' : ''}><small>If you skip</small><b>${skip}%</b></div></div>
@@ -20522,7 +20523,7 @@ function renderSubjectsOverview(el, subjects) {
   // Laptops: the open subject (else the first At risk one) sits in a sheet beside the list.
   const paneSubject = !paneWide() || subjectManageMode ? null
     : ranked.find(r => r.s.name === subjectPaneName) || ranked.find(r => r.tier === 'risk' || r.tier === 'watch') || ranked[0] || null;
-  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
+  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : Number(a.exactPct ?? a.pct) > a.targetPct ? 'Safe · none to spare' : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
   const rowHTML = ({ s, att, tier }) => {
     const shown = labIsWorse(att) ? att.labPart : att;
     // Whole percent, rounded down, so a row never reads 75% while it is still under the line.
