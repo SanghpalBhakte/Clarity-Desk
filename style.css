@@ -9091,6 +9091,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 }
 :root[data-theme="midnight-ink"][data-accent="terracotta"] {
   --c2-bg: #0d0e10; --c2-bar: #0d0e10; --c2-now: #1e2126; --c2-acc: #f2b13a; --c2-acc-soft: color-mix(in srgb, #f2b13a 22%, #0d0e10);
+  --c2-live-chip: #f0b13d; --c2-live-chip-ink: #15161a; /* the live block on the strip: a solid marigold chip, 9.5:1 */
 }
 
 /* Old Campus (rose) · Wada 124: Pale Burnt Lake + Olive Yellow */
@@ -9647,7 +9648,8 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 /* Highlighter: a see-through marker stroke across the class happening now, behind its name; the now line is thin ink */
 :root[data-accent="terracotta"] .c2-blk.live { background: var(--c2-blk); color: var(--c2-ink); isolation: isolate; }
 :root[data-accent="terracotta"] .c2-blk.live::before { content: ""; position: absolute; z-index: -1; left: 3px; right: 2px; top: 30%; bottom: 24%; border-radius: 4px 9px 6px 10px / 8px 5px 9px 6px; background: color-mix(in srgb, var(--c2-acc) 62%, transparent); transform: rotate(-2deg) skewX(-6deg); pointer-events: none; }
-:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-blk.live::before { background: color-mix(in srgb, var(--c2-acc) 46%, transparent); }
+:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-blk.live { background: var(--c2-live-chip); color: var(--c2-live-chip-ink); }
+:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-blk.live::before { content: none; } /* the half-strength stroke left light text at 4.1:1 */
 :root[data-accent="terracotta"] .c2-nowmark { width: 1.5px; background: linear-gradient(var(--c2-faint) 0 9px, transparent 9px 47px, var(--c2-faint) 47px); }
 /* The head is a slanted marker nib, see-through so the block under it still reads; its darker collar is the pen. */
 :root[data-accent="terracotta"] .c2-nowmark::before { top: -10px; left: -5px; width: 11.5px; height: 13px; border-radius: 1px 1px 2px 2px; clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%); background: linear-gradient(to top, color-mix(in srgb, var(--c2-ink) 38%, transparent) 0 3.5px, color-mix(in srgb, var(--c2-acc) 58%, transparent) 3.5px); }
