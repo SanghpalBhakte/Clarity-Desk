@@ -170,6 +170,180 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u550",
+    date: "2026-12-19",
+    title: "Your first deadline keeps its time, asks when a date is unclear, and comes back after a refresh",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Your first deadline keeps its time, asks when a date is unclear, and comes back after a refresh",
+    points: [
+      "\"Lab report Friday at 5 PM\" fills in Due time; ranges and unsure times stay in the title.",
+      "A missing or two-way date (like 04/05) is left blank with both choices shown; pick one or Ongoing.",
+      "An unfinished first deadline survives a refresh in the same tab, and is never saved or synced.",
+      "The first review shows title, date, time and Ongoing; subject, first step and more sit behind one line.",
+      "Welcome reads \"Task or deadline\", with Example day one tap away and both tours under More options.",
+      "Empty Today starts with Add timetable and Add a deadline; attendance and the example stay as links.",
+      "The install card waits for three opens and a saved dated task or class."
+    ]
+  },
+  {
+    id: "u549",
+    date: "2026-12-19",
+    title: "Keep the fallback page in sync and clean scanner lint",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep the fallback page in sync and clean scanner lint",
+    points: [
+
+    ]
+  },
+  {
+    id: "u548",
+    date: "2026-12-19",
+    title: "Highlighter's sheets, fields and buttons lose the old green tint, Lo-fi light's text and cards match its plum, and muted text follows each Theme",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Highlighter's sheets, fields and buttons lose the old green tint, Lo-fi light's text and cards match its plum, and muted text follows each Theme",
+    points: [
+
+    ]
+  },
+  {
+    id: "u547",
+    date: "2026-12-18",
+    title: "Attendance words always match the percentage shown, so 75% never says 'above 75%'",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Attendance words always match the percentage shown, so 75% never says 'above 75%'",
+    points: [
+
+    ]
+  },
+  {
+    id: "u546",
+    date: "2026-12-18",
+    title: "Present and safe keep one green in every Theme, as the design rules say",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Present and safe keep one green in every Theme, as the design rules say",
+    points: [
+
+    ]
+  },
+  {
+    id: "u545",
+    date: "2026-12-18",
+    title: "A class marked while it is still on keeps a clear present dot or missed ring on Today's strip",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A class marked while it is still on keeps a clear present dot or missed ring on Today's strip",
+    points: [
+
+    ]
+  },
+  {
+    id: "u544",
+    date: "2026-12-18",
+    title: "Subjects and 'Can I skip this?' no longer say 'on the line' when you are above 75% with no class to spare",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Subjects and 'Can I skip this?' no longer say 'on the line' when you are above 75% with no class to spare",
+    points: [
+
+    ]
+  },
+  {
+    id: "u543",
+    date: "2026-12-18",
+    title: "Red 'at risk' attendance figures are a shade deeper, so they stay readable on a selected row on a laptop",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Red 'at risk' attendance figures are a shade deeper, so they stay readable on a selected row on a laptop",
+    points: [
+
+    ]
+  },
+  {
+    id: "u542",
+    date: "2026-12-18",
+    title: "Attendance above 75% with no class to spare now says so, instead of 'right on 75%'",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Attendance above 75% with no class to spare now says so, instead of 'right on 75%'",
+    points: [
+
+    ]
+  },
+  {
+    id: "u541",
+    date: "2026-12-18",
+    title: "Lo-fi: the dotted 'now' line on Today's strip runs behind the classes, not through their names",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Lo-fi: the dotted 'now' line on Today's strip runs behind the classes, not through their names",
+    points: [
+
+    ]
+  },
+  {
+    id: "u540",
+    date: "2026-12-18",
+    title: "Today's strip and attendance colours follow your Theme, and a missed class shows as a ring, not just red",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today's strip and attendance colours follow your Theme, and a missed class shows as a ring, not just red",
+    points: [
+
+    ]
+  },
+  {
+    id: "u539",
+    date: "2026-12-18",
+    title: "Highlighter: Save, Add and the + button use the theme's charcoal, not the old green",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Highlighter: Save, Add and the + button use the theme's charcoal, not the old green",
+    points: [
+
+    ]
+  },
+  {
+    id: "u538",
+    date: "2026-12-18",
+    title: "Lo-fi light: the page and text now take the theme's lavender-grey and plum, not teal",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Lo-fi light: the page and text now take the theme's lavender-grey and plum, not teal",
+    points: [
+
+    ]
+  },
+  {
+    id: "u537",
+    date: "2026-12-18",
+    title: "Highlighter dark: the class on now in Today's day strip is easier to read",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Highlighter dark: the class on now in Today's day strip is easier to read",
+    points: [
+
+    ]
+  },
+  {
     id: "u536",
     date: "2026-12-18",
     title: "The phone's top bar shows the new Theme colours from the first moment the app opens",
