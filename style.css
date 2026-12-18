@@ -8753,7 +8753,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
    numbers. The unfilled part of a ring is a pale tint of the same colour, so
    an empty ring still reads as a ring. State is always also written in words. */
 :root {
-  --att-risk: #ff3b30;  --att-risk-ink: #d70015;
+  --att-risk: #ff3b30;  --att-risk-ink: #c20013; /* 4.8:1 or more, also on the tinted selected row on a laptop */
   --att-watch: #cc7000; --att-watch-ink: #9a5300; /* 4.9:1 or more on every light page */
   --att-safe: var(--c2-ok-tone);  --att-safe-ink: var(--c2-ok-tone); /* the Theme's green (C2 tokens) */
 }
