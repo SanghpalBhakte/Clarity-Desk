@@ -7333,7 +7333,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 :root[data-theme="paper-slate"][data-accent="rose"] { --color-thread: #9f4129; }
 :root[data-theme="midnight-ink"] { --color-thread: #a9dcbd; }
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --color-thread: #f79aab; }
-:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-thread: #ef9c7b; }
+:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-thread: #d3add4; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --color-thread: #e8957a; }
 
 .desk-greeting .desk-greeting-name { color: var(--color-thread); }
@@ -7350,17 +7350,17 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   background-position: left bottom;
 }
 
-/* Tetsu lamp: the class you're in sits in a pool of brass light. */
+/* Lo-fi: the class you're in sits in a soft pool of lavender light. */
 :root[data-accent="apricot"] .chrono-beacon.is-live,
 :root[data-accent="apricot"] .schedule-slot.is-now,
 :root[data-accent="apricot"] #page-timetable .tt-entry.current {
   border-radius: 14px;
-  background-image: radial-gradient(130% 160% at 12% 40%, rgba(211, 154, 78, 0.22), rgba(211, 154, 78, 0.07) 45%, transparent 75%);
+  background-image: radial-gradient(130% 160% at 12% 40%, rgba(181, 177, 216, 0.34), rgba(181, 177, 216, 0.11) 45%, transparent 75%);
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] .chrono-beacon.is-live,
 :root[data-theme="midnight-ink"][data-accent="apricot"] .schedule-slot.is-now,
 :root[data-theme="midnight-ink"][data-accent="apricot"] #page-timetable .tt-entry.current {
-  background-image: radial-gradient(130% 160% at 12% 40%, rgba(227, 166, 111, 0.18), rgba(227, 166, 111, 0.05) 45%, transparent 75%);
+  background-image: radial-gradient(130% 160% at 12% 40%, rgba(201, 197, 230, 0.18), rgba(201, 197, 230, 0.05) 45%, transparent 75%);
 }
 
 /* Azuki & Matcha: faint tea-leaf flecks over the paper grain. */
@@ -8534,10 +8534,10 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
    one) is the only tinted row. Marked classes step back. Each palette's
    "now" colour is its own signal, tuned to read on the sheet; red stays late. */
 :root[data-theme="paper-slate"][data-accent="lavender"] { --color-now: #b87b00; --color-now-wash: rgba(232, 160, 64, .22); --color-now-ink: #5a3d00; }
-:root[data-theme="paper-slate"][data-accent="apricot"] { --color-now: #a8741a; --color-now-wash: rgba(230, 178, 102, .22); --color-now-ink: #5c3f08; }
+:root[data-theme="paper-slate"][data-accent="apricot"] { --color-now: #6f68b0; --color-now-wash: rgba(181, 177, 216, .34); --color-now-ink: #3f3a7a; }
 :root[data-theme="paper-slate"][data-accent="rose"] { --color-now: #b87b00; --color-now-wash: rgba(232, 160, 64, .22); --color-now-ink: #5a3d00; }
 :root[data-theme="midnight-ink"][data-accent="lavender"] { --color-now: #f2b230; --color-now-wash: rgba(242, 178, 48, .16); --color-now-ink: #f7d58a; }
-:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-now: #e6b266; --color-now-wash: rgba(230, 178, 102, .14); --color-now-ink: #f1d3a3; }
+:root[data-theme="midnight-ink"][data-accent="apricot"] { --color-now: #c9c5e6; --color-now-wash: rgba(201, 197, 230, .14); --color-now-ink: #dcd9f0; }
 :root[data-theme="midnight-ink"][data-accent="rose"] { --color-now: #f2b230; --color-now-wash: rgba(242, 178, 48, .16); --color-now-ink: #f7d58a; }
 .rail-row.is-live { margin-right: -8px; padding-right: 8px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--color-now-wash, var(--accent-dim)) 55%, transparent); }
 .rail-row.is-live .rail-name { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; }
