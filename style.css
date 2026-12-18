@@ -9306,6 +9306,9 @@ html body .bottom-nav, html body .sidebar {
 .c2-blk.a { color: var(--c2-bad); }
 .c2-blk.p::after, .c2-blk.a::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--c2-ok); }
 .c2-blk.a::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c2-bad); } /* missed is a ring, present a dot: not colour alone */
+/* Marked while the class is still on: on the "now" chip green and red sink into its fill (1.5:1), so the dot and ring take the chip's own text colour; the shape still says which */
+.c2-blk.live.p::after { background: currentColor; }
+.c2-blk.live.a::after { box-shadow: inset 0 0 0 1.5px currentColor; }
 .c2-blk.c { background-color: var(--c2-blk-end); color: var(--c2-mut); box-shadow: none; background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--c2-blk) 5px 6px); }
 .c2-blk.live { background: var(--c2-now); color: var(--c2-now-ink); }
 .c2-blk.next { box-shadow: inset 0 0 0 2px var(--c2-ink); }
