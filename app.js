@@ -12653,7 +12653,7 @@ function c2WayBackNowHTML(x, st) {
   const up = c2UpcomingFor(c);
   const g = computeNowGuidance(st.attended, st.held, t);
   if (!st.low) {
-    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : `right on ${t}%`}`;
+    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : st.attended * 100 > st.held * t ? `above ${t}%, none to spare` : `right on ${t}%`}`;
     return up.length ? `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${st.pct}% in ${classShortName(c)}. See your next classes`)}">${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
   }
   const plan = wayBackPlan(st.attended, st.held, t, up.length);
@@ -16059,7 +16059,7 @@ function renderDashboard(opts) {
   })();
   // One line, in words: the overall number and what it allows (every figure is already computed above).
   const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
-    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
+    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : Number(overallAtt.exactPct ?? overallAtt.pct) > attTarget ? `above ${attTarget}%, none to spare` : 'right on the line'}`;
   const railHTML = onHoliday ? '' : night
     ? c2DayHTML({ dayClasses: tomorrowClasses, attendanceData, dateStr: tomorrowKey, currentMin: -1, activeClass: null, nextClass: tomorrowClasses[0] || null, lookAhead: null, dayIdx: tomorrowDate.getDay(), attLine: c2AttLine, tomorrow: true })
     : c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine: c2AttLine, evening });
@@ -16192,7 +16192,9 @@ function renderDashboard(opts) {
       const k = dashGuidance.safeSkips;
       attSentence = k > 0
         ? (monthCheck ? `On track for ${monthCheck.month}'s check: you can miss <strong>${plural(k)}</strong>.` : `You can miss <strong>${plural(k)}</strong> and stay at ${attTarget}%+.`)
-        : `Right at target. Attend your next class to build a buffer.`;
+        : Number(overallAtt.exactPct ?? overallAtt.pct) > attTarget
+          ? `Above ${attTarget}%, with none to spare yet. Attend your next class to build a buffer.`
+          : `Right at target. Attend your next class to build a buffer.`;
     }
   }
 
@@ -20800,7 +20802,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
 
   // One plain sentence about where the student stands.
   const storyFor = (a, who) => a.pct === null ? `No ${escHtml_cd(who)} classes marked yet. Your line is ${a.targetPct}%.`
-    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : `Right on the line. Attend the next one to build a buffer.`)
+    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : Number(a.exactPct ?? a.pct) > a.targetPct ? `Above the line, with none to spare yet. Attend the next one to build a buffer.` : `Right on the line. Attend the next one to build a buffer.`)
     : `Below the line. Attend the next ${a.classesToAttend} ${escHtml_cd(who)} class${a.classesToAttend !== 1 ? 'es' : ''} to get back to ${a.targetPct}%.`;
   const projection = [att.projection ? attV2ProjectionText(att, true) : '', att.labPart && att.labPart.projection ? `Lab: ${attV2ProjectionText(att.labPart, true)}` : ''].filter(Boolean).join('<br>');
   const liveTaps = att.liveAdj.present > 0 || att.liveAdj.missed > 0 || att.liveAdj.leave > 0;
