@@ -106,6 +106,10 @@
     "cos_vault_view_full": {
       "why": "per-device view preference"
     },
+    "cos_first_deadline_draft_v1": {
+      "store": "sessionStorage",
+      "why": "unsaved first deadline handed to the next reload in this tab only"
+    },
     "cos_auth_redirect": {
       "store": "sessionStorage",
       "why": "one sign-in redirect in progress"

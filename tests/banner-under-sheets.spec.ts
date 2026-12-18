@@ -31,6 +31,16 @@ async function open(page: Page) {
 
 const card = (page: Page) => page.locator('#install-banner');
 
+test('replaying a tour hides an existing install offer without dismissing it', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() => (window as any).replayTour());
+  await expect(page.locator('#tour-root')).toBeVisible();
+  await expect(card(page)).toBeHidden();
+  await page.getByRole('button', { name: 'Skip tour' }).click();
+  await expect(card(page)).toBeVisible();
+});
+
 test('with the card showing, More → Settings opens Settings on the first tap', async ({ page }) => {
   await open(page);
   await expect(card(page)).toBeVisible();

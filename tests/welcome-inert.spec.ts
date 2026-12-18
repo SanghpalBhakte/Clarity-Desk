@@ -25,8 +25,9 @@ test('Welcome traps Tab on the sheet and gives the app back on close', async ({ 
 
   await tabThroughWelcome(page);
 
-  await page.getByRole('button', { name: 'Look around first' }).click();
-  await page.getByRole('button', { name: 'Skip tour' }).click(); // Look around first starts a Today tour
+  await page.locator('#onboarding-backdrop').getByText('More options').click();
+  await page.getByRole('button', { name: 'Tour Today' }).click();
+  await page.getByRole('button', { name: 'Skip tour' }).click(); // Tour Today starts a Today tour
   await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
   expect(await page.evaluate(() => ['.skip-link', '.app-shell', '.bottom-nav', '.fab']
     .every(s => !(document.querySelector(s) as HTMLElement).inert))).toBe(true);
@@ -39,8 +40,9 @@ test('Welcome traps Tab on the sheet and gives the app back on close', async ({ 
   await expect(box).toBeVisible();
   expect(await page.evaluate(() => (document.querySelector('.app-shell') as HTMLElement).inert)).toBe(true);
   await tabThroughWelcome(page);
-  await page.getByRole('button', { name: 'Look around first' }).click();
-  await page.getByRole('button', { name: 'Skip tour' }).click(); // Look around first starts a Today tour
+  await page.locator('#onboarding-backdrop').getByText('More options').click();
+  await page.getByRole('button', { name: 'Tour Today' }).click();
+  await page.getByRole('button', { name: 'Skip tour' }).click(); // Tour Today starts a Today tour
   expect(await page.evaluate(() => (document.querySelector('.app-shell') as HTMLElement).inert)).toBe(false);
 });
 

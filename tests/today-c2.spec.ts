@@ -584,12 +584,25 @@ test.describe('modes', () => {
     await expect(today).toContainText('No classes today.');
   });
 
-  test('empty desk: three add rows and an example day, no setup cards', async ({ page }) => {
+  test('empty desk: two starting actions and optional attendance and example links', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_timetable: {} });
-    for (const n of ['Add timetable', 'Add attendance so far', 'Add a deadline', 'See an example day']) {
-      await expect(today.getByRole('button', { name: n })).toBeVisible();
-    }
+    const rows = today.locator('.c2-empty .c2-rows');
+    await expect(rows.getByRole('button')).toHaveCount(2);
+    const options = today.locator('.c2-empty-alts');
+    await expect(options.getByRole('button', { name: 'See an example day' })).toBeVisible();
     await expect(today.locator('.desk-setup-guide')).toHaveCount(0);
+    await rows.getByRole('button', { name: 'Add timetable' }).click();
+    const choice = page.locator('#add-tt-choice-backdrop');
+    await expect(choice).toBeVisible();
+    await choice.getByRole('button', { name: 'Not now' }).click();
+    await rows.getByRole('button', { name: 'Add a deadline' }).click();
+    await expect(today.locator('#quick-add-input')).toBeFocused();
+    await options.getByRole('button', { name: 'Add attendance', exact: true }).click();
+    const attendance = page.locator('#baseline-modal-backdrop');
+    await expect(attendance).toBeVisible();
+    await attendance.getByRole('button', { name: 'Close', exact: true }).click();
+    expect(await marks(page)).toBe('');
+    expect(await page.evaluate(() => localStorage.getItem('cos_attendance_baseline'))).toBeNull();
   });
 
   test('no timetable but a task already: no start rows, one quiet timetable line under the work', async ({ page }) => {
@@ -662,7 +675,7 @@ test.describe('smart line', () => {
   });
   test('a completely new desk says what to do first', async ({ page }) => {
     const today = await open(page, '2026-09-24T08:10:00', { cos_custom_timetable: {} });
-    await expect(line(today)).toHaveText('Add your timetable and Today plans the day for you.');
+    await expect(line(today)).toHaveText('Start with a deadline or your timetable.');
   });
   test('two lines at most at 390 px', async ({ page }) => {
     const today = await open(page, '2026-09-24T11:20:00');

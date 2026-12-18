@@ -2,7 +2,7 @@
 // Clarity Desk: "INSTALL CLARITY DESK" CARD TIMING
 // ==================================================================
 // Locked down here:
-//  - the card is not offered before the 3rd open (bumpInstallOpens);
+//  - the card waits for the 3rd open and a saved deadline or class;
 //  - "Not now" snoozes it for 14 days and keeps the open count;
 //  - the "New version ready" strip removes the card and holds it back
 //    while the strip is up; it comes back once the strip is gone.
@@ -91,6 +91,9 @@ function reset() {
   for (const k of Object.keys(store)) delete store[k];
   body.children = []; timers = [];
 }
+function saveDeadline() {
+  store.cos_custom_tasks = JSON.stringify([{ title: 'Lab report', dueDate: '2026-11-12' }]);
+}
 
 let total = 0, passed = 0; const errors = [];
 function check(name, fn) {
@@ -106,8 +109,33 @@ check('Premise: the stored key is cos_install_prompt', () => {
   return prompt().opens === 1 ? true : JSON.stringify(store);
 });
 
-check('Not offered on the 1st and 2nd open, offered on the 3rd', () => {
+check('Opening an empty desk repeatedly never triggers install', () => {
   reset();
+  open(); open(); open(); open();
+  return !card() && prompt().opens === 4 ? true : 'install offered without saved work';
+});
+
+check('An ongoing task and a timetable with only a break do not qualify', () => {
+  reset();
+  store.cos_custom_tasks = JSON.stringify([{ title: 'Reading', noDeadline: true, dueDate: '' }]);
+  store.cos_custom_timetable = JSON.stringify({ 1: [{ subject: 'Lunch', isBreak: true }] });
+  open(); open(); open();
+  return !card() ? true : 'no deadline or teaching class';
+});
+
+check('A saved class qualifies without a task, but a tour takes priority', () => {
+  reset();
+  store.cos_custom_timetable = JSON.stringify({ 1: [{ subject: 'Maths', time: '09:00', end: '10:00' }] });
+  const tour = el('div'); tour.id = 'tour-root'; body.appendChild(tour);
+  open(); open(); open();
+  const held = !card();
+  tour.remove(); runTimers();
+  return held && !!card() ? true : JSON.stringify({ held, card: !!card() });
+});
+
+check('With a saved deadline: not offered on the 1st and 2nd open, offered on the 3rd', () => {
+  reset();
+  saveDeadline();
   open(); const first = !!card();
   open(); const second = !!card();
   open(); const third = !!card();
@@ -116,6 +144,7 @@ check('Not offered on the 1st and 2nd open, offered on the 3rd', () => {
 
 check('"Not now" keeps the open count and hides the card for 14 days', () => {
   reset();
+  saveDeadline();
   open(); open(); open();
   app.dismissInstallBanner();
   const kept = prompt().opens === 3 && !card();
@@ -126,6 +155,7 @@ check('"Not now" keeps the open count and hides the card for 14 days', () => {
 
 check('The update strip removes the card and holds it back while it is up', () => {
   reset();
+  saveDeadline();
   open(); open(); open();
   const before = !!card();
   app.showUpdateAvailableBanner();
@@ -140,6 +170,7 @@ check('The update strip removes the card and holds it back while it is up', () =
 
 check('With the update strip already up on the 3rd open, the card waits', () => {
   reset();
+  saveDeadline();
   open(); open();
   app.showUpdateAvailableBanner();
   open();

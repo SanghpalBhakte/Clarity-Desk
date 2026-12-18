@@ -28,7 +28,7 @@ test.describe('Photo as reference', () => {
     expect(sameRow || stacked, 'photo sits beside Paste, or right under it').toBe(true);
     expect(ref!.y).toBeGreaterThan(add!.y + add!.height);
     expect(ref!.height).toBeLessThan(add!.height);
-    await expect(page.locator('.ob-lede')).toContainText('Save a deadline so it’s easy to find on Today.');
+    await expect(page.locator('.ob-lede')).toContainText('Start with one task. Add a date if you know it.');
   });
 
   test('a non-image is rejected and the welcome stays', async ({ page }) => {

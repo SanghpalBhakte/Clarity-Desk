@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // First-visit fixes: the welcome can be left without choosing, an empty add
-// stays put, a guessed date says it is a guess, and the tour can be replayed.
+// stays put, missing dates require a choice, and the tour can be replayed.
 
 const seedReturning = () => {
   localStorage.setItem('cos_onboarding_dismissed', 'true');
@@ -20,10 +20,11 @@ test.describe('Welcome exits', () => {
     expect(await page.evaluate(() => localStorage.getItem('cos_custom_tasks'))).toBeNull();
   });
 
-  test('Look around first is a full-size target and closes the welcome', async ({ page }) => {
+  test('Tour Today is a full-size target and closes the welcome', async ({ page }) => {
     await page.goto('/');
     const welcome = page.locator('#onboarding-backdrop');
-    const close = welcome.getByRole('button', { name: 'Look around first' });
+    await welcome.getByText('More options').click();
+    const close = welcome.getByRole('button', { name: 'Tour Today' });
     const box = (await close.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -49,12 +50,14 @@ test.describe('Add Task', () => {
     await page.getByRole('button', { name: 'Tasks', exact: true }).first().click();
   });
 
-  test('a task with no readable date says the date is a default', async ({ page }) => {
+  test('a task with no readable date offers an explicit choice', async ({ page }) => {
     const bar = page.getByRole('textbox', { name: 'Type a task and press Enter' });
     await bar.fill('Read chapter 4');
     await bar.press('Enter');
     const note = page.locator('#task-due-guess');
-    await expect(note).toContainText('set to tomorrow');
+    await expect(note).toContainText('Choose a date');
+    await expect(note).toContainText('Ongoing · No deadline');
+    await expect(page.locator('#task-due')).toHaveValue('');
     await expect(page.locator('#task-title')).toHaveValue('Read chapter 4');
     await page.locator('#task-due').fill('2030-01-15');
     await expect(note).toHaveCount(0);

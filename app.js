@@ -10070,7 +10070,15 @@ function onUsageToggle(box) {
   showToast(u.optOut ? 'Usage counts turned off.' : 'Thanks. Anonymous usage counts are on.', 'success');
 }
 
-// Offer install only from the 3rd open, once the app has proven useful.
+// Check saved work only. Tours, examples and unconfirmed imports don't count.
+function hasSavedInstallWork() {
+  const tasks = safeGetStorage(KEY_CUSTOM_TASKS, []);
+  if (Array.isArray(tasks) && tasks.some(t => t && !t.noDeadline && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate))) return true;
+  const timetable = safeGetStorage(KEY_CUSTOM_TIMETABLE, null);
+  return !!timetable && Object.values(timetable).some(day => Array.isArray(day) &&
+    day.some(row => typeof row?.subject === 'string' && row.subject.trim() && isTeachingClass(row)));
+}
+
 const INSTALL_MIN_OPENS = 3;
 function bumpInstallOpens() {
   const p = safeGetStorage(KEY_INSTALL_PROMPT, null) || {};
@@ -10086,8 +10094,9 @@ function scheduleInstallBanner(delay = 4000, tries = 6) {
     if (document.getElementById('install-banner')) return;
     const kind = installBannerKind();
     if (!kind) return;
-    // Wait until the welcome screen, any other dialog or the update strip is gone.
-    if (document.querySelector('.modal-backdrop') || document.getElementById('update-available-banner')) {
+    if (!hasSavedInstallWork()) return;
+    // A guided tour has its own overlay, separate from the modal backdrops.
+    if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('update-available-banner')) {
       if (tries > 0) scheduleInstallBanner(10000, tries - 1);
       return;
     }
@@ -15176,6 +15185,92 @@ function noteTimetableDay() {
   onbSet('onb_tt_day', todayStr());
 }
 
+// A reload handoff, never a task. Only an open welcome or its own review
+// contributes a draft. Save, Cancel, Escape and Close all remove that form.
+const FIRST_DEADLINE_DRAFT = 'cos_first_deadline_draft_v1';
+let pendingFirstDeadline = '';
+function keepFirstDeadline(event) {
+  if (event.persisted || signedInUid()) return;
+  const input = document.getElementById('ob-due');
+  const review = document.querySelector('#add-task-backdrop[data-first-deadline]');
+  const text = input?.value || pendingFirstDeadline;
+  if (!review && !text.trim()) return;
+  const draft = { text, reviewing: !!pendingFirstDeadline };
+  if (review) {
+    // Store values, never the modal HTML. Keep the actual reviewed date
+    // rather than interpreting relative words again after midnight.
+    draft.fields = {};
+    for (const el of review.querySelectorAll('input[id], select[id], textarea[id]')) {
+      draft.fields[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    draft.priority = review.querySelector('[name="task-priority"]:checked')?.value;
+    draft.more = review.querySelector('.task-more').open;
+    draft.note = review.querySelector('#task-due-guess')?.textContent;
+  }
+  try { sessionStorage.setItem(FIRST_DEADLINE_DRAFT, JSON.stringify(draft)); } catch { /* optional */ }
+}
+
+function takeFirstDeadline() {
+  try {
+    const raw = sessionStorage.getItem(FIRST_DEADLINE_DRAFT);
+    if (!raw) return null;
+    sessionStorage.removeItem(FIRST_DEADLINE_DRAFT);
+    const params = new URLSearchParams(location.search);
+    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload' ||
+        state.currentPage !== 'dashboard' || signedInUid() ||
+        params.has('share') || params.has('task') || params.has('mode') || params.has('oobCode') ||
+        loadProfile().name || hasExistingUserData() || (window.cdLocalApp && termMeta())) return null;
+    const draft = JSON.parse(raw);
+    if (typeof draft?.text !== 'string' || draft.text.length > 120) return null;
+    if (draft.fields && typeof draft.fields['task-title'] !== 'string') return null;
+    return draft;
+  } catch { return null; }
+}
+
+// Welcome and reload use the same editable controls and save handler as Tasks.
+function prepareFirstDeadlineReview() {
+  const review = document.getElementById('add-task-backdrop');
+  review.dataset.firstDeadline = '1';
+  review.querySelector('.modal-title').textContent = 'Review deadline';
+  review.querySelector('.form-actions .btn-primary').textContent = 'Add to Today';
+  const subject = review.querySelector('#task-subject');
+  if (!subject.value) subject.value = 'General|||GEN';
+  const summary = review.querySelector('.task-more-summary');
+  summary.textContent = 'Subject, first step and more';
+  summary.after(
+    subject.closest('.form-group'),
+    review.querySelector('#task-step').closest('.form-group'),
+    review.querySelector('.wa-modal-link')
+  );
+  return review;
+}
+
+function resumeFirstDeadline(draft) {
+  if (!draft.fields) {
+    showOnboardingModal();
+    const input = document.getElementById('ob-due');
+    if (!input) return;
+    input.value = draft.text;
+    if (draft.reviewing && draft.text.trim()) window.onboardingAddDue();
+    else window.onboardingReadDue(input);
+    return;
+  }
+  showAddTaskModal();
+  const review = prepareFirstDeadlineReview();
+  for (const el of review.querySelectorAll('input[id], select[id], textarea[id]')) {
+    const value = draft.fields[el.id];
+    if (el.type === 'checkbox') el.checked = value === true;
+    else if (typeof value === 'string') el.value = el.maxLength > 0 ? value.slice(0, el.maxLength) : value;
+  }
+  for (const radio of review.querySelectorAll('input[type="radio"]')) {
+    const value = radio.name === 'task-priority' ? draft.priority : draft.fields['task-type'];
+    if (radio.value === value) radio.checked = true;
+  }
+  review.querySelector('.task-more').open = draft.more === true;
+  if (typeof draft.note === 'string') showQuickTaskDateNote(draft.note);
+  window.handleTaskNoDeadlineToggle(review.querySelector('#task-no-deadline').checked);
+}
+
 function checkOnboarding() {
   const p = loadProfile();
   if (!p.name && !safeGetStorage('cos_onboarding_dismissed', '') && !hasExistingUserData()) {
@@ -15203,9 +15298,7 @@ function hasExistingUserData() {
 }
 
 // Welcome: full screen, value first. Type or paste something due right away.
-// Log in sits in the header; Add my timetable is its own row; self-study, a
-// sample day and Show me around (name, then the tour) sit behind "More setup
-// options"; "Look around first" (or Escape) goes to Today.
+// Example day is beside More options, which holds self-study and both tours.
 // The logo inline (same drawing as favicon.svg), so it can draw its C and drop its dot.
 const OB_MARK = `<svg class="ob-mark-svg" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="ob-cd-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#342D27"/><stop offset="1" stop-color="#16120F"/></linearGradient><linearGradient id="ob-cd-fg" x1="0" y1="5.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EDAD8A"/><stop offset="1" stop-color="#D2825A"/></linearGradient></defs><rect width="32" height="32" rx="7.5" fill="url(#ob-cd-bg)"/><path class="ob-arc" pathLength="1" d="M 23.36 11.75 A 8.5 8.5 0 1 0 23.36 20.25" fill="none" stroke="url(#ob-cd-fg)" stroke-width="4.8" stroke-linecap="round"/><circle class="ob-dot" cx="16" cy="16" r="3" fill="url(#ob-cd-fg)"/></svg>`;
 
@@ -15269,13 +15362,17 @@ function onboardingDateLine(d = new Date(), tail = ' \u00b7 Today') {
 
 // Primary action: the typed text goes through the same Add Task review as the
 // Tasks bar (tkQuickAdd), so nothing is saved unchecked.
-window.onboardingAddDue = function() {
+window.onboardingAddDue = async function() {
   const text = (document.getElementById('ob-due')?.value || '').trim();
   // Nothing typed: stay on the welcome and say so under the field.
   if (!text) { const box = document.getElementById('ob-due'); fieldError(box, 'Type what is due first, like "Assignment due Friday".', null, box?.closest('form')); box?.focus(); return; }
   trackUsage('welcome_choice', 'task');
   window.dismissOnboarding();
-  tkQuickAdd({ value: text });
+  pendingFirstDeadline = text;
+  try {
+    await tkQuickAdd({ value: text });
+    prepareFirstDeadlineReview();
+  } finally { pendingFirstDeadline = ''; }
 };
 
 window.onboardingPasteMessage = function() {
@@ -15445,10 +15542,10 @@ window.showOnboardingModal = function() {
       <div id="onboarding-step-1" class="ob-step ob-value">
         <p class="ob-when">${onboardingWhenLine()}</p>
         <h1 class="ob-hero">What’s due next?</h1>
-        <p class="ob-lede">Save a deadline so it’s easy to find on Today.</p>
-        <label class="ob-label" for="ob-due">Deadline</label>
+        <p class="ob-lede">Start with one task. Add a date if you know it.</p>
+        <label class="ob-label" for="ob-due">Task or deadline</label>
         <form class="ob-add" onsubmit="event.preventDefault(); onboardingAddDue()">
-          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Assignment due Friday" oninput="onboardingReadDue(this)">
+          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Lab report Friday at 5 PM" oninput="onboardingReadDue(this)">
           <button type="submit" class="btn-primary ob-add-btn">Review deadline<span class="ob-arrow" aria-hidden="true">→</span></button>
         </form>
         <p class="ob-read" id="ob-read" role="status" aria-live="polite"></p>
@@ -15460,14 +15557,14 @@ window.showOnboardingModal = function() {
         <button type="button" class="ob-tt" onclick="dismissOnboarding(); showAddTimetableChoice()">Add my timetable<span class="ob-tt-go" aria-hidden="true">→</span></button>
         <div class="ob-setup">
           <details class="ob-later" ontoggle="if (this.open) this.scrollIntoView({ block: 'end' })">
-            <summary class="ob-later-sum">More setup options</summary>
+            <summary class="ob-later-sum">More options</summary>
             <div class="ob-later-list">
               <button type="button" class="ob-later-btn" onclick="setupSelfStudy(); dismissOnboarding()">Study without a timetable</button>
-              <button type="button" class="ob-later-btn ob-sample-btn" onclick="onboardingSampleDay(this)">See an example day</button>
-              <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Show me around</button>
+              <button type="button" class="ob-later-btn" onclick="onboardingExplore(true)">Tour Today</button>
+              <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Tour the full app</button>
             </div>
           </details>
-          <button type="button" class="ob-explore" onclick="onboardingExplore(true)">Look around first</button>
+          <button type="button" class="ob-explore ob-sample-btn" onclick="onboardingSampleDay(this)">Example day</button>
         </div>
         <p class="ob-foot">Made by a student, for students. No account needed. Your desk stays in this browser.${usageActive() ? '<br>Turn off anonymous usage counts in Settings.' : ''}</p>
       </div>
@@ -15522,17 +15619,43 @@ function onboardingDrawMark(backdrop) {
 // While the student types, the same reader the review uses says
 // which day it found, so they see it understood before they press Review.
 // Display only: nothing is saved here.
+function readQuickTaskDate(P, masked) {
+  const now = new Date();
+  const hit = P.findDateMatch(masked, now);
+  if (!hit) return { hit, choice: '' };
+  let alt = hit.alt;
+  // Only compare day/month order for a numeric date, not an ISO date or
+  // a weekday that already corroborates a particular reading.
+  if (hit.spans.length === 1) {
+    const [a, b] = hit.spans[0];
+    if (/^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?$/.test(masked.slice(a, b))) {
+      const other = P.findDateMatch(masked, now, false);
+      if (other && other.spans.some(([x, y]) => x === a && y === b)) alt = other.date;
+    }
+  }
+  if (!alt || +alt === +hit.date) return { hit, choice: '' };
+  const sameYear = alt.getFullYear() === hit.date.getFullYear();
+  const label = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+  return { hit, choice: `${label(hit.date)} or ${label(alt)}${sameYear ? ' ' + alt.getFullYear() : ''}?` };
+}
+
 let obReadTimer = null;
 window.onboardingReadDue = function(input) {
   clearTimeout(obReadTimer);
   obReadTimer = setTimeout(async () => {
     if (!input.isConnected) return; // added or closed before the pause ended
     const text = (input.value || '').trim();
-    let date = null;
+    let date = null, question = '';
     if (text) {
-      try { const P = await loadWaParser(); const hit = P.findDateMatch(P.findTimes(text).masked, new Date()); date = hit ? hit.date : null; } catch (e) { date = null; }
+      try {
+        const P = await loadWaParser();
+        const { hit, choice } = readQuickTaskDate(P, P.findTimes(text).masked);
+        question = choice;
+        if (hit && !choice) date = hit.date;
+      } catch (e) { date = null; }
     }
-    renderDueRead(document.getElementById('ob-read'), text, date, 'No day in it yet. You can pick one in the review.');
+    if (!input.isConnected || input.value.trim() !== text) return;
+    renderDueRead(document.getElementById('ob-read'), text, date, question ? question + ' Choose in review.' : 'No day in it yet. You can pick one in the review.');
   }, 140);
 };
 
@@ -15541,7 +15664,7 @@ window.onboardingReadDue = function(input) {
 function renderDueRead(out, text, date, noneText) {
   if (!out) return;
   if (!text) { out.innerHTML = ''; out.dataset.key = ''; out.classList.remove('is-on'); return; }
-  const key = date ? localDateKey(date) : 'none';
+  const key = date ? localDateKey(date) : noneText;
   if (out.dataset.key === key) return;
   out.dataset.key = key;
   if (!date) {
@@ -15570,7 +15693,7 @@ window.todayReadDue = function(input) {
   }, 140);
 };
 
-// Asked only after Show me around, so it never stands between a student and
+// Asked only after Tour the full app, so it never stands between a student and
 // seeing what the app does. One box, Enter goes on, Skip is always there.
 window.onboardingShowName = function() {
   const step = document.getElementById('onboarding-step-1');
@@ -15640,7 +15763,7 @@ window.replayTour = async function() {
   }
 };
 
-// Look around first passes tour: closes the welcome, then a short tour of
+// Tour Today passes tour: closes the welcome, then a short tour of
 // Today. Escape calls this without it: a plain close, no tour.
 window.onboardingExplore = function(tour) {
   trackUsage('welcome_choice', 'explore_own');
@@ -16077,7 +16200,7 @@ function renderDashboard(opts) {
       <div class="setup-ask-sub">${s.desc}</div>
       ${body}
     </div>`;
-  // No timetable yet. A completely blank desk (no tasks, no attendance) starts with three add rows at
+  // No timetable yet. A completely blank desk (no tasks, no attendance) starts with two add rows at
   // the top; once there is any work, the timetable is one quiet line under it, not a block above it.
   const setupLast = !!firstStep && firstStep.id === 'tt';
   const blankDesk = setupLast && !allTasks().length && !hasAttendanceData;
@@ -16101,10 +16224,12 @@ function renderDashboard(opts) {
       <div class="c2-empty-strip" aria-hidden="true"></div>
       <ol class="c2-rows">
         <li class="c2-row"><button type="button" class="c2-face" onclick="${firstStep.action}"><span class="c2-nm"><b>Add timetable</b><small>A photo or typing. Takes about a minute.</small></span><span class="c2-st">→</span></button></li>
-        <li class="c2-row"><button type="button" class="c2-face" onclick="showBaselineModal(null, 'manual')"><span class="c2-nm"><b>Add attendance so far</b><small>Copy your counts from the college portal.</small></span><span class="c2-st">→</span></button></li>
         <li class="c2-row"><button type="button" class="c2-face" onclick="const i=document.getElementById('quick-add-input');if(i){i.focus();i.scrollIntoView({block:'center'})}"><span class="c2-nm"><b>Add a deadline</b><small>Whatever is due next.</small></span><span class="c2-st">→</span></button></li>
       </ol>
-      <p class="c2-empty-alts"><button type="button" class="c2-all" onclick="onboardingSampleDay(this)">See an example day</button></p>
+      <p class="c2-empty-alts">
+        <button type="button" class="c2-all" onclick="showBaselineModal(null, 'manual')">Add attendance</button>
+        <button type="button" class="c2-all" onclick="onboardingSampleDay(this)">See an example day</button>
+      </p>
     </div>` : `
     <div class="desk-setup-guide" role="complementary" aria-label="Next setup step">
       <div class="setup-guide-steps">
@@ -16246,7 +16371,7 @@ function renderDashboard(opts) {
   const greetHour = now.getHours();
   const headShort = firstName ? `${greetHour >= 5 && greetHour < 12 ? 'Morning' : greetHour >= 12 && greetHour < 17 ? 'Afternoon' : greetHour >= 17 && greetHour < 21 ? 'Evening' : 'Hi'}, ${firstName}.` : '';
   if (typeof window !== 'undefined') window.c2Head = headGreeting ? { greeting: headGreeting, short: headShort, night } : null;
-  const blankSmart = blankDesk ? 'Add your timetable and Today plans the day for you.' : '';
+  const blankSmart = blankDesk ? 'Start with a deadline or your timetable.' : '';
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
@@ -21102,6 +21227,8 @@ window.pickTaskTypePill = function(type) {
 
 window.handleTaskNoDeadlineToggle = function(checked) {
   const dueInput = document.getElementById('task-due');
+  const note = document.getElementById('task-due-guess');
+  if (note) note.hidden = checked;
   const reqSpan = document.getElementById('task-due-req');
   const hint = document.getElementById('task-ongoing-hint');
   if (dueInput) {
@@ -21109,7 +21236,7 @@ window.handleTaskNoDeadlineToggle = function(checked) {
     dueInput.style.opacity = checked ? '0.45' : '1';
     dueInput.style.background = checked ? 'var(--surface-2)' : 'var(--surface)';
     if (checked) {
-      dueInput.classList.remove('error', 'shake');
+      clearFieldError(dueInput);
     }
   }
   if (reqSpan) reqSpan.style.display = checked ? 'none' : 'inline';
@@ -21701,16 +21828,33 @@ async function tkQuickAdd(input) {
   const text = String(input && input.value || '').trim();
   // The + with nothing typed opens the full Add Task form.
   if (!text) { showAddTaskModal(); return; }
-  let dateKey = null, cleanTitle = '';
+  let dateKey = null, cleanTitle = '', dueTime = '', question = '';
   try {
     const P = await loadWaParser();
-    const hit = P.findDateMatch(P.findTimes(text).masked, new Date());
-    if (hit) { dateKey = localDateKey(hit.date); cleanTitle = P.titleWithoutDate(text, hit.spans); }
+    const { masked, times } = P.findTimes(text);
+    const { hit, choice } = readQuickTaskDate(P, masked);
+    if (hit) {
+      question = choice;
+      if (!choice) dateKey = localDateKey(hit.date);
+      cleanTitle = P.titleWithoutDate(text, hit.spans);
+      // Only move an explicit clock time directly after the date. Keep ranges,
+      // guessed hours and other instructions in the title for review.
+      if (times.length === 1 && !times[0].end && hit.spans.length === 1 && masked.length === text.length) {
+        const [from, to] = hit.spans[0];
+        const suffix = text.slice(to);
+        if (/^\s+(?:(?:at|by)\s+)?(?:(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]\.?\s?m\.?|(?:[01]\d|2[0-3]):[0-5]\d)$/i.test(suffix)) {
+          dueTime = times[0].start.map(n => String(n).padStart(2, '0')).join(':');
+          cleanTitle = P.titleWithoutDate(text, [[from, text.length]]);
+        }
+      }
+    }
   } catch (e) { /* offline before the parser was cached: the form still opens */ }
   const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const subj = getSubjectList().find(sj => (sj.code && words.includes(String(sj.code).toLowerCase()))
     || (sj.name && text.toLowerCase().includes(String(sj.name).toLowerCase())));
   showAddTaskModal(null, subj ? subj.name : null, null, dateKey);
+  const time = document.getElementById('task-due-time');
+  if (time && dueTime) time.value = dueTime;
   // A new student has no subjects yet, so the required Subject would block
   // their very first add: General is picked for them (still changeable).
   const sel = document.getElementById('task-subject');
@@ -21720,15 +21864,28 @@ async function tkQuickAdd(input) {
   // shows it before saving.
   const t = document.getElementById('task-title');
   if (t) t.value = cleanTitle || text;
-  // No date could be read: say the date is only a default, never pass it off as read.
+  // The general Add Task form defaults to tomorrow. Typed tasks need an
+  // explicit choice if no single date was read.
   if (!dateKey) {
     const due = document.getElementById('task-due');
-    due?.insertAdjacentHTML('afterend',
-      '<div id="task-due-guess" role="status" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;line-height:1.4">No date found in what you typed, so this is set to tomorrow. Change it if that is wrong.</div>');
-    due?.addEventListener('input', () => document.getElementById('task-due-guess')?.remove(), { once: true });
+    if (!due) return;
+    due.value = '';
+    showQuickTaskDateNote((question || 'No date found.') + ' Choose a date or select “Ongoing · No deadline” to save without one.');
   }
 }
 window.tkQuickAdd = tkQuickAdd;
+
+function showQuickTaskDateNote(message) {
+  const due = document.getElementById('task-due');
+  due.insertAdjacentHTML('afterend',
+    `<div id="task-due-guess" role="status" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;line-height:1.4">${escHtml_cd(message)}</div>`);
+  const note = document.getElementById('task-due-guess');
+  due.setAttribute('aria-describedby', note.id);
+  due.addEventListener('input', () => {
+    note.remove();
+    due.removeAttribute('aria-describedby');
+  }, { once: true });
+}
 
 // ── Add / Edit Task Modal ──────────────────────────────────────
 window.showAssignmentModal = function(id = null, prefilledSubject = null, defaultType = null) {
@@ -21923,7 +22080,11 @@ function submitAddTask(editTaskId = null) {
 
   const errors = [];
   if (!titleEl || !titleEl.value.trim()) errors.push({ input: titleEl, msg: 'Add a title, like "Lab record"' });
-  if (!subjectEl || !subjectEl.value) errors.push({ input: subjectEl, msg: 'Pick a subject or category' });
+  if (!subjectEl || !subjectEl.value) {
+    const details = subjectEl?.closest('.task-more');
+    if (details) details.open = true;
+    errors.push({ input: subjectEl, msg: 'Pick a subject or category' });
+  }
   if (!isNoDeadline && (!dueEl || !dueEl.value)) errors.push({ input: dueEl, msg: 'Enter a date, like tomorrow or 12 Nov' });
   if (errors.length) {
     if (!reportFormErrors(errors)) showToast('Add a title, a subject and a date', 'fail');
@@ -22001,9 +22162,12 @@ function submitAddTask(editTaskId = null) {
   }
 
   saveCustomTasks();
-  document.getElementById('add-task-backdrop')?.remove();
+  const backdrop = document.getElementById('add-task-backdrop');
+  backdrop?.remove();
   const savedTask = editTaskId ? state.customTasks.find(x => x.id === editTaskId) : state.customTasks[state.customTasks.length - 1];
-  const savedMsg = editTaskId ? 'saved' : (taskType === 'mission' || isNoDeadline) ? 'added · no deadline' : `added, due ${formatDate(savedTask?.dueDate)}`;
+  const time = backdrop?.dataset.firstDeadline && savedTask?.startTime
+    ? ` at ${formatDisplayTime(savedTask.startTime)}` : '';
+  const savedMsg = editTaskId ? 'saved' : (taskType === 'mission' || isNoDeadline) ? 'added · no deadline' : `added, due ${formatDate(savedTask?.dueDate)}${time}`;
   showToast(savedMsg, 'done', { item: savedTask?.title || 'Task', where: true, key: `done:task:${savedTask?.id || 'new'}` });
   renderPage(state.currentPage);
   updateNavBadges();
@@ -24763,7 +24927,10 @@ function init() {
   updateNavBadges();
   // A Timetable link opens its review instead of the welcome. Cancelling it
   // leaves nothing saved, so the welcome comes back on the next open.
+  window.addEventListener('pagehide', keepFirstDeadline);
+  const draft = takeFirstDeadline();
   if (ttLinkCode) openTimetableLink(ttLinkCode);
+  else if (draft) resumeFirstDeadline(draft);
   else checkOnboarding();
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
