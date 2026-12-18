@@ -503,26 +503,26 @@
 /* ── 2b) Palettes (dark mode) — each palette's night twin. ── */
 /* Campus Sunset: Wada 314, Deep Lyons Blue with Eosine Pink */
 :root[data-theme="midnight-ink"][data-accent="lavender"] {
-  --raw-bg-0: #16252a;
-  --raw-bg-1: #1f3237;
-  --raw-bg-2: #243a40;
-  --raw-bg-3: #2a4148;
+  --raw-bg-0: #141c2e;
+  --raw-bg-1: #1b2540;
+  --raw-bg-2: #212c4a;
+  --raw-bg-3: #273352;
   --raw-ink-1: #e9efee;
-  --raw-ink-2: #bccbcb;
-  --raw-ink-3: #9cb0b1;
-  --raw-ink-inverse: #16252a;
+  --raw-ink-2: #c0c8d8;
+  --raw-ink-3: #a0abc0;
+  --raw-ink-inverse: #141c2e;
   --raw-brand-1: #f79aab;
   --raw-brand-2: #f9b3bf;
-  --raw-brand-3: #3a2a24;
+  --raw-brand-3: #22304d;
   --raw-accent-1: #d9a46f;
   --raw-accent-2: #e6b98c;
-  --raw-accent-3: #33302a;
+  --raw-accent-3: #3a2530;
   --raw-success: #90b6b0;
   --raw-warning: #d9a46f;
   --raw-error: #f0948a;
   --raw-info: #8fb0c0;
-  --raw-rule: #2f454b;
-  --color-surface-overlay: #22373c;
+  --raw-rule: #2e3a5a;
+  --color-surface-overlay: #1f2a46;
   --color-focus-ring: #f79aab;
   --color-hover-fill: rgba(247, 154, 171, 0.10);
   --color-pressed-fill: rgba(247, 154, 171, 0.16);
@@ -530,26 +530,26 @@
 }
 /* Lo-fi: Wada 307, Cotinga Purple with Grayish Lavender (dark buttons take its Aconite Violet, so lavender stays for "now") */
 :root[data-theme="midnight-ink"][data-accent="apricot"] {
-  --raw-bg-0: #141e1d;
-  --raw-bg-1: #1d2927;
-  --raw-bg-2: #243230;
-  --raw-bg-3: #101817;
+  --raw-bg-0: #1e121c;
+  --raw-bg-1: #281a26;
+  --raw-bg-2: #30202e;
+  --raw-bg-3: #170d15;
   --raw-ink-1: #efe9dc;
-  --raw-ink-2: #c9cdc4;
-  --raw-ink-3: #b0b8b1;
-  --raw-ink-inverse: #1d2625;
+  --raw-ink-2: #cdc6cf;
+  --raw-ink-3: #b5adb7;
+  --raw-ink-inverse: #281a26;
   --raw-brand-1: #d3add4;
   --raw-brand-2: #e0c4e0;
-  --raw-brand-3: #45392c;
+  --raw-brand-3: #3f2a3d;
   --raw-accent-1: #d3add4;
   --raw-accent-2: #e5c681;
-  --raw-accent-3: #423b2a;
+  --raw-accent-3: #35304a;
   --raw-success: #9cc1ba;
   --raw-warning: #d8b45f;
   --raw-error: #f5a193;
   --raw-info: #a3bec6;
-  --raw-rule: #45524f;
-  --color-surface-overlay: #3a4745;
+  --raw-rule: #4d3a4a;
+  --color-surface-overlay: #42303f;
   --color-focus-ring: #c9c5e6;
   --color-hover-fill: rgba(211, 173, 212, 0.10);
   --color-pressed-fill: rgba(211, 173, 212, 0.16);
