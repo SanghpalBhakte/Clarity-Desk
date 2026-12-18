@@ -9692,6 +9692,10 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 :root[data-accent="apricot"] .c2-prog { background: radial-gradient(circle, var(--c2-now-line) 1.6px, transparent 2px) 0 0 / 8px 4px; }
 :root[data-accent="apricot"] .c2-prog i { background: radial-gradient(circle, var(--c2-acc) 2.2px, transparent 2.6px) 0 0 / 8px 4px; }
 :root[data-accent="apricot"] .c2-nowmark { width: 3px; background: repeating-linear-gradient(to bottom, var(--c2-acc) 0 4px, transparent 4px 7px); }
+/* The dotted line runs the full height, so it sits behind the blocks: it shows on the track and above and below them, never across a name */
+:root[data-accent="apricot"] .c2-strip { isolation: isolate; }
+:root[data-accent="apricot"] .c2-strip .c2-blk { z-index: 2; }
+:root[data-accent="apricot"] .c2-nowmark { z-index: 1; }
 :root[data-accent="apricot"] .c2-tface .task-checkbox::before { border-radius: 7px; }
 
 /* One detail per Theme: the older stitched section rules of this palette are off (they read as clutter next to the sun). */
