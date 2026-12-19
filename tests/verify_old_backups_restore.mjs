@@ -19,21 +19,23 @@ import { loadApp } from './app-loader.mjs';
 
 const DIR = 'tests/fixtures/backups';
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
+// Your count worked out by hand for each file (README.md shows the sums): the newest ERP scan plus
+// the Marks after its Figures up to day (the scan's own date when it has none).
+const WORKED = {
+  '2026-07-21-413d682.json': [0, 0], '2026-07-30-fbed304.json': [0, 0], '2026-08-08-2834ee4.json': [0, 0], '2026-09-17-315ae86.json': [0, 0],
+  '2026-09-22-2aa12a1.json': [2, 3], '2026-10-20-80d7756.json': [2, 3],
+  '2026-10-23-2fe9c67.json': [20, 25], '2026-10-31-49e7227.json': [20, 25], '2026-11-05-590b871.json': [20, 25],
+  '2026-11-20-4a868ef.json': [20, 25], '2026-12-05-4f2628d.json': [20, 25], '2026-12-14-f5f5f15.json': [20, 25],
+  '2026-12-20-c26ed35.json': [6, 7],
+};
 const NAMES = ['DESK_DATASETS', 'restoreDeskFromBackup', 'getOverallAttendance'];
 const stable = (v, drop = []) => String(JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.entries(x).filter(([key]) => !drop.includes(key)).sort()) : x)));
 // The stamp the app adds when it saves a task (updatedAt) is not part of what came back.
 const unstamped = (v) => stable(v, ['updatedAt']);
 
-// Known failures, each with its issue. A listed check that starts passing fails too, so the list stays true.
-const KNOWN = {};
-const known = (name) => Object.entries(KNOWN).find(([what, k]) => name.endsWith(what) && name.includes(k.path) && k.files.some((f) => name.startsWith(f)));
-
 let failed = 0, passed = 0;
 const check = (name, problems) => {
-  const k = known(name);
-  if (k && problems.length) { passed++; console.log(`- known (${k[1].issue}): ${name}`); return; }
-  if (k) { failed++; console.log(`✗ [FAIL] ${name}: passes now, take it off the known list (${k[1].issue})`); return; }
   if (!problems.length) { passed++; return; }
   failed++; console.log(`✗ [FAIL] ${name}\n    ${problems.join('\n    ')}`);
 };
@@ -83,6 +85,11 @@ for (const name of FILES) {
     globalThis.CD_SEMESTER_LOCAL = semester;
     // A file with no semester ("semester": null) may start this phone's first one on the New
     // semester path. That record is new, not restored: it must hold no Past semesters.
+    if (file.semester && file.semester.history && file.semester.history.length) {
+      const back = rows.find((r) => r.backup === 'semester').read();
+      const ids = (h) => (h || []).map((x) => `${x.id}:${stable(x.records && x.records.attendance)}`).sort().join('|');
+      check(`${label}: Past semesters come back`, back && ids(back.history) === ids(file.semester.history) ? [] : [`got ${JSON.stringify(back && back.history).slice(0, 120)}`]);
+    }
     const freshTerm = file.semester === null;
     if (freshTerm) {
       const term = rows.find((r) => r.backup === 'semester').read();
@@ -96,7 +103,8 @@ for (const name of FILES) {
     const count = (a) => { globalThis.CD_SEMESTER_LOCAL = semester; const o = a.getOverallAttendance(); return [o.attended, o.total]; };
     const got = count(restored), want = count(stored);
     const problems = stable(got) !== stable(want) ? [`restored ${got.join('/')}, stored phone ${want.join('/')}`] : [];
-    if (file.attendance && !Object.keys(file.attendanceBaseline || {}).length && stable(got) !== stable([2, 3])) problems.push(`worked value is 2/3, got ${got.join('/')}`);
+    if (!WORKED[name]) problems.push('no worked value for this file: add it to WORKED and README.md');
+    else if (stable(got) !== stable(WORKED[name])) problems.push(`worked value is ${WORKED[name].join('/')}, got ${got.join('/')}`);
     check(`${label}: Your count is right`, problems);
   }
 }

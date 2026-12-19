@@ -2,8 +2,8 @@
 // Clarity Desk: a Backup says which format it is, and every format restores (#673)
 // ==================================================================
 // ADR 0004. A Backup file carries "backupFormat" (a whole number). A file with
-// no number is format 0 (every file before this change: the old-Backup check
-// restores those). A file from a newer app restores what this app knows and
+// no number is format 0 when something first reads it (every file before this
+// change: the old-Backup check restores those). A file from a newer app restores what this app knows and
 // stores nothing for the rest. Restore never refuses a file for its format.
 // The number lives only in the file: no storage key holds it.
 // ==================================================================
@@ -48,14 +48,16 @@ const restoredKeys = (a) => Object.keys(a.store).sort();
   let error = null;
   try { await a.restoreDeskFromBackup(newer); await same.restoreDeskFromBackup(structuredClone(file)); } catch (e) { error = e; }
   check('a newer format restores', error ? [`threw "${error.message}"`] : []);
-  const unknown = restoredKeys(a).filter((k) => /streak/i.test(k));
-  check('nothing is stored for a dataset this app does not know', unknown.length ? [`stored ${unknown.join(', ')}`] : []);
+  // The same keys as restoring the file in its own format: nothing extra for the unknown dataset.
+  const extra = restoredKeys(a).filter((k) => !restoredKeys(same).includes(k));
+  check('nothing is stored for a dataset this app does not know', extra.length ? [`stored ${extra.join(', ')}`] : []);
   const diff = a.DESK_DATASETS.filter((r) => r.backup && JSON.stringify(r.read()) !== JSON.stringify(same.DESK_DATASETS.find((s) => s.key === r.key).read()))
     .map((r) => r.backup);
   check('the datasets this app knows come back as from a file of its own format', diff.length ? [`differ: ${diff.join(', ')}`] : []);
 }
 
-// A number that is not a whole number is read as no number (format 0), never refused.
+// Nothing reads the number yet. These keep the first restore that does from refusing an odd
+// value: it must read one as format 0 (ADR 0004).
 for (const odd of ['2', -1, 1.5, null]) {
   const a = phone({});
   let error = null;

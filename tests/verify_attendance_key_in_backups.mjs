@@ -26,7 +26,8 @@ const check = (name, problems) => {
   failed++; console.log(`✗ [FAIL] ${name}\n    ${problems.join('\n    ')}`);
 };
 
-const ATTENDANCE_KEYS = ['cos_attendance', 'cos_attendance_baseline', 'cos_attendance_live', 'cos_attendance_v2'];
+// Every key the app names KEY_ATTENDANCE*: today cos_attendance, _baseline, _live and _v2. A new one is checked as it is added.
+const ATTENDANCE_KEYS = [...fs.readFileSync('app.js', 'utf8').matchAll(/^const KEY_ATTENDANCE\w*\s*=\s*'(cos_[\w]+)'/gm)].map((m) => m[1]);
 const RESERVED = 'cos_attendance_v2';
 const deviceKeys = JSON.parse(fs.readFileSync('tests/storage-keys.json', 'utf8')).keys;
 const probe = loadApp([]);
@@ -37,6 +38,7 @@ function tableProblems(rows, device) {
   return ATTENDANCE_KEYS.filter((k) => !rows.includes(k) && !/^reserved\b/i.test((device[k] || {}).why || ''))
     .map((k) => `${k} holds attendance but has no DESK_DATASETS row, so Backups leave it out`);
 }
+check('the attendance keys are found in app.js', ATTENDANCE_KEYS.length >= 4 && ATTENDANCE_KEYS.includes(RESERVED) ? [] : [`found ${ATTENDANCE_KEYS.join(', ')}`]);
 check('every attendance key is in Backups, or reserved', tableProblems(datasetKeys, deviceKeys));
 // The check itself catches a key marked live without a row.
 check('a reserved key marked live without a row is caught',
@@ -89,7 +91,7 @@ if (!reservedHasRow) {
   const backup = structuredClone(app.deskBackupSnapshot());
   const fresh = loadApp(['restoreDeskFromBackup'], { store: {} });
   fresh.eval("state.currentPage='none';renderPage=()=>{}");
-  fresh.restoreDeskFromBackup(backup);
+  await fresh.restoreDeskFromBackup(backup);
   if (fresh.store[RESERVED] && fresh.store[RESERVED] !== 'null') problems.push(`restore left ${RESERVED} holding a value`);
   const rows = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   app.carryClassIds(rows, null);

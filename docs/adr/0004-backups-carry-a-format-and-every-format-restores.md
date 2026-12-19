@@ -11,11 +11,17 @@ Since the first release the app has written 12 different sets of fields. Some va
 ## Decision
 
 - **Number:** `exportData` writes `backupFormat` (now 1) in the file, and nowhere on the phone.
-- **Reading it:** a file without the number is format 0, which covers every Backup made before this change. A value that is not a whole number counts as 0.
+- **Reading it:** nothing reads the number yet: every format restores the same way.
+  - The first restore that needs it (to convert an old shape) treats a file without it as format 0, which covers every Backup made before this change.
+  - It treats a value that is not a whole number as 0 too.
+  - `tests/verify_backup_format.mjs` already restores such files, so that reader cannot start refusing them.
 - **Restore takes every format.** Each `DESK_DATASETS` row restores only its own field and keeps its own guard. So:
   - an older file changes nothing it does not carry
   - a newer file brings back what this app knows and stores nothing for the rest
-- **Restore never refuses a file for its format.** Only a file that cannot be read (not JSON, or a semester that names no records) is turned down.
+- **Restore never refuses a file for its format.** It turns down only a file that cannot be read:
+  - not a JSON object
+  - a semester it cannot read
+  - on the New semester path, a semester with incomplete attendance or no records at all
 - **Raise the number only when a field changes shape,** and add a fixture of the new shape to `tests/fixtures/backups/`. A restore that needs to convert an old shape reads the number to decide.
 
 ## Options not taken

@@ -114,7 +114,8 @@
       "leave": 0,
       "notEntered": 0,
       "totalSessions": 0,
-      "updatedAt": "2026-09-20T10:00:00.000Z"
+      "updatedAt": "2026-09-20T10:00:00.000Z",
+      "figuresUpTo": "2026-09-20"
     }
   },
   "attendanceLive": {},
