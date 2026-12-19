@@ -42,7 +42,7 @@ check('the attendance keys are found in app.js', ATTENDANCE_KEYS.length >= 4 && 
 check('every attendance key is in Backups, or reserved', tableProblems(datasetKeys, deviceKeys));
 // The check itself catches a key marked live without a row.
 check('a reserved key marked live without a row is caught',
-  tableProblems(datasetKeys, { ...deviceKeys, [RESERVED]: { why: 'attendance v2 store' } }).length ? [] : ['the table check let it through']);
+  tableProblems(datasetKeys.filter((k) => k !== RESERVED), { ...deviceKeys, [RESERVED]: { why: 'attendance v2 store' } }).length ? [] : ['the table check let it through']);
 
 const reservedHasRow = datasetKeys.includes(RESERVED);
 

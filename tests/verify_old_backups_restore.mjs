@@ -108,24 +108,43 @@ for (const name of FILES) {
     check(`${label}: Your count is right`, problems);
   }
 }
-// A Backup from before timetables and attendance were in it, restored on a phone that has
-// Marks: it brings back the tasks and leaves Your count as it was (#675).
+// A Backup from before timetables and attendance were in it, restored on a phone already in use
+// (Marks and tasks of its own). The Marks and Your count never change.
+//   live app: the backup's tasks come in, as they always have
+//   New semester path: nothing changes until the student picks "Restore entire desk"; then the
+//   backup comes in and the phone's Marks are kept in Past semesters (#675)
+const JULY = '2026-07-21-413d682.json';
+const july = () => JSON.parse(fs.readFileSync(`${DIR}/${JULY}`, 'utf8'));
 for (const semester of [false, true]) {
-  const label = `2026-07-21-413d682.json on a phone with Marks (${semester ? 'New semester path' : 'live app'})`;
-  const later = JSON.parse(fs.readFileSync(`${DIR}/2026-09-22-2aa12a1.json`, 'utf8'));
+  const label = `${JULY} on a phone in use (${semester ? 'New semester path' : 'live app'})`;
   const phone = app({}, semester);
-  await phone.restoreDeskFromBackup(structuredClone(later));
+  await phone.restoreDeskFromBackup(JSON.parse(fs.readFileSync(`${DIR}/2026-12-14-f5f5f15.json`, 'utf8')));
+  phone.eval("state.customTasks.push({ ...state.customTasks[0], id: 't-mine-2', title: 'My second task' }); saveCustomTasks({ all: true })");
   const before = phone.getOverallAttendance();
   const marks = phone.store.cos_attendance;
+  const tasks = unstamped(phone.eval('state.customTasks'));
   globalThis.CD_SEMESTER_LOCAL = semester;
-  let error = null;
-  try { await phone.restoreDeskFromBackup(JSON.parse(fs.readFileSync(`${DIR}/2026-07-21-413d682.json`, 'utf8'))); } catch (e) { error = e; }
+  let error = null, result = null;
+  try { result = await phone.restoreDeskFromBackup(july()); } catch (e) { error = e; }
   const after = phone.getOverallAttendance();
   const problems = [];
   if (error) problems.push(`threw "${error.message}"`);
   if (phone.store.cos_attendance !== marks) problems.push(`marks changed to ${phone.store.cos_attendance}`);
   if (after.attended !== before.attended || after.total !== before.total) problems.push(`Your count went from ${before.attended}/${before.total} to ${after.attended}/${after.total}`);
-  check(`${label}: keeps the Marks and Your count`, problems);
+  const tasksNow = unstamped(phone.eval('state.customTasks'));
+  if (semester && !(result && result.archived)) problems.push('the restore went straight in, without asking first');
+  if (semester && tasksNow !== tasks) problems.push(`tasks changed before the student chose: ${tasksNow.slice(0, 100)}`);
+  if (!semester && tasksNow !== unstamped(july().customTasks.map((t) => phone.eval(`sanitizeTask(${JSON.stringify(t)})`)))) problems.push(`the backup's tasks did not come in: ${tasksNow.slice(0, 100)}`);
+  check(`${label}: keeps the Marks and Your count${semester ? ', and asks first' : ''}`, problems);
+  if (!semester || error) continue;
+  // The student picks "Restore entire desk".
+  globalThis.CD_SEMESTER_LOCAL = true;
+  const chose = [];
+  try { await phone.restoreDeskFromBackup(july(), true); } catch (e) { chose.push(`threw "${e.message}"`); }
+  const history = (phone.DESK_DATASETS.find((r) => r.backup === 'semester').read() || {}).history || [];
+  if (!history.some((h) => stable(h.records && h.records.attendance) === stable(JSON.parse(marks)))) chose.push("the phone's Marks are not in Past semesters");
+  if (!unstamped(phone.eval('state.customTasks')).includes('DS assignment 1')) chose.push("the backup's task did not come in");
+  check(`${label}: Restore entire desk brings the backup in and keeps the Marks in Past semesters`, chose);
 }
 globalThis.CD_SEMESTER_LOCAL = false;
 
