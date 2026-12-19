@@ -1,0 +1,32 @@
+{
+  "profile": {
+    "name": "Riya",
+    "college": "Sample College",
+    "branch": "CSE",
+    "year": "SE"
+  },
+  "customTasks": [
+    {
+      "id": "c-1790000000000",
+      "subject": "Data Structures",
+      "code": "DS",
+      "title": "DS assignment 1",
+      "description": "—",
+      "dueDate": "2026-08-30",
+      "priority": "medium",
+      "status": "pending",
+      "marks": 10,
+      "isCustom": true
+    }
+  ],
+  "assignmentStatuses": {
+    "a-old": "submitted"
+  },
+  "notificationPrefs": {
+    "taskUpcoming": "day_before",
+    "taskOverdue": "daily",
+    "classReminders": "10"
+  },
+  "theme": "dark",
+  "exportedAt": "2026-07-30T12:00:00.000Z"
+}

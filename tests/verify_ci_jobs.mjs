@@ -71,5 +71,19 @@ check('every tests/*.spec.ts runs in a CI suite', !missing.length, `add to a sui
 const stale = Object.keys(NOT_IN_CI).filter((f) => !specs.includes(f));
 check('the not-in-CI list names only files that exist', !stale.length, `gone: ${stale.join(', ')}`);
 
+// Every tests/verify_*.mjs runs too: in npm test (tests/unit-tests.json) or a CI suite script.
+// verify_semester_local.mjs sat in neither and only ran by hand (found 2026-12-20, #668).
+// The photo kits read real photos and, with --proxy, the online reader, so they stay manual.
+const NODE_NOT_IN_CI = {
+  'verify_ocr_test_kit.mjs': 'photo kit, run by hand (npm run test:ocr-kit)',
+  'verify_attendance_test_kit.mjs': 'photo kit, run by hand (npm run test:attendance-kit)',
+};
+const unitList = JSON.parse(fs.readFileSync('tests/unit-tests.json', 'utf8'));
+const verifyFiles = fs.readdirSync('tests').filter((f) => /^verify_.*\.mjs$/.test(f));
+const unrun = verifyFiles.filter((f) => !NODE_NOT_IN_CI[f] && !unitList.includes(`tests/${f}`) && !ciText.includes(`tests/${f}`));
+check('every tests/verify_*.mjs runs in npm test or a CI suite', !unrun.length, `add to tests/unit-tests.json: ${unrun.join(', ')}`);
+const staleNode = Object.keys(NODE_NOT_IN_CI).filter((f) => !verifyFiles.includes(f));
+check('the node not-in-CI list names only files that exist', !staleNode.length, `gone: ${staleNode.join(', ')}`);
+
 if (fails) process.exit(1);
 console.log('CI job shape checks passed.');
