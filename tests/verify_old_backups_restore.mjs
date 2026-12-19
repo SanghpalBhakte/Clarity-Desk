@@ -26,13 +26,7 @@ const stable = (v, drop = []) => String(JSON.stringify(v, (k, x) => (x && typeof
 const unstamped = (v) => stable(v, ['updatedAt']);
 
 // Known failures, each with its issue. A listed check that starts passing fails too, so the list stays true.
-const KNOWN = {
-  'restores without an error': {
-    issue: '#675',
-    files: ['2026-07-21-413d682.json', '2026-07-30-fbed304.json', '2026-08-08-2834ee4.json', '2026-09-17-315ae86.json'],
-    path: 'New semester path',
-  },
-};
+const KNOWN = {};
 const known = (name) => Object.entries(KNOWN).find(([what, k]) => name.endsWith(what) && name.includes(k.path) && k.files.some((f) => name.startsWith(f)));
 
 let failed = 0, passed = 0;
@@ -105,6 +99,25 @@ for (const name of FILES) {
     if (file.attendance && !Object.keys(file.attendanceBaseline || {}).length && stable(got) !== stable([2, 3])) problems.push(`worked value is 2/3, got ${got.join('/')}`);
     check(`${label}: Your count is right`, problems);
   }
+}
+// A Backup from before timetables and attendance were in it, restored on a phone that has
+// Marks: it brings back the tasks and leaves Your count as it was (#675).
+for (const semester of [false, true]) {
+  const label = `2026-07-21-413d682.json on a phone with Marks (${semester ? 'New semester path' : 'live app'})`;
+  const later = JSON.parse(fs.readFileSync(`${DIR}/2026-09-22-2aa12a1.json`, 'utf8'));
+  const phone = app({}, semester);
+  await phone.restoreDeskFromBackup(structuredClone(later));
+  const before = phone.getOverallAttendance();
+  const marks = phone.store.cos_attendance;
+  globalThis.CD_SEMESTER_LOCAL = semester;
+  let error = null;
+  try { await phone.restoreDeskFromBackup(JSON.parse(fs.readFileSync(`${DIR}/2026-07-21-413d682.json`, 'utf8'))); } catch (e) { error = e; }
+  const after = phone.getOverallAttendance();
+  const problems = [];
+  if (error) problems.push(`threw "${error.message}"`);
+  if (phone.store.cos_attendance !== marks) problems.push(`marks changed to ${phone.store.cos_attendance}`);
+  if (after.attended !== before.attended || after.total !== before.total) problems.push(`Your count went from ${before.attended}/${before.total} to ${after.attended}/${after.total}`);
+  check(`${label}: keeps the Marks and Your count`, problems);
 }
 globalThis.CD_SEMESTER_LOCAL = false;
 

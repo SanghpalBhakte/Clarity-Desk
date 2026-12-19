@@ -746,7 +746,12 @@ function prepareSemesterImport(data, rollback) {
     if (old) for (const h of data.semester.history) addTermHistory(m,h);
     return {...data,semester:m};
   }
-  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) {
+    // Backups before 22 Sep 2026 had no timetable or attendance: nothing to keep apart by
+    // semester, so they restore as in the live app. One naming a semester is incomplete.
+    if (data.semester) throw Error('Missing semester fields');
+    return data;
+  }
   const incoming = termRecords(data);
   if (data.semester) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
