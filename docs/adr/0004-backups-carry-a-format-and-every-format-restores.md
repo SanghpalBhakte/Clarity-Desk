@@ -16,7 +16,7 @@ Since the first release the app has written 12 different sets of fields. Some va
   - It treats a value that is not a whole number as 0 too.
   - `tests/verify_backup_format.mjs` already restores such files, so that reader cannot start refusing them.
 - **Restore takes every format.** Each `DESK_DATASETS` row restores only its own field and keeps its own guard. So:
-  - an older file changes nothing it does not carry
+  - in the live app, an older file changes nothing it does not carry. On the New semester path, "Restore entire desk" replaces the whole desk, so a file missing a field blanks it. Files with no timetable or attendance are refused on a desk in use for that reason, and the wider question is open in #675.
   - a newer file brings back what this app knows and stores nothing for the rest
 - **Restore never refuses a file for its format.** It turns down only a file that cannot be read:
   - not a JSON object
