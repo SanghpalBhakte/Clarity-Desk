@@ -746,18 +746,15 @@ function prepareSemesterImport(data, rollback) {
     if (old) for (const h of data.semester.history) addTermHistory(m,h);
     return {...data,semester:m};
   }
-  // An empty desk takes the backup as it is, with or without a semester in it
-  // (backups from before the semester flow have none): nothing to keep apart.
-  const deskEmpty = !old && !termOccupied() && !state.customTasks.length && !loadCustomLinks().some(l=>l.resources?.length);
-  // Backups before 22 Sep 2026 had no timetable or attendance: on an empty desk they come straight
-  // in (a file without a profile and tasks is still refused below). On a desk in use they are
-  // refused: "Restore entire desk" would blank what they do not carry (#675).
-  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive && (data.semester || !deskEmpty || rollback)) throw Error('Missing semester fields');
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
   const incoming = termRecords(data);
   if (data.semester) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
     data.semester.history.forEach(h => termRecords(h.records));
   }
+  // An empty desk takes the backup as it is, with or without a semester in it
+  // (backups from before the semester flow have none): nothing to keep apart.
+  const deskEmpty = !old && !termOccupied() && !state.customTasks.length && !loadCustomLinks().some(l=>l.resources?.length);
   if (!rollback && !deskEmpty) {
     const m = old || nextTerm();
     for (const h of data.semester?.history || []) addTermHistory(m,h);

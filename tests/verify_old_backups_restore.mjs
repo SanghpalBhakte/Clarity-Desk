@@ -12,7 +12,8 @@
 //   - with Your count the same as that phone's, and, for the files that carry
 //     no ERP scan, the worked value: 2 of 3 classes attended
 // Both restore paths run: the live app, and the New semester path (the
-// semester switch is on for some accounts).
+// semester switch is on for some accounts). On that path the files from before
+// 22 Sep are refused, as they always have been: #675 decides what they should do.
 // ==================================================================
 import fs from 'fs';
 import { loadApp } from './app-loader.mjs';
@@ -65,9 +66,18 @@ for (const name of FILES) {
   for (const semester of [false, true]) {
     const label = `${name} (${semester ? 'New semester path' : 'live app'})`;
     const restored = app({}, semester);
+    const untouched = JSON.stringify(restored.store);
     let error = null;
     try { globalThis.CD_SEMESTER_LOCAL = semester; await restored.restoreDeskFromBackup(structuredClone(file)); }
     catch (e) { error = e; }
+    // On the New semester path a file with no timetable and no attendance (before 22 Sep) is
+    // refused, empty phone or not, and nothing changes: "Restore entire desk" would blank what
+    // it does not carry. What it should do instead is open in #675.
+    if (semester && !file.customTimetable && !file.attendance && !file.attendanceBaseline && !file.attendanceLive) {
+      check(`${label}: refused until #675 is decided, nothing changed`,
+        [...(error ? [] : ['it was restored']), ...(JSON.stringify(restored.store) === untouched ? [] : ['the phone changed'])]);
+      continue;
+    }
     check(`${label}: restores without an error`, error ? [`threw "${error.message}"`] : []);
     if (error) continue;
 
@@ -111,8 +121,7 @@ for (const name of FILES) {
 // A Backup from before timetables and attendance were in it, restored on a phone already in use
 // (Marks and tasks of its own). The Marks and Your count never change.
 //   live app: the backup's tasks come in, as they always have
-//   New semester path: refused, and nothing changes. "Restore entire desk" would blank the
-//   timetable and settings the file does not carry, so it is not offered for these (#675).
+//   New semester path: refused, and nothing changes (#675)
 const JULY = '2026-07-21-413d682.json';
 const july = () => JSON.parse(fs.readFileSync(`${DIR}/${JULY}`, 'utf8'));
 for (const semester of [false, true]) {
