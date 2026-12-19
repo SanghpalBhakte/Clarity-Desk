@@ -121,5 +121,6 @@
   "tests/verify_old_marks_remove.mjs",
   "tests/semester-migration/merge-copies.mjs",
   "tests/verify_semester_local.mjs",
-  "tests/verify_twelve_hour_times.mjs"
+  "tests/verify_twelve_hour_times.mjs",
+  "tests/verify_lab_group_classes.mjs"
 ]

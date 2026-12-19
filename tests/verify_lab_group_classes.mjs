@@ -1,0 +1,55 @@
+// ==================================================================
+// Clarity Desk: which classes each Lab group sees in a day (#670)
+// ==================================================================
+// A student sees the sessions their whole Class shares (General) plus their
+// own Lab group's labs, never another group's. Checked through
+// getCalendarItems, the one read the calendar and day lists use (Today shows
+// the saved timetable, which the timetable preview filters the same way when
+// it is saved). One row per student; a new college's naming is one more row.
+// ==================================================================
+import { loadApp } from './app-loader.mjs';
+
+const MONDAY = '2026-11-09';
+const TT = {
+  0: [], 2: [], 3: [], 4: [], 5: [], 6: [],
+  1: [
+    { time: '09:00', end: '10:00', subject: 'Data Structures', type: 'lecture' },                 // General
+    { time: '10:00', end: '12:00', subject: 'DS Lab B1', type: 'lab', batches: ['B1'] },
+    { time: '10:00', end: '12:00', subject: 'DS Lab B2', type: 'lab', batches: ['B2'] },
+    { time: '12:00', end: '13:00', subject: 'Seminar B', type: 'lab', batches: ['B'] },            // all of group B
+    { time: '14:00', end: '16:00', subject: 'OS Lab (AI-A2)', type: 'lab' },                     // tag read from the name
+  ],
+};
+const GENERAL = 'Data Structures';
+
+// [the student's Lab group as stored, the classes they should see, in order]
+const CASES = [
+  ['B1', [GENERAL, 'DS Lab B1', 'Seminar B']],
+  ['B2', [GENERAL, 'DS Lab B2', 'Seminar B']],
+  ['A2', [GENERAL, 'OS Lab (AI-A2)']],
+  ['b1', [GENERAL, 'DS Lab B1', 'Seminar B']],      // typed in small letters
+  [' B1 ', [GENERAL, 'DS Lab B1', 'Seminar B']],    // spaces around
+  ['all', TT[1].map((c) => c.subject)],             // no Lab group: everything
+  ['ALL', TT[1].map((c) => c.subject)],
+];
+
+let failed = 0, passed = 0;
+for (const [batch, want] of CASES) {
+  const app = loadApp(['getCalendarItems']);
+  const got = app.getCalendarItems(MONDAY, MONDAY, { tt: TT, batch, tasks: [], holiday: null })
+    .filter((i) => i.type === 'class').map((i) => i.title);
+  if (JSON.stringify(got) === JSON.stringify(want)) passed++;
+  else { failed++; console.log(`✗ [FAIL] Lab group "${batch}":\n    got  ${JSON.stringify(got)}\n    want ${JSON.stringify(want)}`); }
+}
+
+// A student who never set a Lab group sees everything (no stored group at all).
+{
+  const app = loadApp(['getCalendarItems']);
+  const got = app.getCalendarItems(MONDAY, MONDAY, { tt: TT, tasks: [], holiday: null }).filter((i) => i.type === 'class').length;
+  if (got === TT[1].length) passed++;
+  else { failed++; console.log(`✗ [FAIL] no Lab group stored: got ${got} classes, want ${TT[1].length}`); }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);
+console.log('Lab group class checks passed.');
