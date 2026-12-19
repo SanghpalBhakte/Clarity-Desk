@@ -18,6 +18,8 @@ const TT = {
     { time: '10:00', end: '12:00', subject: 'DS Lab B2', type: 'lab', batches: ['B2'] },
     { time: '12:00', end: '13:00', subject: 'Seminar B', type: 'lab', batches: ['B'] },            // all of group B
     { time: '14:00', end: '16:00', subject: 'OS Lab (AI-A2)', type: 'lab' },                     // tag read from the name
+    { time: '16:00', end: '17:00', subject: 'Web Lab b3', type: 'lab', batches: ['b3'] },         // tag stored in small letters
+    { time: '17:00', end: '18:00', subject: 'Project Lab', type: 'lab', batches: 'B2' },          // one tag, not a list
   ],
 };
 const GENERAL = 'Data Structures';
@@ -25,8 +27,9 @@ const GENERAL = 'Data Structures';
 // [the student's Lab group as stored, the classes they should see, in order]
 const CASES = [
   ['B1', [GENERAL, 'DS Lab B1', 'Seminar B']],
-  ['B2', [GENERAL, 'DS Lab B2', 'Seminar B']],
+  ['B2', [GENERAL, 'DS Lab B2', 'Seminar B', 'Project Lab']],
   ['A2', [GENERAL, 'OS Lab (AI-A2)']],
+  ['B3', [GENERAL, 'Seminar B', 'Web Lab b3']],
   ['b1', [GENERAL, 'DS Lab B1', 'Seminar B']],      // typed in small letters
   [' B1 ', [GENERAL, 'DS Lab B1', 'Seminar B']],    // spaces around
   ['all', TT[1].map((c) => c.subject)],             // no Lab group: everything
