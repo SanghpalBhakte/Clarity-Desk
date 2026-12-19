@@ -11,7 +11,7 @@
     "cos_semester_pick": { "why": "A desk choice in progress on this device: its old values, removed when the choice is done (crash recovery)" },
     "cos_semester_revision": { "why": "Last local semester snapshot used to detect conflicting changes" },
     "cos_attendance_v2": {
-      "why": "reserved: attendance v2 store, nothing reads or writes it yet; add to backups before it goes live"
+      "why": "reserved: attendance v2 store, only read or cleared, never given a value; it needs a DESK_DATASETS row before it goes live (tests/verify_attendance_key_in_backups.mjs)"
     },
     "cos_att_v2_state": {
       "why": "device setting: which attendance math this device shows"

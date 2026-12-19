@@ -122,5 +122,6 @@
   "tests/semester-migration/merge-copies.mjs",
   "tests/verify_semester_local.mjs",
   "tests/verify_twelve_hour_times.mjs",
-  "tests/verify_lab_group_classes.mjs"
+  "tests/verify_lab_group_classes.mjs",
+  "tests/verify_attendance_key_in_backups.mjs"
 ]
