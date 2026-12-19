@@ -1,0 +1,113 @@
+// ==================================================================
+// Clarity Desk: every old Backup still restores (#672)
+// ==================================================================
+// tests/fixtures/backups holds one Backup file for every set of fields the
+// app has ever written (README.md there says which commit each came from).
+// For a student who is not signed in, a Backup is the only copy of their desk
+// outside this phone, so each file must restore on an empty phone:
+//   - without an error
+//   - with every Mark back exactly as written (ADR 0001: old keys are kept)
+//   - with each dataset the same as on a phone that already had those values
+//     stored (the same read through DESK_DATASETS on both)
+//   - with Your count the same as that phone's, and, for the files that carry
+//     no ERP scan, the worked value: 2 of 3 classes attended
+// Both restore paths run: the live app, and the New semester path (the
+// semester switch is on for some accounts).
+// ==================================================================
+import fs from 'fs';
+import { loadApp } from './app-loader.mjs';
+
+const DIR = 'tests/fixtures/backups';
+const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
+const NAMES = ['DESK_DATASETS', 'restoreDeskFromBackup', 'getOverallAttendance'];
+const stable = (v, drop = []) => String(JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).filter(([key]) => !drop.includes(key)).sort()) : x)));
+// The stamp the app adds when it saves a task (updatedAt) is not part of what came back.
+const unstamped = (v) => stable(v, ['updatedAt']);
+
+// Known failures, each with its issue. A listed check that starts passing fails too, so the list stays true.
+const KNOWN = {
+  'restores without an error': {
+    issue: '#675',
+    files: ['2026-07-21-413d682.json', '2026-07-30-fbed304.json', '2026-08-08-2834ee4.json', '2026-09-17-315ae86.json'],
+    path: 'New semester path',
+  },
+};
+const known = (name) => Object.entries(KNOWN).find(([what, k]) => name.endsWith(what) && name.includes(k.path) && k.files.some((f) => name.startsWith(f)));
+
+let failed = 0, passed = 0;
+const check = (name, problems) => {
+  const k = known(name);
+  if (k && problems.length) { passed++; console.log(`- known (${k[1].issue}): ${name}`); return; }
+  if (k) { failed++; console.log(`✗ [FAIL] ${name}: passes now, take it off the known list (${k[1].issue})`); return; }
+  if (!problems.length) { passed++; return; }
+  failed++; console.log(`✗ [FAIL] ${name}\n    ${problems.join('\n    ')}`);
+};
+
+function app(store, semester) {
+  globalThis.CD_SEMESTER_LOCAL = semester;
+  const a = loadApp(NAMES, { store });
+  a.eval("state.currentPage='none';renderPage=()=>{};showUndoToast=()=>{};showSigninReviewModal=()=>{};showStaleSubjectsModal=()=>{}");
+  return a;
+}
+
+// The phone that already had the file's values stored, one key per row.
+function storedPhone(file, rows, semester) {
+  const store = {};
+  for (const r of rows) {
+    if (!r.backup || !(r.backup in file) || file[r.backup] === undefined) continue;
+    const v = file[r.backup];
+    store[r.key] = typeof v === 'string' ? v : JSON.stringify(v);
+  }
+  const a = app(store, semester);
+  a.eval('initTheme()'); // as on every start: an old Theme name moves to its current one
+  return a;
+}
+
+for (const name of FILES) {
+  const file = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8'));
+  for (const semester of [false, true]) {
+    const label = `${name} (${semester ? 'New semester path' : 'live app'})`;
+    const restored = app({}, semester);
+    let error = null;
+    try { globalThis.CD_SEMESTER_LOCAL = semester; await restored.restoreDeskFromBackup(structuredClone(file)); }
+    catch (e) { error = e; }
+    check(`${label}: restores without an error`, error ? [`threw "${error.message}"`] : []);
+    if (error) continue;
+
+    const rows = restored.DESK_DATASETS;
+    const stored = storedPhone(file, rows, semester);
+    const storedRows = new Map(stored.DESK_DATASETS.map((r) => [r.key, r]));
+
+    const marks = [];
+    if (file.attendance) {
+      const back = JSON.parse(restored.store.cos_attendance || 'null');
+      if (stable(back) !== stable(file.attendance)) marks.push(`marks came back as ${JSON.stringify(back)}`);
+    }
+    check(`${label}: every Mark is back exactly as written`, marks);
+
+    globalThis.CD_SEMESTER_LOCAL = semester;
+    // A file with no semester ("semester": null) may start this phone's first one on the New
+    // semester path. That record is new, not restored: it must hold no Past semesters.
+    const freshTerm = file.semester === null;
+    if (freshTerm) {
+      const term = rows.find((r) => r.backup === 'semester').read();
+      check(`${label}: no Past semesters are made up`, term && term.history && term.history.length ? [`history: ${JSON.stringify(term.history).slice(0, 120)}`] : []);
+    }
+    const same = rows.filter((r) => r.backup && file[r.backup] !== undefined && !(freshTerm && r.backup === 'semester'))
+      .filter((r) => unstamped(r.read()) !== unstamped(storedRows.get(r.key).read()))
+      .map((r) => `${r.backup}: restored ${unstamped(r.read()).slice(0, 100)}, stored phone ${unstamped(storedRows.get(r.key).read()).slice(0, 100)}`);
+    check(`${label}: each dataset matches a phone that had it stored`, same);
+
+    const count = (a) => { globalThis.CD_SEMESTER_LOCAL = semester; const o = a.getOverallAttendance(); return [o.attended, o.total]; };
+    const got = count(restored), want = count(stored);
+    const problems = stable(got) !== stable(want) ? [`restored ${got.join('/')}, stored phone ${want.join('/')}`] : [];
+    if (file.attendance && !Object.keys(file.attendanceBaseline || {}).length && stable(got) !== stable([2, 3])) problems.push(`worked value is 2/3, got ${got.join('/')}`);
+    check(`${label}: Your count is right`, problems);
+  }
+}
+globalThis.CD_SEMESTER_LOCAL = false;
+
+console.log(`\n${FILES.length} Backup files, ${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);
+console.log('Old Backup checks passed.');

@@ -1,0 +1,168 @@
+{
+  "profile": {
+    "name": "Riya",
+    "college": "Sample College",
+    "branch": "CSE",
+    "year": "SE",
+    "rollNo": "42",
+    "batch": "A2"
+  },
+  "customTasks": [
+    {
+      "id": "c-1790000000000",
+      "subject": "Data Structures",
+      "code": "DS",
+      "title": "DS assignment 1",
+      "description": "—",
+      "dueDate": "2026-11-14",
+      "priority": "medium",
+      "status": "pending",
+      "marks": 10,
+      "isCustom": true,
+      "taskType": "assignment",
+      "noDeadline": false,
+      "updatedAt": 1793000000000
+    }
+  ],
+  "customTimetable": {
+    "0": [],
+    "1": [
+      {
+        "subject": "Data Structures",
+        "code": "DS",
+        "time": "10:00",
+        "end": "11:00",
+        "type": "lecture",
+        "room": "B-204",
+        "teacher": "Prof. Rao"
+      },
+      {
+        "subject": "Operating Systems",
+        "code": "OS",
+        "time": "11:15",
+        "end": "12:15",
+        "type": "lecture"
+      },
+      {
+        "subject": "DS Lab",
+        "code": "DSL",
+        "time": "13:30",
+        "end": "15:30",
+        "type": "lab",
+        "batches": [
+          "A2"
+        ]
+      }
+    ],
+    "2": [
+      {
+        "subject": "Data Structures",
+        "code": "DS",
+        "time": "10:00",
+        "end": "11:00",
+        "type": "lecture",
+        "room": "B-204",
+        "teacher": "Prof. Rao"
+      }
+    ],
+    "3": [
+      {
+        "subject": "Operating Systems",
+        "code": "OS",
+        "time": "11:15",
+        "end": "12:15",
+        "type": "lecture"
+      }
+    ],
+    "4": [],
+    "5": [],
+    "6": []
+  },
+  "timetableChoice": "custom",
+  "customLinks": [
+    {
+      "subject": "Data Structures",
+      "code": "DS",
+      "color": "#394B63",
+      "resources": [
+        {
+          "label": "Course page",
+          "url": "https://example.edu/ds",
+          "icon": "link"
+        }
+      ]
+    }
+  ],
+  "assignmentStatuses": {
+    "a-old": "submitted"
+  },
+  "attendance": {
+    "2026-09-21": {
+      "DS_1000": "attended",
+      "OS_1115": "skipped"
+    },
+    "2026-09-22": {
+      "DS_1000": "attended"
+    }
+  },
+  "attendanceBaseline": {
+    "DS": {
+      "subjectCode": "DS",
+      "subjectName": "Data Structures",
+      "present": 18,
+      "absent": 4,
+      "leave": 0,
+      "notEntered": 0,
+      "totalSessions": 0,
+      "updatedAt": "2026-09-20T10:00:00.000Z"
+    }
+  },
+  "attendanceLive": {},
+  "hiddenSubjects": [
+    "Environmental Studies"
+  ],
+  "userBatch": "A2",
+  "attTarget": 75,
+  "notificationPrefs": {
+    "taskUpcoming": "day_before",
+    "taskOverdue": "daily",
+    "classReminders": "10"
+  },
+  "noticeChannels": {
+    "whatsappTitle": "Class group",
+    "whatsappUrl": "https://chat.example.com/class"
+  },
+  "theme": "midnight-ink",
+  "accent": "lavender",
+  "syllabus": [
+    {
+      "subjectName": "Data Structures",
+      "examDate": "2026-12-01",
+      "topics": [
+        {
+          "id": "tp1",
+          "title": "Stacks",
+          "status": "done",
+          "doneAt": "2026-10-02"
+        }
+      ]
+    }
+  ],
+  "holiday": null,
+  "tombstones": [],
+  "aims": null,
+  "stripLabels": {
+    "Data Structures": "DSA"
+  },
+  "markSubjects": {
+    "2026-09-22": {
+      "DS_1000": {
+        "name": "Data Structures",
+        "code": "DS",
+        "type": "lecture"
+      }
+    }
+  },
+  "semester": null,
+  "exportedAt": "2026-12-14T12:00:00.000Z"
+}
