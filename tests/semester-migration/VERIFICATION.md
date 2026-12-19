@@ -150,3 +150,7 @@ Not covered: Firestore's persistent offline cache (scenario 22, browser only), a
 `laptop-check.mjs` run 5: the "Changed on both devices" sheet opened from Today, the pick left both phones on the same room, and an older-version mark showed "Update your other phone…". It showed only on the phone that recorded the change first, because `legacyBridge.marks` was the only record of what had been seen. Decided: every open device warns. Each phone now keeps the marks it last saw in `cos_semester_marks_seen` (device-only, cleared on switch-off); S8 runs two phones and fails without the change.
 
 After the change: `npm run lint` clean · `npm test` 112/112 · `verify_semester_local.mjs` 23/23 · `two-clients.mjs` S1 to S9 all pass · `live-switch.mjs` all pass · `rules-test.mjs` 25/25 · `migration-test.mjs` 11 PASS.
+
+### The local semester test runs in `npm test` · 20 December 2026 (#668)
+
+`verify_semester_local.mjs` (23 checks) only ran by hand, so a change could break it unseen. It is now in `tests/unit-tests.json`, and `verify_ci_jobs.mjs` fails if any `tests/verify_*.mjs` runs neither in `npm test` nor in a CI suite (the two photo kits stay manual, named in that check).

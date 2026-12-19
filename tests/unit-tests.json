@@ -119,5 +119,6 @@
   "tests/semester-migration/device-pick.mjs",
   "tests/verify_signed_out_marks.mjs",
   "tests/verify_old_marks_remove.mjs",
-  "tests/semester-migration/merge-copies.mjs"
+  "tests/semester-migration/merge-copies.mjs",
+  "tests/verify_semester_local.mjs"
 ]
