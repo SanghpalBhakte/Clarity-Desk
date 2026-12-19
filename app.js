@@ -5101,7 +5101,8 @@ function shouldKeepClassForUserBatch(classItem, userBatch = 'all') {
 
   // Tags in capitals, like the student's group: the online reader keeps a label as it comes back ("b2").
   const tags = classItem.batches || extractBatchTags(classItem.subject || '');
-  const itemBatches = (Array.isArray(tags) ? tags : [tags]).map(b => String(b).toUpperCase().trim());
+  const itemBatches = (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/))
+    .map(b => String(b).toUpperCase().trim()).filter(Boolean);
   if (itemBatches.length === 0) return true;
 
   const cleanUserBatch = userBatch.toUpperCase().trim();

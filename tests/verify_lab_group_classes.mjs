@@ -19,7 +19,7 @@ const TT = {
     { time: '12:00', end: '13:00', subject: 'Seminar B', type: 'lab', batches: ['B'] },            // all of group B
     { time: '14:00', end: '16:00', subject: 'OS Lab (AI-A2)', type: 'lab' },                     // tag read from the name
     { time: '16:00', end: '17:00', subject: 'Web Lab b3', type: 'lab', batches: ['b3'] },         // tag stored in small letters
-    { time: '17:00', end: '18:00', subject: 'Project Lab', type: 'lab', batches: 'B2' },          // one tag, not a list
+    { time: '17:00', end: '18:00', subject: 'Project Lab', type: 'lab', batches: 'B2, C2' },      // tags as one string, not a list
   ],
 };
 const GENERAL = 'Data Structures';
@@ -51,6 +51,23 @@ for (const [batch, want] of CASES) {
   const got = app.getCalendarItems(MONDAY, MONDAY, { tt: TT, tasks: [], holiday: null }).filter((i) => i.type === 'class').length;
   if (got === TT[1].length) passed++;
   else { failed++; console.log(`✗ [FAIL] no Lab group stored: got ${got} classes, want ${TT[1].length}`); }
+}
+
+// Saving a read timetable keeps only the chosen Lab group's classes: this is what Today shows
+// afterwards. A lab the online reader tagged in small letters must be saved for its group (#674).
+const READ = [
+  { day: 'Mon', time: '09:00', end: '10:00', subject: 'Data Structures', code: 'DS', type: 'lecture', batches: [] },
+  { day: 'Mon', time: '10:00', end: '12:00', subject: 'DS Lab', code: 'DSL', type: 'lab', batches: ['b2'] },
+  { day: 'Mon', time: '10:00', end: '12:00', subject: 'OS Lab', code: 'OSL', type: 'lab', batches: ['B1'] },
+];
+for (const [batch, want] of [['B2', ['Data Structures', 'DS Lab']], ['B1', ['Data Structures', 'OS Lab']], ['all', ['Data Structures', 'DS Lab', 'OS Lab']]]) {
+  const app = loadApp([], { store: {} });
+  app.eval("state.currentPage='none';renderPage=()=>{};showUndoToast=()=>{}");
+  app.eval(`pendingExtractedSchedule = ${JSON.stringify(READ)}; selectedTimetablePreviewBatch = ${JSON.stringify(batch)};`);
+  app.eval('window.confirmSaveExtractedTimetable()');
+  const saved = (JSON.parse(app.store.cos_custom_timetable || '{}')[1] || []).map((c) => c.subject);
+  if (JSON.stringify(saved) === JSON.stringify(want)) passed++;
+  else { failed++; console.log(`✗ [FAIL] saving for Lab group "${batch}":\n    got  ${JSON.stringify(saved)}\n    want ${JSON.stringify(want)}`); }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
