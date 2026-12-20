@@ -2952,7 +2952,7 @@ function celebrationBlocked() {
 }
 
 function releaseWaitingCelebration() {
-  if (!celebrationWaiting || celebrationBlocked()) return;
+  if (!celebrationWaiting || document.hidden || celebrationBlocked()) return;
   const run = celebrationWaiting;
   celebrationWaiting = null;
   run();
@@ -25027,6 +25027,7 @@ function init() {
     if (document.hidden) return;
     updateLiveClockDisplay();
     tickBeacon();
+    releaseWaitingCelebration();
     scheduleBeaconTick();
   };
   document.addEventListener('visibilitychange', catchUpClock);

@@ -725,6 +725,20 @@ test.describe('celebrations during class', () => {
     await expect(cards(page)).toContainText('7 days to End-Sem');
   });
 
+  test('a class ending in the background waits for the student to return', async ({ page }) => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!(window as any).__hid });
+    });
+    await setHidden(page, true);
+    await page.clock.fastForward(41 * 60_000);
+    await page.clock.runFor(5000);
+    expect(await cards(page).count()).toBe(0);
+    expect(await page.evaluate(() => localStorage.getItem('cos_notified_history') || '')).not.toContain('card_countdown');
+    await setHidden(page, false);
+    await page.clock.runFor(400);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+  });
+
   test('a tap reply shows immediately and only the latest celebration waits', async ({ page }) => {
     await run(page, "showCelebration('', 'All caught up')");
     await page.locator('.c2-now [aria-label^="More choices"]').tap();
