@@ -70,6 +70,17 @@ for (const [batch, want] of [['B2', ['Data Structures', 'DS Lab']], ['B1', ['Dat
   else { failed++; console.log(`✗ [FAIL] saving for Lab group "${batch}":\n    got  ${JSON.stringify(saved)}\n    want ${JSON.stringify(want)}`); }
 }
 
+// A break inside a lab of the same Lab group is flagged before saving, whatever the tags' case.
+{
+  const app = loadApp(['previewBreakOverlaps']);
+  const lab = { day: 'Mon', time: '10:00', end: '12:00', subject: 'DS Lab', type: 'lab', batches: ['b2'] };
+  const brk = { day: 'Mon', time: '11:00', end: '11:15', subject: 'Break', type: 'off', batches: ['B2'] };
+  const other = { ...brk, batches: ['B1'] };
+  const got = [app.previewBreakOverlaps([lab, brk]).size, app.previewBreakOverlaps([lab, other]).size];
+  if (JSON.stringify(got) === '[1,0]') passed++;
+  else { failed++; console.log(`✗ [FAIL] break inside a b2 lab: flagged ${got[0]} for B2 (want 1), ${got[1]} for B1 (want 0)`); }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
 console.log('Lab group class checks passed.');

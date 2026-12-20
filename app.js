@@ -5091,13 +5091,17 @@ function normalizeSubjectIdentity(rawText, existingSubjects = [], forceType = nu
   };
 }
 
+// A class's Lab group tags in capitals, one per item: the online reader keeps a label as it
+// comes back ("b2"), and an older row may hold them as one string ("B2, C2").
+function groupTags(tags) {
+  if (!tags) return [];
+  return (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/)).map(b => String(b).toUpperCase().trim()).filter(Boolean);
+}
+
 function shouldKeepClassForUserBatch(classItem, userBatch = 'all') {
   if (!userBatch || userBatch.toLowerCase() === 'all') return true;
 
-  // Tags in capitals, like the student's group: the online reader keeps a label as it comes back ("b2").
-  const tags = classItem.batches || extractBatchTags(classItem.subject || '');
-  const itemBatches = (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/))
-    .map(b => String(b).toUpperCase().trim()).filter(Boolean);
+  const itemBatches = groupTags(classItem.batches || extractBatchTags(classItem.subject || ''));
   if (itemBatches.length === 0) return true;
 
   const cleanUserBatch = userBatch.toUpperCase().trim();
@@ -5704,7 +5708,7 @@ function previewBreakOverlaps(rows) {
     return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
   };
   const sameGroup = (a, b) => {
-    const x = a.batches || [], y = b.batches || [];
+    const x = groupTags(a.batches), y = groupTags(b.batches);
     return !x.length || !y.length || x.some(g => y.includes(g));
   };
   const out = new Set();
