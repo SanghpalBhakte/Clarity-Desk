@@ -117,8 +117,8 @@ for (const name of FILES) {
 // nothing is added to Past semesters and the semester record stays as it was (#675).
 const JULY = '2026-07-21-413d682.json';
 const july = () => JSON.parse(fs.readFileSync(`${DIR}/${JULY}`, 'utf8'));
-for (const semester of [false, true]) {
-  const label = `${JULY} on a phone in use (${semester ? 'New semester path' : 'live app'})`;
+for (const [semester, batch] of [[false, 'Z9'], [true, 'Z9'], [true, undefined]]) {
+  const label = `${JULY} on a phone in use (${semester ? 'New semester path' : 'live app'}, profile ${batch ? 'names a Lab group' : 'has no Lab group'})`;
   const phone = app({}, semester);
   await phone.restoreDeskFromBackup(JSON.parse(fs.readFileSync(`${DIR}/2026-12-14-f5f5f15.json`, 'utf8')));
   phone.eval("state.customTasks.push({ ...state.customTasks[0], id: 't-mine-2', title: 'My second task' }); saveCustomTasks({ all: true })");
@@ -128,9 +128,11 @@ for (const semester of [false, true]) {
   const term = phone.store.cos_semester;
   globalThis.CD_SEMESTER_LOCAL = semester;
   let error = null;
+  phone.eval("safeSetStorage(KEY_PROFILE, { ...loadProfile(), batch: 'A2' }); safeSetStorage(KEY_USER_BATCH, '')"); // the Lab group only in the profile
   const group = phone.eval('termRecords().group');
   // A Lab group in an old profile belongs to that old semester: on the New semester path it must not replace this one's.
-  try { await phone.restoreDeskFromBackup({ ...july(), profile: { ...july().profile, batch: 'Z9' } }); } catch (e) { error = e; }
+  const file = batch ? { ...july(), profile: { ...july().profile, batch } } : july();
+  try { await phone.restoreDeskFromBackup(file); } catch (e) { error = e; }
   const after = phone.getOverallAttendance();
   const problems = [];
   if (phone.store.cos_attendance !== marks) problems.push(`marks changed to ${phone.store.cos_attendance}`);
@@ -158,6 +160,8 @@ for (const name of FILES) {
   phone.eval("safeSetStorage(KEY_HOLIDAY, { on: true, since: '2026-12-18', until: '2027-01-02', changedAt: 1 })");
   phone.eval("safeSetStorage(KEY_STRIP_LABELS, { a: 'Mine' }); safeSetStorage(KEY_HIDDEN_SUBJECTS, ['Mine'])");
   phone.eval("saveAims({ kind: 'count', count: 12 })");
+  // Delete markers: a task's is shared by every semester and stays; an ERP scan's belongs to the semester being replaced (as at a New semester).
+  phone.eval("safeSetStorage(KEY_TOMBSTONES, [{ id: 't-gone', deletedAt: Date.now() }, { id: ERP_STONE + 'Mine', deletedAt: Date.now() }])");
   const rows = phone.DESK_DATASETS;
   const row = (b) => rows.find((r) => r.backup === b);
   const before = Object.fromEntries(SETTINGS.map((b) => [b, stable(row(b).read())]));
@@ -176,6 +180,9 @@ for (const name of FILES) {
     for (const k of ['customTimetable', 'attendance', 'attendanceBaseline', 'attendanceLive', 'markSubjects', 'group']) {
       if (stable(recs[k]) !== stable(want[k])) problems.push(`${k} is ${stable(recs[k]).slice(0, 80)}, the file has ${stable(want[k]).slice(0, 80)}`);
     }
+    const stones = (JSON.parse(phone.store.cos_tombstones || '[]') || []).map((t) => String(t.id));
+    if (!stones.includes('t-gone')) problems.push('the delete marker of a task removed on this phone is gone');
+    if (stones.includes('attB|Mine')) problems.push('the delete marker of the replaced semester\u2019s ERP scan is still there');
     const term = row('semester').read();
     const kept = (term?.history || []).some((h) => h.reason === 'Before restore' && stable(h.records) === stable(oldRecords));
     if (!kept) problems.push('this phone\u2019s semester is not in Past semesters as "Before restore"');

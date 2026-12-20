@@ -252,7 +252,7 @@ let restoringTerm = false;
 // desk" clears these and takes the backup's, the old set is kept in Past semesters (#679).
 const termSetKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
   ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH,
-  KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_TOMBSTONES];
+  KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_TOMBSTONES]; // tombstones: ERP scan ones only (restoreDeskFromBackup)
 // Desk settings: a backup that doesn't hold one leaves this phone's value, as in the live app.
 const termSettingKeys = [KEY_PROFILE, KEY_HIDDEN_SUBJECTS, KEY_STRIP_LABELS, KEY_AIMS, KEY_HOLIDAY];
 const termKeys = [...termSetKeys, ...termSettingKeys];
@@ -755,8 +755,10 @@ function prepareSemesterImport(data, rollback) {
     // so it restores as in the live app (#675). Its profile's Lab group was that semester's: a
     // desk in use keeps its own. A file naming a semester with no records is no Backup the app wrote.
     if (data.semester || !Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Missing semester fields');
-    if (!termOccupied() || !('batch' in data.profile)) return data;
-    return {...data, profile: {...data.profile, batch: loadProfile().batch ?? ''}};
+    if (!termOccupied()) return data;
+    // The profile is restored whole: keep this desk's Lab group whether or not the old one names one.
+    const {batch: _old, ...profile} = data.profile, batch = loadProfile().batch;
+    return {...data, profile: batch === undefined ? profile : {...profile, batch}};
   }
   const incoming = termRecords(data);
   if (data.semester) {
@@ -23993,7 +23995,11 @@ async function restoreDeskFromBackup(data, rollback = false) {
   const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
   termPut(KEY_TERM_JOURNAL,JSON.stringify(original));
   try {
+    // Delete markers as at a New semester: a task's or Vault file's is shared by every semester
+    // and stays; an ERP scan's belongs to the semester being replaced. The file's merge in after.
+    const stones = safeGetStorage(KEY_TOMBSTONES, []);
     for (const key of termSetKeys) termPut(key,null);
+    termPut(KEY_TOMBSTONES, JSON.stringify((Array.isArray(stones) ? stones : []).filter(t => !String(t?.id).startsWith(ERP_STONE))));
     restoringTerm = true;
     const dropped = await restoreDeskRows(prepared);
     restoringTerm = false;
