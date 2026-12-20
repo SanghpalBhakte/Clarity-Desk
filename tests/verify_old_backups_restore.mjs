@@ -151,6 +151,8 @@ for (const [semester, batch] of [[false, 'Z9'], [true, 'Z9'], [true, undefined]]
 // and a desk setting the file does not hold keeps this phone's value (#679).
 const FULL = '2026-12-14-f5f5f15.json';
 const SETTINGS = ['aims', 'holiday', 'hiddenSubjects', 'stripLabels'];
+const fresh = app({}, true);
+const blank = (b) => stable(fresh.DESK_DATASETS.find((r) => r.backup === b).read());
 for (const name of FILES) {
   const file = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8'));
   if (!file.customTimetable && !file.attendance) continue;
@@ -174,6 +176,8 @@ for (const name of FILES) {
     for (const b of SETTINGS) {
       const now = stable(row(b).read());
       if (!(b in file) && now !== before[b]) problems.push(`${b} not in the file, but it changed from ${before[b].slice(0, 80)} to ${now.slice(0, 80)}`);
+      // A setting the file holds as empty (holiday: null is "no break") is the file's: back to a fresh phone's value.
+      if (b in file && file[b] === null && now !== blank(b)) problems.push(`${b} is null in the file, but it is ${now.slice(0, 80)}`);
     }
     const recs = phone.eval('termRecords()');
     const want = phone.eval(`termRecords(${JSON.stringify(file)})`);

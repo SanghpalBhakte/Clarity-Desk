@@ -253,7 +253,7 @@ let restoringTerm = false;
 const termSetKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
   ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH,
   KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_TOMBSTONES]; // tombstones: ERP scan ones only (restoreDeskFromBackup)
-// Desk settings: a backup that doesn't hold one leaves this phone's value, as in the live app.
+// Desk settings: a backup that omits one leaves this phone's value, as in the live app (#679).
 const termSettingKeys = [KEY_PROFILE, KEY_HIDDEN_SUBJECTS, KEY_STRIP_LABELS, KEY_AIMS, KEY_HOLIDAY];
 const termKeys = [...termSetKeys, ...termSettingKeys];
 let termChoice = '';
@@ -24000,6 +24000,9 @@ async function restoreDeskFromBackup(data, rollback = false) {
     const stones = safeGetStorage(KEY_TOMBSTONES, []);
     for (const key of termSetKeys) termPut(key,null);
     termPut(KEY_TOMBSTONES, JSON.stringify((Array.isArray(stones) ? stones : []).filter(t => !String(t?.id).startsWith(ERP_STONE))));
+    // A desk setting the file holds is the file's, even empty (holiday: null is "no break"); one it omits stays.
+    const held = new Set(DESK_DATASETS.filter(d => d.backup && Object.hasOwn(prepared, d.backup)).map(d => d.key));
+    for (const key of termSettingKeys) if (held.has(key)) termPut(key,null);
     restoringTerm = true;
     const dropped = await restoreDeskRows(prepared);
     restoringTerm = false;
