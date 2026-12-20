@@ -59,7 +59,8 @@ test('the link opens past weeks, newest first, with a count and only the excepti
 });
 
 test('reads only: opening and closing the sheet writes nothing', async ({ page }) => {
-  await open(page);
+  // Otherwise a tap can dismiss the unrelated first-visit tip and write its flag mid-check.
+  await open(page, { fabHintDismissed: true });
   await hub(page, 'Data Structures');
   const before = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
   await page.locator('#page-subjects .hub-weeks-link').click();
