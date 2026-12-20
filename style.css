@@ -2588,6 +2588,8 @@ a.card:hover,
 /* Vault file viewer: normal card, or full-screen (in-app) mode */
 .modal.vault-view { max-width: 960px; width: 96vw; height: 90vh; height: 90dvh; max-height: 90dvh; display: flex; flex-direction: column; padding: 12px; overflow: hidden; }
 .modal-backdrop.vault-full { padding: 0; }
+/* The viewer clips at its edge (6 px full-screen, 12 px as a card), so its × only reaches 6 px out. */
+.modal.vault-view .modal-close { margin: -6px -6px -6px 0; }
 .modal-backdrop.vault-full .vault-view {
   max-width: none; width: 100vw; height: 100vh; height: 100dvh; max-height: none;
   border: 0; border-radius: 0; padding: 6px;

@@ -113,6 +113,29 @@ for (const width of WIDTHS) {
       }
     });
 
+    test('the full-screen Vault viewer keeps its whole 44 px × inside the screen', async ({ page }) => {
+      await openApp(page);
+      // The viewer's opener is private to app.js, so this is its header markup (vaultViewInApp) on the real stylesheet.
+      await page.evaluate(() => {
+        const b = document.createElement('div');
+        b.className = 'modal-backdrop vault-full';
+        b.innerHTML = `<div class="modal vault-view" role="dialog"><div class="modal-header" style="gap:8px">
+          <span class="modal-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">note.pdf</span>
+          <button type="button" class="btn-secondary" style="font-size:var(--text-base);white-space:nowrap">Full screen</button>
+          <button type="button" class="btn-secondary" style="font-size:var(--text-base);white-space:nowrap">Download</button>
+          <button class="modal-close" aria-label="Close" id="vault-view-close"><svg width="16" height="16" viewBox="0 0 16 16"></svg></button></div></div>`;
+        document.body.appendChild(b);
+      });
+      const x = page.locator('#vault-view-close');
+      await expect(x).toBeVisible();
+      const seen = await x.evaluate((b) => {
+        const r = b.getBoundingClientRect(), v = (b.closest('.vault-view') as HTMLElement).getBoundingClientRect();
+        return { w: Math.min(r.right, v.right) - Math.max(r.left, v.left), h: Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top) };
+      });
+      expect(seen.w, 'tappable width').toBeGreaterThanOrEqual(44);
+      expect(seen.h, 'tappable height').toBeGreaterThanOrEqual(44);
+    });
+
     test('timetable Present / Absent buttons are full-size and the class name is readable', async ({ page }) => {
       await openApp(page);
       await page.evaluate(() => (window as any).navigate('timetable'));
