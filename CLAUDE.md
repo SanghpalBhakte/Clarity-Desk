@@ -73,6 +73,14 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 ## Reporting format
 After any change, report: files changed, what changed in each, commands run, actual results, remaining risks. Never say "done" without evidence.
 
+## Second opinions (Antigravity)
+Claude builds and owns project context; Codex reviews code (see Shipping). Routine work stays with those two. Consult Antigravity (Gemini) when a second view earns its time and quota:
+- visual design, UI/UX, screenshots, responsive layout, accessibility, visual hierarchy
+- timetable images, OCR, document reading
+- comparing real design options; hard problems that need a fresh view
+
+Run `agy --model gemini-helium-medium --mode plan -p "<prompt>"` (plan mode: it advises, it does not edit; existing subscriptions only). Give it the relevant files, real-app screenshots (`npm run ui:shots`), constraints and one specific question; run independent consults in parallel. Treat its answer as advice: check it against the code and the app, keep the CD look, and the approval rules above still apply (important visual changes go to the user as before/after first).
+
 ## Agent skills
 
 ### Issue tracker
