@@ -752,13 +752,12 @@ function prepareSemesterImport(data, rollback) {
   }
   if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) {
     // Before 22 Sep a Backup held no timetable or attendance: nothing to keep apart by semester,
-    // so it restores as in the live app (#675). Its profile's Lab group was that semester's: a
-    // desk in use keeps its own. A file naming a semester with no records is no Backup the app wrote.
+    // so it restores as in the live app (#675). A file naming a semester with no records is no Backup the app wrote.
     if (data.semester || !Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Missing semester fields');
-    if (!termOccupied()) return data;
-    // The profile is restored whole: keep this desk's Lab group whether or not the old one names one.
-    const {batch: _old, ...profile} = data.profile, batch = loadProfile().batch;
-    return {...data, profile: batch === undefined ? profile : {...profile, batch}};
+    // The profile is restored whole: a Lab group this phone has stays, whether or not the old
+    // profile names one, and even before any class or Mark. With none here, the file's comes in.
+    const group = String(loadProfile().batch || safeGetStorage(KEY_USER_BATCH, '') || '');
+    return group ? {...data, profile: {...data.profile, batch: group}} : data;
   }
   const incoming = termRecords(data);
   if (data.semester) {

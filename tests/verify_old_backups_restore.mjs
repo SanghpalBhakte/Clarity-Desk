@@ -146,6 +146,18 @@ for (const [semester, batch] of [[false, 'Z9'], [true, 'Z9'], [true, undefined]]
   check(`${label}: keeps the Marks, Your count and semester, and the backup's tasks come in`, problems);
 }
 
+// A Lab group set before any class or Mark is still the student's: an old Backup keeps it (New semester path).
+{
+  const phone = app({}, true);
+  phone.eval("safeSetStorage(KEY_PROFILE, { name: 'Riya', batch: 'A2' })");
+  globalThis.CD_SEMESTER_LOCAL = true;
+  let error = null;
+  try { await phone.restoreDeskFromBackup(july()); } catch (e) { error = e; }
+  const group = phone.eval('termRecords().group');
+  check(`${JULY} on a phone with only a Lab group (New semester path): keeps it`,
+    [...(error ? [`threw "${error.message}"`] : []), ...(group === 'A2' ? [] : [`the Lab group is "${group}"`])]);
+}
+
 // "Restore entire desk" (New semester path) on a phone in use: the file's timetable, Lab group and
 // attendance come back as one set, this phone's set is kept in Past semesters as "Before restore",
 // and a desk setting the file does not hold keeps this phone's value (#679).
