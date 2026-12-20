@@ -5091,11 +5091,18 @@ function normalizeSubjectIdentity(rawText, existingSubjects = [], forceType = nu
   };
 }
 
+// A class's Lab group tags in capitals, one per item: the online reader keeps a label as it
+// comes back ("b2"), and an older row may hold them as one string ("B2, C2").
+function groupTags(tags) {
+  if (!tags) return [];
+  return (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/)).map(b => String(b).toUpperCase().trim()).filter(Boolean);
+}
+
 function shouldKeepClassForUserBatch(classItem, userBatch = 'all') {
   if (!userBatch || userBatch.toLowerCase() === 'all') return true;
 
-  const itemBatches = classItem.batches || extractBatchTags(classItem.subject || '');
-  if (!itemBatches || itemBatches.length === 0) return true;
+  const itemBatches = groupTags(classItem.batches || extractBatchTags(classItem.subject || ''));
+  if (itemBatches.length === 0) return true;
 
   const cleanUserBatch = userBatch.toUpperCase().trim();
   if (itemBatches.includes(cleanUserBatch)) return true;
@@ -5701,7 +5708,7 @@ function previewBreakOverlaps(rows) {
     return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
   };
   const sameGroup = (a, b) => {
-    const x = a.batches || [], y = b.batches || [];
+    const x = groupTags(a.batches), y = groupTags(b.batches);
     return !x.length || !y.length || x.some(g => y.includes(g));
   };
   const out = new Set();
@@ -24000,8 +24007,12 @@ async function restoreDeskRows(data) {
   return done.customLinks || [];
 }
 
+// The Backup file's format (ADR 0004). A file with no number is format 0; restore takes
+// every format and never refuses one. Raise it only when a field's shape changes.
+const BACKUP_FORMAT = 1;
+
 function exportData() {
-  const data = { ...deskBackupSnapshot(), exportedAt: new Date().toISOString() };
+  const data = { backupFormat: BACKUP_FORMAT, ...deskBackupSnapshot(), exportedAt: new Date().toISOString() };
   // Files kept in IndexedDB go into the backup as data: URLs, up to a cap.
   const plan = vaultBackupPlan(data.customLinks);
   if (plan.any) {

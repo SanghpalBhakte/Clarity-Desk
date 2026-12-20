@@ -1,0 +1,360 @@
+{
+  "backupFormat": 1,
+  "profile": {
+    "name": "Riya",
+    "college": "Sample College",
+    "branch": "CSE",
+    "year": "SE",
+    "rollNo": "42",
+    "batch": "A2",
+    "examDate": "2026-12-01",
+    "examLabel": "End-Sem",
+    "studyMode": ""
+  },
+  "customTasks": [
+    {
+      "id": "t-lab",
+      "subject": "Data Structures",
+      "code": "DS",
+      "title": "DS lab record",
+      "taskType": "assignment",
+      "noDeadline": false,
+      "description": "—",
+      "dueDate": "2026-11-14",
+      "priority": "medium",
+      "status": "pending",
+      "marks": 0,
+      "isCustom": true,
+      "updatedAt": 1794200000000,
+      "firstStep": "Print the first two programs"
+    },
+    {
+      "id": "t-quiz",
+      "subject": "Operating Systems",
+      "code": "OS",
+      "title": "OS quiz",
+      "taskType": "quiz",
+      "noDeadline": false,
+      "description": "—",
+      "dueDate": "2026-11-08",
+      "priority": "high",
+      "status": "pending",
+      "marks": 0,
+      "isCustom": true,
+      "updatedAt": 1794200000000
+    },
+    {
+      "id": "t-read",
+      "subject": "Data Structures",
+      "code": "DS",
+      "title": "Read chapter 4",
+      "taskType": "assignment",
+      "noDeadline": true,
+      "description": "—",
+      "dueDate": "",
+      "priority": "medium",
+      "status": "pending",
+      "marks": 0,
+      "isCustom": true,
+      "updatedAt": 1794200000000,
+      "checkins": [
+        "2026-11-08",
+        "2026-11-09"
+      ]
+    }
+  ],
+  "tombstones": [
+    {
+      "id": "t-gone",
+      "deletedAt": 1794000000000
+    }
+  ],
+  "customTimetable": {
+    "0": [],
+    "1": [
+      {
+        "subject": "Data Structures",
+        "code": "DS",
+        "time": "10:00",
+        "end": "11:00",
+        "type": "lecture",
+        "batches": [],
+        "room": "Room 2",
+        "teacher": "Prof. Rao",
+        "cid": "ymo0wsxl"
+      },
+      {
+        "subject": "DS Lab",
+        "code": "DSL",
+        "time": "13:30",
+        "end": "15:30",
+        "type": "lab",
+        "batches": [
+          "A2"
+        ],
+        "cid": "ymo0xzz6"
+      }
+    ],
+    "2": [
+      {
+        "subject": "Data Structures",
+        "code": "DS",
+        "time": "10:00",
+        "end": "11:00",
+        "type": "lecture",
+        "batches": [],
+        "room": "B-204",
+        "teacher": "Prof. Rao",
+        "cid": "ymo0mjwp"
+      }
+    ],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": []
+  },
+  "timetableChoice": "clean",
+  "customLinks": [
+    {
+      "subject": "Data Structures",
+      "code": "DS",
+      "color": "#394B63",
+      "resources": [
+        {
+          "label": "Course page",
+          "url": "https://example.edu/ds",
+          "icon": "link"
+        }
+      ]
+    }
+  ],
+  "assignmentStatuses": {
+    "t-old": "submitted"
+  },
+  "attendance": {
+    "2026-11-10": {
+      "DS_1000iymo0mjwp": "attended"
+    }
+  },
+  "attendanceBaseline": {
+    "DS": {
+      "subjectCode": "DS",
+      "subjectName": "Data Structures",
+      "present": 5,
+      "absent": 1,
+      "leave": 0,
+      "notEntered": 0,
+      "totalSessions": 0,
+      "figuresUpTo": "2026-11-09",
+      "updatedAt": "2026-11-10T04:00:00.000Z"
+    }
+  },
+  "attendanceLive": {},
+  "markSubjects": {
+    "2026-11-10": {
+      "DS_1000iymo0mjwp": {
+        "name": "Data Structures",
+        "code": "DS",
+        "type": "lecture"
+      }
+    }
+  },
+  "hiddenSubjects": [],
+  "syllabus": [
+    {
+      "subjectKey": "datastructures",
+      "subjectName": "Data Structures",
+      "examDate": "2026-12-01",
+      "updatedAt": "",
+      "topics": [
+        {
+          "id": "tp1",
+          "title": "Stacks",
+          "status": "done",
+          "importance": 3,
+          "marks": 10,
+          "doneAt": "2026-11-02"
+        },
+        {
+          "id": "tp2",
+          "title": "Queues",
+          "status": "revised",
+          "importance": 2,
+          "doneAt": "2026-11-05"
+        },
+        {
+          "id": "tp3",
+          "title": "Trees",
+          "status": "todo",
+          "importance": 1
+        }
+      ]
+    }
+  ],
+  "userBatch": "A2",
+  "attTarget": 75,
+  "aims": {
+    "v": 1,
+    "kind": "line",
+    "line": 75,
+    "count": 10,
+    "goal": "",
+    "times": 1,
+    "by": "",
+    "scope": "",
+    "subjects": {}
+  },
+  "holiday": null,
+  "stripLabels": {},
+  "notificationPrefs": {
+    "enabled": false,
+    "taskUpcoming": "day_before",
+    "taskOverdue": "daily",
+    "classReminders": "10",
+    "attendanceAlerts": "on",
+    "newNotices": "instant",
+    "dailySummaryTime": "08:00",
+    "ongoingNudges": "off",
+    "ongoingNudgeTime": "18:00",
+    "markReminder": "off"
+  },
+  "noticeChannels": {
+    "officialTitle": "Official Updates",
+    "officialUrl": "",
+    "whatsappTitle": "College portal",
+    "whatsappUrl": "https://portal.example.edu"
+  },
+  "theme": "midnight-ink",
+  "accent": "lavender",
+  "semester": {
+    "version": 1,
+    "id": "e415273e8aec5a70cd12c52ced53afc8",
+    "history": [
+      {
+        "reason": "Past semester",
+        "records": {
+          "group": "A2",
+          "customTimetable": {
+            "0": [],
+            "1": [
+              {
+                "subject": "Data Structures",
+                "code": "DS",
+                "time": "10:00",
+                "end": "11:00",
+                "type": "lecture",
+                "batches": [],
+                "room": "B-204",
+                "teacher": "Prof. Rao"
+              },
+              {
+                "subject": "DS Lab",
+                "code": "DSL",
+                "time": "13:30",
+                "end": "15:30",
+                "type": "lab",
+                "batches": [
+                  "A2"
+                ]
+              }
+            ],
+            "2": [
+              {
+                "subject": "Operating Systems",
+                "code": "OS",
+                "time": "11:15",
+                "end": "12:15",
+                "type": "lecture",
+                "batches": []
+              }
+            ],
+            "3": [
+              {
+                "subject": "Data Structures",
+                "code": "DS",
+                "time": "10:00",
+                "end": "11:00",
+                "type": "lecture",
+                "batches": [],
+                "room": "B-204",
+                "teacher": "Prof. Rao"
+              },
+              {
+                "subject": "Operating Systems",
+                "code": "OS",
+                "time": "11:15",
+                "end": "12:15",
+                "type": "lecture",
+                "batches": []
+              }
+            ],
+            "4": [],
+            "5": [
+              {
+                "subject": "Operating Systems",
+                "code": "OS",
+                "time": "11:15",
+                "end": "12:15",
+                "type": "lecture",
+                "batches": []
+              }
+            ],
+            "6": []
+          },
+          "attendance": {
+            "2026-11-09": {
+              "DS_1000": "attended",
+              "DSL_1330": "skipped"
+            },
+            "2026-11-10": {
+              "DS_1000": "attended"
+            }
+          },
+          "attendanceBaseline": {
+            "DS": {
+              "subjectName": "Data Structures",
+              "present": 18,
+              "absent": 4
+            },
+            "OS": {
+              "subjectName": "Operating Systems",
+              "present": 12,
+              "absent": 6
+            }
+          },
+          "attendanceLive": {
+            "DS": {
+              "present": 2
+            },
+            "OS": {
+              "present": 1
+            }
+          },
+          "markSubjects": {
+            "2026-11-10": {
+              "DS_1000": {
+                "name": "Data Structures",
+                "code": "DS",
+                "type": "lecture"
+              }
+            }
+          },
+          "undo": [],
+          "storedAttendance": null
+        },
+        "id": "unassigned",
+        "date": "2026-11-10"
+      }
+    ],
+    "priorSubjects": [
+      "datastructures",
+      "operatingsystems"
+    ],
+    "priorTasks": [
+      "t-lab",
+      "t-quiz",
+      "t-read"
+    ]
+  },
+  "exportedAt": "2026-12-20T12:00:00.000Z"
+}

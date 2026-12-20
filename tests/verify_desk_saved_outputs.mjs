@@ -172,7 +172,7 @@ const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
 
 // What a student would notice, checked against the spec rather than the code.
 check('the backup holds every dataset of the desk', () => {
-  const want = ['profile', 'customTasks', 'tombstones', 'customTimetable', 'timetableChoice', 'customLinks', 'assignmentStatuses',
+  const want = ['backupFormat', 'profile', 'customTasks', 'tombstones', 'customTimetable', 'timetableChoice', 'customLinks', 'assignmentStatuses',
     'attendance', 'attendanceBaseline', 'attendanceLive', 'markSubjects', 'hiddenSubjects', 'syllabus', 'userBatch', 'attTarget', 'aims',
     'holiday', 'stripLabels', 'notificationPrefs', 'noticeChannels', 'theme', 'accent', 'exportedAt'];
   const got = Object.keys(out.backup);
