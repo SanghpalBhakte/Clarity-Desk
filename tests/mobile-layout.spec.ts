@@ -90,6 +90,29 @@ for (const width of WIDTHS) {
       expect(await inViewport(page, '#ab-present')).toBe(true);   // form scrolled, not clipped
     });
 
+    test('the × that closes a sheet is a 44 px tap and its icon stays inside the sheet', async ({ page }) => {
+      await openApp(page);
+      const sheets = [
+        { id: 'tt-preview-backdrop', open: () => (window as any).showTimetablePreviewModal([{ day: 'Mon', time: '09:00', end: '10:00', subject: 'Physics', type: 'lecture' }]) },
+        { id: 'whatsapp-import-backdrop', open: () => (window as any).showWhatsAppImport() },
+      ];
+      for (const s of sheets) {
+        await page.evaluate(s.open);
+        const x = page.locator('.modal-backdrop .modal-close').first();
+        await expect(x, `${s.id}: close button`).toBeVisible();
+        const box = await x.evaluate((b) => {
+          const r = b.getBoundingClientRect(), i = (b.querySelector('svg') || b).getBoundingClientRect();
+          const head = (b.closest('.modal') as HTMLElement).getBoundingClientRect();
+          return { w: r.width, h: r.height, iconRight: i.right, iconTop: i.top, modalRight: head.right, modalTop: head.top, vw: innerWidth };
+        });
+        expect(box.w, `${s.id}: tap width`).toBeGreaterThanOrEqual(44);
+        expect(box.h, `${s.id}: tap height`).toBeGreaterThanOrEqual(44);
+        expect(box.iconRight, `${s.id}: icon inside the sheet`).toBeLessThanOrEqual(box.modalRight);
+        expect(box.iconTop, `${s.id}: icon inside the sheet`).toBeGreaterThanOrEqual(box.modalTop);
+        await page.evaluate(() => document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()));
+      }
+    });
+
     test('timetable Present / Absent buttons are full-size and the class name is readable', async ({ page }) => {
       await openApp(page);
       await page.evaluate(() => (window as any).navigate('timetable'));

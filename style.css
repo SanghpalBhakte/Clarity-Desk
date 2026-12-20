@@ -3180,6 +3180,14 @@ a.card:hover,
   font-size: 1.2rem;
   line-height: 1;
   transition: color var(--ease);
+  /* A 44 px tap round the 16 px icon; the negative margins keep the icon on the sheet's
+     top-right edge (a squeezed × in a flex header now sits on the edge, not past it). */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -14px -14px -10px 0;
 }
 .modal-close:hover { color: var(--text-primary); }
 
