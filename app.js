@@ -248,10 +248,14 @@ const KEY_TERM_PICK = 'cos_semester_pick';
 const KEY_TERM_REV = 'cos_semester_revision';
 const termMaps = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS];
 let restoringTerm = false;
-const termKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
-  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH, KEY_PROFILE, KEY_HIDDEN_SUBJECTS,
-  KEY_STRIP_LABELS, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED,
-  KEY_AIMS, KEY_TOMBSTONES, KEY_HOLIDAY];
+// A semester's records (with the Lab group and the sync copies made from them): "Restore entire
+// desk" clears these and takes the backup's, the old set is kept in Past semesters (#679).
+const termSetKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
+  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH,
+  KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_TOMBSTONES]; // tombstones: ERP scan ones only (restoreDeskFromBackup)
+// Desk settings: a backup that omits one leaves this phone's value, as in the live app (#679).
+const termSettingKeys = [KEY_PROFILE, KEY_HIDDEN_SUBJECTS, KEY_STRIP_LABELS, KEY_AIMS, KEY_HOLIDAY];
+const termKeys = [...termSetKeys, ...termSettingKeys];
 let termChoice = '';
 let termLocked = false;
 const termId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
@@ -746,7 +750,15 @@ function prepareSemesterImport(data, rollback) {
     if (old) for (const h of data.semester.history) addTermHistory(m,h);
     return {...data,semester:m};
   }
-  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) {
+    // Before 22 Sep a Backup held no timetable or attendance: nothing to keep apart by semester,
+    // so it restores as in the live app (#675). A file naming a semester with no records is no Backup the app wrote.
+    if (data.semester || !Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Missing semester fields');
+    // The profile is restored whole: a Lab group this phone has stays, whether or not the old
+    // profile names one, and even before any class or Mark. With none here, the file's comes in.
+    const group = String(loadProfile().batch || safeGetStorage(KEY_USER_BATCH, '') || '');
+    return group ? {...data, profile: {...data.profile, batch: group}} : data;
+  }
   const incoming = termRecords(data);
   if (data.semester) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
@@ -23982,7 +23994,14 @@ async function restoreDeskFromBackup(data, rollback = false) {
   const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
   termPut(KEY_TERM_JOURNAL,JSON.stringify(original));
   try {
-    for (const key of termKeys) termPut(key,null);
+    // Delete markers as at a New semester: a task's or Vault file's is shared by every semester
+    // and stays; an ERP scan's belongs to the semester being replaced. The file's merge in after.
+    const stones = safeGetStorage(KEY_TOMBSTONES, []);
+    for (const key of termSetKeys) termPut(key,null);
+    termPut(KEY_TOMBSTONES, JSON.stringify((Array.isArray(stones) ? stones : []).filter(t => !String(t?.id).startsWith(ERP_STONE))));
+    // A desk setting the file holds is the file's, even empty (holiday: null is "no break"); one it omits stays.
+    const held = new Set(DESK_DATASETS.filter(d => d.backup && Object.hasOwn(prepared, d.backup)).map(d => d.key));
+    for (const key of termSettingKeys) if (held.has(key)) termPut(key,null);
     restoringTerm = true;
     const dropped = await restoreDeskRows(prepared);
     restoringTerm = false;
@@ -24161,7 +24180,7 @@ function importData(event) {
       const vaultDropped = await restoreDeskFromBackup(data);
       if (vaultDropped.archived) {
         trackUsage('semester_restore_archived');
-        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
+        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with what this backup holds?', 'Restore entire desk', async () => {
           try { await restoreDeskFromBackup(data,true); location.reload(); }
           catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }
         });
