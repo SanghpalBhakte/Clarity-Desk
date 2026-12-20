@@ -205,7 +205,10 @@ async function runShots(browser, cfg) {
       for (const [size, vp] of Object.entries(cfg.sizes)) {
         // The empty state is checked once; it rarely differs by theme/size.
         if (state === 'empty' && (theme !== 'paper-slate' || size !== Object.keys(cfg.sizes)[0])) continue;
-        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale, reducedMotion: 'reduce' });
+        // Phone sizes are a touch phone, not a narrow laptop window, so copy ("this phone") and
+        // touch-only placement (toasts while typing) match what students see.
+        const phone = size.startsWith('mobile');
+        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale, reducedMotion: 'reduce', isMobile: phone, hasTouch: phone });
         const page = await context.newPage();
         await page.clock.setFixedTime(new Date(cfg.now));
         await page.addInitScript(({ profile, tasks, theme, desk }) => {
@@ -229,7 +232,7 @@ async function runShots(browser, cfg) {
         }
         await page.waitForTimeout(600);
         const name = `${state}-${theme}-${size}`;
-        checks[name] = await page.evaluate(measure, { rootId: cfg.rootId || `page-${cfg.root || cfg.page}`, isMobile: size.startsWith('mobile') });
+        checks[name] = await page.evaluate(measure, { rootId: cfg.rootId || `page-${cfg.root || cfg.page}`, isMobile: phone });
         if (cfg.crop) {
           // Some elements only exist at one size (a laptop sheet, a phone bar): skip the sizes without it.
           const el = page.locator(cfg.crop).first();
