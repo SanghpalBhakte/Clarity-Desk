@@ -53,7 +53,7 @@ Whether the screen is light or dark, or follows the phone. Separate from the the
 _Avoid_: theme, mode names like Paper Slate or Midnight Ink
 
 **Backup**
-A file the student saves that holds everything on their desk, so it can be put back later or on another phone. For a student who is not signed in, it is the only copy outside this phone.
+A file the student saves that holds everything on their desk, so it can be put back later or on another phone. For a student who is not signed in, it is the only copy outside this phone. Restoring puts back what the file holds and leaves the rest as it is; a semester's timetable and attendance come back together, and the desk they replace goes to **Past semesters**.
 _Avoid_: export, JSON
 
 **Daily briefing**
