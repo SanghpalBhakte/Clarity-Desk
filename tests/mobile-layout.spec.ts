@@ -116,7 +116,7 @@ for (const width of WIDTHS) {
     test('every sheet a student can open keeps its whole 44 px × inside the sheet', async ({ page }) => {
       await openApp(page);
       const openers = ['showAddTaskModal', 'showBaselineModal', 'showHolidayModal', 'showNoticeChannelModal', 'showReminderSheet',
-        'showTimetableEntryModal', 'showDevNotesModal', 'showEmailSignInModal', 'showDeclutterDeskModal', 'showStaleSubjectsModal'];
+        'showTimetableEntryModal', 'showDevNotesModal', 'showDeclutterDeskModal'];   // email sign-in and stale subjects need sign-in or data: not covered here
       const measured: string[] = [], small: string[] = [];
       for (const name of openers) {
         await page.evaluate((n) => { document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()); try { (window as any)[n]?.(); } catch { /* needs data: skipped */ } }, name);
@@ -130,7 +130,7 @@ for (const width of WIDTHS) {
         if (seen < 43.5) small.push(`${name}: ${Math.round(seen)} px`);
       }
       expect(small, 'sheets whose × has less than 44 px to tap').toEqual([]);
-      expect(measured.length, `sheets measured: ${measured.join(', ')}`).toBeGreaterThanOrEqual(5);
+      expect(measured, 'every listed sheet opened and was measured').toEqual(openers);
     });
 
     test('the full-screen Vault viewer keeps its whole 44 px × inside the screen', async ({ page }) => {
