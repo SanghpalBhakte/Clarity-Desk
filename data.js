@@ -170,6 +170,93 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u557",
+    date: "2026-12-20",
+    title: "An old Backup keeps the Lab group you set, even before you add any classes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "An old Backup keeps the Lab group you set, even before you add any classes",
+    points: [
+
+    ]
+  },
+  {
+    id: "u556",
+    date: "2026-12-20",
+    title: "A Backup that says \"no break\" or \"no aim\" turns them off when you restore your entire desk",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A Backup that says \"no break\" or \"no aim\" turns them off when you restore your entire desk",
+    points: [
+
+    ]
+  },
+  {
+    id: "u555",
+    date: "2026-12-20",
+    title: "Restore entire desk keeps the delete markers of tasks removed on this phone, and old Backups never change your Lab group",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Task and Vault delete markers stay, as at a New semester, so a task deleted here doesn't come back from your account after a restore.",
+    points: [
+      "A Backup from before 22 September keeps the Lab group of the desk in use, even when its profile has none."
+    ]
+  },
+  {
+    id: "u554",
+    date: "2026-12-20",
+    title: "Old Backups restore with New semester on, and Restore entire desk keeps the settings a Backup doesn't hold",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Backups from before 22 September (no timetable or attendance) now restore and leave this semester alone.",
+    points: [
+      "\"Restore entire desk\" brings a semester's timetable, Lab group and attendance back together, and keeps aims, holiday, hidden subjects and strip labels when the Backup lacks them.",
+      "Closes #675, closes #679. Part of #680."
+    ]
+  },
+  {
+    id: "u553",
+    date: "2026-12-20",
+    title: "A break inside your own lab is caught before saving, whatever the tag's case",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Refs #674",
+    points: [
+
+    ]
+  },
+  {
+    id: "u552",
+    date: "2026-12-20",
+    title: "Backups now say which format they are, and every format still restores",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A new Backup file carries a format number.",
+    points: [
+      "Files without one, and files from newer versions, restore as before: nothing is refused for its format. Recorded in ADR 0004.",
+      "Closes #673"
+    ]
+  },
+  {
+    id: "u551",
+    date: "2026-12-20",
+    title: "Labs tagged in small letters now show for their own Lab group",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A lab the online reader tagged as b2 was hidden from B2 students and left out when the timetable was saved, and a lab tagged \"B2, C2\" in one piece also showed for B1.",
+    points: [
+      "Tags are now read one by one, in capitals.",
+      "Closes #670 Closes #674"
+    ]
+  },
+  {
     id: "u550",
     date: "2026-12-19",
     title: "Your first deadline keeps its time, asks when a date is unclear, and comes back after a refresh",
