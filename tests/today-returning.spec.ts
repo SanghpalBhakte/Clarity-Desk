@@ -162,6 +162,7 @@ test('Tomorrow moves one or all pending personal late tasks with Undo', async ({
     el.value = date;
     el.dispatchEvent(new Event('change'));
   }, day(7));
+  await late.getByText('Tomorrow', { exact: true }).first().click();
   await late.getByText('Move these 2 to tomorrow').click();
   expect(await read()).toEqual(original.map(([id, date, status]) => [id, id === 'a' ? day(7) : id === 'b' ? day(1) : date, status]));
 });
@@ -205,4 +206,8 @@ test('Undo bulk Tomorrow keeps a later completion and a later date edit', async 
     { id: 'old-2', status: 'pending', dueDate: '2026-10-01' },
     { id: 'late-1', status: 'pending', dueDate: '2026-09-22' },
   ]);
+  await page.locator('.toast', { hasText: 'DBMS assignment' }).getByRole('button', { name: 'Undo' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks)[0])).toMatchObject({
+    status: 'pending', dueDate: '2026-08-01',
+  });
 });

@@ -14418,8 +14418,9 @@ function resolveTask(taskId, change = {}) {
   const label = change.done ? 'is done' : `moved to ${localDateKey(d) === localDateKey(tmr) ? 'tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   showUndoToast(label, () => {
     const x = state.customTasks.find(y => y.id === taskId);
-    if (x) { setTaskDone(x, before.status === 'submitted'); x.dueDate = before.dueDate; }
-    else state.customTasks.push({ ...copy, ...before });
+    if (!x && change.done) state.customTasks.push(copy);
+    else if (x && change.done) setTaskDone(x, before.status === 'submitted');
+    else if (x && x.dueDate === change.dueDate) x.dueDate = before.dueDate;
     saveCustomTasks();
     renderPage(state.currentPage);
     updateNavBadges();
@@ -14500,7 +14501,8 @@ function tomorrowDateKey() {
   return localDateKey(d);
 }
 
-window.moveTaskTomorrow = function(taskId) {
+window.moveTaskTomorrow = function(taskId, lateOnly = false) {
+  if (lateOnly && !isTaskOverdue(state.customTasks.find(t => t.id === taskId))) return;
   resolveTask(taskId, { dueDate: tomorrowDateKey() });
 };
 // "Pick a day": opens the phone's own date picker; where that can't open
@@ -16352,7 +16354,7 @@ function renderDashboard(opts) {
         </button>
         <span class="stale-row-acts" role="group" aria-label="Sort out ${escAttr_cd(t.title)}">
           <button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="${own ? 'resolveTask(this.dataset.id, { done: true })' : 'toggleAssignment(this.dataset.id)'}">Done</button>
-          ${own ? `<button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="moveTaskTomorrow(this.dataset.id)">Tomorrow</button>
+          ${own ? `<button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="moveTaskTomorrow(this.dataset.id, true)">Tomorrow</button>
           <button type="button" class="btn btn-secondary btn-xs" onclick="pickTaskDay(this)">Move</button>
           <input type="date" class="today-focus-date" tabindex="-1" data-id="${escAttr_cd(t.id)}" min="${todayStr()}" aria-label="New due date for ${escAttr_cd(t.title)}" onchange="if (this.value) resolveTask(this.dataset.id, { dueDate: this.value })">` : ''}
         </span>
