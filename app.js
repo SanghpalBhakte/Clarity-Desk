@@ -2601,12 +2601,7 @@ function showNextToast() {
     const next = toastState.failQueue.shift() || toastState.ordinaryQueue.shift();
     if (next) presentToast(next);
   }
-  // A celebration that waited behind a failure shows once none is left.
-  if (celebrationWaiting && !failureShowing()) {
-    const run = celebrationWaiting;
-    celebrationWaiting = null;
-    run();
-  }
+  releaseWaitingCelebration();
 }
 
 // Puts a toast on screen. A toast coming back after stepping aside keeps
@@ -2947,11 +2942,24 @@ window.reportFormErrors = reportFormErrors;
 // back on target, countdown days). Shares the toast container so screen
 // readers announce it; tap to close, otherwise it fades after ~4.5s.
 // The card is drawn with a ring, never an emoji: `icon` is kept for the
-// callers but not shown. It sits outside the queue and never covers a
-// failure: while one is up, it waits.
+// callers but not shown. Only the latest waiting card is kept.
 let celebrationWaiting = null;
+
+function celebrationBlocked() {
+  return failureShowing() || (state.currentPage === 'dashboard' && c2Day?.all.some(
+    x => x.state === 'live' && (x.status === 'unset' || x.status === 'two')
+  ));
+}
+
+function releaseWaitingCelebration() {
+  if (!celebrationWaiting || celebrationBlocked()) return;
+  const run = celebrationWaiting;
+  celebrationWaiting = null;
+  run();
+}
+
 function showCelebration(icon, title, subtitle = '') {
-  if (failureShowing()) {
+  if (celebrationBlocked()) {
     celebrationWaiting = () => showCelebration(icon, title, subtitle);
     return;
   }
@@ -16573,6 +16581,7 @@ function renderDashboard(opts) {
   wireRowGestures(el);
   c2PaintStrip();
   c2RestoreUi();
+  releaseWaitingCelebration();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
 }
 
