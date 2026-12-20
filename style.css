@@ -6985,11 +6985,24 @@ body.holiday-mode .holiday-banner {
 .stale-toggle:hover, .stale-all:hover { text-decoration: underline; text-underline-offset: 3px; }
 .stale-toggle:focus-visible, .stale-all:focus-visible, .stale-open:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
 .stale-list { list-style: none; margin: 2px 0 0; padding: 0; }
-.stale-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
-.stale-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; background: none; border: none; cursor: pointer; font: inherit; text-align: left; color: var(--text-primary); }
-.stale-title { max-width: 100%; font-weight: 600; font-size: var(--text-base); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#quick-add-container { container-type: inline-size; overflow-wrap: anywhere; }
+.qa-choices, .qa-custom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.qa-choices .btn, .qa-custom .btn { min-height: 44px; padding-inline: 8px; }
+.qa-choices .btn { flex: 1 0 auto; }
+.qa-custom label { font-size: var(--text-sm); color: var(--text-muted); }
+#quick-add-date { min-width: 0; flex: 1; min-height: 44px; padding-inline: 6px; }
+@container (max-width: 360px) {
+  #quick-add-date { flex-basis: calc(100% - 48px); }
+  .qa-custom .btn { flex: 1; }
+}
+.stale-tasks.is-open .stale-toggle { min-width: 44px; text-align: right; }
+.stale-tasks .stale-bulk { column-gap: 16px; row-gap: 0; }
+.stale-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.stale-open { flex: 1 1 210px; min-height: 44px; min-width: 0; justify-content: center; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; background: none; border: none; cursor: pointer; font: inherit; text-align: left; color: var(--text-primary); }
+.stale-title { max-width: 100%; white-space: normal; font-weight: 600; font-size: var(--text-base); }
 .stale-meta { font-size: var(--text-xs); color: var(--text-muted); }
-.stale-row-acts { position: relative; display: flex; gap: 6px; flex-shrink: 0; }
+.stale-row-acts { position: relative; display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+.stale-row-acts .today-focus-date.is-shown { min-height: 44px; }
 .stale-row-acts .btn { min-height: 44px; } /* taps at least 44 (docs/POLISH.md) */
 /* Attendance with nothing marked: one sentence, no empty bar. */
 .dashboard-right-panel > .dashboard-panel:first-child .setup-ask { margin: 0; }

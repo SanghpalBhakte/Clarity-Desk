@@ -9437,7 +9437,7 @@ function loadNotifPrefs() {
 // The evening mark reminder is not one of the five, so turning it on never
 // makes a preset read as Custom; only Off also switches it off.
 const NOTIF_PRESETS = {
-  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: 'Tasks the day before, one overdue reminder a day, classes an hour ahead, attendance weekly, no nudges.' },
+  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'off',      classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: 'Tasks the day before, no overdue reminders, classes an hour ahead, attendance weekly, no nudges.' },
   balanced: { label: 'Balanced', taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '15_min', attendanceAlerts: 'instant', ongoingNudges: 'off', note: 'Tasks the day before, one overdue reminder a day, classes 15 minutes ahead, attendance as it drops.' },
   off:      { label: 'Off',      taskUpcoming: 'off',        taskOverdue: 'off',      classReminders: 'off',    attendanceAlerts: 'off',     ongoingNudges: 'off', markReminder: 'off', note: 'No reminders. You can still switch single ones back on below.' }
 };
@@ -10426,7 +10426,7 @@ function buildTaskReminder(kind, t, dateKey, overdueDays = 1) {
   if (kind === 'same_day') {
     return { tag: `upcoming_sameday_${t.id}_${dateKey}`, title: `Task Due Today: ${t.title}`, body: `${subject} · Due today!`, url };
   }
-  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} is ${overdueDays} day${overdueDays > 1 ? 's' : ''} overdue.`, url };
+  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} · move it or mark it done when ready.`, url };
 }
 
 // Gentle nudge for ongoing (no-deadline) tasks. Warm wording, never
@@ -14364,21 +14364,27 @@ window.handleQuickAdd = function() {
     if (container) {
       container.innerHTML = `
         <div class="card card-sm" style="display:flex;flex-direction:column;gap:10px;padding:12px;margin-top:8px">
-          <div style="font-size:var(--text-base);color:var(--text-secondary)">When is <strong>"${escHtml_cd(text)}"</strong> due? Pick a date, or save it without one.</div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="font-size:var(--text-sm);color:var(--text-muted)">Due:</span>
-            <input type="date" id="quick-add-date" min="${localDateKey(new Date())}" style="flex:1;min-width:0;min-height:40px;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary)">
-            <button class="btn btn-sm btn-primary" onclick="window._qaFinalize()">Save</button>
-            <button class="btn btn-sm" onclick="cancelQuickAdd()">Cancel</button>
+          <div style="font-size:var(--text-base);color:var(--text-secondary)">When is <strong>"${escHtml_cd(text)}"</strong> due?</div>
+          <div class="qa-choices">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('today')">Today</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('tomorrow')">Tomorrow</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="qa-no-date" onclick="window._qaFinalize('none')">No date</button>
+          </div>
+          <div class="qa-custom">
+            <label for="quick-add-date">Due</label>
+            <input type="date" id="quick-add-date" min="${todayStr()}" class="form-input">
+            <button type="button" class="btn btn-sm btn-primary" onclick="window._qaFinalize()">Save</button>
+            <button type="button" class="btn btn-sm" onclick="cancelQuickAdd()">Cancel</button>
           </div>
         </div>
       `;
-      window._qaFinalize = function() {
-        const val = (document.getElementById('quick-add-date') || {}).value || '';
-        finalizeQuickAdd(val);   // empty = no due date (shown as Ongoing)
+      window._qaFinalize = function(choice) {
+        if (choice === 'none') return finalizeQuickAdd('');
+        if (choice === 'today') return finalizeQuickAdd(todayStr());
+        if (choice === 'tomorrow') return finalizeQuickAdd(tomorrowDateKey());
+        finalizeQuickAdd(document.getElementById('quick-add-date')?.value || '');
       };
-      const dateEl = document.getElementById('quick-add-date');
-      if (dateEl) dateEl.focus();
+      document.getElementById('qa-no-date').focus();
     }
   } else {
     finalizeQuickAdd(localDateKey(dueDate));
@@ -14454,31 +14460,46 @@ window.toggleStaleTasks = function() {
   renderPage(state.currentPage);
   setTimeout(() => document.querySelector('.stale-toggle')?.focus(), 0);
 };
-// "Mark all done": closes the student's own older tasks (Tasks), or the late ones Today lists ('today'), one Undo for all.
+// Today can also move the listed late tasks together, with one Undo.
 let todayLateIds = [];
-window.resolveStaleTasks = function(scope) {
+window.resolveStaleTasks = function(scope, action = 'done') {
+  const move = action === 'tomorrow';
+  if (move && scope !== 'today') return;
   const today = scope === 'today';
   const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && t.status === 'pending') : isTaskStale);
   if (!list.length) return;
   const before = list.map(t => ({ ...t }));
-  list.forEach(t => setTaskDone(t, true));
+  const date = move ? tomorrowDateKey() : '';
+  list.forEach(t => {
+    if (move) t.dueDate = date;
+    else setTaskDone(t, true);
+  });
   staleTasksOpen = false;
   saveCustomTasks();
   haptic();
   renderPage(state.currentPage);
   updateNavBadges();
-  showUndoToast(`${list.length} ${today ? 'late' : 'older'} task${list.length !== 1 ? 's' : ''} marked done`, () => {
+  showUndoToast(`${list.length} ${today ? 'late' : 'older'} task${list.length !== 1 ? 's' : ''} ${move ? 'moved to tomorrow' : 'marked done'}`, () => {
     // Closing a task long past its date can clear it: put the copies back.
-    before.forEach(c => { const x = state.customTasks.find(y => y.id === c.id); if (x) setTaskDone(x, c.status === 'submitted'); else state.customTasks.push(c); });
+    before.forEach(c => {
+      const x = state.customTasks.find(y => y.id === c.id);
+      if (!x) return state.customTasks.push(c);
+      setTaskDone(x, c.status === 'submitted');
+      if (move) x.dueDate = c.dueDate;
+    });
     saveCustomTasks();
     renderPage(state.currentPage);
     updateNavBadges();
   }, 'done', { where: true, key: 'done:stale' });
 };
 
-window.moveTaskTomorrow = function(taskId) {
+function tomorrowDateKey() {
   const d = new Date(); d.setDate(d.getDate() + 1);
-  resolveTask(taskId, { dueDate: localDateKey(d) });
+  return localDateKey(d);
+}
+
+window.moveTaskTomorrow = function(taskId) {
+  resolveTask(taskId, { dueDate: tomorrowDateKey() });
 };
 // "Pick a day": opens the phone's own date picker; where that can't open
 // on its own, the field is shown instead.
@@ -15738,7 +15759,7 @@ window.todayReadDue = function(input) {
   todayReadTimer = setTimeout(() => {
     if (!input.isConnected) return; // added (Today redrawn) before the pause ended
     const text = (input.value || '').trim();
-    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found. Add will ask when it’s due.');
+    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found · press Add for Today, Tomorrow, or No date.');
   }, 140);
 };
 
@@ -16317,7 +16338,7 @@ function renderDashboard(opts) {
   const dueShown = night ? dueRows.rows.slice(0, 2) : dueRows.rows;
   const moreTasks = Math.max(0, pending - dueShown.length - lateTasks.length);
 
-  // "Look through" opens the late tasks here, each with Done or Move (the same resolveTask as the next-step row).
+  // "Look through" opens the late tasks here, each with Done, Tomorrow or Move (the same resolveTask as the next-step row).
   const staleOwn = lateTasks.filter(t => state.customTasks.some(x => x.id === t.id));
   const staleRowHTML = (t) => {
     const own = staleOwn.includes(t);
@@ -16329,7 +16350,8 @@ function renderDashboard(opts) {
         </button>
         <span class="stale-row-acts" role="group" aria-label="Sort out ${escAttr_cd(t.title)}">
           <button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="${own ? 'resolveTask(this.dataset.id, { done: true })' : 'toggleAssignment(this.dataset.id)'}">Done</button>
-          ${own ? `<button type="button" class="btn btn-secondary btn-xs" onclick="pickTaskDay(this)">Move</button>
+          ${own ? `<button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="moveTaskTomorrow(this.dataset.id)">Tomorrow</button>
+          <button type="button" class="btn btn-secondary btn-xs" onclick="pickTaskDay(this)">Move</button>
           <input type="date" class="today-focus-date" tabindex="-1" data-id="${escAttr_cd(t.id)}" min="${todayStr()}" aria-label="New due date for ${escAttr_cd(t.title)}" onchange="if (this.value) resolveTask(this.dataset.id, { dueDate: this.value })">` : ''}
         </span>
       </li>`;
@@ -16344,7 +16366,7 @@ function renderDashboard(opts) {
         </span>
       </div>
       <ul id="stale-list" class="stale-list"${staleTasksOpen ? '' : ' hidden'}>${staleTasksOpen ? lateTasks.map(staleRowHTML).join('') : ''}</ul>
-      ${staleTasksOpen && staleOwn.length > 1 ? `<p class="stale-bulk">Finished these already? <button type="button" class="stale-all" onclick="resolveStaleTasks('today')">Mark these ${staleOwn.length} done</button></p>` : ''}
+      ${staleTasksOpen && staleOwn.length > 1 ? `<p class="stale-bulk"><button type="button" class="stale-all" onclick="resolveStaleTasks('today', 'tomorrow')">Move these ${staleOwn.length} to tomorrow</button> <button type="button" class="stale-all" onclick="resolveStaleTasks('today')">Mark these ${staleOwn.length} done</button></p>` : ''}
     </div>` : '';
 
   // Attendance panel: the big number plus ONE sentence (it replaces the
