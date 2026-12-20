@@ -113,6 +113,26 @@ for (const width of WIDTHS) {
       }
     });
 
+    test('every sheet a student can open keeps its whole 44 px × inside the sheet', async ({ page }) => {
+      await openApp(page);
+      const openers = ['showAddTaskModal', 'showBaselineModal', 'showHolidayModal', 'showNoticeChannelModal', 'showReminderSheet',
+        'showTimetableEntryModal', 'showDevNotesModal', 'showEmailSignInModal', 'showDeclutterDeskModal', 'showStaleSubjectsModal'];
+      const measured: string[] = [], small: string[] = [];
+      for (const name of openers) {
+        await page.evaluate((n) => { document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()); try { (window as any)[n]?.(); } catch { /* needs data: skipped */ } }, name);
+        const x = page.locator('.modal-backdrop .modal-close').first();
+        if (!(await x.isVisible({ timeout: 1500 }).catch(() => false))) continue;
+        const seen = await x.evaluate((b) => {
+          const r = b.getBoundingClientRect(), v = ((b.closest('.modal, .vault-view') || document.documentElement) as HTMLElement).getBoundingClientRect();
+          return Math.min(Math.min(r.right, v.right, innerWidth) - Math.max(r.left, v.left, 0), Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top));
+        });
+        measured.push(name);
+        if (seen < 43.5) small.push(`${name}: ${Math.round(seen)} px`);
+      }
+      expect(small, 'sheets whose × has less than 44 px to tap').toEqual([]);
+      expect(measured.length, `sheets measured: ${measured.join(', ')}`).toBeGreaterThanOrEqual(5);
+    });
+
     test('the full-screen Vault viewer keeps its whole 44 px × inside the screen', async ({ page }) => {
       await openApp(page);
       // The viewer's opener is private to app.js, so this is its header markup (vaultViewInApp) on the real stylesheet.
