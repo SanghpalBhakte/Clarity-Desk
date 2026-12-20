@@ -725,6 +725,22 @@ test.describe('celebrations during class', () => {
     await expect(cards(page)).toContainText('7 days to End-Sem');
   });
 
+  for (const release of ['mark', 'end']) {
+    test(`leaving Today keeps the countdown waiting until class ${release}`, async ({ page }) => {
+      const key = await present(page).getAttribute('data-key');
+      await page.evaluate(() => (window as any).navigate('timetable'));
+      await page.clock.runFor(1000);
+      expect(await cards(page).count()).toBe(0);
+      if (release === 'mark') {
+        await page.evaluate(k => (window as any).setAttendance('2026-11-24', k, 'attended'), key);
+      } else {
+        await page.clock.fastForward(41 * 60_000);
+      }
+      await page.clock.runFor(400);
+      await expect(cards(page)).toContainText('7 days to End-Sem');
+    });
+  }
+
   test('a class ending in the background waits for the student to return', async ({ page }) => {
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!(window as any).__hid });

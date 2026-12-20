@@ -2946,9 +2946,15 @@ window.reportFormErrors = reportFormErrors;
 let celebrationWaiting = null;
 
 function celebrationBlocked() {
-  return failureShowing() || (state.currentPage === 'dashboard' && c2Day?.all.some(
-    x => x.state === 'live' && (x.status === 'unset' || x.status === 'two')
-  ));
+  if (failureShowing()) return true;
+  const live = c2Day?.all.find(x => x.state === 'live' && (x.status === 'unset' || x.status === 'two'));
+  if (!live) return false;
+  if (state.currentPage === 'dashboard') return true;
+  // Today stops redrawing on other screens. A waiting card still needs
+  // the class to end or a mark (for example, from the timetable).
+  if (!celebrationWaiting || c2Day.dateStr !== todayStr() || currentTimeMinutes() >= (live.to ?? 1439)) return false;
+  const review = semesterReviewItem(c2Day.dateStr, live.key);
+  return review ? !review.pick : !safeGetStorage(KEY_ATTENDANCE, {})?.[c2Day.dateStr]?.[live.key];
 }
 
 function releaseWaitingCelebration() {
@@ -11443,6 +11449,7 @@ function renderPage(page) {
       case 'settings':    renderSettings();    break;
     }
     restoreTypedDrafts(drafts);
+    if (page !== 'dashboard') releaseWaitingCelebration();
   } catch (err) {
     console.error(`Error rendering page [${page}]:`, err);
     const targetEl = document.getElementById(`page-${page}`) || document.getElementById('page-resources');
@@ -11583,6 +11590,7 @@ function scheduleBeaconTick() {
   beaconTickTimer = setTimeout(() => {
     updateLiveClockDisplay();
     tickBeacon();
+    if (state.currentPage !== 'dashboard') releaseWaitingCelebration();
     scheduleBeaconTick();
   }, 60000 - (Date.now() % 60000) + 200);
 }
