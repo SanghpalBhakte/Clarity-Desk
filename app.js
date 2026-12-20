@@ -2958,11 +2958,17 @@ function releaseWaitingCelebration() {
   run();
 }
 
+// Recheck the reason for a card at display time. A class can last hours.
+function whenCelebrationReady(run) {
+  if (celebrationBlocked()) celebrationWaiting = run;
+  else run();
+}
+
 function showCelebration(icon, title, subtitle = '') {
-  if (celebrationBlocked()) {
-    celebrationWaiting = () => showCelebration(icon, title, subtitle);
-    return;
-  }
+  whenCelebrationReady(() => drawCelebration(icon, title, subtitle));
+}
+
+function drawCelebration(icon, title, subtitle) {
   const container = getToastContainer();
 
   const card = document.createElement('div');
@@ -3007,9 +3013,12 @@ function isOverallAttendanceOnTarget() {
 function maybeCelebrateAttendanceTarget(wasOnTarget) {
   if (wasOnTarget !== false) return;
   if (isOverallAttendanceOnTarget() !== true) return;
-  const o = getOverallAttendance();
-  const pct = o.pctLabel ?? o.pct;
-  showCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+  whenCelebrationReady(() => {
+    if (isOverallAttendanceOnTarget() !== true) return;
+    const o = getOverallAttendance();
+    const pct = o.pctLabel ?? o.pct;
+    drawCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+  });
 }
 
 // One-tap "a new version is ready" banner, shown when the service worker
@@ -12042,20 +12051,25 @@ function countdownCheer(days) {
 // On Today, the countdown milestone days (30, 14, 7, 3, 1 and the day
 // itself) get one in-app card each. Seen-markers share the reminder
 // history map, with their own "card_" prefix.
+let scheduledCountdownKey = null;
 function maybeShowCountdownCelebration() {
   if (!liveProfile || !liveProfile.examDate) return;
   const today = todayStr();
   const days = Math.round((new Date(liveProfile.examDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
   if (![30, 14, 7, 3, 1, 0].includes(days)) return;
   if (holidayHidesCountdown(days)) return;
-  const seen = safeGetStorage('cos_notified_history', {}) || {};
-  const key = `card_countdown_${days}_${liveProfile.examDate}`;
-  if (seen[key]) return;
-  seen[key] = true;
-  safeSetStorage('cos_notified_history', seen);
-  const label = getCountdownLabel();
-  const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
-  setTimeout(() => showCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days)), 600);
+  const examDate = liveProfile.examDate;
+  const key = `card_countdown_${days}_${examDate}`;
+  // Deduplicate redraws in this session. A reload can retry an unseen card.
+  if (scheduledCountdownKey === key || onbGet(key)) return;
+  scheduledCountdownKey = key;
+  setTimeout(() => whenCelebrationReady(() => {
+    if (todayStr() !== today || liveProfile?.examDate !== examDate || holidayHidesCountdown(days) || onbGet(key)) return;
+    const label = getCountdownLabel();
+    const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
+    drawCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days));
+    onbSet(key, true);
+  }), 600);
 }
 
 function buildDashboardContextLine(opts = {}) {
@@ -24784,8 +24798,11 @@ window.clearAssistantChat    = clearAssistantChat;
 function celebrateTaskDone(undo, task) {
   haptic();
   dismissToast(`done:task:${task.id}`);
-  if (pendingCount() === 0) showCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
-  else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
+  if (pendingCount() === 0) {
+    whenCelebrationReady(() => {
+      if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
+    });
+  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
 }
 
 // Undo for a tick or an untick: puts the task's status back to what it was.

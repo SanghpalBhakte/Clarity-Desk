@@ -740,6 +740,34 @@ test.describe('celebrations during class', () => {
     await expect(cards(page)).toContainText('All caught up');
   });
 
+  test('reloading before a mark keeps the countdown eligible until displayed', async ({ page }) => {
+    const seen = () => page.evaluate(() => JSON.parse(localStorage.getItem('cos_notified_history') || '{}')['card_countdown_7_2026-12-01']);
+    expect(await seen()).toBeUndefined();
+    await page.reload();
+    await expect(present(page)).toBeVisible();
+    await page.clock.runFor(1500);
+    expect(await cards(page).count()).toBe(0);
+    await present(page).tap();
+    await page.clock.runFor(1000);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+    expect(await seen()).toBe(true);
+  });
+
+  test('a new pending task cancels a waiting all-caught-up card', async ({ page }) => {
+    await page.evaluate(() => {
+      const w = window as any;
+      w.state.assignments = [];
+      w.state.customTasks = w.state.customTasks.slice(0, 1);
+      const id = w.state.customTasks[0].id;
+      w.toggleAssignment(id);
+      w.toggleAssignment(id);
+    });
+    expect(await cards(page).count()).toBe(0);
+    await present(page).tap();
+    await page.clock.runFor(1200);
+    expect(await cards(page).count()).toBe(0);
+  });
+
   test('a failure still blocks release after a mark', async ({ page }) => {
     await show(page, 'Couldn’t sync', 'fail');
     await present(page).tap();
