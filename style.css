@@ -6999,9 +6999,9 @@ body.holiday-mode .holiday-banner {
 .stale-tasks .stale-bulk { column-gap: 16px; row-gap: 0; }
 .stale-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
 .stale-open { flex: 1 1 210px; min-height: 44px; min-width: 0; justify-content: center; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; background: none; border: none; cursor: pointer; font: inherit; text-align: left; color: var(--text-primary); }
-.stale-title, .stale-meta { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stale-title, .stale-subject { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stale-title { font-weight: 600; font-size: var(--text-base); }
-.stale-meta { font-size: var(--text-xs); color: var(--text-muted); }
+.stale-meta { display: flex; max-width: 100%; gap: 4px; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
 .stale-row-acts { position: relative; display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; }
 .stale-row-acts .today-focus-date.is-shown { min-height: 44px; }
 .stale-row-acts .btn { min-height: 44px; } /* taps at least 44 (docs/POLISH.md) */

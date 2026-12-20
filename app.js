@@ -16348,7 +16348,7 @@ function renderDashboard(opts) {
       <li class="stale-row">
         <button type="button" class="stale-open" data-task="${escAttr_cd(t.id)}" onclick="openTaskFromToday(this.dataset.task)" title="Open in Tasks &amp; Deadlines">
           <span class="stale-title">${escHtml_cd(t.title)}</span>
-          <span class="stale-meta">${t.subject && t.subject !== 'General' ? `${escHtml_cd(t.subject)} · ` : ''}was due ${formatDate(t.dueDate)}</span>
+          <span class="stale-meta">${t.subject && t.subject !== 'General' ? `<span class="stale-subject">${escHtml_cd(t.subject)}</span> · ` : ''}was due ${formatDate(t.dueDate)}</span>
         </button>
         <span class="stale-row-acts" role="group" aria-label="Sort out ${escAttr_cd(t.title)}">
           <button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="${own ? 'resolveTask(this.dataset.id, { done: true })' : 'toggleAssignment(this.dataset.id)'}">Done</button>
