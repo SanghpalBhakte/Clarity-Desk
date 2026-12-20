@@ -150,6 +150,20 @@ test('Tomorrow moves one or all pending personal late tasks with Undo', async ({
     expect(await read()).toEqual(original);
     await expect(late.locator('.stale-what')).toHaveText('3 Late');
   }
+
+  // Quick Add holds the dashboard refresh while the student chooses a date.
+  await late.locator('.stale-toggle').click();
+  await expect(picker).toBeAttached();
+  const input = page.locator('#quick-add-input:visible').first();
+  await input.fill('Finish DBMS assignment');
+  await input.press('Enter');
+  await expect(page.locator('#quick-add-date')).toBeVisible();
+  await picker.evaluate((el: HTMLInputElement, date) => {
+    el.value = date;
+    el.dispatchEvent(new Event('change'));
+  }, day(7));
+  await late.getByText('Move these 2 to tomorrow').click();
+  expect(await read()).toEqual(original.map(([id, date, status]) => [id, id === 'a' ? day(7) : id === 'b' ? day(1) : date, status]));
 });
 
 for (const [choice, due] of Object.entries({ Today: '2026-09-24', Tomorrow: '2026-09-25', 'No date': '', Save: '2026-10-12', Cancel: null })) {
@@ -175,3 +189,20 @@ for (const [choice, due] of Object.entries({ Today: '2026-09-24', Tomorrow: '202
     }
   });
 }
+
+test('Undo bulk Tomorrow keeps a later completion and a later date edit', async ({ page }) => {
+  await seed(page, { cos_custom_tasks: TASKS.slice(0, 3) });
+  await page.evaluate(() => {
+    const w = window as any;
+    w.resolveStaleTasks('today', 'tomorrow');
+    w.resolveTask('old-1', { done: true });
+    w.resolveTask('old-2', { dueDate: '2026-10-01' });
+  });
+  await page.locator('.toast', { hasText: '3 late tasks moved to tomorrow' }).getByRole('button', { name: 'Undo' }).click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks));
+  expect(saved).toMatchObject([
+    { id: 'old-1', status: 'submitted', dueDate: '2026-08-01' },
+    { id: 'old-2', status: 'pending', dueDate: '2026-10-01' },
+    { id: 'late-1', status: 'pending', dueDate: '2026-09-22' },
+  ]);
+});

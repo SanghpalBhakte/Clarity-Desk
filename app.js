@@ -10426,7 +10426,7 @@ function buildTaskReminder(kind, t, dateKey, overdueDays = 1) {
   if (kind === 'same_day') {
     return { tag: `upcoming_sameday_${t.id}_${dateKey}`, title: `Task Due Today: ${t.title}`, body: `${subject} · Due today!`, url };
   }
-  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} · move it or mark it done when ready.`, url };
+  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} · ${t.isCustom ? 'move it or ' : ''}mark it done when ready.`, url };
 }
 
 // Gentle nudge for ongoing (no-deadline) tasks. Warm wording, never
@@ -14466,7 +14466,7 @@ window.resolveStaleTasks = function(scope, action = 'done') {
   const move = action === 'tomorrow';
   if (move && scope !== 'today') return;
   const today = scope === 'today';
-  const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && t.status === 'pending') : isTaskStale);
+  const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && isTaskOverdue(t)) : isTaskStale);
   if (!list.length) return;
   const before = list.map(t => ({ ...t }));
   const date = move ? tomorrowDateKey() : '';
@@ -14483,9 +14483,11 @@ window.resolveStaleTasks = function(scope, action = 'done') {
     // Closing a task long past its date can clear it: put the copies back.
     before.forEach(c => {
       const x = state.customTasks.find(y => y.id === c.id);
-      if (!x) return state.customTasks.push(c);
-      setTaskDone(x, c.status === 'submitted');
-      if (move) x.dueDate = c.dueDate;
+      if (move) {
+        // A later edit or deletion takes precedence over this Undo.
+        if (x?.dueDate === date) x.dueDate = c.dueDate;
+      } else if (x) setTaskDone(x, c.status === 'submitted');
+      else state.customTasks.push(c);
     });
     saveCustomTasks();
     renderPage(state.currentPage);
