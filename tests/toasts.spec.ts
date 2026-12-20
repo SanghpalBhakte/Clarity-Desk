@@ -683,6 +683,132 @@ const showLong = (page: Page) => page.evaluate((item) => {
 const toastBox = (page: Page) => shown(page).boundingBox();
 const atTop = (page: Page) => page.evaluate(() => document.getElementById('toast-container')!.classList.contains('toast-at-top'));
 
+test.describe('celebrations during class', () => {
+  test.use({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kolkata', hasTouch: true, isMobile: true });
+  const cards = (page: Page) => page.locator('#toast-container .celebrate-card');
+  const present = (page: Page) => page.locator('.c2-now [data-c2-mark="attended"]');
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.install({ time: new Date(Date.parse(MESSY_AT) - 60_000) });
+    await page.clock.pauseAt(new Date(MESSY_AT));
+    await page.addInitScript((d) => {
+      if (sessionStorage.getItem('__seeded')) return;
+      sessionStorage.setItem('__seeded', '1');
+      for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
+    }, { ...MESSY_DESK, ...MESSY_FLAGS });
+    await page.goto('/');
+    await page.waitForFunction(() => typeof (window as any).navigate === 'function');
+    await page.evaluate(() => (window as any).navigate('dashboard'));
+    await expect(present(page)).toBeVisible();
+    await page.clock.runFor(1500); // The real seven-day countdown fires after 600 ms.
+    expect(await cards(page).count()).toBe(0);
+  });
+
+  test('Today stays clear until Present, then the countdown and reply both show', async ({ page }) => {
+    for (const selector of ['#c2-lt-title', '.c2-smart', '#assistant-toggle-btn', '.c2-now [data-c2-mark]', '.c2-now [aria-label^="More choices"]']) {
+      const target = page.locator(selector).first();
+      await expect(target).toBeVisible();
+      expect(await target.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), selector).toBe(true);
+    }
+    await present(page).tap();
+    await page.clock.runFor(400);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+    await expect(page.locator('.toast-show:not(.celebrate-card)')).toContainText('Present');
+  });
+
+  test('the minute tick releases the countdown when the unmarked class ends', async ({ page }) => {
+    await page.clock.fastForward(41 * 60_000); // 11:01, before the next class at 11:15.
+    await page.clock.runFor(400);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+  });
+
+  for (const release of ['mark', 'end']) {
+    test(`leaving Today keeps the countdown waiting until class ${release}`, async ({ page }) => {
+      const key = await present(page).getAttribute('data-key');
+      await page.evaluate(() => (window as any).navigate('timetable'));
+      await page.clock.runFor(1000);
+      expect(await cards(page).count()).toBe(0);
+      if (release === 'mark') {
+        await page.evaluate(k => (window as any).setAttendance('2026-11-24', k, 'attended'), key);
+      } else {
+        await page.clock.fastForward(41 * 60_000);
+      }
+      await page.clock.runFor(400);
+      await expect(cards(page)).toContainText('7 days to End-Sem');
+    });
+  }
+
+  test('a class ending in the background waits for the student to return', async ({ page }) => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!(window as any).__hid });
+    });
+    await setHidden(page, true);
+    await page.clock.fastForward(41 * 60_000);
+    await page.clock.runFor(5000);
+    expect(await cards(page).count()).toBe(0);
+    expect(await page.evaluate(() => localStorage.getItem('cos_notified_history') || '')).not.toContain('card_countdown');
+    await setHidden(page, false);
+    await page.clock.runFor(400);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+  });
+
+  test('a tap reply shows immediately and only the latest celebration waits', async ({ page }) => {
+    await run(page, "showCelebration('', 'All caught up')");
+    await page.locator('.c2-now [aria-label^="More choices"]').tap();
+    await page.locator('#c2-sheet [data-c2-name]').tap();
+    await page.locator('#c2-sheet [data-c2-name-save]').tap();
+    await page.clock.runFor(400);
+    await expect(shown(page)).toContainText(/Short name saved|Back to the automatic name/);
+    expect(await cards(page).count()).toBe(0);
+    await run(page, 'closeSheet(true)');
+    await present(page).tap();
+    await page.clock.runFor(800);
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page)).toContainText('All caught up');
+  });
+
+  test('reloading before a mark keeps the countdown eligible until displayed', async ({ page }) => {
+    const seen = () => page.evaluate(() => JSON.parse(localStorage.getItem('cos_notified_history') || '{}')['card_countdown_7_2026-12-01']);
+    expect(await seen()).toBeUndefined();
+    await page.reload();
+    await expect(present(page)).toBeVisible();
+    await page.clock.runFor(1500);
+    expect(await cards(page).count()).toBe(0);
+    await present(page).tap();
+    await page.clock.runFor(1000);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+    expect(await seen()).toBe(true);
+  });
+
+  test('a new pending task cancels a waiting all-caught-up card', async ({ page }) => {
+    await page.evaluate(() => {
+      const w = window as any;
+      w.state.assignments = [];
+      w.state.customTasks = w.state.customTasks.slice(0, 1);
+      const id = w.state.customTasks[0].id;
+      w.toggleAssignment(id);
+      w.toggleAssignment(id);
+    });
+    expect(await cards(page).count()).toBe(0);
+    await present(page).tap();
+    await page.clock.runFor(1200);
+    expect(await cards(page).count()).toBe(0);
+  });
+
+  test('a failure still blocks release after a mark', async ({ page }) => {
+    await show(page, 'Couldn’t sync', 'fail');
+    await present(page).tap();
+    await page.clock.runFor(400);
+    expect(await cards(page).count()).toBe(0);
+    await dismiss(page);
+    await page.clock.runFor(400);
+    await expect(cards(page)).toContainText('7 days to End-Sem');
+  });
+});
+
 test.describe('toast placement', () => {
   for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
     test(`does not cover bar or add button at ${vp.width}x${vp.height}`, async ({ page }) => {
@@ -698,36 +824,6 @@ test.describe('toast placement', () => {
       expect(await atTop(page)).toBe(false);
     });
   }
-
-  test('a countdown card never covers the class card Present / More buttons (390x844)', async ({ browser, baseURL }) => {
-    // The messy desk's class is on at MESSY_AT in India time; CI runs in UTC.
-    const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kolkata' });
-    const page = await ctx.newPage();
-    await page.clock.install({ time: new Date(MESSY_AT) });
-    await page.addInitScript((d) => {
-      if (sessionStorage.getItem('__seeded')) return;
-      sessionStorage.setItem('__seeded', '1');
-      for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
-    }, { ...MESSY_DESK, ...MESSY_FLAGS });
-    await page.goto('/');
-    await page.waitForFunction(() => typeof (window as any).navigate === 'function');
-    await page.evaluate(() => (window as any).navigate('dashboard'));
-    const present = page.locator('#page-dashboard .c2-now [data-c2-mark="attended"]').first();
-    await expect(present).toBeVisible();
-    await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
-    await run(page, `showCelebration('📅', '7 days to End-Sem', 'Final stretch. You can do this.')`);
-    await page.clock.runFor(400);
-    // The app may show its own "7 days" card on load too: check every card on screen.
-    await page.clock.runFor(1500);
-    const cards = await page.locator('#toast-container .celebrate-card').all();
-    expect(cards.length).toBeGreaterThan(0);
-    for (const c of cards) {
-      for (const b of [present, page.locator('#page-dashboard .c2-now [data-c2-open]').first()]) {
-        expect(overlaps(await c.boundingBox(), await b.boundingBox())).toBe(false);
-      }
-    }
-    await ctx.close();
-  });
 
   test('keyboard open moves it up', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'needs a coarse pointer');

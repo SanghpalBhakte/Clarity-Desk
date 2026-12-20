@@ -2601,12 +2601,7 @@ function showNextToast() {
     const next = toastState.failQueue.shift() || toastState.ordinaryQueue.shift();
     if (next) presentToast(next);
   }
-  // A celebration that waited behind a failure shows once none is left.
-  if (celebrationWaiting && !failureShowing()) {
-    const run = celebrationWaiting;
-    celebrationWaiting = null;
-    run();
-  }
+  releaseWaitingCelebration();
 }
 
 // Puts a toast on screen. A toast coming back after stepping aside keeps
@@ -2947,14 +2942,39 @@ window.reportFormErrors = reportFormErrors;
 // back on target, countdown days). Shares the toast container so screen
 // readers announce it; tap to close, otherwise it fades after ~4.5s.
 // The card is drawn with a ring, never an emoji: `icon` is kept for the
-// callers but not shown. It sits outside the queue and never covers a
-// failure: while one is up, it waits.
+// callers but not shown. Only the latest waiting card is kept.
 let celebrationWaiting = null;
+
+function celebrationBlocked() {
+  if (failureShowing()) return true;
+  const live = c2Day?.all.find(x => x.state === 'live' && (x.status === 'unset' || x.status === 'two'));
+  if (!live) return false;
+  if (state.currentPage === 'dashboard') return true;
+  // Today stops redrawing on other screens. A waiting card still needs
+  // the class to end or a mark (for example, from the timetable).
+  if (!celebrationWaiting || c2Day.dateStr !== todayStr() || currentTimeMinutes() >= (live.to ?? 1439)) return false;
+  const review = semesterReviewItem(c2Day.dateStr, live.key);
+  return review ? !review.pick : !safeGetStorage(KEY_ATTENDANCE, {})?.[c2Day.dateStr]?.[live.key];
+}
+
+function releaseWaitingCelebration() {
+  if (!celebrationWaiting || document.hidden || celebrationBlocked()) return;
+  const run = celebrationWaiting;
+  celebrationWaiting = null;
+  run();
+}
+
+// Recheck the reason for a card at display time. A class can last hours.
+function whenCelebrationReady(run) {
+  if (celebrationBlocked()) celebrationWaiting = run;
+  else run();
+}
+
 function showCelebration(icon, title, subtitle = '') {
-  if (failureShowing()) {
-    celebrationWaiting = () => showCelebration(icon, title, subtitle);
-    return;
-  }
+  whenCelebrationReady(() => drawCelebration(icon, title, subtitle));
+}
+
+function drawCelebration(icon, title, subtitle) {
   const container = getToastContainer();
 
   const card = document.createElement('div');
@@ -2999,9 +3019,12 @@ function isOverallAttendanceOnTarget() {
 function maybeCelebrateAttendanceTarget(wasOnTarget) {
   if (wasOnTarget !== false) return;
   if (isOverallAttendanceOnTarget() !== true) return;
-  const o = getOverallAttendance();
-  const pct = o.pctLabel ?? o.pct;
-  showCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+  whenCelebrationReady(() => {
+    if (isOverallAttendanceOnTarget() !== true) return;
+    const o = getOverallAttendance();
+    const pct = o.pctLabel ?? o.pct;
+    drawCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+  });
 }
 
 // One-tap "a new version is ready" banner, shown when the service worker
@@ -11426,6 +11449,7 @@ function renderPage(page) {
       case 'settings':    renderSettings();    break;
     }
     restoreTypedDrafts(drafts);
+    if (page !== 'dashboard') releaseWaitingCelebration();
   } catch (err) {
     console.error(`Error rendering page [${page}]:`, err);
     const targetEl = document.getElementById(`page-${page}`) || document.getElementById('page-resources');
@@ -11566,6 +11590,7 @@ function scheduleBeaconTick() {
   beaconTickTimer = setTimeout(() => {
     updateLiveClockDisplay();
     tickBeacon();
+    if (state.currentPage !== 'dashboard') releaseWaitingCelebration();
     scheduleBeaconTick();
   }, 60000 - (Date.now() % 60000) + 200);
 }
@@ -12034,20 +12059,25 @@ function countdownCheer(days) {
 // On Today, the countdown milestone days (30, 14, 7, 3, 1 and the day
 // itself) get one in-app card each. Seen-markers share the reminder
 // history map, with their own "card_" prefix.
+let scheduledCountdownKey = null;
 function maybeShowCountdownCelebration() {
   if (!liveProfile || !liveProfile.examDate) return;
   const today = todayStr();
   const days = Math.round((new Date(liveProfile.examDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
   if (![30, 14, 7, 3, 1, 0].includes(days)) return;
   if (holidayHidesCountdown(days)) return;
-  const seen = safeGetStorage('cos_notified_history', {}) || {};
-  const key = `card_countdown_${days}_${liveProfile.examDate}`;
-  if (seen[key]) return;
-  seen[key] = true;
-  safeSetStorage('cos_notified_history', seen);
-  const label = getCountdownLabel();
-  const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
-  setTimeout(() => showCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days)), 600);
+  const examDate = liveProfile.examDate;
+  const key = `card_countdown_${days}_${examDate}`;
+  // Deduplicate redraws in this session. A reload can retry an unseen card.
+  if (scheduledCountdownKey === key || onbGet(key)) return;
+  scheduledCountdownKey = key;
+  setTimeout(() => whenCelebrationReady(() => {
+    if (todayStr() !== today || liveProfile?.examDate !== examDate || holidayHidesCountdown(days) || onbGet(key)) return;
+    const label = getCountdownLabel();
+    const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
+    drawCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days));
+    onbSet(key, true);
+  }), 600);
 }
 
 function buildDashboardContextLine(opts = {}) {
@@ -16573,6 +16603,7 @@ function renderDashboard(opts) {
   wireRowGestures(el);
   c2PaintStrip();
   c2RestoreUi();
+  releaseWaitingCelebration();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
 }
 
@@ -24775,8 +24806,11 @@ window.clearAssistantChat    = clearAssistantChat;
 function celebrateTaskDone(undo, task) {
   haptic();
   dismissToast(`done:task:${task.id}`);
-  if (pendingCount() === 0) showCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
-  else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
+  if (pendingCount() === 0) {
+    whenCelebrationReady(() => {
+      if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
+    });
+  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
 }
 
 // Undo for a tick or an untick: puts the task's status back to what it was.
@@ -25001,6 +25035,7 @@ function init() {
     if (document.hidden) return;
     updateLiveClockDisplay();
     tickBeacon();
+    releaseWaitingCelebration();
     scheduleBeaconTick();
   };
   document.addEventListener('visibilitychange', catchUpClock);
