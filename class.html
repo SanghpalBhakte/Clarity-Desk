@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- The page behind a Timetable link (/class.html#tt=...). It exists for the preview card a chat app
+       draws; a visitor is sent straight to the app with the same #tt=, which never reaches a server. -->
+  <title>Your class timetable</title>
+  <meta name="robots" content="noindex" />
+  <meta name="description" content="Tap to see your week. No scanning, no sign-up." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Clarity Desk" />
+  <meta property="og:title" content="Your class timetable" />
+  <meta property="og:description" content="Tap to see your week. No scanning, no sign-up." />
+  <meta property="og:url" content="https://claritydesk.web.app/class.html" />
+  <meta property="og:image" content="https://claritydesk.web.app/og-class.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A week of classes, already filled in for you" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Your class timetable" />
+  <meta name="twitter:description" content="Tap to see your week. No scanning, no sign-up." />
+  <meta name="twitter:image" content="https://claritydesk.web.app/og-class.png" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <!-- replace(), so Back from the app returns to the chat and not to this page. -->
+  <script>location.replace('/' + location.search + location.hash);</script>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 24px 20px; font: 16px/1.5 system-ui, sans-serif; background: #f3f1ea; color: #1d2024; }
+    a { color: inherit; }
+    @media (prefers-color-scheme: dark) { body { background: #0d0e10; color: #f1f2f4; } }
+  </style>
+</head>
+<body>
+  <noscript><p>Clarity Desk needs JavaScript to open your class timetable. Turn it on, then open the link again.</p></noscript>
+</body>
+</html>
