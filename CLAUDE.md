@@ -82,3 +82,7 @@ GitHub Issues on SanghpalBhakte/Clarity-Desk (via `gh`). See `docs/agents/issue-
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Product & UX research
+
+Reddit + GitHub research workflow grounded in current code. See `docs/agents/research.md`.
