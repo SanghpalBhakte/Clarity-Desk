@@ -92,12 +92,6 @@ export function createVaultUi(deps) {
     };
   }
 
-  // Asks the browser not to clear the vault when the phone runs low on space.
-  // No prompt on most browsers; a refusal changes nothing.
-  function vaultAskPersist() {
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
-  }
-
   function vaultMeterHtml(links) {
     const st = vaultStorageStats(links);
     if (!st.fileCount && st.pct < 60) return '';
@@ -650,7 +644,7 @@ export function createVaultUi(deps) {
       showToast(VAULT_FULL_MESSAGE, 'error');
       return;
     }
-    if (chosen.some(r => r.kind === 'file')) vaultAskPersist();
+    if (chosen.some(r => r.kind === 'file')) deps.requestDeskPersistence?.();
     closeVaultBulk();
     const n = added.length;
     renderLinks();
@@ -882,7 +876,7 @@ export function createVaultUi(deps) {
       if (ri === null) links[si].resources.push(item); else links[si].resources[ri] = item;
       if (!saveCustomLinks(links)) { showToast(VAULT_FULL_MESSAGE, 'error'); return; }
       window._pendingVaultFile = null;
-      vaultAskPersist();
+      deps.requestDeskPersistence?.();
       document.getElementById('link-resource-modal-backdrop')?.remove();
       showToast('saved to the vault', 'done', { item: label, where: true, key: `done:vault:${si}:${ri === null ? links[si].resources.length - 1 : ri}` });
       renderLinks();
@@ -1039,7 +1033,7 @@ export function createVaultUi(deps) {
       showToast(VAULT_FULL_MESSAGE, 'error');
       return;
     }
-    if (item.url && item.url.startsWith('data:')) vaultAskPersist();
+    if (item.url && item.url.startsWith('data:')) deps.requestDeskPersistence?.();
     document.getElementById('link-resource-modal-backdrop')?.remove();
     showToast('saved to the vault', 'done', { item: label, where: true, key: `done:vault:${si}:${ri === null ? links[si].resources.length - 1 : ri}` });
     renderLinks();

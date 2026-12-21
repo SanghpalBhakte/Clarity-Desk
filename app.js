@@ -9777,6 +9777,20 @@ function detectDevice(nav = (typeof navigator !== 'undefined' ? navigator : {}),
   return { os, browser, standalone, inApp };
 }
 
+// Browser storage is shared by the desk and Vault. Never wait for a
+// permission decision to render the app or finish saving a file.
+let persistenceAsked = false;
+async function requestDeskPersistence() {
+  if (persistenceAsked) return;
+  persistenceAsked = true;
+  try {
+    const storage = navigator.storage;
+    if (typeof storage?.persist !== 'function') return;
+    if (await storage.persisted?.()) return;
+    await storage.persist();
+  } catch { /* Restricted storage leaves the usual local saves in place. */ }
+}
+
 // ── "Install Clarity Desk" card (on open) ─────────────────────
 // A small card, never a blocking pop-up. Shows only where installing
 // actually works: a one-tap install where the browser offers it
@@ -22502,6 +22516,7 @@ let _vaultUiLoad = null;
 
 function vaultDeps() {
   return {
+    requestDeskPersistence,
     THIS_PHONE, VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX,
     VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm, dismissToast, formatBytes,
     getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile,
@@ -25121,6 +25136,7 @@ function init() {
   });
 
   try { performance.mark('cd-app-ready'); } catch (e) {}
+  if (detectDevice().standalone) setTimeout(requestDeskPersistence, 0);
   if (new URLSearchParams(location.search).has('timing')) {
     window.addEventListener('load', () => setTimeout(showTimingReport, 1500));
     if (document.readyState === 'complete') setTimeout(showTimingReport, 1500);
