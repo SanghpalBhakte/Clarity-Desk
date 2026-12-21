@@ -5971,7 +5971,8 @@ function linkReviewFirstStep() {
 }
 
 // The next day (from today) with a kept class still to come: { days, date, rows } or null.
-// A holiday is skipped, unless it hides every day in the next two weeks.
+// A holiday is skipped. When it hides the next two weeks, a usual day is shown as a
+// sample: no date, no "Today", no countdown.
 function linkReviewNextDay(keep) {
   const now = currentTimeMinutes();
   const find = (skipHoliday) => {
@@ -5987,20 +5988,24 @@ function linkReviewNextDay(keep) {
     }
     return null;
   };
-  return find(true) || find(false);
+  const next = find(true);
+  if (next) return next;
+  const usual = find(false);
+  return usual && { ...usual, sample: true };
 }
 
-function linkReviewDayName({ days, date }) {
+function linkReviewDayName({ days, date, sample }) {
+  if (sample) return `A usual ${date.toLocaleDateString('en-IN', { weekday: 'long' })}`;
   if (days < 2) return days ? 'Tomorrow' : 'Today';
   const name = date.toLocaleDateString('en-IN', { weekday: 'long' });
   return days < 7 ? name : `${name}, ${ttLinkDateLabel(localDateKey(date))}`;
 }
 
-function linkReviewDayRowsHtml({ days, rows }) {
-  const now = currentTimeMinutes();
-  const next = days ? null : rows.find(r => timeToMinutes(r.time) > now);
+function linkReviewDayRowsHtml({ days, rows, sample }) {
+  const now = currentTimeMinutes(), ahead = days || sample;
+  const next = ahead ? null : rows.find(r => timeToMinutes(r.time) > now);
   return rows.map(r => {
-    const from = timeToMinutes(r.time), live = !days && from <= now && now < timeToMinutes(r.end);
+    const from = timeToMinutes(r.time), live = !ahead && from <= now && now < timeToMinutes(r.end);
     const type = (PREVIEW_TYPES.find(([v]) => v === r.type) || PREVIEW_TYPES[0])[1];
     const group = selectedTimetablePreviewBatch === 'all' ? (r.batches || []).join(', ') : '';
     const sub = [r.room || (r.type === 'lecture' ? '' : type), group].filter(Boolean).join(' · ');
@@ -6014,9 +6019,9 @@ function linkReviewAskHtml() {
   const rows = groups.map(g => {
     const next = linkReviewNextDay(r => (r.batches || []).length > 0 && shouldKeepClassForUserBatch(r, g));
     // After its last class today, "today" must not name a lab that has ended.
-    const c = next && (next.rows.find(r => next.days || timeToMinutes(r.end) > currentTimeMinutes()));
+    const c = next && (next.rows.find(r => next.days || next.sample || timeToMinutes(r.end) > currentTimeMinutes()));
     const day = next ? linkReviewDayName(next) : '';
-    const when = c ? `${c.type === 'lab' ? 'Lab' : 'Class'} ${next.days < 2 ? day.toLowerCase() : day}, ${formatDisplayTime(c.time)}` : '';
+    const when = c ? `${c.type === 'lab' ? 'Lab' : 'Class'} ${next.sample ? day.replace('A usual', 'on a usual') : next.days < 2 ? day.toLowerCase() : day}, ${formatDisplayTime(c.time)}` : '';
     return `<li class="c2-row"><button type="button" class="c2-face" data-group="${escAttr_cd(g)}" onclick="pickLinkGroup(this.dataset.group)"><span class="ttp-link-g">${escHtml_cd(g)}</span><span class="c2-nm">${c ? c2NameHTML(c) : ''}${when ? `<small>${when}</small>` : ''}</span></button></li>`;
   }).join('');
   const plain = (label, sub, call) => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" onclick="${call}"><span class="c2-nm"><b>${label}</b><small>${sub}</small></span></button></li>`;
@@ -6024,6 +6029,25 @@ function linkReviewAskHtml() {
     // A link made from a saved timetable often holds only the sender's group.
     groups.length === 1 ? plain('Another group', `This link has labs for ${escHtml_cd(groups[0])} only`, 'openFullLinkReview(true)') : ''}${
     plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
+}
+
+// Classes the review itself turned into "Not a subject" (NCC, Sports): the short
+// review never shows their rows, so it names them.
+function linkReviewOffNote(kept, count) {
+  const names = [...new Set(kept.filter(r => r.autoOff && r.type === 'off').map(r => r.subject))];
+  if (!names.length) return '';
+  const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
+  return `<p class="ttp-note tt-link-off"><strong>Not counted as a class: ${escHtml_cd(shown)}.</strong> If you get attendance for ${names.length > 1 ? 'any of them' : 'it'}, change it under ${linkReviewCheckLabel(count)}.</p>`;
+}
+
+function linkReviewCheckLabel(count) {
+  return count === 1 ? 'Check the class' : `Check all ${count} classes`;
+}
+
+// The same rule Today uses for its lab group question, as it will be after "Not sure" is saved.
+function todayWillAskGroup() {
+  return !isSelfStudyMode() && !onbGet('onb_group_skip')
+    && (semesterLocal() || !(liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim());
 }
 
 function linkReviewDayHtml() {
@@ -6036,11 +6060,12 @@ function linkReviewDayHtml() {
   const grouped = linkReviewGroups().length > 0;
   return `${grouped ? `<div class="ttp-link-pick"><span>Lab group <b>${all ? 'not picked' : escHtml_cd(selectedTimetablePreviewBatch)}</b></span><button type="button" class="ttp-link-quiet" onclick="setLinkReviewStep('ask')">${all ? 'Pick' : 'Change'}</button></div>` : ''}
     ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
-    ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${liveProfile?.batch || onbGet('onb_group_skip') ? '' : ' Today will ask for your group.'}</p>` : ''}
+    ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
+    ${linkReviewOffNote(kept, count)}
     ${termNeedsChoice() ? semesterQuestion() : ''}
     <div class="ttp-link-acts">
       <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
-      <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${count === 1 ? 'Check the class' : `Check all ${count} classes`}${checks ? ` (${checks} to check)` : ''}</button>
+      <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
     </div>`;
 }
 

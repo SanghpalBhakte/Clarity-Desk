@@ -264,6 +264,32 @@ test('Not sure does not promise a question the student already skipped on Today'
   await expect(review(page)).not.toContainText('Today will ask');
 });
 
+test('a class turned into "Not a subject" is named before saving, and can be put back', async ({ page }) => {
+  await seed(page);
+  const ncc = ['15:00', '16:00', 'NCC', '', 'lecture', '', '', []];
+  await page.goto(`/#tt=${linkCode({ Wed: [LECTURE, ncc] }, [])}`);
+  await expect(review(page)).toContainText('Not counted as a class: NCC.');
+  await review(page).getByRole('button', { name: 'Check the class' }).click();
+  await expect(review(page).locator('details.ttp-row')).toHaveCount(2);
+});
+
+test('during a holiday with no end, the preview is a usual day, never "Today"', async ({ page }) => {
+  await seed(page, { cos_holiday: JSON.stringify({ on: true, since: '2026-12-01' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab on a usual Wednesday, 2:00 PM');
+  await pickGroup(page, 'B2');
+  await expect(review(page).getByRole('heading', { name: 'A usual Wednesday' })).toBeVisible();
+  await expect(review(page).locator('.c2-st')).toHaveCount(0);
+});
+
+test('Not sure does not promise Today will ask in self-study mode', async ({ page }) => {
+  await seed(page, { cos_profile: JSON.stringify({ name: 'Riya', studyMode: 'self' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: /Not sure/ }).click();
+  await expect(review(page)).toContainText('Every group’s labs are added.');
+  await expect(review(page)).not.toContainText('Today will ask');
+});
+
 test('a link with no labs skips the question: one tap', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE], Wed: [['15:00', '16:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, [])}`);
