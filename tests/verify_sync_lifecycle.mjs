@@ -549,3 +549,36 @@ test('clicking a paused Undo after the minimum delay cancels the upload',async()
   assert.equal(p.writes.length,0);
   assert.ok(p.eval('signinHeld("A")'));
 });
+
+test('owner without fingerprints protects newer server fields during startup',()=>{
+  const p=phone({cos_sync_base:'{"uid":"A","f":{}}'});
+  const data=p.deskCloudCopy();
+  p.subscribeUserCloudData('A');
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  p.emit({...data,profile:{...data.profile,name:'Fresh'}});
+  p.send();
+  assert.equal(p.writes[0].data.profile.name,'Fresh');
+  assert.ok(p.writes[0].data.customTasks.some(t=>t.title==='Edited'));
+});
+
+test('verified semester retry releases queued appearance and backup status',()=>{
+  const term='a'.repeat(32), token='b'.repeat(32);
+  const p=phone({cos_semester_switch:'{"uid":"A","on":true}',cos_migration_owner:'A',cos_semester:JSON.stringify({version:1,id:term,revision:token,history:[],priorTasks:[],priorSubjects:[]})},{});
+  p.eval('semesterChannel={uid:"A",notify:()=>{}}');
+  const data={schema:1,term,token,copy:{...p.deskCloudCopy(),...p.eval("termRecords()")}}; data.copy.customTasks=[{id:"new",title:"Fresh"}];
+  const receive=p.eval('snap=>receiveSemester(semesterChannel,snap)');
+  const snap={exists:true,metadata:{},data:()=>data};
+  assert.ok(p.eval('d=>validActive(d)')(data));
+  // A semester write uses the recovery journal and throws on quota failure.
+  p.eval('recoveringSync=true');
+  const restore=refuseStorageWrites(p,key=>key==='cos_custom_tasks');
+  assert.throws(()=>receive(snap),/full/);
+  restore();
+  assert.equal(p.eval('deliveryState()?.base'),undefined);
+  p.eval('syncPreference("accent","rose")');
+  assert.equal(p.writes.length,0);
+  receive(snap);
+  assert.equal(p.eval('deliveryState()?.base'),token);
+  assert.equal(p.eval('lastBackupLine()'),'Saved to your account');
+  assert.equal(p.writes[0].data.accent,'rose');
+});

@@ -1826,6 +1826,8 @@ function receiveSemester(ch, snap) {
   if (!mergeWriteFailed && termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
+    recoveringSync = false;
+    flushPreferences();
     finishRestoredWelcome();
     ch.notify('Semester received');
   }
@@ -8391,7 +8393,7 @@ function subscribeUserCloudData(uid) {
   // With no agreed copy or pending work, compare edits during the first
   // download (including quota retries) to this visit's starting desk only.
   // Never persist this provisional comparison as an account acknowledgement.
-  if (!syncLooksPending() && !syncBase && !safeGetStorage(KEY_SYNC_BASE, null)) {
+  if (!syncLooksPending() && !syncBase && !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length) {
     syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
   }
 

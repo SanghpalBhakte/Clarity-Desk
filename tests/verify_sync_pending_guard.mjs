@@ -11,7 +11,7 @@ const check = (name, ok) => { console.log(`${ok ? '✓' : '✗'} ${name}`); if (
 const guards = src.split('{ pending: cloudApplyPending(uid) });').length - 1;
 const helper = /const cloudApplyPending = \(uid\) => cloudApplyDeferred\(\) \|\|/.test(src);
 check('ignore cache and pending echoes, then apply confirmed fields with the pending guard',
-  guards === 1 && helper && src.includes('doc.metadata?.hasPendingWrites || doc.metadata?.fromCache) return;'));
+  guards === 1 && helper && /if \(doc.metadata\?\.fromCache [^}]*recoveringSync = true;[^}]*return;\s*\}\s*if \(doc.metadata\?\.hasPendingWrites\) return;/.test(src));
 check('a pending apply keeps the whole fields this phone changed',
   /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
   && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));
