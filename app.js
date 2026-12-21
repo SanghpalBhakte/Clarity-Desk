@@ -5702,7 +5702,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
   pendingTimetableLink = opts.link || null;
   pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
-  const currentProfileBatch = (liveProfile?.batch || '').trim().toUpperCase();
+  // A link's review also reads the older saved lab group, as Today does (calendarUserBatch).
+  const currentProfileBatch = (liveProfile?.batch || (opts.link && safeGetStorage(KEY_USER_BATCH, '')) || '').trim().toUpperCase();
 
   // Real existing-subject list (not []) so re-normalization here can
   // actually reconcile against subjects the user already has -- previously
@@ -6066,11 +6067,13 @@ function linkReviewDayHtml() {
     ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
     ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
     ${linkReviewOffNote(kept, count)}
-    ${termNeedsChoice() ? semesterQuestion() : ''}
+    ${count ? '' : `<p class="ttp-note">This link has no classes for ${all ? 'you to add' : `lab group ${escHtml_cd(selectedTimetablePreviewBatch)}`}. You can add yours in the full list.</p>
+    <div class="ttp-link-acts"><button type="button" class="btn-primary" onclick="openFullLinkReview()">Open the full list</button></div>`}
+    ${!count ? '' : `${termNeedsChoice() ? semesterQuestion() : ''}
     <div class="ttp-link-acts">
       <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
       <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
-    </div>`;
+    </div>`}`;
 }
 
 function linkReviewInAppHtml() {
@@ -10866,9 +10869,13 @@ function offerRemindersAfterLink() {
   if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
   const now = currentTimeMinutes();
   if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
-  maybeOfferClosedAppReminders();
+  const mode = isClosedAppPushActive() ? null : reminderSheetMode();
+  if (!mode) return;
+  // Shown at once, so nothing can open between the checks above and the sheet.
+  savePushDevice({ prompted: true });
   // One ask per visit: the install card waits for the next open.
-  if (loadPushDevice().prompted) clearTimeout(_installBannerTimer);
+  clearTimeout(_installBannerTimer);
+  showReminderSheet(mode);
 }
 
 let _reminderSheetIcs = null;
