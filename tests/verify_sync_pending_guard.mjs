@@ -1,5 +1,5 @@
 // A cleared timetable must not come back: while a local change is still waiting to reach
-// the cloud, both the cached read and the live listener apply the cloud copy only to fields
+// the cloud, only a confirmed server copy can apply cloud fields
 // this phone has not changed (syncBase); the two-device behaviour is checked in
 // verify_sync_timetable_clear.mjs.
 import fs from 'fs';
@@ -10,7 +10,8 @@ let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? '✓' : '✗'} ${name}`); if (!ok) failed++; };
 const guards = src.split('{ pending: cloudApplyPending(uid) });').length - 1;
 const helper = /const cloudApplyPending = \(uid\) => cloudApplyDeferred\(\) \|\|/.test(src);
-check('both cloud read paths (cache + listener) apply field by field while a local push is pending', guards === 2 && helper);
+check('ignore cache and pending echoes, then apply confirmed fields with the pending guard',
+  guards === 1 && helper && src.includes('doc.metadata?.hasPendingWrites || doc.metadata?.fromCache) return;'));
 check('a pending apply keeps the whole fields this phone changed',
   /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
   && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));

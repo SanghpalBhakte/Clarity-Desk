@@ -2128,7 +2128,7 @@ window.addEventListener?.('offline',()=>{
 window.addEventListener?.('online',()=>{
   if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
   else if (recoveringSync && !semesterChannel && currentUser && !document.hidden) subscribeUserCloudData(currentUser.uid);
-  else setSemesterOffline(false);
+  else { setSemesterOffline(false); flushPreferences(); }
 });
 
 let liveProfile = loadProfile();
@@ -2241,6 +2241,7 @@ function ownsSync(uid, gen = syncAuthGen) {
 }
 function changeSyncUser(user) {
   ++syncAuthGen;
+  pendingPreferences = null;
   clearTimeout(signinUndoTimer);
   deferredSigninSnapshot = null;
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
@@ -3182,8 +3183,9 @@ const THIS_PHONE_CAP = ON_COMPUTER ? 'This computer' : 'This phone';
 
 // Line 2 of a toast made with { where: true }: where this change is kept now.
 function whereSavedLine(status = null) {
-  if (accountPaused) return `Sync paused · saved here`;
+  if (accountPaused || signinHold?.later) return `Sync paused · saved here`;
   if (!currentUser) return `On ${THIS_PHONE} only`;
+  if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
   if (cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
   if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
@@ -3256,8 +3258,9 @@ function retryCloudPush() {
   return new Promise((resolve) => {
     const done = (ok) => { clearTimeout(timer); resolve(ok); };
     const waiter = { fn: done, seq: localChangeSeq };
-    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); resolve(false); }, 20000);
+    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); updateSyncUI(); resolve(false); }, 20000);
     pushRetryWaiters.push(waiter);
+    updateSyncUI();
     lastPushed = null;   // send it even if it looks already sent
     pushLocalDataToCloud(currentUser.uid);
   });
@@ -3278,7 +3281,14 @@ function onCloudPushOk(sent = lastPushed) {
   localPushPendingAt = 0;
   if (sent && (!ackedPush || ackedPush.uid !== sent.uid || sent.seq >= ackedPush.seq)) ackedPush = sent;
   // The account now has what the newest confirmed push carried.
-  if (sent && sent.payload) { if (ackedPush === sent) rememberSyncBase(sent.uid, sent.payload); sent.payload = null; }
+  if (sent?.payload) {
+    if (sent.deleting) {
+      rememberSyncedAttendance(sent.payload);
+      attendanceEmptiedByUndo = false;
+    }
+    rememberSyncBase(sent.uid, sent.payload);
+    sent.payload = null;
+  }
   unconfirmedChange = !!sent && localChangeSeq > ackedPush.seq;
   if (sent && !unconfirmedChange && currentUser && sent.uid === currentUser.uid) setSyncWaiting(false);
   settlePushRetry(true, sent ? ackedPush.seq : Infinity);
@@ -3377,6 +3387,8 @@ function updateSyncUI(status = null) {
     set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
   } else if (status === 'denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
+  } else if (isOnline && pushRetryWaiters.length) {
+    set('Syncing…', 'var(--yellow)', 'Retrying sync', 'Retrying sync');
   } else if (currentUser && (status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
@@ -8178,6 +8190,7 @@ function applySigninChoice(choice, cloudData) {
       const deferred = deferredSigninSnapshot;
       deferredSigninSnapshot = null;
       if (deferred) deferred();
+      flushPreferences();
       if (semesterChannel) sendSemester(semesterChannel);
       else if (localPushPendingAt) pushLocalDataToCloud(uid);
       else vaultCloudSweep();
@@ -8255,17 +8268,12 @@ function localDeskHash() {
 // mark (KEY_SYNC_WAITING) is settled by the account's own copy: the same as
 // this phone means synced; otherwise this phone sends its copy (after any
 // merge) and the mark clears when that push is confirmed.
-function settleSavedWaiting(uid, cloudHash, recovery = false, data = {}) {
+function settleSavedWaiting(uid, cloudHash, recovery = false) {
   if (!ownsSync(uid) || recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
   if (!syncLooksPending() || (!recovery && (hasPendingSync() || unconfirmedChange))) return;
   if (lastPushed && lastPushed !== ackedPush) return;
   clearTimeout(syncDebounceTimer);
-  // The desk hash excludes appearance. An explicit offline choice is still pending.
-  const preferenceChanged = [[KEY_THEME, 'theme'], [KEY_ACCENT, 'accent']].some(([key, field]) => {
-    const local = safeGetStorage(key, '');
-    return local && data[field] !== local;
-  });
-  if (!preferenceChanged && cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
+  if (cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
     localPushPendingAt = 0;
     localPushOwner = null;
     unconfirmedChange = false;
@@ -8319,7 +8327,7 @@ function startSemesterSync(uid, caughtUp = false) {
   startMigrationSession(client,uid,notify,migrationQuestion).then(result=>{
     if (!current()) return;
     startingSync = null;
-    if (semesterChannel && !mergeWriteFailed) recoveringSync = false;
+    if (semesterChannel && !mergeWriteFailed) { recoveringSync = false; flushPreferences(); }
     // "review" (nothing was combined): stay on the old sync for this visit
     // where it can run, and try again at the next start. No question without
     // a next step; two different desks on the new sync get the banner instead.
@@ -8396,25 +8404,11 @@ function subscribeUserCloudData(uid) {
   let listening = true;
   const userRef = db.collection('users').doc(uid);
 
-  // The listener already delivers cache first. Only a server snapshot can
-  // establish ownership, advance the baseline or release a waiting upload.
-  let confirmed = false;
+  // localStorage already rendered the desk. A cache-only apply could turn
+  // stale fields into apparent student edits before the server responds.
   const receive = doc => {
-    if (!listening || !current() || !doc || doc.metadata?.hasPendingWrites) return;
-    const cached = !!doc.metadata?.fromCache;
-    if (cached) {
-      if (confirmed || !doc.exists || syncLooksPending() || mergeWriteFailed ||
-          safeGetStorage(KEY_SYNC_BASE, null)?.uid !== uid || !signinSeen(uid)) return;
-      const data = doc.data() || {};
-      const hash = calculatePayloadHash(data);
-      if (hash && hash !== lastCloudPayloadHash && !signinHeld(uid)) {
-        lastCloudPayloadHash = hash;
-        applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyPending(uid) });
-      }
-      return;
-    }
+    if (!listening || !current() || !doc || doc.metadata?.hasPendingWrites || doc.metadata?.fromCache) return;
     if (navigator.onLine === false) { recoveringSync = true; return; }
-    confirmed = true;
     if (signinUndoPending) {
       if (doc.exists) signinLastCloud = doc.data();
       deferredSigninSnapshot = () => receive(doc);
@@ -8424,7 +8418,9 @@ function subscribeUserCloudData(uid) {
       if (signinHeld(uid) || mergeWriteFailed) return;
       recoveringSync = false;
       lastPushed = null;
+      setSyncWaiting(true);
       markSigninSeen(uid);
+      flushPreferences();
       pushLocalDataToCloud(uid);
       return;
     }
@@ -8446,7 +8442,8 @@ function subscribeUserCloudData(uid) {
     }
     recoveringSync = false;
     bootCloudSettled = true;
-    settleSavedWaiting(uid, currentHash, recovery, data);
+    settleSavedWaiting(uid, currentHash, recovery);
+    flushPreferences();
     if (!syncLooksPending() && !cloudPushFailed) markSynced();
     finishSemesterCatchUp(uid, currentHash);
   };
@@ -8536,8 +8533,8 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   if (syncUndoNew) { const n = syncUndoNew; syncUndoNew = 0; showSyncUndoToast(n); }
   if (phoneStorageFull !== mergeWriteFailed) { phoneStorageFull = mergeWriteFailed; updateSyncUI(); }
   if (mergeWriteFailed) {
+    // Retain existing waiting work. A failed download alone is not an edit.
     recoveringSync = true;
-    setSyncWaiting(true);
     // Apply this same cloud copy again on the next read, once there is room.
     lastCloudPayloadHash = null;
     if (!mergeWriteFailedTold) {
@@ -8611,8 +8608,10 @@ function pushLocalDataToCloud(uid) {
   const ref = db.collection('users').doc(uid);
   const prevPushed = safeGetStorage(KEY_SYNC_LAST_PUSHED, null);
   const deletes = computeSyncDeletePaths(prevPushed, payload, attendanceEmptiedByUndo);
-  const emptied = attendanceEmptiedByUndo;
-  attendanceEmptiedByUndo = false;
+  // A newer send must include still-unconfirmed deletes. Keep the previous
+  // baseline until the winning attempt confirms all writes, even across reload.
+  sent.deleting = deletes.length > 0;
+  if (!sent.deleting) attendanceEmptiedByUndo = false;
   // The push counts as confirmed only once every write in it has landed
   // (the main write and any deletes); the first error reports it once.
   const writes = [ref.set(payload, { merge: true })];
@@ -8624,19 +8623,11 @@ function pushLocalDataToCloud(uid) {
     for (let i = 0; i < deletes.length; i += 400) {
       const args = [];
       deletes.slice(i, i + 400).forEach(p => args.push(new FP(...p), FV.delete()));
-      writes.push(ref.update(...args).catch(err => {
-        // Put the old "last synced" copy back so the next push works out the
-        // same deletes again, then report it like any other failed push.
-        if (ownsSync(uid, sent.gen) && sent.attempt === syncPushSeq && prevPushed) {
-          safeSetStorage(KEY_SYNC_LAST_PUSHED, prevPushed);
-          attendanceEmptiedByUndo ||= emptied;
-        }
-        throw err;
-      }));
+      writes.push(ref.update(...args));
     }
   }
   Promise.all(writes).then(() => onCloudPushOk(sent), err => onCloudPushError(err, sent));
-  rememberSyncedAttendance(payload);
+  if (!sent.deleting) rememberSyncedAttendance(payload);
 }
 
 // ── Sync deletions (step 5) ─────────────────────────────────────
@@ -10076,7 +10067,10 @@ function showMoveDeskModal() {
   const close = `document.getElementById('move-desk-modal-backdrop')?.remove()`;
   const note = 'font-size:var(--text-sm);color:var(--text-muted);line-height:1.45';
   const url = escHtml_cd(newAddressUrl());
-  const body = currentUser
+  const body = accountPaused || syncLooksPending() || cloudPushFailed || mergeWriteFailed
+    ? `<div>Your desk may have changes saved only here. Download a backup before moving.</div>
+       <button class="btn-secondary" onclick="exportData()">Download backup</button>`
+    : currentUser
     ? `<div style="font-size:var(--text-base);line-height:1.45">You are signed in, so your desk is already saved to your account. Open the new address and sign in with the same ${escHtml_cd(signInMethodLabel(currentUser))} account.</div>`
     : `<div style="font-size:var(--text-base);line-height:1.45"><strong>Easiest:</strong> sign in here first. Then open the new address and sign in with the same account. Your desk comes with you.</div>
        <button class="btn-secondary" onclick="${close};navigateTo('settings')">Sign in here</button>
@@ -11170,13 +11164,28 @@ function initAccent() {
   applyThemeColorMeta(document.documentElement.getAttribute('data-theme'));
 }
 
-function canSendPreference() {
-  if (!db || !ownsSync(currentUser?.uid)) return false;
-  if (navigator.onLine === false || recoveringSync || signinUndoPending || mergeWriteFailed || signinHeld(currentUser.uid)) {
-    syncToCloud();
-    return false;
-  }
-  return true;
+// Appearance is a partial write. Never mark unrelated desk fields as edited.
+let pendingPreferences = null;
+function syncPreference(field, value) {
+  if (!db || !ownsSync(currentUser?.uid)) return;
+  pendingPreferences = { ...pendingPreferences, [field]: value };
+  flushPreferences();
+}
+function flushPreferences() {
+  const uid = currentUser?.uid, gen = syncAuthGen;
+  if (!pendingPreferences || !ownsSync(uid, gen) || !db || navigator.onLine === false ||
+      recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
+  const changes = pendingPreferences;
+  pendingPreferences = null;
+  db.collection('users').doc(uid).set({
+    ...changes, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true }).catch(err => {
+    if (!ownsSync(uid, gen)) return;
+    if (isTransientOfflineError(err)) {
+      if (!semesterChannel) recoveringSync = true;
+      pendingPreferences = { ...changes, ...pendingPreferences };
+    } else console.warn('Appearance sync failed', err);
+  });
 }
 
 function setAccent(accent, originEvent) {
@@ -11194,12 +11203,7 @@ function setAccent(accent, originEvent) {
     sw.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   });
 
-  if (canSendPreference()) {
-    db.collection('users').doc(currentUser.uid).set({
-      accent: accent,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('accent', accent);
 }
 
 function toggleTheme(originEvent) {
@@ -11311,24 +11315,7 @@ function setTheme(setting, originEvent) {
     applyTheme();
   }
 
-  // Instant cloud persistence (no 2.5s delay)
-  if (canSendPreference()) {
-    // Mark this write's resulting hash as already-seen so the server's ack
-    // echo (arriving via onSnapshot a moment later) isn't mistaken for an
-    // incoming remote change -- that mistake was causing an unconditional,
-    // unrelated full dashboard re-render shortly after every theme toggle.
-    lastCloudPayloadHash = calculatePayloadHash({
-      profile: loadProfile(),
-      customTasks: state.customTasks,
-      customTimetable: safeGetStorage(KEY_CUSTOM_TIMETABLE, null),
-      assignmentStatuses: safeGetStorage(KEY_ASSIGNMENTS, {}),
-      theme: setting
-    });
-    db.collection('users').doc(currentUser.uid).set({
-      theme: setting,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('theme', setting);
 }
 
 function updateThemeSelector(setting) {

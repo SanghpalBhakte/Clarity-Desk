@@ -221,3 +221,71 @@ test('offline accent waits for reconciliation even when the desk hash matches',(
   p.emit(data);
   assert.equal(p.writes[0].data.accent,'rose');
 });
+
+for (const known of [true,false]) test('a preference cannot send a stale profile, known owner '+known,()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  if(known) p.rememberSyncBase('A',data);
+  p.eval('recoveringSync=true');
+  p.subscribeUserCloudData('A');
+  p.emit({...data,profile:{...data.profile,name:'Stale'}},{fromCache:true});
+  p.eval('setAccent("rose")');
+  p.emit({...data,profile:{...data.profile,name:'Fresh'}});
+  assert.equal(JSON.parse(p.store.cos_profile).name,'Fresh');
+  assert.ok(p.writes.some(w=>w.data.accent==='rose'));
+  assert.ok(p.writes.every(w=>!w.data.profile || w.data.profile.name==='Fresh'));
+});
+
+test('failed download without a baseline is retried as a download',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  const remote={...data,profile:{...data.profile,name:'Fresh'}};
+  p.subscribeUserCloudData('A');
+  const restore=p.eval('(()=>{const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k==="cos_profile") throw Error("full");set(k,v)};return ()=>localStorage.setItem=set})()');
+  p.emit(remote);
+  assert.ok(p.eval('mergeWriteFailed'));
+  restore();
+  p.emit(remote);
+  assert.equal(JSON.parse(p.store.cos_profile).name,'Fresh');
+  assert.ok(p.writes.every(w=>!w.data.profile || w.data.profile.name==='Fresh'));
+});
+
+test('a second push still covers a deletion while the first delete is in flight',async()=>{
+  const p=phone();
+  p.eval('rememberSyncedAttendance({attendance:{old:{key:"missed"}}})');
+  p.syncToCloud(); p.send();
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  p.send();
+  assert.equal(p.deletes.length,2);
+  p.deletes[0].reject({code:'permission-denied'});
+  p.writes[1].resolve(); await tick();
+  assert.ok(p.store.cos_sync_waiting);
+  p.deletes[1].resolve(); await tick();
+  assert.equal(p.store.cos_sync_waiting,undefined);
+  assert.equal(p.eval('cloudPushFailed'),null);
+});
+
+test('empty account initialization owns pending work before its first acknowledgement',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  p.emit(null);
+  assert.equal(p.writes.length,1);
+  assert.ok(p.store.cos_sync_waiting);
+  p.eval('changeSyncUser({uid:"B"})');
+  assert.ok(p.eval('accountPaused'));
+});
+
+for (const code of ['unavailable','deadline-exceeded','permission-denied','unknown']) {
+  test('semester transaction while offline: '+code,async()=>{
+    const p=phone({cos_migration_owner:'A'});
+    const notes=[];
+    p.eval('(client,notify)=>{semesterChannel={uid:"A",client,notify,delay:1000}; setDelivery({uid:"A",id:viewedTerm,pending:"one"})}')(
+      {runTransaction:async()=>{throw {code}}},m=>notes.push(m));
+    navigator.onLine=false;
+    await p.eval('sendSemester()');
+    assert.equal(p.eval('deliveryState().pending'),'one');
+    const transient=['unavailable','deadline-exceeded'].includes(code);
+    assert.match(notes.at(-1), transient ? /waiting to sync/ : /blocked|retry pending/);
+    assert.equal(p.timers.some(t=>t.ms===1000),!transient);
+  });
+}
