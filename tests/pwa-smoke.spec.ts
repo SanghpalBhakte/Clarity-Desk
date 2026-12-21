@@ -245,3 +245,63 @@ test('Lexend is self-hosted, in use, and precached for offline', async ({ page, 
   });
   expect(cached).toBe(true);
 });
+
+test.describe('Installed desk storage', () => {
+  for (const mode of ['tab', 'already granted', 'grant', 'deny', 'rejected', 'unsupported', 'pending', 'no query', 'query failed']) {
+    test(mode, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', e => errors.push(e.message));
+      await page.addInitScript(mode => {
+        const calls: string[] = (window as any).__storageCalls = [];
+        if (mode === 'grant') {
+          const media = window.matchMedia.bind(window);
+          window.matchMedia = query => media(query === '(display-mode: standalone)' ? 'all' : query);
+        } else Object.defineProperty(navigator, 'standalone', { value: mode !== 'tab' });
+        const storage = {
+          persisted: mode === 'no query' ? undefined : async () => {
+            calls.push('check');
+            if (mode === 'query failed') throw Error('storage restricted');
+            return mode === 'already granted';
+          },
+          persist: async () => {
+            calls.push(performance.getEntriesByName('cd-app-ready').length ? 'request' : 'early');
+            if (mode === 'pending') return new Promise(() => {});
+            if (mode === 'rejected') throw Error('storage restricted');
+            return mode !== 'deny';
+          }
+        };
+        Object.defineProperty(navigator, 'storage', { value: mode === 'unsupported' ? undefined : storage });
+        localStorage.setItem('cos_onboarding_done', '1');
+        localStorage.setItem('cos_onboarding_dismissed', 'true');
+      }, mode);
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => performance.getEntriesByName('cd-app-ready').length > 0);
+      const calls = await page.evaluate(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        (window as any).navigate('settings');
+        return (window as any).__storageCalls;
+      });
+      await expect(page.locator('#settings-sync-text')).toBeAttached();
+      expect(calls).toEqual(mode === 'tab' || mode === 'unsupported' ? [] :
+        mode === 'already granted' || mode === 'query failed' ? ['check'] : mode === 'no query' ? ['request'] : ['check', 'request']);
+      if (mode === 'tab' || mode === 'pending') {
+        await page.evaluate(() => {
+          (window as any).navigate('links');
+          (window as any).openAddResourceForSubject('Audit Subject', 'AUD');
+        });
+        await page.fill('#lsm-code', 'AUD');
+        await page.getByRole('button', { name: 'Save Vault' }).click();
+        await page.evaluate(() => {
+          if (!document.getElementById('lrm-file-input')) (window as any).openAddResourceForSubject('Audit Subject', 'AUD');
+          (window as any).setResourceInputMode('file');
+        });
+        await page.setInputFiles('#lrm-file-input', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });
+        await page.fill('#lrm-label', 'Persistence test notes');
+        await page.getByRole('dialog', { name: 'Add Vault Material' }).locator('.btn-primary').last().click();
+        await page.waitForFunction(() => localStorage.getItem('cos_custom_links')?.includes('Persistence test notes'));
+        expect(await page.evaluate(() => (window as any).__storageCalls)).toEqual(['check', 'request']);
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+});
