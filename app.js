@@ -1697,7 +1697,7 @@ function retrySemester(ch, delay) {
   ch.timer = setTimeout(() => sendSemester(ch),delay);
 }
 async function sendSemester(ch = semesterChannel) {
-  if (!validDelivery(ch) || ch.offline) return;
+  if (!validDelivery(ch) || ch.offline || signinUndoPending || signinHeld(ch.uid)) return;
   if (ch.busy) return ch.busy;
   const op = deliveryState();
   if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
@@ -2127,6 +2127,7 @@ window.addEventListener?.('offline',()=>{
 });
 window.addEventListener?.('online',()=>{
   if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
+  else if (recoveringSync && !semesterChannel && currentUser && !document.hidden) subscribeUserCloudData(currentUser.uid);
   else setSemesterOffline(false);
 });
 
@@ -2219,6 +2220,8 @@ let currentUser = null;
 let syncAuthGen = 0, localPushOwner = null, accountPaused = false;
 let recoveringSync = false, signinUndoPending = false;
 let startingSync = null;
+let deferredSigninSnapshot = null;
+let signinUndoTimer = null;
 
 function ownershipConflict(uid) {
   try {
@@ -2238,6 +2241,8 @@ function ownsSync(uid, gen = syncAuthGen) {
 }
 function changeSyncUser(user) {
   ++syncAuthGen;
+  clearTimeout(signinUndoTimer);
+  deferredSigninSnapshot = null;
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   stopSemesterSession();
   clearTimeout(syncDebounceTimer);
@@ -7645,7 +7650,7 @@ function pruneDoneTasks(list) {
 let mergeWriteFailed = false;
 let mergeWriteFailedTold = false;
 function mergeCloudIntoLocal(data) {
-  mergeWriteFailed = false;
+  if (!applyingCloudData) mergeWriteFailed = false;
   const hasTasks = Array.isArray(data.customTasks), hasLinks = Array.isArray(data.customLinks);
   const cloudStones = Array.isArray(data.tombstones) ? data.tombstones : [];
   const cloudTasks = hasTasks ? data.customTasks.map(sanitizeTask).filter(Boolean) : [];
@@ -8057,7 +8062,7 @@ function showAccountConflict() {
   backdrop.innerHTML = `
     <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" style="max-width:480px;padding:22px 18px">
       <h2 class="modal-title" id="signin-review-title">This desk belongs to another account</h2>
-      <p>Sync is paused to keep your study data separate. Your saved work is still on this device.</p>
+      <p style="margin:8px 0 18px;line-height:1.45">Sync is paused to keep your study data separate. Your saved work is still on this device.</p>
       <button type="button" class="btn-primary" style="width:100%;margin-bottom:8px" onclick="logoutUser()">Sign out</button>
       <button type="button" class="btn-secondary" style="width:100%" onclick="closeSigninReviewModal()">Continue on this device</button>
     </div>`;
@@ -8167,10 +8172,14 @@ function applySigninChoice(choice, cloudData) {
   if (backupOk && uid) {
     clearTimeout(syncDebounceTimer);
     signinUndoPending = true;
-    setTimeout(() => {
+    signinUndoTimer = setTimeout(() => {
       if (!ownsSync(uid, gen) || !signinUndoPending) return;
       signinUndoPending = false;
-      if (localPushPendingAt) pushLocalDataToCloud(uid);
+      const deferred = deferredSigninSnapshot;
+      deferredSigninSnapshot = null;
+      if (deferred) deferred();
+      if (semesterChannel) sendSemester(semesterChannel);
+      else if (localPushPendingAt) pushLocalDataToCloud(uid);
       else vaultCloudSweep();
     }, SIGNIN_UNDO_MS);
   }
@@ -8208,7 +8217,9 @@ function undoSignin() {
   if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
+  clearTimeout(signinUndoTimer);
   signinUndoPending = false;
+  deferredSigninSnapshot = null;
   if (b.uid) {
     unmarkSigninSeen(b.uid);
     signinHold = { uid: b.uid, data: signinLastCloud || {}, backupOk: true, later: false };
@@ -8244,12 +8255,17 @@ function localDeskHash() {
 // mark (KEY_SYNC_WAITING) is settled by the account's own copy: the same as
 // this phone means synced; otherwise this phone sends its copy (after any
 // merge) and the mark clears when that push is confirmed.
-function settleSavedWaiting(uid, cloudHash, recovery = false) {
+function settleSavedWaiting(uid, cloudHash, recovery = false, data = {}) {
   if (!ownsSync(uid) || recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
   if (!syncLooksPending() || (!recovery && (hasPendingSync() || unconfirmedChange))) return;
   if (lastPushed && lastPushed !== ackedPush) return;
   clearTimeout(syncDebounceTimer);
-  if (cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
+  // The desk hash excludes appearance. An explicit offline choice is still pending.
+  const preferenceChanged = [[KEY_THEME, 'theme'], [KEY_ACCENT, 'accent']].some(([key, field]) => {
+    const local = safeGetStorage(key, '');
+    return local && data[field] !== local;
+  });
+  if (!preferenceChanged && cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
     localPushPendingAt = 0;
     localPushOwner = null;
     unconfirmedChange = false;
@@ -8303,6 +8319,7 @@ function startSemesterSync(uid, caughtUp = false) {
   startMigrationSession(client,uid,notify,migrationQuestion).then(result=>{
     if (!current()) return;
     startingSync = null;
+    if (semesterChannel && !mergeWriteFailed) recoveringSync = false;
     // "review" (nothing was combined): stay on the old sync for this visit
     // where it can run, and try again at the next start. No question without
     // a next step; two different desks on the new sync get the banner instead.
@@ -8335,6 +8352,7 @@ function subscribeUserCloudData(uid) {
   const gen = syncAuthGen;
   const current = () => ownsSync(uid, gen);
   if (!current() || startingSync) return;
+  if (syncLooksPending()) recoveringSync = true;
   const resume = () => {
     if (!current()) return;
     startingSync = null;
@@ -8364,6 +8382,7 @@ function subscribeUserCloudData(uid) {
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
+  if (signinUndoPending) recoveringSync = true;
 
   // Seed the dedup hash with the CURRENT local state (already rendered by
   // the synchronous boot render) instead of leaving it null. Previously,
@@ -8380,7 +8399,7 @@ function subscribeUserCloudData(uid) {
   // The listener already delivers cache first. Only a server snapshot can
   // establish ownership, advance the baseline or release a waiting upload.
   let confirmed = false;
-  const stop = userRef.onSnapshot({ includeMetadataChanges: true }, doc => {
+  const receive = doc => {
     if (!listening || !current() || !doc || doc.metadata?.hasPendingWrites) return;
     const cached = !!doc.metadata?.fromCache;
     if (cached) {
@@ -8396,6 +8415,11 @@ function subscribeUserCloudData(uid) {
     }
     if (navigator.onLine === false) { recoveringSync = true; return; }
     confirmed = true;
+    if (signinUndoPending) {
+      if (doc.exists) signinLastCloud = doc.data();
+      deferredSigninSnapshot = () => receive(doc);
+      return;
+    }
     if (!doc.exists) {
       if (signinHeld(uid) || mergeWriteFailed) return;
       recoveringSync = false;
@@ -8407,7 +8431,6 @@ function subscribeUserCloudData(uid) {
     const data = doc.data() || {};
     const currentHash = calculatePayloadHash(data);
     const recovery = recoveringSync || mergeWriteFailed;
-    if (signinUndoPending) { signinLastCloud = data; return; }
     if (!currentHash || currentHash !== lastCloudPayloadHash || mergeWriteFailed ||
         (recovery && currentHash !== localDeskHash()) || signinHeld(uid)) {
       if (signinGate(uid, data)) {
@@ -8423,10 +8446,11 @@ function subscribeUserCloudData(uid) {
     }
     recoveringSync = false;
     bootCloudSettled = true;
-    settleSavedWaiting(uid, currentHash, recovery);
+    settleSavedWaiting(uid, currentHash, recovery, data);
     if (!syncLooksPending() && !cloudPushFailed) markSynced();
     finishSemesterCatchUp(uid, currentHash);
-  }, err => {
+  };
+  const stop = userRef.onSnapshot({ includeMetadataChanges: true }, receive, err => {
     if (!listening || !current()) return;
     if (err.code === 'permission-denied') {
       updateSyncUI('denied');
@@ -8495,6 +8519,7 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
+  mergeWriteFailed = false;
   syncUndoNew = 0;
   const uid = currentUser && currentUser.uid;
   // A waiting change keeps its fields only against this account's own base: a
@@ -9570,6 +9595,7 @@ document.addEventListener('visibilitychange', () => {
     // The 2.5 s push timer stalls once the app is backgrounded: send the change now.
     flushSyncOnBackground();
     if (cloudUnsubscribe) {
+      if (signinUndoPending) recoveringSync = true;
       cloudUnsubscribe();
       cloudUnsubscribe = null;
     }
@@ -11144,6 +11170,15 @@ function initAccent() {
   applyThemeColorMeta(document.documentElement.getAttribute('data-theme'));
 }
 
+function canSendPreference() {
+  if (!db || !ownsSync(currentUser?.uid)) return false;
+  if (navigator.onLine === false || recoveringSync || signinUndoPending || mergeWriteFailed || signinHeld(currentUser.uid)) {
+    syncToCloud();
+    return false;
+  }
+  return true;
+}
+
 function setAccent(accent, originEvent) {
   if (!ALL_ACCENTS.includes(accent)) return;
   document.documentElement.setAttribute('data-accent', accent);
@@ -11159,7 +11194,7 @@ function setAccent(accent, originEvent) {
     sw.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   });
 
-  if (db && ownsSync(currentUser?.uid) && !signinHeld(currentUser.uid) && !signinUndoPending && !recoveringSync && !mergeWriteFailed) {
+  if (canSendPreference()) {
     db.collection('users').doc(currentUser.uid).set({
       accent: accent,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -11277,7 +11312,7 @@ function setTheme(setting, originEvent) {
   }
 
   // Instant cloud persistence (no 2.5s delay)
-  if (db && ownsSync(currentUser?.uid) && !signinHeld(currentUser.uid) && !signinUndoPending && !recoveringSync && !mergeWriteFailed) {
+  if (canSendPreference()) {
     // Mark this write's resulting hash as already-seen so the server's ack
     // echo (arriving via onSnapshot a moment later) isn't mistaken for an
     // incoming remote change -- that mistake was causing an unconditional,

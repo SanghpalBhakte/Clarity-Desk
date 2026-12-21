@@ -93,3 +93,131 @@ test('semester reconnect resets the delay before retry and refresh',()=>{
   assert.equal(p.eval('semesterChannel.delay'),1000);
   assert.ok(p.eval('semesterChannel.refreshed'));
 });
+
+test('A to B to A ignores old listeners, old debounce and delayed confirmations',async()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const old=p.listeners[0], data=p.deskCloudCopy();
+  p.emit(data);
+  p.syncToCloud(); p.send();
+  const delayed=p.timers.find(t=>t.ms===2500).fn;
+  p.eval('readSemesterSwitch=async()=>false; changeSyncUser({uid:"B"})');
+  assert.ok(p.eval('accountPaused'));
+  p.eval('changeSyncUser(null); changeSyncUser({uid:"B"})');
+  assert.ok(p.eval('accountPaused'));
+  p.eval('changeSyncUser({uid:"A"})');
+  await tick();
+  p.emit({...data,profile:{name:'Wrong user'}},{},old);
+  p.emit(null,{},old);
+  delayed();
+  p.writes[0].resolve(); await tick();
+  assert.equal(p.writes.length,1);
+  assert.ok(p.store.cos_sync_waiting);
+  assert.doesNotMatch(p.store.cos_profile,/Wrong user/);
+  p.emit(data);
+  assert.equal(p.store.cos_sync_waiting,undefined);
+});
+
+test('reloaded task edit keeps a remote timetable and ignores stale cache',()=>{
+  const a=phone();
+  const data=a.deskCloudCopy();
+  a.rememberSyncBase('A',data);
+  const base=a.store.cos_sync_base;
+  a.eval('state.customTasks[0].title="New task"; saveCustomTasks()');
+  const p=phone(a.store);
+  p.subscribeUserCloudData('A');
+  const remote={...data,customTimetable:{1:[]}};
+  p.emit(remote,{fromCache:true});
+  assert.equal(p.store.cos_sync_base,base);
+  assert.equal(p.writes.length,0);
+  p.emit(remote);
+  assert.deepEqual(p.writes[0].data.customTimetable,remote.customTimetable);
+  assert.ok(p.writes[0].data.customTasks.some(t=>t.title==='New task'));
+});
+
+test('failed merge holds all sends until the same snapshot can be applied',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  p.rememberSyncBase('A',data);
+  p.subscribeUserCloudData('A');
+  const remote={...data,customTasks:[{...data.customTasks[0],id:'other',title:'New remote task'}]};
+  const restore=p.eval('(()=>{const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k==="cos_custom_tasks") throw Error("full");set(k,v)};return ()=>localStorage.setItem=set})()');
+  p.emit(remote);
+  assert.ok(p.eval('mergeWriteFailed && !lastCloudPayloadHash'));
+  p.syncToCloud(); p.send(); p.flushPendingSync(); p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  assert.ok(p.store.cos_sync_waiting);
+  restore();
+  p.emit(remote);
+  assert.match(p.store.cos_custom_tasks,/New remote task/);
+  assert.equal(p.writes.length,1);
+});
+
+test('a delayed delete holds confirmation and cannot roll back a different session',async()=>{
+  const p=phone();
+  p.eval('rememberSyncedAttendance({attendance:{old:{key:"missed"}}})');
+  p.syncToCloud(); p.send();
+  assert.ok(p.deletes.length);
+  p.writes[0].resolve(); await tick();
+  assert.ok(p.store.cos_sync_waiting);
+  p.eval('changeSyncUser(null)');
+  const before=p.store.cos_sync_last_pushed;
+  p.deletes[0].reject({code:'permission-denied'}); await tick();
+  assert.equal(p.store.cos_sync_last_pushed,before);
+  assert.equal(p.eval('cloudPushFailed'),null);
+});
+
+test('a busy semester transaction is sent once and a newer operation survives',async()=>{
+  const p=phone({cos_migration_owner:'A'});
+  const tx=Promise.withResolvers();
+  const notes=[];
+  p.eval('(client,notify)=>{semesterChannel={uid:"A",client,notify,delay:1000}; setDelivery({uid:"A",id:viewedTerm,pending:"one"})}')(
+    {runTransaction:()=>tx.promise},m=>notes.push(m));
+  p.eval('flushSyncOnBackground();flushSyncOnBackground()');
+  assert.ok(p.eval('semesterChannel.busy'));
+  p.eval('setDelivery({uid:"A",id:viewedTerm,pending:"two"})');
+  tx.resolve('saved'); await tick();
+  assert.equal(p.eval('deliveryState().pending'),'two');
+  assert.equal(notes.length,0);
+  assert.ok(p.timers.some(t=>t.ms===50));
+});
+
+test('a profile write failure survives later successful task writes',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const data=p.deskCloudCopy();
+  p.emit(data);
+  const base=p.store.cos_sync_base;
+  p.eval('(()=>{const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k==="cos_profile") throw Error("full");set(k,v)}})()');
+  p.emit({...data,profile:{...data.profile,name:'Updated'}});
+  assert.equal(p.store.cos_sync_base,base);
+  assert.ok(p.eval('mergeWriteFailed'));
+});
+
+test('server changes during Undo merge before any upload',()=>{
+  const p=phone({cos_signin_seen:'[]'});
+  const data=p.deskCloudCopy();
+  const cloud={...data,customTasks:[{...data.customTasks[0],id:'remote',title:'From cloud'}]};
+  p.subscribeUserCloudData('A');
+  p.emit(cloud);
+  p.eval('window.chooseSigninOption("both")');
+  p.emit({...cloud,customTasks:[...cloud.customTasks,{...cloud.customTasks[0],id:'later',title:'During Undo'}]});
+  p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  p.timers.find(t=>t.ms===7500 && String(t.fn).includes('pushLocalDataToCloud')).fn();
+  assert.match(p.store.cos_custom_tasks,/During Undo/);
+  assert.ok(p.writes[0].data.customTasks.some(t=>t.id==='later'));
+});
+
+test('offline accent waits for reconciliation even when the desk hash matches',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const data=p.deskCloudCopy();
+  p.emit(data);
+  navigator.onLine=false;
+  p.eval('recoveringSync=true; setAccent("rose")');
+  assert.equal(p.writes.length,0);
+  navigator.onLine=true;
+  p.emit(data);
+  assert.equal(p.writes[0].data.accent,'rose');
+});
