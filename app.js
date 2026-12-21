@@ -6627,6 +6627,10 @@ let pendingTimetableFromScan = false;
 // The last photo scan's full reviewed read (every lab group), kept in memory
 // only, for the "Send to your class" action on its saved toast.
 let lastScanLinkRows = null;
+// The last good Timetable link opened on this visit (memory only). The address
+// loses it on opening, so inAppOpenUrl and chromeIntentUrl put it back. Kept
+// after Save too: a desk saved inside Instagram doesn't exist in Chrome.
+let visitTimetableCode = '';
 
 async function openTimetableLink(code) {
   const link = await decodeTimetableLink(code);
@@ -6635,6 +6639,9 @@ async function openTimetableLink(code) {
     return false;
   }
   trackUsage('timetable_link_opened');
+  visitTimetableCode = code;
+  const inAppCard = document.getElementById('inapp-banner');
+  if (inAppCard) inAppCard.innerHTML = inAppBannerHtml();
   document.getElementById('tt-preview-backdrop')?.remove();
   pendingExtractionNeedsReview = false;
   showTimetablePreviewModal(link.rows, { link: { date: link.date, groups: link.groups } });
@@ -10250,13 +10257,18 @@ function showMoveDeskModal() {
 // Google sign-in is blocked there. A card (above any dialog) offers the
 // way out: one tap into Chrome on Android, short steps on iPhone, and a
 // copy-link fallback. Hidden for this visit by "Not now".
-function inAppOpenUrl(loc = location) {
-  return `${loc.protocol}//${loc.host}${loc.pathname}${loc.hash || ''}`;
+function inAppHash(loc) {
+  return visitTimetableCode ? `#tt=${visitTimetableCode}` : (loc.hash || '');
 }
 
-// Android: an intent link opens the same page in Chrome.
+function inAppOpenUrl(loc = location) {
+  return `${loc.protocol}//${loc.host}${loc.pathname}${inAppHash(loc)}`;
+}
+
+// Android: an intent link opens the same page in Chrome. Android reads the
+// options after the last '#', so the page's own '#…' before it survives.
 function chromeIntentUrl(loc = location) {
-  return `intent://${loc.host}${loc.pathname}${loc.hash || ''}#Intent;scheme=https;package=com.android.chrome;end`;
+  return `intent://${loc.host}${loc.pathname}${inAppHash(loc)}#Intent;scheme=https;package=com.android.chrome;end`;
 }
 
 function inAppBannerHtml(dev = detectDevice()) {
