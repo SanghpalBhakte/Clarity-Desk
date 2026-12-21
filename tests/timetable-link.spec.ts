@@ -408,6 +408,14 @@ test('after a link, nothing covers Today, and reminders are offered once on a la
   await expect(offer(page)).toHaveCount(0);
   await openAt(page, '2026-12-11T08:00:00+05:30');   // Friday morning
   await expect(offer(page)).toBeVisible();
+  await offer(page).getByRole('button').last().click();
+  await expect(offer(page)).toHaveCount(0);
+  // Chrome can say late that the app is installable: the card still waits for the next open.
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('cos_install_prompt') || '{}');
+    localStorage.setItem('cos_install_prompt', JSON.stringify({ ...p, opens: 9 }));
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) }));
+  });
   await page.clock.runFor(60000);
   await expect(page.locator('#install-banner')).toHaveCount(0);
   await openAt(page, '2026-12-14T08:00:00+05:30');   // asked once, ever
@@ -436,6 +444,19 @@ test('a sheet the student opened first keeps the later offer for another time', 
   await page.goto('/');
   await page.reload();
   await page.evaluate(() => (window as any).showAddTaskModal());
+  await page.clock.runFor(5000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('an open class sheet on Today keeps the later offer for another time', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.clock.setSystemTime(new Date('2026-12-10T08:00:00+05:30'));
+  await page.goto('/');
+  await page.reload();
+  await page.locator('#page-dashboard .c2-face').first().click();
+  await expect(page.locator('body.c2-sheeted')).toHaveCount(1);
   await page.clock.runFor(5000);
   await expect(offer(page)).toHaveCount(0);
   expect((await pushDevice(page)).prompted).toBeUndefined();
