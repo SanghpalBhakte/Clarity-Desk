@@ -180,6 +180,7 @@ function safeSetStorage(key, val) {
     return true;
   } catch (err) {
     if (restoringTerm) throw err;
+    if (applyingCloudData) mergeWriteFailed = true;
     console.warn(`localStorage write error for key [${key}]:`, err);
     return false;
   }
@@ -876,7 +877,7 @@ function migrationCheck(client, uid) {
 }
 // Same account everywhere, and no semester write in progress on this phone.
 function accountCheck(client, uid) {
-  if (!uid || uid !== currentUser?.uid ||
+  if (!ownsSync(uid, client.syncGen) ||
       (client.app.auth && client.app.auth().currentUser?.uid !== uid) ||
       termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Sync paused. Your local changes are safe.');
   const syncOwner = JSON.parse(termRead(KEY_SYNC_BASE) || 'null')?.uid;
@@ -1137,6 +1138,7 @@ async function reactivateSemester(client,uid,refs,root,active) {
     tx.set(refs.active,entry);
     tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
   });
+  migrationCheck(client,uid);
   termPut(migrationOwner,uid);
   const now=migrationLocal();
   migrationSave(uid,{uid,phase:'complete',again:true,before:now,after:now,root,entry});
@@ -1185,6 +1187,7 @@ async function semesterOff(client,uid) {
       return 'written';
     });
   }
+  accountCheck(client,uid);
   // Leave the new sync on this phone. Its records stay; the old sync takes over.
   if(onMove) migrationSave(uid,{...(m?.uid===uid ? m : {uid}),phase:'off'});
   if(deliveryState()?.uid===uid) termPut(KEY_TERM_DELIVERY,null);
@@ -1361,6 +1364,7 @@ async function startMigrationSession(client,uid,notify,ask) {
     return result;
   }
   const ch=await connectSemesterEmulator(client,uid,notify);
+  if (ch !== semesterChannel) return;
   const stop=ch.stop;
   let running=false,again=false;
   const refresh=async()=>{
@@ -1432,7 +1436,7 @@ function migrationTotals(d) {
 }
 function deliveryState() { return safeGetStorage(KEY_TERM_DELIVERY, null); }
 function validDelivery(ch) {
-  return ch && ch === semesterChannel && currentUser?.uid === ch.uid && termRead(migrationOwner)===ch.uid && currentSemesterView();
+  return ch && ch === semesterChannel && ownsSync(ch.uid, ch.client?.syncGen) && termRead(migrationOwner)===ch.uid && currentSemesterView();
 }
 function setDelivery(value) {
   if (!safeSetStorage(KEY_TERM_DELIVERY, value)) throw Error('Cannot save pending semester. Free up storage.');
@@ -1693,7 +1697,7 @@ function retrySemester(ch, delay) {
   ch.timer = setTimeout(() => sendSemester(ch),delay);
 }
 async function sendSemester(ch = semesterChannel) {
-  if (!validDelivery(ch) || ch.offline) return;
+  if (!validDelivery(ch) || ch.offline || signinUndoPending || signinHeld(ch.uid)) return;
   if (ch.busy) return ch.busy;
   const op = deliveryState();
   if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
@@ -1772,7 +1776,13 @@ async function sendSemester(ch = semesterChannel) {
       ch.refresh?.();
     } catch (err) {
       if (active()) {
-        ch.notify('Saved locally · retry pending');
+        if (isTransientOfflineError(err)) {
+          clearTimeout(ch.timer);
+          ch.offline = true;
+          ch.notify('Saved locally · waiting to sync');
+          return;
+        }
+        ch.notify(err?.code === 'permission-denied' ? 'Sync blocked · saved here' : 'Saved locally · retry pending');
         retrySemester(ch, ch.delay);
         ch.delay = Math.min(60000, ch.delay * 2);
       }
@@ -1816,6 +1826,8 @@ function receiveSemester(ch, snap) {
   if (!mergeWriteFailed && termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
+    recoveringSync = false;
+    flushPreferences();
     finishRestoredWelcome();
     ch.notify('Semester received');
   }
@@ -2080,7 +2092,7 @@ function semesterRetired(ch) {
   ch.retiring = true;
   semesterOff(ch.client, ch.uid).then(result => {
     ch.notify(result === 'review' ? 'Sync settings changed · choose which copy to keep' : 'Sync settings changed · your marks are kept');
-    if (currentUser?.uid === ch.uid && db === ch.client) subscribeUserCloudData(ch.uid);
+    if (ownsSync(ch.uid, ch.client.syncGen)) subscribeUserCloudData(ch.uid);
   }).catch(() => ch.notify('Sync paused. Your local changes are safe.'));
 }
 async function connectSemesterEmulator(client, uid, notify, offline = navigator.onLine === false) {
@@ -2105,12 +2117,20 @@ function setSemesterOffline(offline) {
   if (!ch) return;
   ch.offline = offline;
   if (offline) clearTimeout(ch.timer);
-  else {retrySemester(ch,0);ch.refresh?.();}
+  else {ch.delay=1000;retrySemester(ch,0);ch.refresh?.();}
 }
-window.addEventListener?.('offline',()=>setSemesterOffline(true));
+window.addEventListener?.('offline',()=>{
+  if (currentUser && !semesterLocal()) {
+    recoveringSync = true;
+    clearTimeout(pushRetryTimer);
+    if (pushRetryWaiters.length) interruptSyncRetry();
+  }
+  setSemesterOffline(true);
+});
 window.addEventListener?.('online',()=>{
   if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
-  else setSemesterOffline(false);
+  else if (recoveringSync && !semesterChannel && currentUser && !document.hidden) subscribeUserCloudData(currentUser.uid);
+  else { setSemesterOffline(false); flushPreferences(); }
 });
 
 let liveProfile = loadProfile();
@@ -2199,6 +2219,77 @@ function getFirebaseConfig() {
 let db = null;
 let auth = null;
 let currentUser = null;
+let syncAuthGen = 0, localPushOwner = null, accountPaused = false;
+let recoveringSync = false, signinUndoPending = false;
+let startingSync = null;
+let deferredSigninSnapshot = null;
+let signinUndoTimer = null, signinUndoSync = null;
+
+function ownershipConflict(uid) {
+  try {
+    const owners = [termRead(migrationOwner), ...[KEY_SYNC_BASE, KEY_SYNC_WAITING, KEY_TERM_DELIVERY]
+      .map(key => JSON.parse(termRead(key) || 'null')?.uid)];
+    return owners.some(owner => owner && owner !== uid);
+  } catch { return true; } // Cannot verify ownership.
+}
+function ownsSync(uid, gen = syncAuthGen) {
+  if (!uid || gen !== syncAuthGen || uid !== currentUser?.uid || accountPaused ||
+      (auth && auth.currentUser?.uid !== uid)) return false;
+  if (!ownershipConflict(uid)) return true;
+  accountPaused = true;
+  updateSyncUI();
+  showAccountConflict();
+  return false;
+}
+// An accepted download can run out of space midway. Persist the owner
+// first, without claiming that any of the account fields have landed.
+function establishDeskOwner(uid) {
+  if (!ownsSync(uid)) return false;
+  if (safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid ||
+      safeSetStorage(KEY_SYNC_BASE, {uid, f:{}})) {
+    if (!mergeWriteFailed) phoneStorageFull = false;
+    return true;
+  }
+  phoneStorageFull = recoveringSync = true;
+  updateSyncUI();
+  return false;
+}
+function changeSyncUser(user) {
+  ++syncAuthGen;
+  signinUndoSync = null;
+  pendingPreferences = null;
+  clearTimeout(signinUndoTimer);
+  deferredSigninSnapshot = null;
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  stopSemesterSession();
+  clearTimeout(syncDebounceTimer);
+  resetPushBackoff();
+  settlePushRetry(false);
+  dismissToast('fail:sync:push');
+  dismissToast('fail:sync:full');
+  dismissToast('done:signin');
+  closeSigninReviewModal();
+  startingSync = semesterCatchUp = semesterCatchUpSent = semesterConflict = null;
+  semesterSwitchRead.clear();
+  semesterMovedRead.clear();
+  semesterCatchUpDone.clear();
+  localPushOwner = lastPushed = ackedPush = lastCloudPayloadHash = syncBase = null;
+  signinHold = signinLastCloud = cloudReadFailed = cloudPushFailed = lastCloudBytes = null;
+  localPushPendingAt = localChangeSeq = lastSyncedAt = 0;
+  cloudPushFailToastShown = cloudFullToastShown = cloudFullWarned = false;
+  signinPushWaiting = signinUndoPending = unconfirmedChange = bootCloudSettled = false;
+  mergeWriteFailed = mergeWriteFailedTold = phoneStorageFull = attendanceEmptiedByUndo = false;
+  vaultCloudSweeping = accountPaused = false;
+  applyPushTimes = [];
+  applyPushWarned = false;
+  currentUser = user;
+  recoveringSync = !!user;
+  bumpToastAuthGen();
+  safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
+  if (user) subscribeUserCloudData(user.uid);
+  updateSyncUI();
+  if (state.currentPage === 'settings') renderPage('settings');
+}
 let cloudUnsubscribe = null;
 let firebaseInitError = null;
 
@@ -2255,7 +2346,6 @@ function initFirebase() {
         try { sessionStorage.removeItem('cos_auth_redirect'); } catch (_) {}
         if (result && result.user) {
           trackUsage('signin_done', 'google');
-          currentUser = result.user;
           updateSyncUI();
           if (state.currentPage === 'settings') renderPage('settings');
         }
@@ -2268,26 +2358,7 @@ function initFirebase() {
       // Opened from an email sign-in link: finish it, or ask first.
       if (!window.CD_SEMESTER_LOCAL) handleEmailLinkOnStartup();
 
-      auth.onAuthStateChanged(user => {
-        stopSemesterSession();
-        currentUser = user;
-        bumpToastAuthGen();
-        safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
-        updateSyncUI();
-        if (user) {
-          // Like a fresh start: a change saved as waiting (also one made while
-          // signed out) keeps its fields when the account's copy first arrives.
-          bootCloudSettled = false;
-          subscribeUserCloudData(user.uid);
-        } else {
-          if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
-          semesterSwitchRead.clear(); // read the switch again at the next sign-in
-          // Signed out: a first sign-in question for the old account no longer applies.
-          signinHold = null; signinPushWaiting = false; lastSyncedAt = 0;
-          closeSigninReviewModal();
-        }
-        if (state.currentPage === 'settings') renderPage('settings');
-      });
+      auth.onAuthStateChanged(changeSyncUser);
     } catch (e) {
       console.warn("Firebase initialization error:", e);
       firebaseInitError = e.message || "Failed to initialize Firebase SDK.";
@@ -2575,6 +2646,8 @@ function toastSwipeAway(t, dir) {
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
+  // The Undo button closes its toast just before running the action.
+  if (t.afterClose) Promise.resolve().then(t.afterClose);
   clearTimeout(t.timer);
   const el = t.el;
   const hadFocus = el && el.contains(document.activeElement);
@@ -2730,6 +2803,7 @@ function dismissToast(key) {
 // Retry on a failure toast: the same toast says "Trying again…", then
 // closes when run() resolves true, or turns back into the same failure.
 async function retryToast(key, run) {
+  const gen = syncAuthGen;
   const t = toastState.visible && toastState.visible.key === key ? toastState.visible : null;
   const saved = t && { kind: t.kind, msg: t.msg, item: t.item, detail: t.detail, action: t.action };
   if (t) {
@@ -2743,6 +2817,7 @@ async function retryToast(key, run) {
   try { ok = !!(await run()); } catch (_) { ok = false; }
   if (!t) return;
   t.retrying = false;
+  if (key === 'fail:sync:push' && (gen !== syncAuthGen || !cloudPushFailed)) return;
   if (ok) {
     if (toastState.visible === t) closeToast(t);
     else dismissToast(key);
@@ -2802,7 +2877,8 @@ function showToast(msg, type = 'note', opts = {}) {
     // At most two wait; the oldest waiting one without an Undo goes first.
     while (toastState.ordinaryQueue.length > 2) {
       const i = toastState.ordinaryQueue.findIndex((x) => !x.action);
-      toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      const [dropped] = toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      if (dropped.afterClose) Promise.resolve().then(dropped.afterClose);
     }
     return null;
   }
@@ -3082,6 +3158,7 @@ window.applyUpdateAndReload = applyUpdateAndReload;
 // Last cloud push failed (not offline: Firestore just queues those). Shown
 // on the badge until a push works again; data is always safe on the phone.
 let cloudPushFailed = null;
+let cloudReadFailed = null;
 let cloudPushFailToastShown = false;
 let cloudFullToastShown = false;
 let pushFailCount = 0;
@@ -3127,9 +3204,11 @@ const THIS_PHONE_CAP = ON_COMPUTER ? 'This computer' : 'This phone';
 
 // Line 2 of a toast made with { where: true }: where this change is kept now.
 function whereSavedLine(status = null) {
+  if (accountPaused || signinHold?.later) return `Sync paused · saved here`;
   if (!currentUser) return `On ${THIS_PHONE} only`;
-  if (cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
-  if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
+  if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
+  if (cloudReadFailed || cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
+  if (recoveringSync || syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
 }
 
@@ -3161,7 +3240,7 @@ function bumpToastAuthGen() {
 
 // Back online: send waiting changes now instead of at the next edit.
 function flushPendingSync() {
-  if (!hasPendingSync() || !db) return;
+  if (!hasPendingSync() || !db || recoveringSync || mergeWriteFailed || signinUndoPending) return;
   lastPushed = null;   // a held write may not have landed: do not skip it as "already sent"
   clearTimeout(syncDebounceTimer);
   pushLocalDataToCloud(currentUser.uid);
@@ -3196,12 +3275,13 @@ function settlePushRetry(ok, seq = Infinity) {
   settled.forEach(w => w.fn(ok));
 }
 function retryCloudPush() {
-  if (!currentUser || !db) return Promise.resolve(false);
+  if (!db || !ownsSync(currentUser?.uid) || recoveringSync || mergeWriteFailed || signinUndoPending) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (ok) => { clearTimeout(timer); resolve(ok); };
     const waiter = { fn: done, seq: localChangeSeq };
-    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); resolve(false); }, 20000);
+    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); updateSyncUI(); resolve(false); }, 20000);
     pushRetryWaiters.push(waiter);
+    updateSyncUI();
     lastPushed = null;   // send it even if it looks already sent
     pushLocalDataToCloud(currentUser.uid);
   });
@@ -3209,11 +3289,27 @@ function retryCloudPush() {
 
 // `sent` is the push this answer belongs to. With two pushes on their way,
 // the older one's answer must not make the newer change look synced.
+function latestPush(sent) {
+  if (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq) return false;
+  if (sent.seq === localChangeSeq && !mergeWriteFailed && !recoveringSync && !signinUndoPending && !signinHeld(sent.uid)) return true;
+  if (lastPushed === sent) lastPushed = null;
+  return false;
+}
 function onCloudPushOk(sent = lastPushed) {
+  if (sent && !latestPush(sent)) return;
+  localPushOwner = null;
+  cloudPushFailToastShown = cloudFullToastShown = false;
   localPushPendingAt = 0;
   if (sent && (!ackedPush || ackedPush.uid !== sent.uid || sent.seq >= ackedPush.seq)) ackedPush = sent;
   // The account now has what the newest confirmed push carried.
-  if (sent && sent.payload) { if (ackedPush === sent) rememberSyncBase(sent.uid, sent.payload); sent.payload = null; }
+  if (sent?.payload) {
+    if (sent.deleting) {
+      rememberSyncedAttendance(sent.payload);
+      attendanceEmptiedByUndo = false;
+    }
+    rememberSyncBase(sent.uid, sent.payload);
+    sent.payload = null;
+  }
   unconfirmedChange = !!sent && localChangeSeq > ackedPush.seq;
   if (sent && !unconfirmedChange && currentUser && sent.uid === currentUser.uid) setSyncWaiting(false);
   settlePushRetry(true, sent ? ackedPush.seq : Infinity);
@@ -3222,20 +3318,42 @@ function onCloudPushOk(sent = lastPushed) {
   resetPushBackoff();
   markSynced();
   vaultCloudSweep();
-  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, lastCloudPayloadHash);
-  if (!cloudPushFailed) return;
   cloudPushFailed = null;
+  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, sent.hash);
   updateSyncUI();
 }
 
-function onCloudPushError(err) {
+function isTransientOfflineError(err) {
+  return typeof navigator !== 'undefined' && navigator.onLine === false &&
+    (err?.code === 'unavailable' || err?.code === 'deadline-exceeded');
+}
+function interruptSyncRetry() {
+  clearTimeout(pushRetryTimer);
+  pushRetryTimer = null;
+  recoveringSync = true;
+  if (['unavailable', 'deadline-exceeded'].includes(cloudPushFailed)) {
+    cloudPushFailed = null;
+    dismissToast('fail:sync:push');
+  }
+  settlePushRetry(false);
+  updateSyncUI();
+}
+function onCloudPushError(err, sent) {
+  if (sent && (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq)) return;
+  if (sent && sent.seq !== localChangeSeq) {
+    if (sent === lastPushed) lastPushed = null;
+    return;
+  }
   const code = (err && err.code) || 'unknown';
   console.warn('Cloud push error:', err);
   lastPushed = null;   // the next push must not be skipped as "already sent"
   if (currentUser) setSyncWaiting(true);   // not confirmed: keep the saved mark
+  if (isTransientOfflineError(err)) { interruptSyncRetry(); return; }
+  clearTimeout(pushRetryTimer);
   settlePushRetry(false);
-  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
+  const previousFailure = cloudPushFailed;
   cloudPushFailed = code;
+  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
   updateSyncUI('failed');
   if (code === 'cloud-full') {
     // Size guard: nothing was sent. Retrying can't help until the desk shrinks.
@@ -3248,20 +3366,22 @@ function onCloudPushError(err) {
   if (code !== 'invalid-argument') {
     pushFailCount++;
     const delay = nextPushDelay(pushFailCount);
+    const uid = currentUser?.uid, gen = syncAuthGen, attempt = syncPushSeq;
     clearTimeout(pushRetryTimer);
     pushRetryTimer = delay == null ? null : setTimeout(() => {
       pushRetryTimer = null;
-      if (currentUser) pushLocalDataToCloud(currentUser.uid);
+      if (ownsSync(uid, gen) && attempt === syncPushSeq) pushLocalDataToCloud(uid);
     }, delay);
   }
-  if (!cloudPushFailToastShown) {
+  // An interrupted Retry dismissed its toast. Offer Retry again if recovery fails.
+  if (!cloudPushFailToastShown || !previousFailure) {
     cloudPushFailToastShown = true;
     if (code === 'invalid-argument') {
       showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: `Everything is still saved on ${THIS_PHONE}. Remove large vault files to fix it.` });
     } else {
       showToast('Couldn’t sync to your account', 'fail', {
         key: 'fail:sync:push',
-        detail: `Everything is still saved on ${THIS_PHONE}. It tries again on your next change.`,
+        detail: `Everything is still saved on ${THIS_PHONE}. Sync will retry automatically.`,
         action: { label: 'Retry', fn: () => retryToast('fail:sync:push', retryCloudPush) },
       });
     }
@@ -3286,13 +3406,17 @@ function updateSyncUI(status = null) {
     if (sMe) { sMe.title = `Your profile and settings. ${title}`; sMe.setAttribute('aria-label', `Your profile and settings. ${aria}`); }
   };
 
-  if (status === 'denied') {
+  if (accountPaused || signinHold?.later) {
+    set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
+  } else if (status === 'denied' || cloudReadFailed === 'permission-denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
-  } else if (isOnline && currentUser && (status === 'failed' || (cloudPushFailed && !status))) {
+  } else if (isOnline && pushRetryWaiters.length) {
+    set('Syncing…', 'var(--yellow)', 'Retrying sync', 'Retrying sync');
+  } else if (currentUser && (cloudReadFailed || status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
-  } else if (syncLooksPending()) {
+  } else if (currentUser && (recoveringSync || syncLooksPending())) {
     if (isOnline) set('Syncing…', 'var(--yellow)', 'Saved here · syncing to your account', `Syncing to your account, saved on ${THIS_PHONE}`);
     else set('Waiting to sync', 'var(--yellow)', 'Offline · saved here, and it syncs when you are back online', `Waiting to sync, saved on ${THIS_PHONE}`);
   } else if (status === 'offline' || !isOnline) {
@@ -6821,7 +6945,6 @@ function loginWithGoogle(sdkTried = false) {
   auth.signInWithPopup(provider).then(result => {
     if (result && result.user) {
       trackUsage('signin_done', 'google');
-      currentUser = result.user;
       updateSyncUI();
       if (state.currentPage === 'settings') renderSettings();
     }
@@ -6845,8 +6968,7 @@ function loginWithGoogleRedirect() {
 function logoutUser() {
   if (auth) {
     auth.signOut().then(() => {
-      currentUser = null;
-      bumpToastAuthGen();
+      if (auth.currentUser) return;
       updateSyncUI();
       showToast('Signed out of Clarity Desk', 'info');
       renderPage(state.currentPage);
@@ -7051,12 +7173,11 @@ function completeEmailSignIn(email, link) {
     clearEmailLinkFromUrl();
     document.getElementById('email-signin-modal-backdrop')?.remove();
     if (result && result.user) {
-      currentUser = result.user;
       updateSyncUI();
       if (state.currentPage === 'settings') renderSettings();
     }
     dismissToast('fail:auth');
-  showToast('Signed in', 'done', { detail: 'Your desk syncs across your devices' });
+  showToast('Signed in', 'done', { detail: accountPaused ? 'Sync is paused on this device' : '' });
     return result;
   }).catch(err => {
     handleEmailAuthError(err);
@@ -7068,12 +7189,11 @@ function finishPasswordSignIn(result) {
   trackUsage('signin_done', 'password');
   document.getElementById('email-signin-modal-backdrop')?.remove();
   if (result && result.user) {
-    currentUser = result.user;
     updateSyncUI();
     if (state.currentPage === 'settings') renderSettings();
   }
   dismissToast('fail:auth');
-  showToast('Signed in', 'done', { detail: 'Your desk syncs across your devices' });
+  showToast('Signed in', 'done', { detail: accountPaused ? 'Sync is paused on this device' : '' });
 }
 window.finishPasswordSignIn = finishPasswordSignIn;   // test hook
 
@@ -7565,7 +7685,7 @@ function pruneDoneTasks(list) {
 let mergeWriteFailed = false;
 let mergeWriteFailedTold = false;
 function mergeCloudIntoLocal(data) {
-  mergeWriteFailed = false;
+  if (!applyingCloudData) mergeWriteFailed = false;
   const hasTasks = Array.isArray(data.customTasks), hasLinks = Array.isArray(data.customLinks);
   const cloudStones = Array.isArray(data.tombstones) ? data.tombstones : [];
   const cloudTasks = hasTasks ? data.customTasks.map(sanitizeTask).filter(Boolean) : [];
@@ -7909,7 +8029,7 @@ function markSigninSeen(uid) {
   if (signinPushWaiting) { signinPushWaiting = false; syncToCloud(); }
   // Vault files already on this phone reach the account without waiting
   // for an edit (cheap when nothing changed: the sweep then reads nothing).
-  setTimeout(vaultCloudSweep, 3000);
+  setTimeout(vaultCloudSweep, 3000, uid, syncAuthGen);
 }
 function unmarkSigninSeen(uid) {
   signinSeenNow.delete(uid);
@@ -7969,6 +8089,23 @@ function signinCounts(src) {
   return `${tasks} task${tasks === 1 ? '' : 's'}, ${links} vault item${links === 1 ? '' : 's'}`;
 }
 
+function showAccountConflict() {
+  closeSigninReviewModal();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'signin-review-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" style="max-width:480px;padding:22px 18px">
+      <h2 class="modal-title" id="signin-review-title">This desk belongs to another account</h2>
+      <p style="margin:8px 0 18px;line-height:1.45">Sync is paused to keep your study data separate. Your saved work is still on this device.</p>
+      <button type="button" class="btn-primary" style="width:100%;margin-bottom:8px" onclick="logoutUser()">Sign out</button>
+      <button type="button" class="btn-secondary" style="width:100%" onclick="closeSigninReviewModal()">Continue on this device</button>
+    </div>`;
+  document.body.appendChild(backdrop);
+  backdrop.querySelector('button')?.focus();
+}
+window.closeSigninReviewModal = closeSigninReviewModal;
+
 function showSigninReviewModal() {
   if (!signinHold) return;
   const old = document.getElementById('signin-review-backdrop');
@@ -8014,9 +8151,15 @@ function closeSigninReviewModal() {
 function applySigninChoice(choice, cloudData) {
   const uid = (signinHold && signinHold.uid) || (currentUser && currentUser.uid) || null;
   const data = cloudData && typeof cloudData === 'object' ? cloudData : ((signinHold && signinHold.data) || {});
+  if (currentUser && !ownsSync(uid)) return 'held';
   if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
+  // Undo is session-only. Keep sync metadata out of the saved backup format.
+  signinUndoSync = backupOk && uid ? {
+    uid, base:syncBase, records:[KEY_SYNC_LAST_PUSHED, KEY_SYNC_WAITING, KEY_SYNC_BASE].map(key=>[key,termRead(key)])
+  } : null;
+  if (currentUser && !establishDeskOwner(uid)) return 'held';
   if (!backupOk) choice = 'both';
   signinHold = null;
   closeSigninReviewModal();
@@ -8066,13 +8209,32 @@ function applySigninChoice(choice, cloudData) {
   } finally { syncUndoQuiet = false; }
   if (uid) markSigninSeen(uid);
   // Undo stays exact on the account too: it is written only after the toast.
-  if (backupOk && uid && localPushPendingAt) {
+  const gen = syncAuthGen;
+  if (backupOk && uid) {
     clearTimeout(syncDebounceTimer);
-    syncDebounceTimer = setTimeout(() => pushLocalDataToCloud(uid), SIGNIN_UNDO_MS);
+    signinUndoPending = true;
+    const finishUndo = () => {
+      if (!ownsSync(uid, gen) || !signinUndoPending) return;
+      signinUndoPending = false;
+      signinUndoSync = null;
+      const deferred = deferredSigninSnapshot;
+      deferredSigninSnapshot = null;
+      if (deferred) deferred();
+      flushPreferences();
+      if (semesterChannel) sendSemester(semesterChannel);
+      else if (localPushPendingAt) pushLocalDataToCloud(uid);
+      else vaultCloudSweep();
+    };
+    signinUndoTimer = setTimeout(() => {
+      if (!ownsSync(uid, gen) || !signinUndoPending) return;
+      const undo = [toastState.visible, ...toastState.ordinaryQueue].find(t => t?.key === 'done:signin');
+      if (undo) undo.afterClose = finishUndo;
+      else finishUndo();
+    }, SIGNIN_UNDO_MS);
   }
   const msg = choice === 'cloud' ? `Using your account's copy on ${THIS_PHONE}`
     : choice === 'device' ? `Using ${THIS_PHONE}'s copy for your account` : `Kept everything from ${THIS_PHONE} and your account`;
-  if (backupOk) showUndoToast(msg, () => { if (!undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); });
+  if (backupOk) showUndoToast(msg, () => { if (ownsSync(uid, gen) && !undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); }, 'done', {key:'done:signin'});
   else showToast(`We couldn't save a safety copy on ${THIS_PHONE}, so we kept everything from both. Nothing was removed.`, 'info');
   return choice;
 }
@@ -8089,6 +8251,7 @@ window.chooseSigninOption = (choice) => {
 // uid until the next sign-in or app start asks again.
 function signinDecideLater() {
   if (signinHold) signinHold.later = true;
+  updateSyncUI();
   closeSigninReviewModal();
   showToast(`Syncing is paused until you choose. Everything on ${THIS_PHONE} stays as it is.`, 'info');
 }
@@ -8101,8 +8264,12 @@ function undoSignin() {
   if (termLocked) return false;
   const b = safeGetStorage(KEY_SIGNIN_BACKUP, null);
   if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
+  if (signinUndoSync && (signinUndoSync.uid !== b?.uid || !ownsSync(b.uid))) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
+  clearTimeout(signinUndoTimer);
+  signinUndoPending = false;
+  deferredSigninSnapshot = null;
   if (b.uid) {
     unmarkSigninSeen(b.uid);
     signinHold = { uid: b.uid, data: signinLastCloud || {}, backupOk: true, later: false };
@@ -8122,7 +8289,18 @@ function undoSignin() {
   state.assignments = loadAssignments();
   try { initTheme(); initAccent(); } catch (e) { /* theme stays as shown until next start */ }
   lastCloudPayloadHash = null;
-  syncToCloud();   // held: schedules reminders only, no cloud write
+  // Release ownership last, only after the whole original desk is back.
+  if (ok && signinUndoSync) {
+    try {
+      for (const [key,value] of signinUndoSync.records) termPut(key,value);
+      syncBase = signinUndoSync.base;
+      localPushOwner = null;
+      localPushPendingAt = 0;
+    } catch { ok = false; }
+  }
+  signinUndoSync = null;
+  schedulePushSync();
+  updateSyncUI();
   if (state.currentPage && state.currentPage !== 'none') renderPage(state.currentPage);
   if (signinHold) showSigninReviewModal();
   return ok;
@@ -8138,9 +8316,19 @@ function localDeskHash() {
 // mark (KEY_SYNC_WAITING) is settled by the account's own copy: the same as
 // this phone means synced; otherwise this phone sends its copy (after any
 // merge) and the mark clears when that push is confirmed.
-function settleSavedWaiting(uid, cloudHash) {
-  if (!syncWaitingSaved() || hasPendingSync() || unconfirmedChange) return;
-  if (cloudHash && cloudHash === localDeskHash()) { setSyncWaiting(false); updateSyncUI(); return; }
+function settleSavedWaiting(uid, cloudHash, recovery = false) {
+  if (!ownsSync(uid) || recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
+  if (!syncLooksPending() || (!recovery && (hasPendingSync() || unconfirmedChange))) return;
+  if (lastPushed && lastPushed !== ackedPush) return;
+  clearTimeout(syncDebounceTimer);
+  if (cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
+    localPushPendingAt = 0;
+    localPushOwner = null;
+    unconfirmedChange = false;
+    setSyncWaiting(false);
+    updateSyncUI();
+    return;
+  }
   lastPushed = null;
   pushLocalDataToCloud(uid);
 }
@@ -8158,6 +8346,7 @@ function semesterNeedsCatchUp(uid) {
 // Called by the old sync after a server copy: when this phone and the account
 // match and nothing is waiting to send, stop the old sync and move.
 function finishSemesterCatchUp(uid, cloudHash) {
+  if (recoveringSync || mergeWriteFailed || signinUndoPending || cloudPushFailed || !ownsSync(uid)) return;
   if (semesterCatchUp !== uid || currentUser?.uid !== uid || semesterCatchUpDone.has(uid)) return;
   if (!cloudHash || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
   if (cloudHash !== localDeskHash()) {
@@ -8172,9 +8361,21 @@ function finishSemesterCatchUp(uid, cloudHash) {
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   startSemesterSync(uid, true);
 }
+// Carry the auth generation through migrationCheck/accountCheck across awaits.
+function sessionClient(client) {
+  return { syncGen: syncAuthGen, app: client.app, collection: name => client.collection(name),
+    runTransaction: fn => client.runTransaction(fn) };
+}
 function startSemesterSync(uid, caughtUp = false) {
-  const notify=message=>showToast(message,'note');
-  startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+  if (startingSync || !ownsSync(uid)) return;
+  startingSync = uid;
+  const client = sessionClient(db);
+  const current = () => ownsSync(uid, client.syncGen);
+  const notify=message=>current() && showToast(message,'note');
+  startMigrationSession(client,uid,notify,migrationQuestion).then(result=>{
+    if (!current()) return;
+    startingSync = null;
+    if (semesterChannel && !mergeWriteFailed) { recoveringSync = false; flushPreferences(); }
     // "review" (nothing was combined): stay on the old sync for this visit
     // where it can run, and try again at the next start. No question without
     // a next step; two different desks on the new sync get the banner instead.
@@ -8184,7 +8385,7 @@ function startSemesterSync(uid, caughtUp = false) {
       renderPage(state.currentPage);
       showUndoToast('Semester restored. Attendance unchanged.',async()=>{
         try {
-          if(await rollbackMigration(db,uid)==='paused') {
+          if(current() && await rollbackMigration(client,uid)==='paused' && current()) {
             renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');
             if(!semesterLocal() && currentUser?.uid===uid) subscribeUserCloudData(uid); // G5: back on the old sync
           }
@@ -8192,7 +8393,7 @@ function startSemesterSync(uid, caughtUp = false) {
         } catch {notify('Could not verify the backup. Your desk is unchanged.');}
       });
     }
-  }).catch(err=>{ if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
+  }).catch(err=>{ if (!current()) return; startingSync = null; if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
 }
 // After a catch-up the move could not go ahead and nothing was staged: keep
 // this phone on the old sync for the rest of the visit (next start tries again).
@@ -8204,20 +8405,37 @@ function backToOldSync(uid) {
   return true;
 }
 function subscribeUserCloudData(uid) {
+  const gen = syncAuthGen;
+  const current = () => ownsSync(uid, gen);
+  if (!current() || startingSync) return;
+  // With no agreed copy or pending work, compare edits during the first
+  // download (including quota retries) to this visit's starting desk only.
+  // Only a local edit needs this comparison to survive a reload.
+  if (!syncLooksPending() && !syncBase && !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length) {
+    syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
+  }
+
+  if (syncLooksPending()) recoveringSync = true;
+  const resume = () => {
+    if (!current()) return;
+    startingSync = null;
+    subscribeUserCloudData(uid);
+  };
   if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
   // Live app: read the account's switch once per start, before choosing a sync.
   if (window.CD_SEMESTER_LOCAL!==true && db && uid && !semesterSwitchRead.has(uid)) {
     semesterSwitchRead.add(uid);
-    const done=()=>{ if (currentUser?.uid===uid) subscribeUserCloudData(uid); };
-    readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
+    startingSync = uid;
+    readSemesterSwitch(db,uid).then(on=>current() && applySemesterSwitch(sessionClient(db),uid,on)).then(resume,resume);
     return;
   }
   if (semesterSwitchOn(uid)) {
     if (semesterNeedsCatchUp(uid)) {
       if (db && !semesterMovedRead.has(uid)) {
         semesterMovedRead.add(uid);
-        serverValue(migrationRefs(db, uid).active).then(a => { if (validActive(a) && !a.retired) semesterCatchUpDone.add(uid); }, () => {})
-          .then(() => { if (currentUser?.uid === uid) subscribeUserCloudData(uid); });
+        startingSync = uid;
+        serverValue(migrationRefs(db, uid).active).then(a => { if (current() && validActive(a) && !a.retired) semesterCatchUpDone.add(uid); }, () => {})
+          .then(resume);
         return;
       }
       semesterCatchUp = uid;   // the old sync first, below
@@ -8227,6 +8445,7 @@ function subscribeUserCloudData(uid) {
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
+  if (signinUndoPending) recoveringSync = true;
 
   // Seed the dedup hash with the CURRENT local state (already rendered by
   // the synchronous boot render) instead of leaving it null. Previously,
@@ -8236,68 +8455,74 @@ function subscribeUserCloudData(uid) {
   // cloud exactly -- a second, needless rebuild right after the first
   // paint, visible as the masthead/stat tiles flickering in and out.
   lastCloudPayloadHash = localDeskHash();
-
+  let listening = true;
   const userRef = db.collection('users').doc(uid);
 
-  // Cache-First Read: Immediate IndexedDB cache hit (0ms UI latency, 0 server reads)
-  userRef.get({ source: 'cache' }).then(doc => {
-    if (doc && doc.exists) {
-      const data = doc.data() || {};
-      const currentHash = calculatePayloadHash(data);
-      // Same dedup as the server listener below -- without this, every
-      // resubscribe (e.g. the app regaining visibility after being
-      // backgrounded) unconditionally re-applied the cached doc and
-      // rebuilt the current page's DOM even when nothing had changed,
-      // which is what made the dashboard cards look like they were
-      // popping in and out.
-      if (currentHash && currentHash === lastCloudPayloadHash) { if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); } return; }
-      if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-      lastCloudPayloadHash = currentHash;
-      // A newer local change still on its way up keeps its fields (see syncBase).
-      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyPending(uid) });
+  // localStorage already rendered the desk. A cache-only apply could turn
+  // stale fields into apparent student edits before the server responds.
+  const receive = doc => {
+    if (!listening || !current() || !doc) return;
+    if (doc.metadata?.fromCache || navigator.onLine === false) {
+      recoveringSync = true;
+      deferredSigninSnapshot = null;
+      updateSyncUI();
+      return;
     }
-  }).catch(() => {});
-
-  // Server Listener with metadata echo filter
-  cloudUnsubscribe = userRef.onSnapshot({ includeMetadataChanges: false }, doc => {
-    if (!doc || !doc.exists) {
-      // Offline, an empty local cache also says "no doc": the account may
-      // still have data, so wait for the server's answer.
-      if (doc && doc.metadata && doc.metadata.fromCache) return;
-      lastPushed = null;   // the doc is gone: write it again even if nothing changed here
-      if (!signinHeld(uid)) markSigninSeen(uid);   // the account now gets this phone's copy
+    if (doc.metadata?.hasPendingWrites) return;
+    if (signinUndoPending) {
+      if (doc.exists) signinLastCloud = doc.data();
+      deferredSigninSnapshot = () => receive(doc);
+      return;
+    }
+    cloudReadFailed = null;
+    if (!doc.exists) {
+      if (signinHeld(uid) || mergeWriteFailed || !establishDeskOwner(uid)) return;
+      recoveringSync = false;
+      lastPushed = null;
+      setSyncWaiting(true);
+      markSigninSeen(uid);
+      flushPreferences();
       pushLocalDataToCloud(uid);
       return;
     }
-
-    // Skip parsing and UI re-renders on local pending write echo events
-    if (doc.metadata && doc.metadata.hasPendingWrites) return;
-    const fromServer = !(doc.metadata && doc.metadata.fromCache);
-    if (fromServer && !signinHeld(uid)) markSynced();
-
     const data = doc.data() || {};
     const currentHash = calculatePayloadHash(data);
-    // Same as this phone already: nothing to mix, so no first sign-in question later.
-    if (currentHash && currentHash === lastCloudPayloadHash) {
-      if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); if (fromServer) settleSavedWaiting(uid, currentHash); }
-      finishSemesterCatchUp(uid, currentHash);   // the move itself reads the server
-      return;
+    const recovery = recoveringSync || mergeWriteFailed;
+    if (!currentHash || currentHash !== lastCloudPayloadHash || mergeWriteFailed ||
+        (recovery && currentHash !== localDeskHash()) || signinHeld(uid)) {
+      if (signinGate(uid, data)) {
+        if (signinHeld(uid)) recoveringSync = false;
+        return;
+      }
+      if (!establishDeskOwner(uid)) return;
+      lastCloudPayloadHash = currentHash;
+      applyCloudDataToLocalState(data, 'server', { pending: cloudApplyPending(uid) });
+      if (mergeWriteFailed) return;
+    } else if (!lastPushed || lastPushed === ackedPush) {
+      // Matching copies may clear the only waiting marker below.
+      if (!establishDeskOwner(uid)) return;
+      markSigninSeen(uid);
+      rememberSyncBase(uid, data);
     }
-    if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-    lastCloudPayloadHash = currentHash;
-
-    // A newer local change still on its way up keeps its fields (see syncBase).
-    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyPending(uid) });
-    if (fromServer && !signinHeld(uid)) settleSavedWaiting(uid, currentHash);
+    recoveringSync = false;
+    bootCloudSettled = true;
+    settleSavedWaiting(uid, currentHash, recovery);
+    flushPreferences();
+    if (!syncLooksPending() && !cloudPushFailed) markSynced();
     finishSemesterCatchUp(uid, currentHash);
-  }, err => {
-    if (err.code === 'permission-denied') {
-      updateSyncUI('denied');
-      console.warn("Firestore access denied by Security Rules.");
-    } else {
-      console.warn("Cloud snapshot error:", err);
-    }
+  };
+  const stop = userRef.onSnapshot({ includeMetadataChanges: true }, receive, err => {
+    if (!listening || !current()) return;
+    // A listener error ends the subscription. Only a fresh server read
+    // can make it safe to send edits again, even if an old write succeeds.
+    listening = false;
+    recoveringSync = true;
+    if (!isTransientOfflineError(err)) cloudReadFailed = err?.code || 'unknown';
+    settlePushRetry(false);
+    updateSyncUI();
+    console.warn("Cloud snapshot error:", err);
   });
+  cloudUnsubscribe = () => { listening = false; stop(); };
 }
 
 // ── Whole fields: what the account last had (syncBase) ──
@@ -8331,9 +8556,13 @@ function loadSyncBase(uid) {
 // `src` is a cloud-shaped copy the account now has.
 function rememberSyncBase(uid, src) {
   if (!uid || !src || typeof src !== 'object') return;
-  const b = loadSyncBase(uid);
-  deskRowsIn('apply').forEach(d => { if (d.whole) b.f[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
-  safeSetStorage(KEY_SYNC_BASE, b);
+  syncBase = {uid, f: wholeFieldPrints(src)};
+  safeSetStorage(KEY_SYNC_BASE, syncBase);
+}
+function wholeFieldPrints(src) {
+  const fields = {};
+  deskRowsIn('apply').forEach(d => { if (d.whole) fields[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
+  return fields;
 }
 // The whole fields this phone changed since it was last in step with the
 // account. The three attendance maps go together: the synced base for
@@ -8357,6 +8586,7 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
+  mergeWriteFailed = false;
   syncUndoNew = 0;
   const uid = currentUser && currentUser.uid;
   // A waiting change keeps its fields only against this account's own base: a
@@ -8367,12 +8597,25 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   // nothing waiting to send on the new sync): the old sync's waiting mark is not
   // this device's unsent work there, so it must not keep last term's fields.
   if (verified) keepLocalWhole = null;
+  const kept = keepLocalWhole;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
-  if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
-  if (source === 'server') bootCloudSettled = true;
+  if (uid && source !== 'cache' && !mergeWriteFailed) rememberSyncBase(uid, data);
+  if (source === 'server' && !mergeWriteFailed) bootCloudSettled = true;
   if (syncUndoNew) { const n = syncUndoNew; syncUndoNew = 0; showSyncUndoToast(n); }
   if (phoneStorageFull !== mergeWriteFailed) { phoneStorageFull = mergeWriteFailed; updateSyncUI(); }
   if (mergeWriteFailed) {
+    // Some fields may already have landed. Compare future edits against
+    // what is now on the device, except where an edit was already pending.
+    // If edits already wait, reload also needs that comparison. Keep the
+    // old fingerprints for every pending field and leave the marker set.
+    if (uid && source === 'server' && !verified) {
+      const previous = loadSyncBase(uid), f = wholeFieldPrints(deskCloudCopy());
+      kept?.forEach(field => { f[field] = previous.f[field]; });
+      syncBase = {uid, f};
+      if (syncWaitingSaved() && ownsSync(uid)) safeSetStorage(KEY_SYNC_BASE, syncBase);
+    }
+    // Retain existing waiting work. A failed download alone is not an edit.
+    recoveringSync = true;
     // Apply this same cloud copy again on the next read, once there is room.
     lastCloudPayloadHash = null;
     if (!mergeWriteFailedTold) {
@@ -8406,6 +8649,9 @@ let lastPushed = null;
 let cloudFullWarned = false;
 
 function pushLocalDataToCloud(uid) {
+  if (!ownsSync(uid) || (localPushOwner && !ownsSync(localPushOwner.uid, localPushOwner.gen))) return;
+  if (navigator.onLine === false) recoveringSync = true;
+  if (recoveringSync || mergeWriteFailed || signinUndoPending || startingSync) return;
   if (semesterLocal() || termLocked) return; // No writes to the legacy cloud document.
   if (!db || !uid) return;
   // Waiting for the first sign-in choice, or for the first look at this
@@ -8415,7 +8661,7 @@ function pushLocalDataToCloud(uid) {
   const payload = deskCloudCopy();
   const guard = pushGuard(payload);
   lastCloudBytes = guard.bytes;
-  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }); return; }
+  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }, {uid, gen:syncAuthGen, seq:localChangeSeq, attempt:++syncPushSeq}); return; }
   if (guard.level === 'warn' && !cloudFullWarned) {
     cloudFullWarned = true;
     showToast('Your cloud copy is getting full', 'note', { detail: `Everything is still saved on ${THIS_PHONE}.` });
@@ -8424,13 +8670,16 @@ function pushLocalDataToCloud(uid) {
   if (hash && lastPushed && lastPushed.uid === uid && lastPushed.hash === hash) {
     // Same content as the last push: it stands for this change too.
     lastPushed.seq = localChangeSeq;
-    if (ackedPush === lastPushed) { unconfirmedChange = false; setSyncWaiting(false); }
+    if (ackedPush !== lastPushed) return;
+    unconfirmedChange = false;
+    setSyncWaiting(false);
+    localPushOwner = null;
     localPushPendingAt = 0;
-    if (ackedPush === lastPushed) updateSyncUI();
+    updateSyncUI();
     if (semesterCatchUp === uid) finishSemesterCatchUp(uid, lastCloudPayloadHash);
     return;
   }
-  const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
+  const sent = lastPushed = { uid, gen: syncAuthGen, attempt: ++syncPushSeq, hash, seq: localChangeSeq, payload };
   payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
   // Mark this write's hash as already-seen so its own ack echo (which
   // comes back through onSnapshot once the server confirms it) isn't
@@ -8440,8 +8689,10 @@ function pushLocalDataToCloud(uid) {
   const ref = db.collection('users').doc(uid);
   const prevPushed = safeGetStorage(KEY_SYNC_LAST_PUSHED, null);
   const deletes = computeSyncDeletePaths(prevPushed, payload, attendanceEmptiedByUndo);
-  const pushSeq = ++syncPushSeq;
-  attendanceEmptiedByUndo = false;
+  // A newer send must include still-unconfirmed deletes. Keep the previous
+  // baseline until the winning attempt confirms all writes, even across reload.
+  sent.deleting = deletes.length > 0;
+  if (!sent.deleting) attendanceEmptiedByUndo = false;
   // The push counts as confirmed only once every write in it has landed
   // (the main write and any deletes); the first error reports it once.
   const writes = [ref.set(payload, { merge: true })];
@@ -8453,16 +8704,24 @@ function pushLocalDataToCloud(uid) {
     for (let i = 0; i < deletes.length; i += 400) {
       const args = [];
       deletes.slice(i, i + 400).forEach(p => args.push(new FP(...p), FV.delete()));
-      writes.push(ref.update(...args).catch(err => {
-        // Put the old "last synced" copy back so the next push works out the
-        // same deletes again, then report it like any other failed push.
-        if (pushSeq === syncPushSeq && prevPushed) safeSetStorage(KEY_SYNC_LAST_PUSHED, prevPushed);
-        throw err;
-      }));
+      writes.push(ref.update(...args));
     }
   }
-  Promise.all(writes).then(() => onCloudPushOk(sent)).catch(onCloudPushError);
-  rememberSyncedAttendance(payload);
+  Promise.all(writes).then(() => onCloudPushOk(sent), err => onCloudPushError(err, sent));
+  if (!sent.deleting) rememberSyncedAttendance(payload);
+  else {
+    // Include additions too. A second push might remove a mark just added
+    // by this attempt before Firestore has confirmed its deletes.
+    const attendance = { ...prevPushed.attendance };
+    for (const [day, marks] of Object.entries(payload.attendance || {})) {
+      attendance[day] = { ...attendance[day], ...marks };
+    }
+    rememberSyncedAttendance({
+      attendance,
+      attendanceBaseline: { ...prevPushed.attendanceBaseline, ...payload.attendanceBaseline },
+      attendanceLive: { ...prevPushed.attendanceLive, ...payload.attendanceLive }
+    });
+  }
 }
 
 // ── Sync deletions (step 5) ─────────────────────────────────────
@@ -8529,7 +8788,7 @@ let vaultCloudFullToastShown = false;
 
 function vaultCloudReady() {
   if (window.CD_SEMESTER_LOCAL===true) return false;
-  return !!(currentUser && db && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
+  return !!(db && ownsSync(currentUser?.uid) && !signinHeld(currentUser.uid) && !signinUndoPending && !recoveringSync && !mergeWriteFailed && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
 }
 
 function vaultCloudFilesRef(uid) {
@@ -8561,33 +8820,36 @@ function vaultCloudTombstoned(fileId) {
   return (Array.isArray(tombs) ? tombs : []).some(t => t && String(t.id).includes(`|${fileId}|`));
 }
 
-async function vaultCloudUpload(uid, fileId, r) {
+async function vaultCloudUpload(uid, fileId, r, gen = syncAuthGen) {
   const got = await vaultFileBytes(r);
-  if (!got) return false;
+  if (!got || !ownsSync(uid, gen)) return false;
   const ref = vaultCloudFilesRef(uid).doc(fileId);
   const P = VAULT_CLOUD_PART_BYTES;
   const parts = Math.max(1, Math.ceil(got.bytes.length / P));
   for (let i = 0; i < parts; i++) {
+    if (!ownsSync(uid, gen)) return false;
     await ref.collection('parts').doc(String(i)).set({ d: firebase.firestore.Blob.fromUint8Array(got.bytes.subarray(i * P, (i + 1) * P)) });
   }
+  if (!ownsSync(uid, gen)) return false;
   await ref.set({ name: String(r.label || 'file'), mime: got.mime || '', bytes: got.bytes.length, parts, at: Date.now() });
   return true;
 }
 
-async function vaultCloudDelete(uid, fileId, parts) {
+async function vaultCloudDelete(uid, fileId, parts, gen = syncAuthGen) {
+  if (!ownsSync(uid, gen)) return;
   const ref = vaultCloudFilesRef(uid).doc(fileId);
   await ref.delete();   // details first: a half-deleted file never looks complete
-  for (let i = 0; i < (parts || 0); i++) await ref.collection('parts').doc(String(i)).delete();
+  for (let i = 0; i < (parts || 0) && ownsSync(uid, gen); i++) await ref.collection('parts').doc(String(i)).delete();
 }
 
 // Runs after a good push: uploads this device's files the account lacks and
 // removes copies of deleted ones. Reads only the details list; skipped when
 // nothing changed in the last 6 hours. Never blocks or changes a local save.
 // Waits while data saver is on (a tapped Download still works).
-async function vaultCloudSweep() {
+async function vaultCloudSweep(uid = currentUser?.uid, gen = syncAuthGen) {
+  if (!ownsSync(uid, gen)) return;
   if (!vaultCloudReady() || vaultCloudSweeping || !navigator.onLine) return;
   if (navigator.connection && navigator.connection.saveData) return;
-  const uid = currentUser.uid;
   const local = vaultLocalFiles();
   const used = vaultReferencedIds();
   const sig = `${[...local.keys()].sort().join()}|${[...used].sort().join()}`;
@@ -8600,7 +8862,8 @@ async function vaultCloudSweep() {
     snap.forEach(d => cloud.set(d.id, d.data() || {}));
     for (const [id, meta] of [...cloud]) {
       if (used.has(id) || !vaultCloudTombstoned(id)) continue;
-      await vaultCloudDelete(uid, id, meta.parts);
+      if (!ownsSync(uid, gen)) return;
+      await vaultCloudDelete(uid, id, meta.parts, gen);
       cloud.delete(id);
     }
     let total = 0;
@@ -8608,11 +8871,12 @@ async function vaultCloudSweep() {
     let full = false;
     for (const [id, r] of local) {
       if (cloud.has(id)) continue;
-      if (!currentUser || currentUser.uid !== uid) return;
+      if (!ownsSync(uid, gen)) return;
       const size = vaultLocalFileSize(r);
       if (total + size > VAULT_CLOUD_MAX_BYTES) { full = true; continue; }
       if (await vaultCloudUpload(uid, id, r)) total += size;
     }
+    if (!ownsSync(uid, gen)) return;
     if (full && !vaultCloudFullToastShown) {
       vaultCloudFullToastShown = true;
       showToast(`Your account holds up to ${VAULT_CLOUD_MAX_BYTES / 1048576} MB of vault files. Newer files stay on this device only; add big notes as Drive links to open them anywhere.`, 'info');
@@ -8621,7 +8885,7 @@ async function vaultCloudSweep() {
   } catch (err) {
     console.warn('Vault file sync error:', err);
   } finally {
-    vaultCloudSweeping = false;
+    if (gen === syncAuthGen) vaultCloudSweeping = false;
   }
 }
 
@@ -8638,14 +8902,17 @@ window.vaultGetCloudFile = async function(fileId) {
   if (!vaultCloudReady()) { fail('Sign in to download files added on your other devices.'); return; }
   if (!navigator.onLine) { fail('You’re offline. Connect to the internet to download this file.'); return; }
   showToast('Downloading…', 'info');
+  const uid = currentUser.uid, gen = syncAuthGen;
   try {
-    const ref = vaultCloudFilesRef(currentUser.uid).doc(fileId);
+    const ref = vaultCloudFilesRef(uid).doc(fileId);
     const meta = await ref.get({ source: 'server' });
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     if (!meta.exists) { fail('This file isn’t in your account yet. Open Clarity Desk while online on the device that has it, then try again.'); return; }
     const m = meta.data() || {};
     const chunks = [];
     for (let i = 0; i < (m.parts || 0); i++) {
       const p = await ref.collection('parts').doc(String(i)).get({ source: 'server' });
+      if (!ownsSync(uid, gen)) { w?.close(); return; }
       const d = p.exists && p.data() && p.data().d;
       if (!d || typeof d.toUint8Array !== 'function') { fail('This file couldn’t be downloaded completely. Try again later.'); return; }
       chunks.push(d.toUint8Array());
@@ -8653,8 +8920,10 @@ window.vaultGetCloudFile = async function(fileId) {
     const blob = new Blob(chunks, { type: m.mime || '' });
     if (blob.size !== m.bytes) { fail('This file couldn’t be downloaded completely. Try again later.'); return; }
     await vaultPutBlob(fileId, blob);   // a full phone just skips the copy
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     vaultOpenBlob(blob, label, w);
   } catch (err) {
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     console.warn('Vault file download error:', err);
     fail('Couldn’t download this file. Check your connection and try again.');
   }
@@ -9346,6 +9615,7 @@ const cloudApplyDeferred = () => localPushPendingAt && Date.now() - localPushPen
 // record no waiting flag). Only with that record (cos_sync_base for this account):
 // without it every field would look changed, so the account's copy applies as before.
 const cloudApplyPending = (uid) => cloudApplyDeferred() ||
+  (recoveringSync && syncLooksPending()) ||
   (semesterCatchUp === uid && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid);
 let applyPushTimes = [];
 let applyPushWarned = false;   // tripped: no apply pushes until a local edit
@@ -9377,23 +9647,47 @@ function syncToCloud() {
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
   if (!currentUser) { noteSignedOutChange(); return; }
+  if (!ownsSync(currentUser.uid)) { noteSignedOutChange(); return; }
+  if (navigator.onLine === false) recoveringSync = true;
   localPushPendingAt = Date.now();
+  const owner = localPushOwner = { uid: currentUser.uid, gen: syncAuthGen };
   localChangeSeq++;
+  // A new edit may be the first save after space was freed. Carry the
+  // partial comparison across reload without acknowledging the failed pull.
+  if (!applyingCloudData && !signinHeld(owner.uid) && syncBase?.uid === owner.uid &&
+      (mergeWriteFailed || !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length)) {
+    safeSetStorage(KEY_SYNC_BASE, syncBase);
+  }
   setSyncWaiting(true);
   updateSyncUI();
   clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(() => {
-    pushLocalDataToCloud(currentUser.uid);
+    if (ownsSync(owner.uid, owner.gen)) pushLocalDataToCloud(owner.uid);
   }, 2500);
 }
+
+function flushSyncOnBackground() {
+  if (!currentUser || !db || !ownsSync(currentUser.uid) || signinUndoPending || signinHeld(currentUser.uid)) return;
+  if (semesterChannel) {
+    // sendSemester checks delivery ownership, term, busy/offline and clears its timer.
+    sendSemester(semesterChannel);
+    return;
+  }
+  if (!localPushOwner || !ownsSync(localPushOwner.uid, localPushOwner.gen) ||
+      !localPushPendingAt || recoveringSync || mergeWriteFailed) return;
+  clearTimeout(syncDebounceTimer);
+  pushLocalDataToCloud(localPushOwner.uid);
+}
+window.addEventListener?.('pagehide', flushSyncOnBackground);
 
 // Pause active cloud listener when tab is hidden to save Firestore read quota
 document.addEventListener('visibilitychange', () => {
   if (!currentUser || !db) return;
   if (document.hidden) {
     // The 2.5 s push timer stalls once the app is backgrounded: send the change now.
-    if (localPushPendingAt && cloudUnsubscribe) { clearTimeout(syncDebounceTimer); pushLocalDataToCloud(currentUser.uid); }
+    flushSyncOnBackground();
     if (cloudUnsubscribe) {
+      if (signinUndoPending) recoveringSync = true;
       cloudUnsubscribe();
       cloudUnsubscribe = null;
     }
@@ -9888,7 +10182,10 @@ function showMoveDeskModal() {
   const close = `document.getElementById('move-desk-modal-backdrop')?.remove()`;
   const note = 'font-size:var(--text-sm);color:var(--text-muted);line-height:1.45';
   const url = escHtml_cd(newAddressUrl());
-  const body = currentUser
+  const body = accountCopyPending()
+    ? `<div>Your desk may have changes saved only here. Download a backup before moving.</div>
+       <button class="btn-secondary" onclick="exportData()">Download backup</button>`
+    : currentUser
     ? `<div style="font-size:var(--text-base);line-height:1.45">You are signed in, so your desk is already saved to your account. Open the new address and sign in with the same ${escHtml_cd(signInMethodLabel(currentUser))} account.</div>`
     : `<div style="font-size:var(--text-base);line-height:1.45"><strong>Easiest:</strong> sign in here first. Then open the new address and sign in with the same account. Your desk comes with you.</div>
        <button class="btn-secondary" onclick="${close};navigateTo('settings')">Sign in here</button>
@@ -10982,6 +11279,30 @@ function initAccent() {
   applyThemeColorMeta(document.documentElement.getAttribute('data-theme'));
 }
 
+// Appearance is a partial write. Never mark unrelated desk fields as edited.
+let pendingPreferences = null;
+function syncPreference(field, value) {
+  if (!db || !ownsSync(currentUser?.uid)) return;
+  pendingPreferences = { ...pendingPreferences, [field]: value };
+  flushPreferences();
+}
+function flushPreferences() {
+  const uid = currentUser?.uid, gen = syncAuthGen;
+  if (!pendingPreferences || !ownsSync(uid, gen) || !db || navigator.onLine === false ||
+      recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
+  const changes = pendingPreferences;
+  pendingPreferences = null;
+  db.collection('users').doc(uid).set({
+    ...changes, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true }).catch(err => {
+    if (!ownsSync(uid, gen)) return;
+    if (isTransientOfflineError(err)) {
+      if (!semesterChannel) recoveringSync = true;
+      pendingPreferences = { ...changes, ...pendingPreferences };
+    } else console.warn('Appearance sync failed', err);
+  });
+}
+
 function setAccent(accent, originEvent) {
   if (!ALL_ACCENTS.includes(accent)) return;
   document.documentElement.setAttribute('data-accent', accent);
@@ -10997,12 +11318,7 @@ function setAccent(accent, originEvent) {
     sw.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   });
 
-  if (currentUser && db) {
-    db.collection('users').doc(currentUser.uid).set({
-      accent: accent,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('accent', accent);
 }
 
 function toggleTheme(originEvent) {
@@ -11114,24 +11430,7 @@ function setTheme(setting, originEvent) {
     applyTheme();
   }
 
-  // Instant cloud persistence (no 2.5s delay)
-  if (currentUser && db) {
-    // Mark this write's resulting hash as already-seen so the server's ack
-    // echo (arriving via onSnapshot a moment later) isn't mistaken for an
-    // incoming remote change -- that mistake was causing an unconditional,
-    // unrelated full dashboard re-render shortly after every theme toggle.
-    lastCloudPayloadHash = calculatePayloadHash({
-      profile: loadProfile(),
-      customTasks: state.customTasks,
-      customTimetable: safeGetStorage(KEY_CUSTOM_TIMETABLE, null),
-      assignmentStatuses: safeGetStorage(KEY_ASSIGNMENTS, {}),
-      theme: setting
-    });
-    db.collection('users').doc(currentUser.uid).set({
-      theme: setting,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('theme', setting);
 }
 
 function updateThemeSelector(setting) {
@@ -23183,7 +23482,7 @@ function renderSettings() {
         <div>
           <div style="font-weight:600;font-size:var(--text-md)">${currentUser ? (currentUser.displayName || currentUser.email || 'Cloud User') : 'Local Desk Mode'}</div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
+            ${accountPaused ? `Sync paused · This desk belongs to another account` : currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
           </div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></div>
           <div id="settings-cloud-size" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</div>
@@ -24141,8 +24440,13 @@ function downloadBackupFile(data) {
 // Settings → Backup: when this phone last made a Backup file. Signed in and
 // syncing, the account already holds a copy, so that is what it says instead
 // (not while the last sync failed: then the Backup date is the honest line).
+function accountCopyPending() {
+  const delivery = deliveryState();
+  return accountPaused || signinHold || signinUndoPending || recoveringSync || cloudPushFailed ||
+    mergeWriteFailed || syncLooksPending() || (delivery?.pending && delivery.uid === currentUser?.uid);
+}
 function lastBackupLine() {
-  if (currentUser && !cloudPushFailed) return 'Saved to your account';
+  if (currentUser && !accountCopyPending()) return 'Saved to your account';
   const d = safeGetStorage(KEY_LAST_BACKUP, null);
   return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `Last backup: ${formatDate(d)}` : 'Last backup: never';
 }
@@ -25123,7 +25427,6 @@ function init() {
 
   // Network connectivity status listeners
   window.addEventListener('online', () => {
-    resetPushBackoff();
     showToast('Back online', 'note', { key: 'note:online', where: true });
     flushPendingSync();
     updateSyncUI();

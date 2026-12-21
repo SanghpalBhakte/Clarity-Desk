@@ -18,7 +18,7 @@ const app = loadApp(['semesterLocal', 'pushLocalDataToCloud', 'restoreDeskFromBa
 app.eval('window.CD_SEMESTER_LOCAL = undefined');
 app.eval('signinSeen = () => true; signinHeld = () => false');
 globalThis.__fakeDb = fakeDb;
-app.eval('db = globalThis.__fakeDb');
+app.eval('db = globalThis.__fakeDb; currentUser = {uid:"A"}');
 
 let results = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' · ' + detail : ''}`); };
