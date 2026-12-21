@@ -3,14 +3,16 @@ description: Playwright's Chromium with its system packages, retried, falling ba
 
 # GitHub's runners sometimes cannot reach Ubuntu's apt mirrors, which failed whole runs for
 # reasons that have nothing to do with the code. Retry, then fall back to the browser alone
-# (the runner image already carries its libraries).
+# (the runner image already carries its libraries). A normal install takes 17-36 s, so each try
+# stops at 60 s: a hung apt mirror cost 3m20 in one job before (150 s limit, 2026-12-21), and
+# Tests now runs five jobs, each with its own install.
 runs:
   using: composite
   steps:
     - shell: bash
       run: |
         for attempt in 1 2; do
-          timeout 150 npx playwright install --with-deps chromium && exit 0
+          timeout 60 npx playwright install --with-deps chromium && exit 0
           echo "Install attempt $attempt failed or hung; retrying"
           sleep 15
         done
