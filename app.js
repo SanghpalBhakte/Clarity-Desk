@@ -6028,7 +6028,8 @@ function linkReviewAskHtml() {
   return `<h3 tabindex="-1">Which lab group are you in?</h3><ul class="c2-rows">${rows}${
     // A link made from a saved timetable often holds only the sender's group.
     groups.length === 1 ? plain('Another group', `This link has labs for ${escHtml_cd(groups[0])} only`, 'openFullLinkReview(true)') : ''}${
-    plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
+    // Saving every group keeps a lab group this phone already has, so Today would still show only that one.
+    linkSaveKeepsGroup() ? '' : plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
 }
 
 // Classes the review itself turned into "Not a subject" (NCC, Sports): the short
@@ -6044,10 +6045,13 @@ function linkReviewCheckLabel(count) {
   return count === 1 ? 'Check the class' : `Check all ${count} classes`;
 }
 
+function linkSaveKeepsGroup() {
+  return !semesterLocal() && !!(liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim();
+}
+
 // The same rule Today uses for its lab group question, as it will be after "Not sure" is saved.
 function todayWillAskGroup() {
-  return !isSelfStudyMode() && !onbGet('onb_group_skip')
-    && (semesterLocal() || !(liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim());
+  return !isSelfStudyMode() && !onbGet('onb_group_skip') && !linkSaveKeepsGroup();
 }
 
 function linkReviewDayHtml() {
@@ -6082,7 +6086,8 @@ function linkReviewInAppHtml() {
 }
 
 function linkMissNoteHtml() {
-  const groups = pendingTimetableLink.groups || [];
+  // The link's own list stops at eight groups; its classes may have more.
+  const groups = [...new Set([...(pendingTimetableLink.groups || []), ...linkReviewGroups()])].sort();
   return timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch)
     ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : '';
 }

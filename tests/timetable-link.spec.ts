@@ -290,6 +290,24 @@ test('Not sure does not promise Today will ask in self-study mode', async ({ pag
   await expect(review(page)).not.toContainText('Today will ask');
 });
 
+test('a phone that already has a lab group is not offered Not sure, which would keep that group', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B1' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: 'Change' }).click();
+  await expect(review(page).locator('[data-group]')).toHaveCount(2);
+  await expect(review(page).getByRole('button', { name: /Not sure/ })).toHaveCount(0);
+});
+
+test('a ninth lab group is not called missing', async ({ page }) => {
+  await seed(page);
+  const groups = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
+  const labs = groups.map(g => ['14:00', '16:00', 'OS Lab', 'CSL302', 'lab', '', '', [g]]);
+  await page.goto(`/#tt=${linkCode({ Wed: labs }, groups)}`);
+  await pickGroup(page, 'C3');
+  await expect(review(page).locator('.c2-row')).toHaveCount(1);
+  await expect(page.locator('.tt-link-miss')).toHaveCount(0);
+});
+
 test('a link with no labs skips the question: one tap', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE], Wed: [['15:00', '16:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, [])}`);
