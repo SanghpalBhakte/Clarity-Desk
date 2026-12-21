@@ -1,4 +1,4 @@
-// Tests workflow shape (.github/workflows/test.yml, #519): five jobs run in parallel and a gate
+// Tests workflow shape (.github/workflows/test.yml, #519): six jobs run in parallel and a gate
 // job named `test` is green only when all of them are. merge-pr and the PR page read `test`, so
 // a job that drops out of the gate, a suite that drops out of every job, or a browser step that
 // loses its tooling-only skip would go unnoticed without this check. No YAML library: the
@@ -23,8 +23,8 @@ const text = (job) => (jobs[job] || []).join('\n');
 // Each step of a job: its lines from one "      - " to the next.
 const steps = (job) => text(job).split(/\n(?= {6}- )/).filter((s) => /^ {6}- /m.test(s));
 
-const SUITES = ['quick', 'screens', 'sync-flows-1', 'sync-flows-2', 'a11y-visual'];
-check('the five suite jobs exist', SUITES.every((j) => jobs[j]), `jobs: ${Object.keys(jobs).join(', ')}`);
+const SUITES = ['quick', 'screens', 'sync-flows-1', 'sync-flows-2', 'sync-flows-3', 'a11y-visual'];
+check('the six suite jobs exist', SUITES.every((j) => jobs[j]), `jobs: ${Object.keys(jobs).join(', ')}`);
 check('the gate job is called test', !!jobs.test, `jobs: ${Object.keys(jobs).join(', ')}`);
 
 const gate = text('test');
