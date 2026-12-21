@@ -10323,6 +10323,7 @@ async function requestDeskPersistence() {
 // Mac Safari. "Not now" hides it for 14 days.
 const INSTALL_SNOOZE_MS = 14 * 86400000;
 let _installBannerTimer = null;
+let installBannerRests = false;   // the reminder offer was shown this visit (offerRemindersAfterLink)
 
 function installBannerKind(dev = detectDevice()) {
   if (dev.standalone || dev.inApp) return null;
@@ -10727,6 +10728,7 @@ function bumpInstallOpens() {
 
 function scheduleInstallBanner(delay = 4000, tries = 6) {
   clearTimeout(_installBannerTimer);
+  if (installBannerRests) return;
   _installBannerTimer = setTimeout(() => {
     const p = safeGetStorage(KEY_INSTALL_PROMPT, null) || {};
     if (p.dismissedAt && Date.now() - p.dismissedAt < INSTALL_SNOOZE_MS) return;
@@ -10866,7 +10868,7 @@ function offerRemindersAfterLink() {
   const d = loadPushDevice();
   if (!d.offerAfter || d.prompted || todayStr() <= d.offerAfter) return;
   // Never on top of another sheet; inside Instagram its own card already asks.
-  if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
+  if (document.querySelector('.modal-backdrop, body.c2-sheeted') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
   const now = currentTimeMinutes();
   if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
   const mode = isClosedAppPushActive() ? null : reminderSheetMode();
@@ -10874,6 +10876,7 @@ function offerRemindersAfterLink() {
   // Shown at once, so nothing can open between the checks above and the sheet.
   savePushDevice({ prompted: true });
   // One ask per visit: the install card waits for the next open.
+  installBannerRests = true;
   clearTimeout(_installBannerTimer);
   showReminderSheet(mode);
 }
