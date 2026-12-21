@@ -170,6 +170,186 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u582",
+    date: "2026-12-21",
+    title: "Protect offline edits when storage fills before sync",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Protect offline edits when storage fills before sync",
+    points: [
+
+    ]
+  },
+  {
+    id: "u581",
+    date: "2026-12-21",
+    title: "Restore account ownership on Undo and protect edits before the first sync",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Restore account ownership on Undo and protect edits before the first sync",
+    points: [
+
+    ]
+  },
+  {
+    id: "u580",
+    date: "2026-12-21",
+    title: "Keep newer account details at startup and resume sync after semester recovery",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep newer account details at startup and resume sync after semester recovery",
+    points: [
+
+    ]
+  },
+  {
+    id: "u579",
+    date: "2026-12-21",
+    title: "Keep edits safe through interrupted downloads and wait for sign-in Undo to close",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep edits safe through interrupted downloads and wait for sign-in Undo to close",
+    points: [
+
+    ]
+  },
+  {
+    id: "u578",
+    date: "2026-12-21",
+    title: "Keep sync failures visible until the account responds again",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep sync failures visible until the account responds again",
+    points: [
+
+    ]
+  },
+  {
+    id: "u577",
+    date: "2026-12-21",
+    title: "Ignore old Vault download errors after switching accounts",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Ignore old Vault download errors after switching accounts",
+    points: [
+
+    ]
+  },
+  {
+    id: "u576",
+    date: "2026-12-21",
+    title: "Keep this desk with its account when storage fills up",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep this desk with its account when storage fills up",
+    points: [
+
+    ]
+  },
+  {
+    id: "u575",
+    date: "2026-12-21",
+    title: "Ask the browser to keep installed desks available offline",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Ask the browser to keep installed desks available offline",
+    points: [
+
+    ]
+  },
+  {
+    id: "u574",
+    date: "2026-12-21",
+    title: "Keep a partially downloaded desk with its original account",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep a partially downloaded desk with its original account",
+    points: [
+
+    ]
+  },
+  {
+    id: "u573",
+    date: "2026-12-21",
+    title: "Keep attendance edits and failed downloads safe when saves overlap",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep attendance edits and failed downloads safe when saves overlap",
+    points: [
+
+    ]
+  },
+  {
+    id: "u572",
+    date: "2026-12-21",
+    title: "Keep cached data and colour changes from replacing newer schoolwork",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep cached data and colour changes from replacing newer schoolwork",
+    points: [
+
+    ]
+  },
+  {
+    id: "u571",
+    date: "2026-12-21",
+    title: "Reconcile changes received during Undo and reconnect before sending",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Reconcile changes received during Undo and reconnect before sending",
+    points: [
+
+    ]
+  },
+  {
+    id: "u570",
+    date: "2026-12-21",
+    title: "Keep unsent changes visible until every write is confirmed",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep unsent changes visible until every write is confirmed",
+    points: [
+
+    ]
+  },
+  {
+    id: "u569",
+    date: "2026-12-21",
+    title: "Check the account copy before sending offline changes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Check the account copy before sending offline changes",
+    points: [
+
+    ]
+  },
+  {
+    id: "u568",
+    date: "2026-12-21",
+    title: "Keep this device’s desk separate when accounts change",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep this device’s desk separate when accounts change",
+    points: [
+
+    ]
+  },
+  {
     id: "u567",
     date: "2026-12-21",
     title: "Keep chosen dates when late tasks stay open or two actions are undone",
