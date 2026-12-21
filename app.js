@@ -8860,8 +8860,8 @@ window.vaultGetCloudFile = async function(fileId) {
   if (!vaultCloudReady()) { fail('Sign in to download files added on your other devices.'); return; }
   if (!navigator.onLine) { fail('You’re offline. Connect to the internet to download this file.'); return; }
   showToast('Downloading…', 'info');
+  const uid = currentUser.uid, gen = syncAuthGen;
   try {
-    const uid = currentUser.uid, gen = syncAuthGen;
     const ref = vaultCloudFilesRef(uid).doc(fileId);
     const meta = await ref.get({ source: 'server' });
     if (!ownsSync(uid, gen)) { w?.close(); return; }
@@ -8881,6 +8881,7 @@ window.vaultGetCloudFile = async function(fileId) {
     if (!ownsSync(uid, gen)) { w?.close(); return; }
     vaultOpenBlob(blob, label, w);
   } catch (err) {
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     console.warn('Vault file download error:', err);
     fail('Couldn’t download this file. Check your connection and try again.');
   }

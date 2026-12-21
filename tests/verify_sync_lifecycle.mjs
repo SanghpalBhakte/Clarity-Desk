@@ -433,3 +433,20 @@ test('matching server copy cannot clear the only owner record when storage is fu
   assert.equal(p.store.cos_sync_waiting,undefined);
   assert.equal(p.eval('phoneStorageFull'),false);
 });
+
+test('a failed Vault download from a previous session stays dismissed after signing back in',async()=>{
+  const p=phone();
+  p.rememberSyncBase('A',p.deskCloudCopy());
+  const read=Promise.withResolvers(), failures=[];
+  p.eval(`(request,errors)=>{
+    vaultCloudReady=()=>true;
+    vaultCloudFilesRef=()=>({doc:()=>({get:()=>request})});
+    showToast=(message,type)=>{if(type==="fail") errors.push(message)};
+    readSemesterSwitch=async()=>false;
+  }`)(read.promise,failures);
+  const download=p.eval('window.vaultGetCloudFile("notes")');
+  p.eval('changeSyncUser(null); changeSyncUser({uid:"B"}); changeSyncUser({uid:"A"})');
+  read.reject({code:'unavailable'});
+  await download;
+  assert.deepEqual(failures,[]);
+});
