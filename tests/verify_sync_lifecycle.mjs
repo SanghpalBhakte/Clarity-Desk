@@ -5,10 +5,10 @@ import {SAMPLE_DESK} from './sample-desk.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 globalThis.firebase = {firestore:{FieldValue:{serverTimestamp:()=>0, delete:()=>null}, FieldPath:class {constructor(...path){this.path=path}}}};
-function phone(store = {}) {
+function phone(store = {}, seed = SAMPLE_DESK) {
   navigator.onLine = true;
   const a = loadApp(['subscribeUserCloudData','syncToCloud','flushPendingSync','deskCloudCopy','rememberSyncBase'], {
-    store:{...SAMPLE_DESK, cos_signin_seen:'["A","B"]', ...store}
+    store:{...seed, cos_signin_seen:'["A","B"]', ...store}
   });
   const writes = [], listeners = [], cache = [], deletes = [];
   const queue = list => (data,...rest) => {
@@ -337,4 +337,46 @@ test('a second failure after interrupted Retry still offers Retry',async()=>{
   p.writes[2].reject({code:'unavailable'}); await tick();
   assert.equal(failures.length,2);
   assert.equal(failures[1].action.label,'Retry');
+});
+
+function failAttendance(p) {
+  return p.eval('(()=>{const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k==="cos_attendance") throw Error("full");set(k,v)};return ()=>localStorage.setItem=set})()');
+}
+test('partial first download cannot be claimed by another account after reload',()=>{
+  const p=phone({},{});
+  p.subscribeUserCloudData('A');
+  const restore=failAttendance(p);
+  const data=p.deskCloudCopy();
+  p.emit({...data,profile:{...data.profile,name:'Private A'}});
+  restore();
+  assert.ok(p.eval('mergeWriteFailed'));
+  const q=phone(p.store,{});
+  q.eval('currentUser={uid:"B"}');
+  q.subscribeUserCloudData('B');
+  if(q.listeners.length) q.emit(null);
+  assert.equal(q.writes.length,0);
+  assert.ok(q.eval('accountPaused'));
+});
+
+test('an edit during switch lookup preserves other server fields',async()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  p.eval('readSemesterSwitch=async()=>false; changeSyncUser({uid:"A"}); state.customTasks[0].title="Edited"; saveCustomTasks()');
+  await tick();
+  p.emit({...data,profile:{...data.profile,name:'Newer'}});
+  assert.equal(p.writes[0].data.profile.name,'Newer');
+});
+
+test('partial download then local task edit keeps the newest server profile',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  p.rememberSyncBase('A',data);
+  p.subscribeUserCloudData('A');
+  const restore=failAttendance(p);
+  p.emit({...data,profile:{...data.profile,name:'Intermediate'}});
+  restore();
+  assert.ok(p.eval('mergeWriteFailed'));
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  p.emit({...data,profile:{...data.profile,name:'Newest'}});
+  assert.equal(p.writes[0].data.profile.name,'Newest');
 });

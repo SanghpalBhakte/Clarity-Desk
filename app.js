@@ -2239,6 +2239,16 @@ function ownsSync(uid, gen = syncAuthGen) {
   showAccountConflict();
   return false;
 }
+// An accepted download can run out of space midway. Persist the owner
+// first, without claiming that any of the account fields have landed.
+function establishDeskOwner(uid) {
+  if (!ownsSync(uid)) return false;
+  if (safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid ||
+      safeSetStorage(KEY_SYNC_BASE, {uid, f:{}})) return true;
+  phoneStorageFull = recoveringSync = true;
+  updateSyncUI();
+  return false;
+}
 function changeSyncUser(user) {
   ++syncAuthGen;
   pendingPreferences = null;
@@ -8130,9 +8140,11 @@ function closeSigninReviewModal() {
 function applySigninChoice(choice, cloudData) {
   const uid = (signinHold && signinHold.uid) || (currentUser && currentUser.uid) || null;
   const data = cloudData && typeof cloudData === 'object' ? cloudData : ((signinHold && signinHold.data) || {});
-  if ((currentUser && !ownsSync(uid)) || guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
+  if (currentUser && !ownsSync(uid)) return 'held';
+  if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
+  if (currentUser && !establishDeskOwner(uid)) return 'held';
   if (!backupOk) choice = 'both';
   signinHold = null;
   closeSigninReviewModal();
@@ -8362,6 +8374,13 @@ function subscribeUserCloudData(uid) {
   const gen = syncAuthGen;
   const current = () => ownsSync(uid, gen);
   if (!current() || startingSync) return;
+  // With no agreed copy or pending work, compare edits during the first
+  // download (including quota retries) to this visit's starting desk only.
+  // Never persist this provisional comparison as an account acknowledgement.
+  if (!syncLooksPending() && !syncBase && !safeGetStorage(KEY_SYNC_BASE, null)) {
+    syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
+  }
+
   if (syncLooksPending()) recoveringSync = true;
   const resume = () => {
     if (!current()) return;
@@ -8402,13 +8421,6 @@ function subscribeUserCloudData(uid) {
   // cloud exactly -- a second, needless rebuild right after the first
   // paint, visible as the masthead/stat tiles flickering in and out.
   lastCloudPayloadHash = localDeskHash();
-  // With no agreed copy or pending work, compare edits during the first
-  // download (including quota retries) to this visit's starting desk only.
-  // Never persist this provisional comparison as an account acknowledgement.
-  if (!syncLooksPending() && !syncBase && !safeGetStorage(KEY_SYNC_BASE, null)) {
-    syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
-  }
-
   let listening = true;
   const userRef = db.collection('users').doc(uid);
 
@@ -8441,6 +8453,7 @@ function subscribeUserCloudData(uid) {
         if (signinHeld(uid)) recoveringSync = false;
         return;
       }
+      if (!establishDeskOwner(uid)) return;
       lastCloudPayloadHash = currentHash;
       applyCloudDataToLocalState(data, 'server', { pending: cloudApplyPending(uid) });
       if (mergeWriteFailed) return;
@@ -8539,12 +8552,21 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   // nothing waiting to send on the new sync): the old sync's waiting mark is not
   // this device's unsent work there, so it must not keep last term's fields.
   if (verified) keepLocalWhole = null;
+  const kept = keepLocalWhole;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
   if (uid && source !== 'cache' && !mergeWriteFailed) rememberSyncBase(uid, data);
   if (source === 'server' && !mergeWriteFailed) bootCloudSettled = true;
   if (syncUndoNew) { const n = syncUndoNew; syncUndoNew = 0; showSyncUndoToast(n); }
   if (phoneStorageFull !== mergeWriteFailed) { phoneStorageFull = mergeWriteFailed; updateSyncUI(); }
   if (mergeWriteFailed) {
+    // Some fields may already have landed. Compare future edits against
+    // what is now on the device, except where an edit was already pending.
+    // The persisted account baseline stays untouched until full success.
+    if (uid && source === 'server' && !verified) {
+      const previous = loadSyncBase(uid), f = wholeFieldPrints(deskCloudCopy());
+      kept?.forEach(field => { f[field] = previous.f[field]; });
+      syncBase = {uid, f};
+    }
     // Retain existing waiting work. A failed download alone is not an edit.
     recoveringSync = true;
     // Apply this same cloud copy again on the next read, once there is room.
