@@ -623,3 +623,122 @@ test('cache fallback updates both sync labels until confirmation',()=>{
   p.emit(data);
   assert.match(p.eval('document.getElementById("settings-sync-text").textContent'),/^Synced/);
 });
+
+function interruptedFirstEdit(edit) {
+  const p=phone({cos_sync_base:'{"uid":"A","f":{}}'});
+  const data=p.deskCloudCopy();
+  p.subscribeUserCloudData('A');
+  navigator.onLine=false;
+  const restore=refuseStorageWrites(p,key=>key==='cos_sync_base');
+  p.eval(edit);
+  restore();
+  assert.deepEqual(JSON.parse(p.store.cos_sync_base),{uid:'A',f:{}});
+  assert.deepEqual(JSON.parse(p.store.cos_sync_waiting),{uid:'A'});
+  return {store:p.store,data};
+}
+
+for(const extra of [false,true]) test('quota lost the startup comparison: review before sending the offline task, changed schedule '+extra,()=>{
+  const {store,data}=interruptedFirstEdit('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  const remote={...data,profile:{...data.profile,name:'Fresh'}};
+  if(extra) {
+    remote.customTimetable={1:[]};
+    remote.attendance={'2026-11-09':{DS_1000:'skipped'}};
+  }
+  const q=phone(store,{});
+  q.subscribeUserCloudData('A');
+  q.emit(remote);
+  q.eval('flushSyncOnBackground()');
+  assert.equal(q.writes.length,0,'unexpected upload of '+q.writes[0]?.data.profile.name);
+  assert.ok(q.eval('signinHeld("A")'));
+  assert.match(q.store.cos_custom_tasks,/Edited/);
+  q.eval('window.chooseSigninOption("both"); closeToast(toastState.visible,true)');
+  q.timers.find(t=>t.ms===7500).fn();
+  assert.equal(q.writes.length,1);
+  const sent=q.writes[0].data;
+  assert.equal(sent.profile.name,'Fresh');
+  assert.deepEqual(sent.customTimetable,remote.customTimetable);
+  assert.deepEqual(sent.attendance,remote.attendance);
+  assert.ok(sent.customTasks.some(t=>t.title==='Edited'));
+  assert.ok(JSON.parse(q.store.cos_sync_base).f.profile);
+});
+
+test('a lost startup comparison cannot transfer pending edits to B or silently discard a profile edit',()=>{
+  const {store,data}=interruptedFirstEdit('safeSetStorage(KEY_PROFILE,{...deskCloudCopy().profile,name:"Mine"}); syncToCloud()');
+  const b=phone(store,{});
+  b.eval('currentUser={uid:"B"}');
+  b.subscribeUserCloudData('B');
+  assert.equal(b.listeners.length,0);
+  const q=phone(store,{});
+  q.subscribeUserCloudData('A');
+  q.emit(data);
+  assert.equal(q.writes.length,0);
+  assert.match(q.store.cos_profile,/Mine/);
+  assert.ok(q.eval('signinHeld("A")'));
+});
+
+test('a pending edit with no comparison waits for space for the safety copy',()=>{
+  const {store,data}=interruptedFirstEdit('safeSetStorage(KEY_PROFILE,{...deskCloudCopy().profile,name:"Mine"}); syncToCloud()');
+  const q=phone(store,{});
+  q.subscribeUserCloudData('A');
+  const restore=refuseStorageWrites(q,key=>key==='cos_signin_backup');
+  q.emit(data);
+  q.eval('window.chooseSigninOption("both")');
+  assert.match(q.store.cos_profile,/Mine/);
+  assert.ok(q.store.cos_sync_waiting);
+  assert.equal(q.writes.length,0);
+  restore();
+  q.emit(data);
+  q.eval('window.chooseSigninOption("device"); closeToast(toastState.visible,true)');
+  q.timers.find(t=>t.ms===7500).fn();
+  assert.equal(q.writes[0].data.profile.name,'Mine');
+});
+
+test('Undo still requires a safety copy before replacing an uncertain edit',()=>{
+  const {store,data}=interruptedFirstEdit('safeSetStorage(KEY_PROFILE,{...deskCloudCopy().profile,name:"Mine"}); syncToCloud()');
+  const q=phone(store,{});
+  q.subscribeUserCloudData('A');
+  q.emit(data);
+  q.eval('window.chooseSigninOption("both")');
+  assert.ok(q.eval('undoSignin()'));
+  const restore=refuseStorageWrites(q,key=>key==='cos_signin_backup');
+  q.eval('window.chooseSigninOption("both"); flushSyncOnBackground()');
+  restore();
+  assert.ok(q.eval('signinHeld("A")'));
+  assert.match(q.store.cos_profile,/Mine/);
+  assert.equal(q.writes.length,0);
+});
+
+test('choosing a matching account copy settles the lost comparison after Undo expires',()=>{
+  const q=phone({cos_sync_base:'{"uid":"A","f":{}}',cos_sync_waiting:'{"uid":"A"}'},{});
+  const data=q.deskCloudCopy(); data.profile={...data.profile,name:'Fresh'};
+  q.subscribeUserCloudData('A');
+  q.eval('semesterCatchUp="A"; startSemesterSync=()=>{}');
+  q.emit(data);
+  q.eval('window.chooseSigninOption("both"); closeToast(toastState.visible,true)');
+  assert.ok(q.store.cos_sync_waiting);
+  q.timers.find(t=>t.ms===7500).fn();
+  assert.equal(q.writes.length,0);
+  assert.equal(q.store.cos_sync_waiting,undefined);
+  assert.equal(q.eval('syncLooksPending()'),false);
+  assert.ok(q.eval('semesterCatchUpDone.has("A")'));
+});
+
+test('choosing the device keeps unsent settings as well as profile',()=>{
+  const {store,data}=interruptedFirstEdit('safeSetStorage(KEY_HIDDEN_SUBJECTS,["Mine"]); syncToCloud()');
+  const q=phone(store,{});
+  q.subscribeUserCloudData('A');
+  q.emit(data);
+  q.eval('window.chooseSigninOption("device"); closeToast(toastState.visible,true)');
+  q.timers.find(t=>t.ms===7500).fn();
+  assert.deepEqual(q.writes[0].data.hiddenSubjects,['Mine']);
+});
+
+test('a legacy waiting mark without any owner base still catches up before migration',()=>{
+  const q=phone({cos_sync_waiting:'{"uid":"A"}'});
+  const data=q.deskCloudCopy();
+  q.subscribeUserCloudData('A');
+  q.eval('semesterCatchUp="A"');
+  q.emit({...data,attendance:{}});
+  assert.equal(q.eval('signinHeld("A")'),false);
+  assert.deepEqual(q.writes[0].data.attendance,data.attendance);
+});
