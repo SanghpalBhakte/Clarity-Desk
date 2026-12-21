@@ -63,6 +63,7 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - Before pull/merge/rebase, report `git status`, branch, and remotes first.
 
 ## Shipping (batched: only when the user says "ship")
+- Push a branch once per round: before each push run lint, `npm test` and the specs for the area touched; gather review/codex fixes into one push. Each push cancels and restarts CI and can leave the next run queued for many minutes.
 - Open PRs with `gh pr create --draft`; run `gh pr ready <n>` only once the review is done and its fixes are pushed. merge-pr waits while a PR is a draft.
 - Run `codex review --base origin/main` before `gh pr ready` on changes to app logic, and fix or answer what it finds. Codex's GitHub app reviews again once the PR is ready (it skips drafts); merge-pr waits on its unresolved threads.
 - After every change, merge the `claude/*` PR with `npm run merge-pr -- <n> [<n> ...]` (rules and behaviour in its header), and confirm the folder matches `origin/main` (same `HEAD`, clean `git status`). Do not run `npm run ship` then: merged PRs wait on `main` (nothing goes live until ship).
