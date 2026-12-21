@@ -18,7 +18,7 @@ const blocked = [
   'npx playwright test tests/x.spec.ts --reporter=line 2>&1 | tail -3',
   'npm run test:visual | tail -4',
   'cat > "$TMPDIR/b.md" <<EOF\nhi\nEOF\ngh issue create --body-file "$TMPDIR/b.md"',
-  'git push && gh pr create --title t --body-file test-results/pr-body.md',
+  'git push && gh pr create --title t --body-file .pr/pr-body.md',
   'echo hi; npx playwright test',
   'gh pr create --title t --body "line one\nline two"',
   `cd "${ROOT}" && gh pr view 1`,
@@ -27,7 +27,7 @@ const blocked = [
 ];
 const allowed = [
   'gh pr view 1',
-  'gh pr create --title "a | b" --body-file test-results/pr-body.md',
+  'gh pr create --title "a | b" --body-file .pr/pr-body.md',
   'npx playwright test tests/x.spec.ts --reporter=line',
   'npm run test:pwa-smoke',
   'npm run test:pwa-smoke --prefix .claude/worktrees/x',
@@ -40,7 +40,7 @@ for (const c of blocked) { const r = run(c); check(`blocks: ${c.split('\n')[0]}`
 for (const c of allowed) { const r = run(c); check(`allows: ${c}`, r.status === 0, `exit ${r.status}: ${r.stderr.trim()}`); }
 
 const msg = run('gh pr view 1 | head').stderr;
-check('message points at a body file both sides can read', msg.includes('test-results/') && !msg.includes('$TMPDIR'), msg.trim());
+check('message points at a body file both sides can read', msg.includes('.pr/pr-body.md') && !msg.includes('test-results/') && !msg.includes('$TMPDIR'), msg.trim());
 
 if (fails) process.exit(1);
 console.log('Bash guard checks passed.');
