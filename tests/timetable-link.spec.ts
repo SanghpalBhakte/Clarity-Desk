@@ -197,3 +197,63 @@ test('demo timetable: B1 keeps General + Lab 1, the toast link gives a B2 classm
   expect((theirs[5] || []).map((c: any) => `${c.time}|${c.room}`)).toEqual(['09:30|A-204']);
   await other.close();
 });
+
+// Opening a link takes #tt= out of the address, so the in-app browser card's two
+// ways out used to point at an empty app. The card is hidden while the review is
+// open, so a student meets it after Save or Cancel: both must carry the timetable.
+const INSTAGRAM_ANDROID = 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 Instagram 312.0.0.34.111 Android';
+
+test.describe('inside Instagram', () => {
+  test.use({ userAgent: INSTAGRAM_ANDROID });
+  const inAppCard = (page: Page) => page.locator('#inapp-banner');
+  const chromeLink = (page: Page) => inAppCard(page).getByRole('link', { name: 'Open in Chrome' });
+
+  for (const [how, button] of [['saving', 'Confirm & Save Schedule'], ['cancelling', 'Cancel']]) {
+    test(`after ${how}, Open in Chrome and Copy link still carry the timetable`, async ({ page, context, browser, baseURL }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const code = linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2']);
+      await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+      await page.goto(`/#tt=${code}`);
+      await expect(review(page)).toBeVisible();
+      await review(page).getByRole('button', { name: button, exact: true }).click();
+      await page.clock.runFor(1500);
+      await expect(inAppCard(page)).toBeVisible();
+
+      // Android reads the options after the last '#'; everything before it is the page to open.
+      const intent = await chromeLink(page).getAttribute('href') || '';
+      const cut = intent.lastIndexOf('#');
+      expect(intent.slice(cut)).toBe('#Intent;scheme=https;package=com.android.chrome;end');
+      expect(intent.slice(0, cut)).toBe(`intent://${new URL(baseURL!).host}/#tt=${code}`);
+
+      await inAppCard(page).getByRole('button', { name: 'Copy link' }).click();
+      await expect(page.locator('.toast-line1', { hasText: 'Link copied. Paste it into Chrome or Safari.' })).toBeVisible();
+      const url = await page.evaluate(() => navigator.clipboard.readText());
+      expect(url).toBe(`${baseURL}/#tt=${code}`);
+
+      // Chrome has its own empty storage: the copied link must bring the timetable there.
+      const chrome = await browser.newContext({ viewport: { width: 393, height: 852 }, timezoneId: 'Asia/Kolkata' });
+      const p2 = await chrome.newPage();
+      await p2.goto(url);
+      await expect(p2.locator('#tt-preview-backdrop')).toContainText('Data Structures Lab');
+      await chrome.close();
+    });
+  }
+
+  test('a link opened while the card is already showing updates the card', async ({ page }) => {
+    await seed(page, { ...MESSY_FLAGS });
+    await page.goto('/');
+    await page.clock.runFor(1500);
+    await expect(chromeLink(page)).toHaveAttribute('href', /\/#dashboard#Intent;/);
+    const code = linkCode({ Tue: [LECTURE] }, []);
+    await page.evaluate((c) => { window.location.hash = `tt=${c}`; }, code);
+    await expect(review(page)).toBeVisible();
+    await expect(page.locator('#inapp-banner a')).toHaveAttribute('href', new RegExp(`/#tt=${code}#Intent;`));
+  });
+
+  test('a broken link is not carried along', async ({ page }) => {
+    await seed(page, { ...MESSY_FLAGS });
+    await page.goto('/#tt=AAAAAAAAAAAAAAAAAAAAAAAA');
+    await page.clock.runFor(1500);
+    await expect(chromeLink(page)).not.toHaveAttribute('href', /tt=/);
+  });
+});
