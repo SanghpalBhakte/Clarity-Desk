@@ -108,6 +108,8 @@ check('a batch tag code ("A2") is not a short form', !C('Maths III', 'A2').inclu
 check('lowercase course number goes last', C('Signals', 'cs302').slice(-1)[0] === 'cs302');
 check('hyphenated name: Object-Oriented Programming -> OOP', C('Object-Oriented Programming').includes('OOP'));
 check('combined lab row -> whole text, "DS Lab + OS Lab", "2 labs"', eq(C('DS Lab A1 + OS Lab A2'), ['DS Lab A1 + OS Lab A2', 'DS + OS', '2 labs']));
+check('C++ is one subject, not two labs', !C('Object Oriented Programming Using C++', 'OOP', 'lab').includes('2 labs') && C('Object Oriented Programming Using C++', 'OOP', 'lab').includes('OOP Lab'));
+check('C++ beside another lab is still two labs', eq(C('C++ Lab B1 + OS Lab B2').slice(-1), ['2 labs']));
 check('blank own name falls back to automatic', C('DBMS').length === app.stripLabelCandidates({ subject: 'DBMS' }, '   ').length);
 check('prototype names are safe', Array.isArray(C('constructor')) && !String(C('constructor')).includes('function'));
 

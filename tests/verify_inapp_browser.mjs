@@ -94,7 +94,7 @@ check('Settings swaps the Google button for "open in browser first" inside in-ap
   appSrc.includes("${detectDevice().inApp\n                ? `<button class=\"btn btn-primary\" onclick=\"showInAppBanner()\"") ? true : 'Settings swap missing');
 
 check('The card is shown on open in an in-app browser', () =>
-  appSrc.includes('if (detectDevice().inApp) setTimeout(() => showInAppBanner(), 1200);') ? true : 'init hook missing');
+  appSrc.includes('if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);') ? true : 'init hook missing');
 
 check('While the welcome is open the card waits (it would sit hidden under it), then shows when the welcome closes', () => {
   nav.userAgent = UA.instagramAndroid; appended.length = 0;

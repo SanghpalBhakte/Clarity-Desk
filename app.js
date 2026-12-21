@@ -5776,12 +5776,16 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     selectedTimetablePreviewBatch = 'all';
   }
 
+  linkReviewStep = !pendingTimetableLink ? ''
+    : detectDevice().inApp ? 'inapp' : linkReviewFirstStep();
+
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.id = 'tt-preview-backdrop';
 
   renderTimetablePreviewModalContent(backdrop);
   document.body.appendChild(backdrop);
+  if (linkReviewStep) c2FitNames();   // names are measured, so only once on the page
   keepSheetAboveKeyboard(backdrop);
 }
 
@@ -5950,7 +5954,188 @@ function previewCheckLabel(count) {
   return pendingTimetableLink ? 'Check the times and breaks against your timetable.' : 'Nothing flagged. Check the times and breaks against your photo.';
 }
 
+// ── A link's short review ─────────────────────────────────────
+// A Timetable link asks one question (which lab group), shows that group's next
+// college day in Today's own rows, then saves through the same path as a scan.
+// Steps: 'inapp' (the way out of Instagram and the like, before anything is
+// saved) → 'ask' → 'day'; '' is the full editable list, which a scan always gets.
+let linkReviewStep = '';
+let inAppCardDeclined = false;   // "Stay" in the 'inapp' step: the card doesn't ask again this visit
+
+function linkReviewGroups() {
+  return [...new Set(pendingExtractedSchedule.flatMap(r => r.batches || []))].sort();
+}
+
+function linkReviewFirstStep() {
+  return linkReviewGroups().length && selectedTimetablePreviewBatch === 'all' ? 'ask' : 'day';
+}
+
+// The next day (from today) with a kept class still to come: { days, date, rows } or null.
+// A holiday is skipped. When it hides the next two weeks, a usual day is shown as a
+// sample: no date, no "Today", no countdown.
+function linkReviewNextDay(keep) {
+  const now = currentTimeMinutes();
+  const find = (skipHoliday) => {
+    for (let days = 0; days < 14; days++) {
+      const date = new Date();
+      date.setHours(12, 0, 0, 0);
+      date.setDate(date.getDate() + days);
+      if (skipHoliday && isHolidayActive(localDateKey(date))) continue;
+      const rows = pendingExtractedSchedule
+        .filter(r => PREVIEW_DAYS.indexOf(r.day) + 1 === date.getDay() && isTeachingClass(r) && keep(r))
+        .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+      if (rows.length && (days || rows.some(r => timeToMinutes(r.end) > now))) return { days, date, rows };
+    }
+    return null;
+  };
+  const next = find(true);
+  if (next) return next;
+  const usual = find(false);
+  return usual && { ...usual, sample: true };
+}
+
+function linkReviewDayName({ days, date, sample }) {
+  if (sample) return `A usual ${date.toLocaleDateString('en-IN', { weekday: 'long' })}`;
+  if (days < 2) return days ? 'Tomorrow' : 'Today';
+  const name = date.toLocaleDateString('en-IN', { weekday: 'long' });
+  return days < 7 ? name : `${name}, ${ttLinkDateLabel(localDateKey(date))}`;
+}
+
+function linkReviewDayRowsHtml({ days, rows, sample }) {
+  const now = currentTimeMinutes(), ahead = days || sample;
+  const next = ahead ? null : rows.find(r => timeToMinutes(r.time) > now);
+  return rows.map(r => {
+    const from = timeToMinutes(r.time), live = !ahead && from <= now && now < timeToMinutes(r.end);
+    const type = (PREVIEW_TYPES.find(([v]) => v === r.type) || PREVIEW_TYPES[0])[1];
+    const group = selectedTimetablePreviewBatch === 'all' ? (r.batches || []).join(', ') : '';
+    const sub = [r.room || (r.type === 'lecture' ? '' : type), group].filter(Boolean).join(' · ');
+    const status = live ? 'In class' : r === next ? `In ${formatCountdown(from - now)}` : '';
+    return `<li class="c2-row${status ? ' next' : ''}"><div class="c2-face-static"><time>${formatDisplayTime(r.time)}</time><span class="c2-nm">${c2NameHTML(r)}${sub ? `<small>${escHtml_cd(sub)}</small>` : ''}</span>${status ? `<span class="c2-st">${status}</span>` : ''}</div></li>`;
+  }).join('');
+}
+
+function linkReviewAskHtml() {
+  const groups = linkReviewGroups();
+  const rows = groups.map(g => {
+    const next = linkReviewNextDay(r => (r.batches || []).length > 0 && shouldKeepClassForUserBatch(r, g));
+    // After its last class today, "today" must not name a lab that has ended.
+    const c = next && (next.rows.find(r => next.days || next.sample || timeToMinutes(r.end) > currentTimeMinutes()));
+    const day = next ? linkReviewDayName(next) : '';
+    const when = c ? `${c.type === 'lab' ? 'Lab' : 'Class'} ${next.sample ? day.replace('A usual', 'on a usual') : next.days < 2 ? day.toLowerCase() : day}, ${formatDisplayTime(c.time)}` : '';
+    return `<li class="c2-row"><button type="button" class="c2-face" data-group="${escAttr_cd(g)}" onclick="pickLinkGroup(this.dataset.group)"><span class="ttp-link-g">${escHtml_cd(g)}</span><span class="c2-nm">${c ? c2NameHTML(c) : ''}${when ? `<small>${when}</small>` : ''}</span></button></li>`;
+  }).join('');
+  const plain = (label, sub, call) => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" onclick="${call}"><span class="c2-nm"><b>${label}</b><small>${sub}</small></span></button></li>`;
+  return `<h3 tabindex="-1">Which lab group are you in?</h3><ul class="c2-rows">${rows}${
+    // A link made from a saved timetable often holds only the sender's group.
+    groups.length === 1 ? plain('Another group', `This link has labs for ${escHtml_cd(groups[0])} only`, 'openFullLinkReview(true)') : ''}${
+    // Saving every group keeps a lab group this phone already has, so Today would still show only that one.
+    linkSaveKeepsGroup() ? '' : plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
+}
+
+// Classes the review itself turned into "Not a subject" (NCC, Sports): the short
+// review never shows their rows, so it names them.
+function linkReviewOffNote(kept, count) {
+  const names = [...new Set(kept.filter(r => r.autoOff && r.type === 'off').map(r => r.subject))];
+  if (!names.length) return '';
+  const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
+  return `<p class="ttp-note tt-link-off"><strong>Not counted as a class: ${escHtml_cd(shown)}.</strong> If you get attendance for ${names.length > 1 ? 'any of them' : 'it'}, change it under ${linkReviewCheckLabel(count)}.</p>`;
+}
+
+function linkReviewCheckLabel(count) {
+  return count === 1 ? 'Check the class' : `Check all ${count} classes`;
+}
+
+function linkSaveKeepsGroup() {
+  return !semesterLocal() && !!(liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim();
+}
+
+// The same rule Today uses for its lab group question, as it will be after "Not sure" is saved.
+function todayWillAskGroup() {
+  return !isSelfStudyMode() && !onbGet('onb_group_skip') && !linkSaveKeepsGroup();
+}
+
+function linkReviewDayHtml() {
+  const kept = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
+  previewOverlapRows = previewBreakOverlaps(kept);
+  const all = selectedTimetablePreviewBatch === 'all';
+  const next = linkReviewNextDay(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
+  const count = kept.filter(isTeachingClass).length;
+  const checks = kept.filter(previewNeedsCheck).length;
+  const grouped = linkReviewGroups().length > 0;
+  return `${grouped ? `<div class="ttp-link-pick"><span>Lab group <b>${all ? 'not picked' : escHtml_cd(selectedTimetablePreviewBatch)}</b></span><button type="button" class="ttp-link-quiet" onclick="setLinkReviewStep('ask')">${all ? 'Pick' : 'Change'}</button></div>` : ''}
+    ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
+    ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
+    ${linkReviewOffNote(kept, count)}
+    ${termNeedsChoice() ? semesterQuestion() : ''}
+    <div class="ttp-link-acts">
+      <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
+      <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
+    </div>`;
+}
+
+function linkReviewInAppHtml() {
+  const app = inAppName();
+  const forgets = `${app || 'This app'} can forget your desk when it closes.`;
+  const android = detectDevice().os === 'android';
+  return `<h3 tabindex="-1">Open this in ${android ? 'Chrome' : 'your browser'}</h3>
+    <p class="ttp-link-lead">${forgets} ${android ? 'Your timetable comes with you.' : 'Copy the link and paste it in Safari. Your timetable comes with it.'}</p>
+    <div class="ttp-link-acts">
+      ${android ? `<a class="btn-primary" href="${escHtml_cd(chromeIntentUrl())}">Open in Chrome</a>` : '<button type="button" class="btn-primary" onclick="copyInAppLink()">Copy link</button>'}
+      <button type="button" class="ttp-link-quiet" onclick="stayInApp()">Stay ${app ? `in ${app}` : 'here'}</button>
+    </div>`;
+}
+
+function linkMissNoteHtml() {
+  // The link's own list stops at eight groups; its classes may have more.
+  const groups = [...new Set([...(pendingTimetableLink.groups || []), ...linkReviewGroups()])].sort();
+  return timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch)
+    ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : '';
+}
+
+function renderLinkReview(backdrop) {
+  const when = ttLinkDateLabel(pendingTimetableLink.date);
+  const miss = linkReviewStep === 'day' ? linkMissNoteHtml() : '';
+  const body = { inapp: linkReviewInAppHtml, ask: linkReviewAskHtml, day: linkReviewDayHtml }[linkReviewStep]();
+  backdrop.innerHTML = `
+    <div class="modal ttp-link" onclick="event.stopPropagation()">
+      <button type="button" class="c2-x" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
+      <h2>Your class timetable</h2>
+      <p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}${miss ? `.${miss}` : ''}</p>
+      ${body}
+    </div>`;
+  if (backdrop.isConnected) c2FitNames();
+}
+
+window.setLinkReviewStep = function(step) {
+  linkReviewStep = step;
+  const backdrop = document.getElementById('tt-preview-backdrop');
+  if (!backdrop) return;
+  renderTimetablePreviewModalContent(backdrop);
+  backdrop.querySelector('.ttp-link h3')?.focus({ preventScroll: true });
+};
+window.pickLinkGroup = function(group) {
+  selectedTimetablePreviewBatch = group;
+  window.setLinkReviewStep('day');
+};
+window.stayInApp = function() {
+  inAppCardDeclined = true;
+  document.getElementById('inapp-banner')?.remove();
+  window.setLinkReviewStep(linkReviewFirstStep());
+};
+window.openFullLinkReview = function(pickGroup = false) {
+  window.setLinkReviewStep('');
+  if (pickGroup) document.getElementById('tt-preview-batch-select')?.focus();
+};
+
+// A field of the full list, for the save check. A link's short review has no
+// fields, so the list opens first.
+function previewField(id) {
+  if (linkReviewStep) window.openFullLinkReview();
+  return document.getElementById(id);
+}
+
 function renderTimetablePreviewModalContent(backdrop) {
+  if (linkReviewStep) { renderLinkReview(backdrop); return; }
   const discoveredBatches = new Set();
   pendingExtractedSchedule.forEach(item => {
     (item.batches || []).forEach(b => discoveredBatches.add(b));
@@ -6042,9 +6227,7 @@ function renderTimetablePreviewModalContent(backdrop) {
 
       ${pendingTimetableLink ? (() => {
         const when = ttLinkDateLabel(pendingTimetableLink.date);
-        const groups = pendingTimetableLink.groups || [];
-        const misses = timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch);
-        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${misses ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : ''}</p>`;
+        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${linkMissNoteHtml()}</p>`;
       })() : ''}
 
       ${pendingExtractionNeedsReview ? `
@@ -6253,7 +6436,7 @@ window.confirmSaveExtractedTimetable = function() {
 
   if (!toSave.length) {
     const msg = 'Add at least one class, or pick "All batches".';
-    const batchEl = document.getElementById('tt-preview-batch-select');
+    const batchEl = previewField('tt-preview-batch-select');
     const saveRow = document.querySelector('#tt-preview-backdrop .btn-primary[onclick^="confirmSaveExtractedTimetable"]')?.parentElement;
     if (batchEl && saveRow) reportFormErrors([{ input: batchEl, msg, isValid: () => pendingExtractedSchedule.some(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)), anchor: saveRow.previousElementSibling || saveRow }]);
     else showToast(msg, 'note');
@@ -6267,9 +6450,9 @@ window.confirmSaveExtractedTimetable = function() {
     const idx = pendingExtractedSchedule.indexOf(item);
     const day = dayFull[item.day] || item.day;
     const subj = (item.subject || '').trim();
-    const subjEl = document.getElementById(`preview-subject-${idx}`);
     if (!subj && item.type !== 'off') {
       const msg = `${day}, ${formatDisplayTime(item.time)}: add the subject name.`;
+      const subjEl = previewField(`preview-subject-${idx}`);
       revealPreviewField(subjEl);
       if (subjEl) reportFormErrors([{ input: subjEl, msg }]); else showToast(msg, 'fail');
       return;
@@ -6279,7 +6462,8 @@ window.confirmSaveExtractedTimetable = function() {
     const timeNorm = normalizeTimetableTime(`${item.time || '10:00'} - ${item.end || '11:00'}`);
     if (!timeNorm.isValid) {
       const msg = `${day} row, start time: write it like 9:30 AM.`;
-      const timeEl = document.getElementById(`preview-time-${idx}`);
+      const timeEl = previewField(`preview-time-${idx}`);
+      const subjEl = previewField(`preview-subject-${idx}`);
       // The note sits under the row's wide subject cell; the time cell is narrow.
       revealPreviewField(timeEl);
       if (timeEl) reportFormErrors([{ input: timeEl, msg, isValid: (v) => normalizeTimetableTime(`${v} - ${item.end || '11:00'}`).isValid, anchor: subjEl || timeEl }]);
@@ -6288,7 +6472,8 @@ window.confirmSaveExtractedTimetable = function() {
     }
     if (classTimesBackwards(item.time || '10:00', item.end || '11:00')) {
       const msg = `${day}, ${formatDisplayTime(item.time)}: the end time must be after the start time.`;
-      const endEl = document.getElementById(`preview-end-${idx}`);
+      const endEl = previewField(`preview-end-${idx}`);
+      const subjEl = previewField(`preview-subject-${idx}`);
       revealPreviewField(endEl);
       if (endEl) reportFormErrors([{ input: endEl, msg, isValid: (v) => !classTimesBackwards(item.time || '10:00', v), anchor: subjEl || endEl }]);
       else showToast(msg, 'fail');
@@ -6301,7 +6486,7 @@ window.confirmSaveExtractedTimetable = function() {
   if (clash) {
     const idx = pendingExtractedSchedule.indexOf(clash);
     const msg = `${dayFull[clash.day] || clash.day}, ${formatDisplayTime(clash.time)}: this ${clash.subject || 'break'} is inside a class. Remove it or change its time.`;
-    const timeEl = document.getElementById(`preview-time-${idx}`);
+    const timeEl = previewField(`preview-time-${idx}`);
     revealPreviewField(timeEl);
     if (timeEl) reportFormErrors([{ input: timeEl, msg, anchor: document.getElementById(`preview-subject-${idx}`) || timeEl }]);
     else showToast(msg, 'fail');
@@ -10271,8 +10456,12 @@ function chromeIntentUrl(loc = location) {
   return `intent://${loc.host}${loc.pathname}${inAppHash(loc)}#Intent;scheme=https;package=com.android.chrome;end`;
 }
 
+function inAppName(ua = navigator.userAgent || '') {
+  return /Instagram/i.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(ua) ? 'Facebook' : '';
+}
+
 function inAppBannerHtml(dev = detectDevice()) {
-  const where = /Instagram/i.test(navigator.userAgent || '') ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(navigator.userAgent || '') ? 'Facebook' : 'another app';
+  const where = inAppName() || 'another app';
   const steps = dev.os === 'ios'
     ? `Tap <strong>•••</strong> or the share icon, then <strong>Open in browser</strong>.`
     : `Open it in Chrome so your desk is saved and Google sign-in works.`;
@@ -12868,11 +13057,12 @@ function stripLabelCandidates(entry, own) {
   const raw = String((entry && entry.subject) || '').trim();
   const uniq = (list) => list.filter((x, i) => x && list.indexOf(x) === i);
   // A combined lab row ("DS Lab A1 + OS Lab A2"): the whole text, each part's shortest name, then "2 labs".
-  if (raw.includes('+')) {
-    const parts = raw.split('+').map(p => p.trim()).filter(Boolean);
+  // The "++" of C++ joins nothing.
+  const parts = raw.replace(/\+{2,}/g, m => '＋'.repeat(m.length)).split('+').map(p => p.replace(/＋/g, '+').trim()).filter(Boolean);
+  if (parts.length > 1) {
     const shortest = (p) => stripLabelCandidates({ subject: p }).slice(1).sort((a, b) => a.length - b.length)[0] || '';
     const joined = parts.map(shortest);
-    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', parts.length > 1 ? `${parts.length} labs` : '']);
+    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', `${parts.length} labs`]);
   }
   const isLab = (entry && entry.type === 'lab') || /\b(lab|labs|practicals?)\b/i.test(raw);
   const name = stripSubjectKey(entry);
@@ -13264,7 +13454,7 @@ function c2NameHTML(c) {
 }
 // Swaps a class name that would be cut for the longest shorter name that fits, at the width it has now. Display only.
 function c2FitNames() {
-  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short]').forEach(b => {
+  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
     let names;
     try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
     for (const n of names) {
@@ -25455,7 +25645,7 @@ function init() {
   bumpInstallOpens();
   scheduleInstallBanner();
   if (moveAction === 'card') setTimeout(() => showMovedBanner(), 2500);
-  if (detectDevice().inApp) setTimeout(() => showInAppBanner(), 1200);
+  if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);
   setInterval(() => {
     checkScheduledNotifications();
       updateLiveClockDisplay();

@@ -2780,6 +2780,29 @@ a.card:hover,
    the Add timetable sheet, and the Send to your class sheet. */
 .tt-link-note { margin: 0 0 14px; }
 .tt-link-miss { color: var(--text-primary); }
+/* A link's short review: a sheet at the thumb on phones, with Today's own rows. */
+.modal.ttp-link { position: relative; max-width: 520px; max-height: 94%; padding: 24px 20px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--c2-sheet); color: var(--c2-ink); }
+@media (max-width: 640px) {
+  #tt-preview-backdrop:has(.ttp-link) { place-items: end center; padding: 0; }
+  .modal.ttp-link { border-width: 0; border-radius: 24px 24px 0 0; }
+}
+.ttp-link h2, .ttp-link h3 { margin: 0; font-size: var(--ds-text-20); line-height: 1.2; font-weight: var(--th-tw, 600); color: var(--c2-ink); outline: 0; }
+.ttp-link h2 { padding-right: 40px; }
+.ttp-link h3 { margin-top: 28px; }
+.ttp-link .tt-link-note { margin: 4px 0 0; }
+.ttp-link .ttp-note, .ttp-link .ttp-link-lead { color: var(--c2-mut); }
+.ttp-link .c2-rows { margin-top: 4px; }
+.ttp-link .c2-face, .ttp-link .c2-face-static { min-height: 64px; background: var(--c2-sheet); }
+.ttp-link .c2-face-static { cursor: default; }
+.ttp-link .ttp-link-plain { grid-template-columns: minmax(0, 1fr); }
+.ttp-link-g { font-size: var(--ds-text-20); font-weight: 600; }
+.ttp-link-pick { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 16px; border-bottom: 1px solid var(--c2-line); font-size: var(--c2-fs-16); }
+.ttp-link-pick b { font-weight: 600; }
+.ttp-link-lead { margin: 4px 0 0; font-size: var(--c2-fs-16); line-height: 1.45; }
+.ttp-link-quiet { min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: var(--c2-fs-14); color: var(--c2-mut); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ttp-link-quiet:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; border-radius: 10px; }
+.ttp-link-acts { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 12px 0 4px; background: var(--c2-sheet); }
+.ttp-link-acts .btn-primary { display: flex; align-items: center; justify-content: center; min-height: 52px; font-size: var(--c2-fs-16); text-decoration: none; }
 .add-tt-paste { display: block; margin-top: 6px; }
 .tt-send-note { margin: 0 0 4px; }
 .tt-send-url { width: 100%; margin-top: 10px; font-size: var(--text-sm); word-break: break-all; }

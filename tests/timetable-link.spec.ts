@@ -32,8 +32,10 @@ async function seed(page: Page, data: Record<string, string> = {}) {
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_timetable') || 'null'));
 const review = (page: Page) => page.locator('#tt-preview-backdrop');
+const pickGroup = (page: Page, g: string) => review(page).locator(`[data-group="${g}"]`).click();
+const addToDesk = (page: Page) => review(page).getByRole('button', { name: 'Add to my desk' }).click();
 
-test('a new student opens a link: the review shows instead of the welcome, and Save keeps General + their lab', async ({ page }) => {
+test('a new student opens a link: the review shows instead of the welcome, and two taps keep General + their lab', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2'])}`);
   await expect(review(page)).toBeVisible();
@@ -43,9 +45,9 @@ test('a new student opens a link: the review shows instead of the welcome, and S
   expect(page.url()).not.toContain('tt=');
   expect(await saved(page)).toBeNull();
 
-  await review(page).locator('#tt-preview-batch-select').selectOption('B2');
+  await pickGroup(page, 'B2');
   await expect(page.locator('.tt-link-miss')).toHaveCount(0);
-  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await addToDesk(page);
   await expect(review(page)).toBeHidden();
 
   const tt = await saved(page);
@@ -111,7 +113,7 @@ test('Send to your class from the Timetable page copies a link that opens on ano
   const p2 = await other.newPage();
   await p2.goto(url);
   await expect(p2.locator('#tt-preview-backdrop')).toBeVisible();
-  await expect(p2.locator('#tt-preview-backdrop')).toContainText('Batch B1');
+  await expect(p2.locator('#tt-preview-backdrop [data-group="B1"]')).toBeVisible();
   await other.close();
 });
 
@@ -189,8 +191,8 @@ test('demo timetable: B1 keeps General + Lab 1, the toast link gives a B2 classm
   await p2.goto(url);
   const r2 = p2.locator('#tt-preview-backdrop');
   await expect(r2).toBeVisible();
-  await r2.locator('#tt-preview-batch-select').selectOption('B2');
-  await r2.getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await pickGroup(p2, 'B2');
+  await addToDesk(p2);
   await expect(r2).toBeHidden();
   const theirs = await p2.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_timetable') || 'null'));
   expect((theirs[1] || []).map((c: any) => `${(c.batches || []).join()}|${c.room}`)).toEqual(['|B-101', '|A-204', 'B2|Lab 2']);
@@ -198,46 +200,217 @@ test('demo timetable: B1 keeps General + Lab 1, the toast link gives a B2 classm
   await other.close();
 });
 
-// Opening a link takes #tt= out of the address, so the in-app browser card's two
-// ways out used to point at an empty app. The card is hidden while the review is
-// open, so a student meets it after Save or Cancel: both must carry the timetable.
+// ── The short review (handoff 02, slice B): one question, the next college day, Save ──
+const WEEK = {
+  Mon: [LECTURE, LAB_B1, LAB_B2],
+  Wed: [['09:00', '10:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []], ['14:00', '16:00', 'OS Lab', 'CSL302', 'lab', '', '', ['B1']], ['14:00', '16:00', 'CN Lab', 'CSL303', 'lab', 'Lab 5', '', ['B2']]],
+};
+
+test('each lab group shows its next lab, and picking one shows the next college day before saving', async ({ page }) => {
+  await seed(page);   // Wednesday 9 Dec, 12:00
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await expect(review(page).getByRole('heading', { name: 'Which lab group are you in?' })).toBeVisible();
+  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab today, 2:00 PM');
+  await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: /Another group/ })).toHaveCount(0);
+
+  await pickGroup(page, 'B2');
+  await expect(review(page).getByRole('heading', { name: 'Today' })).toBeFocused();
+  const rows = review(page).locator('.c2-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('Lab 5');
+  await expect(rows.nth(1)).toContainText('In 2h 00m');
+  expect(await saved(page)).toBeNull();
+  for (const b of await review(page).getByRole('button').all()) expect(Math.round((await b.boundingBox())!.height * 10) / 10).toBeGreaterThanOrEqual(44);
+
+  await review(page).getByRole('button', { name: 'Change' }).click();
+  await pickGroup(page, 'B1');
+  await expect(review(page)).toContainText('Lab group B1');
+});
+
+test('a subject named C++ is one lab, not two joined with a plus', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await seed(page);
+  const cpp = ['14:00', '16:00', 'Object Oriented Programming Using C++', 'OOP', 'lab', '', '', ['B2']];
+  await page.goto(`/#tt=${linkCode({ Wed: [cpp] }, ['B2'])}`);
+  await expect(review(page).locator('[data-group="B2"]')).toContainText('OOP Lab');
+  await expect(review(page)).not.toContainText('2 labs');
+});
+
+test('after the last class today, the preview is the next day with classes', async ({ page }) => {
+  await seed(page);
+  await page.goto(`/#tt=${linkCode({ Mon: WEEK.Mon, Wed: [['09:00', '10:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, ['B1', 'B2'])}`);
+  await pickGroup(page, 'B1');
+  await expect(review(page).getByRole('heading', { name: 'Monday' })).toBeVisible();
+});
+
+test('Not sure adds every group, says so, and Today asks for the group', async ({ page }) => {
+  await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: /Not sure/ }).click();
+  await expect(review(page)).toContainText('Every group’s labs are added. Today will ask for your group.');
+  await addToDesk(page);
+  await expect(review(page)).toHaveCount(0);
+  const tt = await saved(page);
+  expect([tt[1].length, tt[3].length]).toEqual([3, 3]);
+  await expect(page.locator('#page-dashboard')).toContainText('Which lab group are you in?');
+});
+
+test('Not sure does not promise a question the student already skipped on Today', async ({ page }) => {
+  await seed(page, { cos_notified_history: JSON.stringify({ onb_group_skip: true }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: /Not sure/ }).click();
+  await expect(review(page)).toContainText('Every group’s labs are added.');
+  await expect(review(page)).not.toContainText('Today will ask');
+});
+
+test('a class turned into "Not a subject" is named before saving, and can be put back', async ({ page }) => {
+  await seed(page);
+  const ncc = ['15:00', '16:00', 'NCC', '', 'lecture', '', '', []];
+  await page.goto(`/#tt=${linkCode({ Wed: [LECTURE, ncc] }, [])}`);
+  await expect(review(page)).toContainText('Not counted as a class: NCC.');
+  await review(page).getByRole('button', { name: 'Check the class' }).click();
+  await expect(review(page).locator('details.ttp-row')).toHaveCount(2);
+});
+
+test('during a holiday with no end, the preview is a usual day, never "Today"', async ({ page }) => {
+  await seed(page, { cos_holiday: JSON.stringify({ on: true, since: '2026-12-01' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab on a usual Wednesday, 2:00 PM');
+  await pickGroup(page, 'B2');
+  await expect(review(page).getByRole('heading', { name: 'A usual Wednesday' })).toBeVisible();
+  await expect(review(page).locator('.c2-st')).toHaveCount(0);
+});
+
+test('Not sure does not promise Today will ask in self-study mode', async ({ page }) => {
+  await seed(page, { cos_profile: JSON.stringify({ name: 'Riya', studyMode: 'self' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: /Not sure/ }).click();
+  await expect(review(page)).toContainText('Every group’s labs are added.');
+  await expect(review(page)).not.toContainText('Today will ask');
+});
+
+test('a phone that already has a lab group is not offered Not sure, which would keep that group', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B1' }) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await review(page).getByRole('button', { name: 'Change' }).click();
+  await expect(review(page).locator('[data-group]')).toHaveCount(2);
+  await expect(review(page).getByRole('button', { name: /Not sure/ })).toHaveCount(0);
+});
+
+test('a ninth lab group is not called missing', async ({ page }) => {
+  await seed(page);
+  const groups = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
+  const labs = groups.map(g => ['14:00', '16:00', 'OS Lab', 'CSL302', 'lab', '', '', [g]]);
+  await page.goto(`/#tt=${linkCode({ Wed: labs }, groups)}`);
+  await pickGroup(page, 'C3');
+  await expect(review(page).locator('.c2-row')).toHaveCount(1);
+  await expect(page.locator('.tt-link-miss')).toHaveCount(0);
+});
+
+test('a link with no labs skips the question: one tap', async ({ page }) => {
+  await seed(page);
+  await page.goto(`/#tt=${linkCode({ Mon: [LECTURE], Wed: [['15:00', '16:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, [])}`);
+  await expect(review(page).getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(review(page)).not.toContainText('Lab group');
+  await addToDesk(page);
+  expect((await saved(page))[1]).toHaveLength(1);
+});
+
+test('a link with one group only offers another group through the full list, with the warning', async ({ page }) => {
+  await seed(page);
+  await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1] }, ['B1'])}`);
+  await review(page).getByRole('button', { name: /Another group/ }).click();
+  await expect(page.locator('#tt-preview-batch-select')).toBeFocused();
+  await page.locator('#tt-preview-batch-select').selectOption('B2');
+  await expect(page.locator('.tt-link-miss')).toContainText('This link has labs for B1 only.');
+  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  expect((await saved(page))[1]).toHaveLength(1);
+});
+
+test('a row that can’t be saved opens the full list at that row', async ({ page }) => {
+  await seed(page);
+  const backwards = ['16:00', '15:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []];
+  await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2], Tue: [backwards] }, ['B1', 'B2'])}`);
+  await pickGroup(page, 'B2');
+  await addToDesk(page);
+  await expect(review(page)).toContainText('the end time must be after the start time');
+  const end = review(page).locator('details[open] input[id^="preview-end-"]');
+  await expect(end).toBeVisible();
+  expect(await saved(page)).toBeNull();
+  await end.fill('5:00 PM');
+  await end.blur();
+  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  expect((await saved(page))[2]).toHaveLength(1);
+});
+
+test('Check all opens the full editable list, and a saved timetable still asks before it is replaced', async ({ page }) => {
+  const old = { 0: [], 1: [{ subject: 'Physics', code: 'PH1', time: '08:00', end: '09:00', type: 'lecture', batches: [], room: '', teacher: '' }], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B2' }), cos_custom_timetable: JSON.stringify(old) });
+  await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  // The phone knows its lab group, so it is picked already.
+  await expect(review(page)).toContainText('Lab group B2');
+  await addToDesk(page);
+  await expect(page.getByText('Replace your saved timetable?')).toBeVisible();
+  expect((await saved(page))[1][0].subject).toBe('Physics');
+  await page.getByRole('button', { name: 'Cancel' }).last().click();
+  await review(page).getByRole('button', { name: 'Check all 4 classes' }).click();
+  await expect(review(page).locator('details.ttp-row')).toHaveCount(4);
+});
+
+// Opening a link takes #tt= out of the address, so the in-app browser's ways out
+// used to point at an empty app. They come before saving, and carry the timetable.
 const INSTAGRAM_ANDROID = 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 Instagram 312.0.0.34.111 Android';
+const INSTAGRAM_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 312.0.0';
+const CHROME_ANDROID = 'Mozilla/5.0 (Linux; Android 13; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+const INTENT_END = '#Intent;scheme=https;package=com.android.chrome;end';
 
 test.describe('inside Instagram', () => {
   test.use({ userAgent: INSTAGRAM_ANDROID });
   const inAppCard = (page: Page) => page.locator('#inapp-banner');
   const chromeLink = (page: Page) => inAppCard(page).getByRole('link', { name: 'Open in Chrome' });
 
-  for (const [how, button] of [['saving', 'Confirm & Save Schedule'], ['cancelling', 'Cancel']]) {
-    test(`after ${how}, Open in Chrome and Copy link still carry the timetable`, async ({ page, context, browser, baseURL }) => {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      const code = linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2']);
-      await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
-      await page.goto(`/#tt=${code}`);
-      await expect(review(page)).toBeVisible();
-      await review(page).getByRole('button', { name: button, exact: true }).click();
-      await page.clock.runFor(1500);
-      await expect(inAppCard(page)).toBeVisible();
+  test('Open in Chrome comes first and carries the timetable, and so does the card after closing', async ({ page, context, browser, baseURL }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const code = linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2']);
+    await seed(page);
+    await page.goto(`/#tt=${code}`);
+    await expect(review(page).getByRole('heading', { name: 'Open this in Chrome' })).toBeVisible();
+    // Android reads the options after the last '#'; everything before it is the page to open.
+    const want = `intent://${new URL(baseURL!).host}/#tt=${code}${INTENT_END}`;
+    expect(await review(page).getByRole('link', { name: 'Open in Chrome' }).getAttribute('href')).toBe(want);
 
-      // Android reads the options after the last '#'; everything before it is the page to open.
-      const intent = await chromeLink(page).getAttribute('href') || '';
-      const cut = intent.lastIndexOf('#');
-      expect(intent.slice(cut)).toBe('#Intent;scheme=https;package=com.android.chrome;end');
-      expect(intent.slice(0, cut)).toBe(`intent://${new URL(baseURL!).host}/#tt=${code}`);
+    await review(page).getByRole('button', { name: 'Close' }).click();
+    await page.clock.runFor(1500);
+    await expect(inAppCard(page)).toBeVisible();
+    expect(await chromeLink(page).getAttribute('href')).toBe(want);
+    await inAppCard(page).getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.locator('.toast-line1', { hasText: 'Link copied. Paste it into Chrome or Safari.' })).toBeVisible();
+    const url = await page.evaluate(() => navigator.clipboard.readText());
+    expect(url).toBe(`${baseURL}/#tt=${code}`);
 
-      await inAppCard(page).getByRole('button', { name: 'Copy link' }).click();
-      await expect(page.locator('.toast-line1', { hasText: 'Link copied. Paste it into Chrome or Safari.' })).toBeVisible();
-      const url = await page.evaluate(() => navigator.clipboard.readText());
-      expect(url).toBe(`${baseURL}/#tt=${code}`);
+    // Chrome has its own empty storage: the copied link must bring the timetable there.
+    const chrome = await browser.newContext({ viewport: { width: 393, height: 852 }, timezoneId: 'Asia/Kolkata', userAgent: CHROME_ANDROID });
+    const p2 = await chrome.newPage();
+    await p2.goto(url);
+    await expect(p2.locator('#tt-preview-backdrop')).toContainText('Which lab group are you in?');
+    await chrome.close();
+  });
 
-      // Chrome has its own empty storage: the copied link must bring the timetable there.
-      const chrome = await browser.newContext({ viewport: { width: 393, height: 852 }, timezoneId: 'Asia/Kolkata' });
-      const p2 = await chrome.newPage();
-      await p2.goto(url);
-      await expect(p2.locator('#tt-preview-backdrop')).toContainText('Data Structures Lab');
-      await chrome.close();
-    });
-  }
+  test('staying in Instagram goes on to the question, and the card does not ask again over Today', async ({ page }) => {
+    await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+    await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2'])}`);
+    await review(page).getByRole('button', { name: 'Stay in Instagram' }).click();
+    await pickGroup(page, 'B2');
+    await addToDesk(page);
+    await expect(review(page)).toHaveCount(0);
+    await page.clock.runFor(3000);
+    await expect(inAppCard(page)).toHaveCount(0);
+    expect((await saved(page))[1]).toHaveLength(2);
+    // Asked for later (Settings), the card still carries the timetable.
+    await page.evaluate(() => (window as any).showInAppBanner());
+    await expect(chromeLink(page)).toHaveAttribute('href', /\/#tt=/);
+  });
 
   test('a link opened while the card is already showing updates the card', async ({ page }) => {
     await seed(page, { ...MESSY_FLAGS });
@@ -255,5 +428,18 @@ test.describe('inside Instagram', () => {
     await page.goto('/#tt=AAAAAAAAAAAAAAAAAAAAAAAA');
     await page.clock.runFor(1500);
     await expect(chromeLink(page)).not.toHaveAttribute('href', /tt=/);
+  });
+});
+
+test.describe('inside Instagram on an iPhone', () => {
+  test.use({ userAgent: INSTAGRAM_IPHONE });
+  test('Copy link carries the timetable, with no Chrome button', async ({ page, context, baseURL }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const code = linkCode({ Mon: [LECTURE] }, []);
+    await seed(page);
+    await page.goto(`/#tt=${code}`);
+    await expect(review(page).getByRole('link', { name: 'Open in Chrome' })).toHaveCount(0);
+    await review(page).getByRole('button', { name: 'Copy link' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/#tt=${code}`);
   });
 });
