@@ -4,16 +4,16 @@ import {loadApp} from './app-loader.mjs';
 import {SAMPLE_DESK} from './sample-desk.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-globalThis.firebase = {firestore:{FieldValue:{serverTimestamp:()=>0, delete:()=>null}, FieldPath:class {}}};
+globalThis.firebase = {firestore:{FieldValue:{serverTimestamp:()=>0, delete:()=>null}, FieldPath:class {constructor(...path){this.path=path}}}};
 function phone(store = {}) {
   navigator.onLine = true;
   const a = loadApp(['subscribeUserCloudData','syncToCloud','flushPendingSync','deskCloudCopy','rememberSyncBase'], {
     store:{...SAMPLE_DESK, cos_signin_seen:'["A","B"]', ...store}
   });
   const writes = [], listeners = [], cache = [], deletes = [];
-  const queue = list => data => {
+  const queue = list => (data,...rest) => {
     const p = Promise.withResolvers();
-    list.push({...p,data});
+    list.push({...p,data,args:[data,...rest]});
     return p.promise;
   };
   const ref = {set:queue(writes), update:queue(deletes), get:queue(cache),
@@ -289,3 +289,52 @@ for (const code of ['unavailable','deadline-exceeded','permission-denied','unkno
     assert.equal(p.timers.some(t=>t.ms===1000),!transient);
   });
 }
+
+test('a task edit after a failed first download does not claim the stale profile',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  const remote={...data,profile:{...data.profile,name:'Fresh'}};
+  p.subscribeUserCloudData('A');
+  const restore=p.eval('(()=>{const set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k==="cos_profile") throw Error("full");set(k,v)};return ()=>localStorage.setItem=set})()');
+  p.emit(remote);
+  restore();
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  p.emit(remote);
+  assert.equal(p.writes[0].data.profile.name,'Fresh');
+  assert.ok(p.writes[0].data.customTasks.some(t=>t.title==='Edited'));
+});
+
+test('a new mark added during a delete can itself be removed before acknowledgement',()=>{
+  const p=phone();
+  p.eval('rememberSyncedAttendance({attendance:{day:{A:1,B:1}}}); safeSetStorage(KEY_ATTENDANCE,{day:{A:1,C:1}})');
+  p.syncToCloud(); p.send();
+  p.eval('safeSetStorage(KEY_ATTENDANCE,{day:{A:1}})');
+  p.syncToCloud(); p.send();
+  assert.deepEqual(p.deletes[1].data.path.slice(0,2),['attendance','day']);
+  assert.equal(p.deletes[1].args.length,4);
+});
+
+test('semester delivery and sign-in hold do not count as a confirmed backup',()=>{
+  const p=phone();
+  p.eval('setDelivery({uid:"A",id:viewedTerm,pending:"new"})');
+  assert.notEqual(p.eval('lastBackupLine()'),'Saved to your account');
+  p.eval('setDelivery(null); signinHold={uid:"A"}');
+  assert.notEqual(p.eval('lastBackupLine()'),'Saved to your account');
+});
+
+test('a second failure after interrupted Retry still offers Retry',async()=>{
+  const p=phone();
+  const failures=[];
+  p.eval('record=>{showToast=(msg,kind,options)=>{if(options?.key==="fail:sync:push") record(options)}}')(opts=>failures.push(opts));
+  p.syncToCloud(); p.send();
+  p.writes[0].reject({code:'unavailable'}); await tick();
+  const retry=p.eval('retryCloudPush()');
+  navigator.onLine=false;
+  p.writes[1].reject({code:'unavailable'}); await retry;
+  navigator.onLine=true;
+  p.subscribeUserCloudData('A');
+  p.emit(null);
+  p.writes[2].reject({code:'unavailable'}); await tick();
+  assert.equal(failures.length,2);
+  assert.equal(failures[1].action.label,'Retry');
+});

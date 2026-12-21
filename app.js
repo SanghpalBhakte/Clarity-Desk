@@ -3330,6 +3330,7 @@ function onCloudPushError(err, sent) {
   if (isTransientOfflineError(err)) { interruptSyncRetry(); return; }
   clearTimeout(pushRetryTimer);
   settlePushRetry(false);
+  const previousFailure = cloudPushFailed;
   cloudPushFailed = code;
   if (code === 'permission-denied') { updateSyncUI('denied'); return; }
   updateSyncUI('failed');
@@ -3351,7 +3352,8 @@ function onCloudPushError(err, sent) {
       if (ownsSync(uid, gen) && attempt === syncPushSeq) pushLocalDataToCloud(uid);
     }, delay);
   }
-  if (!cloudPushFailToastShown) {
+  // An interrupted Retry dismissed its toast. Offer Retry again if recovery fails.
+  if (!cloudPushFailToastShown || !previousFailure) {
     cloudPushFailToastShown = true;
     if (code === 'invalid-argument') {
       showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: `Everything is still saved on ${THIS_PHONE}. Remove large vault files to fix it.` });
@@ -8400,6 +8402,12 @@ function subscribeUserCloudData(uid) {
   // cloud exactly -- a second, needless rebuild right after the first
   // paint, visible as the masthead/stat tiles flickering in and out.
   lastCloudPayloadHash = localDeskHash();
+  // With no agreed copy or pending work, compare edits during the first
+  // download (including quota retries) to this visit's starting desk only.
+  // Never persist this provisional comparison as an account acknowledgement.
+  if (!syncLooksPending() && !syncBase && !safeGetStorage(KEY_SYNC_BASE, null)) {
+    syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
+  }
 
   let listening = true;
   const userRef = db.collection('users').doc(uid);
@@ -8490,9 +8498,13 @@ function loadSyncBase(uid) {
 // `src` is a cloud-shaped copy the account now has.
 function rememberSyncBase(uid, src) {
   if (!uid || !src || typeof src !== 'object') return;
-  const b = loadSyncBase(uid);
-  deskRowsIn('apply').forEach(d => { if (d.whole) b.f[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
-  safeSetStorage(KEY_SYNC_BASE, b);
+  syncBase = {uid, f: wholeFieldPrints(src)};
+  safeSetStorage(KEY_SYNC_BASE, syncBase);
+}
+function wholeFieldPrints(src) {
+  const fields = {};
+  deskRowsIn('apply').forEach(d => { if (d.whole) fields[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
+  return fields;
 }
 // The whole fields this phone changed since it was last in step with the
 // account. The three attendance maps go together: the synced base for
@@ -8628,6 +8640,19 @@ function pushLocalDataToCloud(uid) {
   }
   Promise.all(writes).then(() => onCloudPushOk(sent), err => onCloudPushError(err, sent));
   if (!sent.deleting) rememberSyncedAttendance(payload);
+  else {
+    // Include additions too. A second push might remove a mark just added
+    // by this attempt before Firestore has confirmed its deletes.
+    const attendance = { ...prevPushed.attendance };
+    for (const [day, marks] of Object.entries(payload.attendance || {})) {
+      attendance[day] = { ...attendance[day], ...marks };
+    }
+    rememberSyncedAttendance({
+      attendance,
+      attendanceBaseline: { ...prevPushed.attendanceBaseline, ...payload.attendanceBaseline },
+      attendanceLive: { ...prevPushed.attendanceLive, ...payload.attendanceLive }
+    });
+  }
 }
 
 // ── Sync deletions (step 5) ─────────────────────────────────────
@@ -10067,7 +10092,7 @@ function showMoveDeskModal() {
   const close = `document.getElementById('move-desk-modal-backdrop')?.remove()`;
   const note = 'font-size:var(--text-sm);color:var(--text-muted);line-height:1.45';
   const url = escHtml_cd(newAddressUrl());
-  const body = accountPaused || syncLooksPending() || cloudPushFailed || mergeWriteFailed
+  const body = accountCopyPending()
     ? `<div>Your desk may have changes saved only here. Download a backup before moving.</div>
        <button class="btn-secondary" onclick="exportData()">Download backup</button>`
     : currentUser
@@ -24324,8 +24349,13 @@ function downloadBackupFile(data) {
 // Settings → Backup: when this phone last made a Backup file. Signed in and
 // syncing, the account already holds a copy, so that is what it says instead
 // (not while the last sync failed: then the Backup date is the honest line).
+function accountCopyPending() {
+  const delivery = deliveryState();
+  return accountPaused || signinHold || signinUndoPending || recoveringSync || cloudPushFailed ||
+    mergeWriteFailed || syncLooksPending() || (delivery?.pending && delivery.uid === currentUser?.uid);
+}
 function lastBackupLine() {
-  if (currentUser && !accountPaused && !cloudPushFailed && !syncLooksPending()) return 'Saved to your account';
+  if (currentUser && !accountCopyPending()) return 'Saved to your account';
   const d = safeGetStorage(KEY_LAST_BACKUP, null);
   return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `Last backup: ${formatDate(d)}` : 'Last backup: never';
 }
