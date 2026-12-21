@@ -29,6 +29,13 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - Read `docs/ARCHITECTURE.md` for structure and data flow instead of exploring from scratch; `docs/AUDIT.md` lists known issues.
 - Screens students see follow `docs/POLISH.md`: anything new on Today replaces or folds something, or changes the spec first.
 
+## Daily loop
+- Start with `git status -sb`, the intended outcome and one way to prove it. Check existing tests and prior decisions. Carry approvals forward within scope. Ask again only if a new decision is needed.
+- Keep one writer per change. When switching agents, pass the branch/worktree, current diff, decisions, exact checks and results, and the next open question. Verify what changed since the handoff before repeating work.
+- While iterating, reproduce the issue first. Run the closest check after each small fix, e.g. `node tests/verify_ci_scope.mjs` for CI scope or `npx playwright test tests/toasts.spec.ts --project=chromium-mobile -g "celebrations during class"` for that phone flow. Confirm the intended case ran. If the same failure repeats, isolate the cause before trying another fix.
+- Before review, inspect the whole diff (including new files), check the most likely adjacent regression and run **all** applicable Verification commands below on the final changes. After fixes, rerun affected checks. Reuse results only while their inputs and environment are unchanged. Report skips and unverified cases.
+- Follow the draft, review and latest-commit CI rules below. `merge-pr` only accepts `claude/*`. For other branches, report the PR state and any pending merge step. Keep shipping separate.
+
 ## Protected systems — inspect carefully, explain risk before touching
 - `cos_*` storage schemas
 - attendance calculations and history
