@@ -2270,7 +2270,7 @@ function changeSyncUser(user) {
   semesterMovedRead.clear();
   semesterCatchUpDone.clear();
   localPushOwner = lastPushed = ackedPush = lastCloudPayloadHash = syncBase = null;
-  signinHold = signinLastCloud = cloudPushFailed = lastCloudBytes = null;
+  signinHold = signinLastCloud = cloudReadFailed = cloudPushFailed = lastCloudBytes = null;
   localPushPendingAt = localChangeSeq = lastSyncedAt = 0;
   cloudPushFailToastShown = cloudFullToastShown = cloudFullWarned = false;
   signinPushWaiting = signinUndoPending = unconfirmedChange = bootCloudSettled = false;
@@ -3151,6 +3151,7 @@ window.applyUpdateAndReload = applyUpdateAndReload;
 // Last cloud push failed (not offline: Firestore just queues those). Shown
 // on the badge until a push works again; data is always safe on the phone.
 let cloudPushFailed = null;
+let cloudReadFailed = null;
 let cloudPushFailToastShown = false;
 let cloudFullToastShown = false;
 let pushFailCount = 0;
@@ -3199,7 +3200,7 @@ function whereSavedLine(status = null) {
   if (accountPaused || signinHold?.later) return `Sync paused · saved here`;
   if (!currentUser) return `On ${THIS_PHONE} only`;
   if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
-  if (cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
+  if (cloudReadFailed || cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
   if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
 }
@@ -3400,11 +3401,11 @@ function updateSyncUI(status = null) {
 
   if (accountPaused || signinHold?.later) {
     set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
-  } else if (status === 'denied' || cloudPushFailed === 'permission-denied') {
+  } else if (status === 'denied' || cloudReadFailed === 'permission-denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
   } else if (isOnline && pushRetryWaiters.length) {
     set('Syncing…', 'var(--yellow)', 'Retrying sync', 'Retrying sync');
-  } else if (currentUser && (status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
+  } else if (currentUser && (cloudReadFailed || status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
@@ -8437,6 +8438,7 @@ function subscribeUserCloudData(uid) {
       deferredSigninSnapshot = () => receive(doc);
       return;
     }
+    cloudReadFailed = null;
     if (!doc.exists) {
       if (signinHeld(uid) || mergeWriteFailed || !establishDeskOwner(uid)) return;
       recoveringSync = false;
@@ -8475,12 +8477,14 @@ function subscribeUserCloudData(uid) {
   };
   const stop = userRef.onSnapshot({ includeMetadataChanges: true }, receive, err => {
     if (!listening || !current()) return;
-    if (err.code === 'permission-denied') {
-      updateSyncUI('denied');
-      console.warn("Firestore access denied by Security Rules.");
-    } else {
-      console.warn("Cloud snapshot error:", err);
-    }
+    // A listener error ends the subscription. Only a fresh server read
+    // can make it safe to send edits again, even if an old write succeeds.
+    listening = false;
+    recoveringSync = true;
+    if (!isTransientOfflineError(err)) cloudReadFailed = err?.code || 'unknown';
+    settlePushRetry(false);
+    updateSyncUI();
+    console.warn("Cloud snapshot error:", err);
   });
   cloudUnsubscribe = () => { listening = false; stop(); };
 }

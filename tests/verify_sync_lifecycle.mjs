@@ -17,7 +17,7 @@ function phone(store = {}, seed = SAMPLE_DESK) {
     return p.promise;
   };
   const ref = {set:queue(writes), update:queue(deletes), get:queue(cache),
-    onSnapshot(options,fn) { listeners.push({options,fn}); return ()=>{}; }};
+    onSnapshot(options,fn,error) { listeners.push({options,fn,error}); return ()=>{}; }};
   a.eval('client => {db=client; state.currentPage="none"; renderPage=()=>{}; currentUser={uid:"A"}; semesterSwitchRead.add("A"); semesterSwitchRead.add("B");} ')({collection:()=>({doc:()=>ref})});
   const emit = (data,metadata={},listener=listeners.at(-1)) => listener.fn({exists:!!data,data:()=>data,metadata});
   return Object.assign(a,{writes,listeners,cache,deletes,emit,send:()=>a.eval('pushLocalDataToCloud(currentUser.uid)')});
@@ -449,4 +449,25 @@ test('a failed Vault download from a previous session stays dismissed after sign
   read.reject({code:'unavailable'});
   await download;
   assert.deepEqual(failures,[]);
+});
+
+for (const code of ['permission-denied','unknown']) test('listener failure stays visible until a confirmed read: '+code,()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const data=p.deskCloudCopy();
+  p.emit(data);
+  p.listeners[0].error({code});
+  const status=()=>p.eval('updateSyncUI(); document.getElementById("settings-sync-text").textContent');
+  const expected=code==='permission-denied'?'Sync blocked · saved here':'Couldn’t sync · saved here';
+  assert.equal(status(),expected);
+  assert.notEqual(p.eval('lastBackupLine()'),'Saved to your account');
+  p.syncToCloud();
+  p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  p.subscribeUserCloudData('A');
+  p.emit(data,{fromCache:true});
+  assert.equal(status(),expected);
+  p.emit(data);
+  assert.match(status(),/^Synced/);
+  assert.equal(p.store.cos_sync_waiting,undefined);
 });
