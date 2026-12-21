@@ -88,7 +88,7 @@ const KEY_MOVED_PROMPT        = 'cos_moved_prompt';
 const KEY_LAST_BACKUP         = 'cos_last_backup';   // day a Backup file was last made on this phone (device-only)
 const KEY_BACKUP_NUDGE        = 'cos_backup_nudge';  // day the "Back up now" reminder was last shown (device-only)
 const KEY_FIRST_SEEN          = 'cos_first_seen';    // day this phone first opened the app (device-only)
-// Anonymous usage counts: { optOut, firstOpen, day2, once: {}, queue: [] }.
+// Anonymous usage counts: { optOut, firstOpen, day2, once: {}, linkSaved, week, queue: [] }.
 // Device-only, left out of backups and sync.
 const KEY_USAGE               = 'cos_usage';
 
@@ -6437,6 +6437,7 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   // this student's labs. Memory only.
   lastScanLinkRows = pendingTimetableFromScan ? pendingExtractedSchedule.map(r => ({ ...r })) : null;
   pendingTimetableFromScan = false;
+  if (pendingTimetableLink) trackTimetableLinkSaved();
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
@@ -10304,6 +10305,10 @@ async function copyInAppLink() {
 // A few fixed events, to see where new students stop: welcome → scan →
 // first class → back the next day. No ID, no cookie, no names or typed
 // text: every event is a fixed path built only from the lists below.
+// The events in USAGE_SPLIT end in 4 random characters, made fresh for every
+// send and never stored: GoatCounter tells visitors apart by IP and browser,
+// so classmates on one Wi-Fi with the same phone would count as one. It is
+// not an ID, because the same phone gets a new one each time.
 // Off until GOATCOUNTER_CODE is set, live sites only, never in automated
 // browsers, and students can turn it off in Settings.
 const GOATCOUNTER_CODE = 'sanghpal';
@@ -10313,7 +10318,8 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
   'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
-  'old_marks_removed', 'old_marks_hidden'];
+  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active'];
+const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -10327,6 +10333,8 @@ function loadUsage() {
     firstOpen: typeof o.firstOpen === 'string' ? o.firstOpen : '',
     day2: !!o.day2,
     once: (o.once && typeof o.once === 'object') ? o.once : {},
+    linkSaved: typeof o.linkSaved === 'string' ? o.linkSaved : '',
+    week: (o.week && typeof o.week.start === 'string' && Array.isArray(o.week.days)) ? o.week : null,
     queue: Array.isArray(o.queue) ? o.queue.filter(p => typeof p === 'string').slice(-USAGE_QUEUE_MAX) : []
   };
 }
@@ -10354,8 +10362,9 @@ function sendUsagePath(path) {
 
 function trackUsage(name, ...parts) {
   if (!usageActive()) return false;
-  const path = usageEventPath(name, parts);
+  let path = usageEventPath(name, parts);
   if (!path) return false;
+  if (USAGE_SPLIT.includes(name)) path += `/${Array.from({ length: 4 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
   if (sendUsagePath(path)) return true;
   // Offline: keep it for later, at most the latest 30.
   const u = loadUsage();
@@ -10380,6 +10389,44 @@ function trackUsageOnce(flag, name, ...parts) {
   u.once[flag] = true;
   safeSetStorage(KEY_USAGE, u);
   trackUsage(name, ...parts);
+}
+
+// Once per device: a timetable that came from a Timetable link was saved.
+function trackTimetableLinkSaved() {
+  if (!usageActive()) return;
+  const u = loadUsage();
+  if (u.linkSaved) return;
+  u.linkSaved = todayStr();
+  safeSetStorage(KEY_USAGE, u);
+  trackUsage('timetable_link_saved');
+}
+
+// The Monday of a YYYY-MM-DD date's week. A date, not a week number, so a week
+// that crosses New Year stays one week.
+function usageMonday(day) {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return localDateKey(d);
+}
+
+// Weekly active: once per Monday-to-Sunday week, on the second different day the
+// app is open, if there is a timetable or the student's own task. The path says
+// whether the timetable came from a link, and how many weeks ago that started.
+function trackWeekActive() {
+  if (!usageActive()) return;
+  const u = loadUsage();
+  const today = todayStr();
+  const start = usageMonday(today);
+  const week = u.week && u.week.start === start ? u.week : { start, days: [], sent: false };
+  if (week.sent) return;
+  if (!week.days.includes(today)) week.days.push(today);
+  week.sent = week.days.length >= 2 && (hasAnyTimetable() || loadCustomTasks().length > 0);
+  u.week = week;
+  safeSetStorage(KEY_USAGE, u);
+  if (!week.sent) return;
+  const since = u.linkSaved || u.firstOpen || today;
+  const age = Math.max(1, usageDaysBetween(usageMonday(since), start) / 7 + 1);
+  trackUsage('week_active', u.linkSaved ? 'link' : 'other', age >= 5 ? 'w5plus' : `w${age}`);
 }
 
 function usageScanBucket() {
@@ -10441,6 +10488,7 @@ function trackAppOpen() {
   // trackUsageOnce re-reads cos_usage, so it is safe after the saves above.
   if (u.firstOpen && usageDaysBetween(u.firstOpen, today) >= 28) trackUsageOnce('week4', 'week4_return');
   if (!u.once.attTwoWeeks && attendanceWeeksMarked(2) >= 2) trackUsageOnce('attTwoWeeks', 'attendance_two_weeks');
+  trackWeekActive();
   flushUsageQueue();
   // Delayed: FEEDBACK_URL is defined further down this file.
   setTimeout(() => { if (navigator.onLine !== false) flushFeedbackQueue(); }, 4000);
@@ -10449,7 +10497,7 @@ function trackAppOpen() {
 function onUsageToggle(box) {
   const u = loadUsage();
   u.optOut = !box.checked;
-  if (u.optOut) u.queue = [];
+  if (u.optOut) { u.queue = []; u.week = null; }
   safeSetStorage(KEY_USAGE, u);
   showToast(u.optOut ? 'Usage counts turned off.' : 'Thanks. Anonymous usage counts are on.', 'success');
 }
@@ -25415,6 +25463,10 @@ function init() {
     scheduleBeaconTick();
   };
   document.addEventListener('visibilitychange', catchUpClock);
+  // An installed app can stay open for days: coming back to it counts that day too.
+  document.addEventListener('visibilitychange', () => {
+    try { if (!document.hidden) trackWeekActive(); } catch (e) { console.warn('[Usage] skipped:', e); }
+  });
   window.addEventListener('focus', catchUpClock);
   window.addEventListener('pageshow', catchUpClock);
   scheduleBeaconTick();
