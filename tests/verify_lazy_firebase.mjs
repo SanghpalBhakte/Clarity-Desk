@@ -70,6 +70,25 @@ for (const file of ['index.html', '404.html']) {
 }
 check('index.html and 404.html share one loader', loaderOf('index.html').src === loaderOf('404.html').src || 'copies differ');
 
+// The emulator must exercise the same compat version as the shipped loader.
+// firebase-tools is the emulator CLI, with its own unrelated version.
+const sdkVersion = url => url?.match(/firebasejs\/(\d+\.\d+\.\d+)\//)?.[1];
+const urls = run(loaderOf('index.html').src, { local: { cos_cloud_signed_in: 'true' } }).added;
+const pin = sdkVersion(urls[0]);
+check('all sync scripts share one version', !!pin && urls.length === 3 && urls.every(url => sdkVersion(url) === pin));
+const pins = [
+  ['semester CI', read('.github/workflows/semester-sync.yml').match(/npm i .*firebase@(\S+)/)?.[1]],
+  ['browser demo', sdkVersion(read('tests/semester-migration/demo.sh'))],
+  ['network timeout fixture', sdkVersion(read('tests/verify_sw_network_timeout.mjs'))],
+];
+for (const suite of ['two-clients', 'second-device', 'live-switch']) {
+  const src = read('tests/semester-migration/' + suite + '.mjs');
+  pins.push([suite, src.match(/assert\.equal\(firebase\.SDK_VERSION, '([^']+)'\)/)?.[1]]);
+}
+for (const [name, version] of pins) {
+  check(name + ' matches the shipped Firebase SDK', !!pin && version === pin || `expected ${pin}, got ${version}`);
+}
+
 const init = app.slice(app.indexOf('function init() {'), app.indexOf("document.addEventListener('DOMContentLoaded', init);"));
 check('init() starts sync only after the SDK is here', /if \(window\.cdFirebaseWanted\) \{\s*loadFirebaseSdk\(\)\.then\(initFirebase\)/.test(init) && !/\n  initFirebase\(\);/.test(init) || 'initFirebase still called directly');
 check('Sign-in state is recorded for the next start', app.includes('safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user)') && app.includes("KEY_CLOUD_SIGNED_IN     = 'cos_cloud_signed_in'") || 'not written');

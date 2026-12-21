@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
 import http from 'http';
+import { compatTests, probeResponse } from './semester-migration/compat';
 import type { AddressInfo } from 'net';
 
 // #496: after an update from version N to N+1, only the N+1 cache is left.
@@ -43,6 +44,7 @@ test.beforeAll(async ({ baseURL }) => {
       if (hold) body = body.replace('\n  self.skipWaiting();\n', '\n');
     }
     if (req.url!.split('?')[0] === '/sw.js') body = WATCH + body;
+    if (process.env.CD_COMPAT_PROBE === '1') body = probeResponse(req.url!.split('?')[0], body);
     res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || '', 'Cache-Control': 'no-store' });
     res.end(body);
   });
@@ -174,4 +176,10 @@ for (const via of ['the Refresh button', 'the next start'] as const) test(`a ver
   const active = () => page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => [reg?.active?.state, reg?.waiting?.state ?? null]));
   await expect.poll(active, { timeout: 10000 }).toEqual(['activated', null]);
   await expect.poll(() => page.evaluate(() => caches.keys()), { timeout: 5000 }).toEqual([`clarity-desk-v${N + 1}`]);
+});
+
+if (process.env.CD_COMPAT_PROBE === '1') compatTests(() => base, enabled => {
+  next = enabled;
+  hold = false;
+  return `clarity-desk-v${N + 1}`;
 });
