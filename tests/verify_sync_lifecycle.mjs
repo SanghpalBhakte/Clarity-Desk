@@ -204,7 +204,8 @@ test('server changes during Undo merge before any upload',()=>{
   p.emit({...cloud,customTasks:[...cloud.customTasks,{...cloud.customTasks[0],id:'later',title:'During Undo'}]});
   p.eval('flushSyncOnBackground()');
   assert.equal(p.writes.length,0);
-  p.timers.find(t=>t.ms===7500 && String(t.fn).includes('pushLocalDataToCloud')).fn();
+  p.eval('closeToast(toastState.visible,true)');
+  p.timers.find(t=>t.ms===7500).fn();
   assert.match(p.store.cos_custom_tasks,/During Undo/);
   assert.ok(p.writes[0].data.customTasks.some(t=>t.id==='later'));
 });
@@ -470,4 +471,81 @@ for (const code of ['permission-denied','unknown']) test('listener failure stays
   p.emit(data);
   assert.match(status(),/^Synced/);
   assert.equal(p.store.cos_sync_waiting,undefined);
+});
+
+for (const existing of [false,true]) test('reload after partial download preserves task and fresh profile, existing base '+existing,()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  if(existing) p.rememberSyncBase('A',data);
+  p.subscribeUserCloudData('A');
+  const restore=refuseStorageWrites(p,key=>key===(existing?'cos_attendance':'cos_profile'));
+  p.emit({...data,profile:{...data.profile,name:'Intermediate'}});
+  assert.ok(p.eval('mergeWriteFailed'));
+  restore();
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  const q=phone(p.store,{});
+  q.subscribeUserCloudData('A');
+  q.emit({...data,profile:{...data.profile,name:'Fresh'}});
+  assert.equal(q.writes[0].data.profile.name,'Fresh');
+  assert.ok(q.writes[0].data.customTasks.some(t=>t.title==='Edited'));
+});
+
+test('cache fallback while the browser reports online holds uploads through reconnect',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const data=p.deskCloudCopy();
+  p.emit(data);
+  p.emit(data,{fromCache:true});
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks(); flushSyncOnBackground()');
+  p.send();
+  assert.equal(p.writes.length,0);
+  p.emit({...data,profile:{...data.profile,name:'Newer'}});
+  assert.equal(p.writes[0].data.profile.name,'Newer');
+  assert.ok(p.writes[0].data.customTasks.some(t=>t.title==='Edited'));
+});
+
+test('a queued sign-in Undo still protects the account past 7.5 seconds',async()=>{
+  const p=phone({cos_signin_seen:'[]'});
+  const data=p.deskCloudCopy();
+  p.subscribeUserCloudData('A');
+  p.emit({...data,customTasks:[{...data.customTasks[0],id:'remote',title:'From cloud'}]});
+  p.eval('showToast("Waiting","fail"); window.chooseSigninOption("both")');
+  assert.ok(p.eval('toastState.ordinaryQueue.some(t=>t.action)'));
+  p.timers.find(t=>t.ms===7500).fn();
+  p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  p.eval('closeToast(toastState.visible,true); closeToast(toastState.visible,true)');
+  await tick();
+  assert.equal(p.writes.length,1);
+});
+
+test('an edit already waiting before a partial download survives another reload',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  p.rememberSyncBase('A',data);
+  p.eval('state.customTasks[0].title="Edited"; saveCustomTasks()');
+  p.subscribeUserCloudData('A');
+  const restore=failAttendance(p);
+  p.emit({...data,profile:{...data.profile,name:'Intermediate'}});
+  restore();
+  assert.ok(p.eval('mergeWriteFailed'));
+  const q=phone(p.store,{});
+  q.subscribeUserCloudData('A');
+  q.emit({...data,profile:{...data.profile,name:'Fresh'}});
+  assert.equal(q.writes[0].data.profile.name,'Fresh');
+  assert.ok(q.writes[0].data.customTasks.some(t=>t.title==='Edited'));
+});
+
+test('clicking a paused Undo after the minimum delay cancels the upload',async()=>{
+  const p=phone({cos_signin_seen:'[]'});
+  const data=p.deskCloudCopy();
+  p.subscribeUserCloudData('A');
+  p.emit({...data,customTasks:[{...data.customTasks[0],id:'remote',title:'From cloud'}]});
+  p.eval('window.chooseSigninOption("both"); toastPause(toastState.visible,"focus")');
+  p.timers.find(t=>t.ms===7500).fn();
+  p.eval('(()=>{const t=toastState.visible;closeToast(t,true);t.action.fn()})()');
+  await tick();
+  p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  assert.ok(p.eval('signinHeld("A")'));
 });

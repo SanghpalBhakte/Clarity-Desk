@@ -2264,6 +2264,7 @@ function changeSyncUser(user) {
   settlePushRetry(false);
   dismissToast('fail:sync:push');
   dismissToast('fail:sync:full');
+  dismissToast('done:signin');
   closeSigninReviewModal();
   startingSync = semesterCatchUp = semesterCatchUpSent = semesterConflict = null;
   semesterSwitchRead.clear();
@@ -2642,6 +2643,8 @@ function toastSwipeAway(t, dir) {
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
+  // The Undo button closes its toast just before running the action.
+  if (t.afterClose) Promise.resolve().then(t.afterClose);
   clearTimeout(t.timer);
   const el = t.el;
   const hadFocus = el && el.contains(document.activeElement);
@@ -2871,7 +2874,8 @@ function showToast(msg, type = 'note', opts = {}) {
     // At most two wait; the oldest waiting one without an Undo goes first.
     while (toastState.ordinaryQueue.length > 2) {
       const i = toastState.ordinaryQueue.findIndex((x) => !x.action);
-      toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      const [dropped] = toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      if (dropped.afterClose) Promise.resolve().then(dropped.afterClose);
     }
     return null;
   }
@@ -8202,7 +8206,7 @@ function applySigninChoice(choice, cloudData) {
   if (backupOk && uid) {
     clearTimeout(syncDebounceTimer);
     signinUndoPending = true;
-    signinUndoTimer = setTimeout(() => {
+    const finishUndo = () => {
       if (!ownsSync(uid, gen) || !signinUndoPending) return;
       signinUndoPending = false;
       const deferred = deferredSigninSnapshot;
@@ -8212,11 +8216,17 @@ function applySigninChoice(choice, cloudData) {
       if (semesterChannel) sendSemester(semesterChannel);
       else if (localPushPendingAt) pushLocalDataToCloud(uid);
       else vaultCloudSweep();
+    };
+    signinUndoTimer = setTimeout(() => {
+      if (!ownsSync(uid, gen) || !signinUndoPending) return;
+      const undo = [toastState.visible, ...toastState.ordinaryQueue].find(t => t?.key === 'done:signin');
+      if (undo) undo.afterClose = finishUndo;
+      else finishUndo();
     }, SIGNIN_UNDO_MS);
   }
   const msg = choice === 'cloud' ? `Using your account's copy on ${THIS_PHONE}`
     : choice === 'device' ? `Using ${THIS_PHONE}'s copy for your account` : `Kept everything from ${THIS_PHONE} and your account`;
-  if (backupOk) showUndoToast(msg, () => { if (ownsSync(uid, gen) && !undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); });
+  if (backupOk) showUndoToast(msg, () => { if (ownsSync(uid, gen) && !undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); }, 'done', {key:'done:signin'});
   else showToast(`We couldn't save a safety copy on ${THIS_PHONE}, so we kept everything from both. Nothing was removed.`, 'info');
   return choice;
 }
@@ -8431,8 +8441,13 @@ function subscribeUserCloudData(uid) {
   // localStorage already rendered the desk. A cache-only apply could turn
   // stale fields into apparent student edits before the server responds.
   const receive = doc => {
-    if (!listening || !current() || !doc || doc.metadata?.hasPendingWrites || doc.metadata?.fromCache) return;
-    if (navigator.onLine === false) { recoveringSync = true; return; }
+    if (!listening || !current() || !doc) return;
+    if (doc.metadata?.fromCache || navigator.onLine === false) {
+      recoveringSync = true;
+      deferredSigninSnapshot = null;
+      return;
+    }
+    if (doc.metadata?.hasPendingWrites) return;
     if (signinUndoPending) {
       if (doc.exists) signinLastCloud = doc.data();
       deferredSigninSnapshot = () => receive(doc);
@@ -8570,11 +8585,13 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   if (mergeWriteFailed) {
     // Some fields may already have landed. Compare future edits against
     // what is now on the device, except where an edit was already pending.
-    // The persisted account baseline stays untouched until full success.
+    // If edits already wait, reload also needs that comparison. Keep the
+    // old fingerprints for every pending field and leave the marker set.
     if (uid && source === 'server' && !verified) {
       const previous = loadSyncBase(uid), f = wholeFieldPrints(deskCloudCopy());
       kept?.forEach(field => { f[field] = previous.f[field]; });
       syncBase = {uid, f};
+      if (syncWaitingSaved() && ownsSync(uid)) safeSetStorage(KEY_SYNC_BASE, syncBase);
     }
     // Retain existing waiting work. A failed download alone is not an edit.
     recoveringSync = true;
@@ -9614,6 +9631,11 @@ function syncToCloud() {
   localPushPendingAt = Date.now();
   const owner = localPushOwner = { uid: currentUser.uid, gen: syncAuthGen };
   localChangeSeq++;
+  // A new edit may be the first save after space was freed. Carry the
+  // partial comparison across reload without acknowledging the failed pull.
+  if (mergeWriteFailed && !applyingCloudData && syncBase?.uid === owner.uid) {
+    safeSetStorage(KEY_SYNC_BASE, syncBase);
+  }
   setSyncWaiting(true);
   updateSyncUI();
   clearTimeout(syncDebounceTimer);
