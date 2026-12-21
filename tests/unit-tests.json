@@ -65,6 +65,7 @@
   "tests/verify_timing_view.mjs",
   "tests/verify_inapp_browser.mjs",
   "tests/verify_sync_failure.mjs",
+  "tests/verify_sync_lifecycle.mjs",
   "tests/verify_sync_pending_guard.mjs",
   "tests/verify_app_confirm.mjs",
   "tests/verify_whatsapp_links.mjs",

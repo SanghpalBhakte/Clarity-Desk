@@ -511,8 +511,9 @@ const SYNC_FIREBASE = `
   window.__user = user;
   const authObj = new Proxy({
     currentUser: user,
+    signOut: async function() { this.currentUser = null; window.__authCb(null); },
     getRedirectResult: () => Promise.resolve(null),
-    onAuthStateChanged: (cb) => { window.__authCb = cb; setTimeout(() => cb(user), 30); return noop; },
+    onAuthStateChanged: (cb) => { window.__authCb = u => { authObj.currentUser = u; cb(u); }; setTimeout(() => cb(user), 30); return noop; },
     isSignInWithEmailLink: () => false
   }, { get: (t, k) => (k in t ? t[k] : () => Promise.resolve(null)) });
   const auth = () => authObj;
@@ -537,6 +538,8 @@ async function openSignedIn(page: Page) {
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof (window as any).whereSavedLine === 'function' && !/^On this (phone|computer) only$/.test((window as any).whereSavedLine()));
+  await page.waitForFunction(() => !!(window as any).__snap);
+  await page.evaluate(() => (window as any).__snap({exists:true, metadata:{fromCache:false}, data:()=>({})}));
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 2000));
   await page.evaluate(() => {
@@ -1692,4 +1695,47 @@ test.describe('offline edits survive a reload', () => {
     await run(page, 500);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_timetable') || 'null'))).toEqual({ marker: 'cloud' });
   });
+});
+
+test('Retry losing connectivity returns to waiting without a stale failure', async ({page,context}) => {
+  await openSignedIn(page);
+  await page.evaluate(() => (window as any).syncToCloud());
+  await pushWaiting(page);
+  await settlePush(page,false);
+  await page.getByRole('button',{name:'Retry'}).click();
+  await expect(shown(page).locator('.toast-line1')).toHaveText('Trying again…');
+  await context.setOffline(true);
+  await settlePush(page,false);
+  await page.clock.runFor(500);
+  await expect(page.locator('#sync-text')).toHaveText('Waiting to sync');
+  await expect(page.getByRole('button',{name:'Retry'})).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('cos_sync_waiting'))).toBeTruthy();
+});
+
+for (const width of [360,1280]) test('account switch keeps a populated desk local at '+width, async ({page}) => {
+  await page.setViewportSize({width,height:740});
+  await openSignedIn(page);
+  await quickAdd(page,'Lab report due tomorrow');
+  await page.evaluate(()=>{
+    const w=window as any;
+    w.navigate('settings');
+    w.__authCb({...w.__user,uid:'second'});
+  });
+  const modal=page.getByRole('dialog',{name:'This desk belongs to another account'});
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button',{name:'Sign out'})).toBeInViewport();
+  const bounds=await modal.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(width);
+  await modal.getByRole('button',{name:'Continue on this device'}).click();
+  await expect(page.locator('#settings-sync-text')).toContainText('Sync paused');
+  await page.evaluate(()=>{
+    const w=window as any;
+    w.setAccent('rose');
+    w.syncToCloud();
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  await page.clock.runFor(8000);
+  expect(await page.evaluate(()=>(window as any).__pushes.length)).toBe(0);
+  expect(await page.evaluate(()=>localStorage.getItem('cos_custom_tasks'))).toContain('Lab report');
 });
