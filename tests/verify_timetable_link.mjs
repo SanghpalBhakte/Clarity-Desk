@@ -69,7 +69,7 @@ const SAVED = {
 
 await check('round trip keeps every Mon-Sat class and its fields', async () => {
   const url = await app.buildTimetableLink(app.timetableLinkRowsFromSaved(SAVED), '2026-12-03');
-  if (!url.startsWith('https://claritydesk.web.app/#tt=')) return `bad url ${url.slice(0, 40)}`;
+  if (!url.startsWith('https://claritydesk.web.app/class.html#tt=')) return `bad url ${url.slice(0, 40)}`;
   const link = await app.decodeTimetableLink(codeOf(url));
   if (!link) return 'decoded to null';
   if (link.date !== '2026-12-03') return `date ${link.date}`;
@@ -146,6 +146,9 @@ await check('the link is found inside a pasted WhatsApp message', async () => {
   if (found !== 'abcDEF123_-xyz') return `found ${found}`;
   return app.findTimetableLinkCode('DBMS assignment by Dec 15. https://claritydesk.web.app/#dashboard') ? 'false positive' : '';
 });
+
+await check('the new class.html address is found in a pasted message too', async () =>
+  app.findTimetableLinkCode('Open this: https://claritydesk.web.app/class.html#tt=abcDEF123_-xyz') === 'abcDEF123_-xyz' ? '' : 'not found');
 
 await check('a whole chat export that contains a link is left to the deadline finder', async () => {
   const line = '[04/12/26, 10:02 AM] Sam: DBMS assignment due Monday, submit on the portal\n';

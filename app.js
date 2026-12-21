@@ -6741,7 +6741,8 @@ async function encodeTimetableLinkPayload(payload) {
 // server opens there. The old address forwards a #tt= link to the new one.
 async function buildTimetableLink(rows, date) {
   const code = await encodeTimetableLinkPayload(timetableLinkPayload(rows, date));
-  return `${location.origin}${location.pathname}#tt=${code}`;
+  // class.html carries the preview card for chats and sends the visitor on to the app.
+  return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}class.html#tt=${code}`;
 }
 
 // Reads a link's code back into checked review rows. Returns

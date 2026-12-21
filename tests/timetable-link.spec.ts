@@ -559,3 +559,36 @@ test.describe('inside Instagram on an iPhone', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/#tt=${code}`);
   });
 });
+
+// ── class.html: the page behind the link, for the chat preview (handoff 02, slice D) ──
+test('/class.html sends the visitor to the app with the timetable, and Back does not return to it', async ({ page }) => {
+  await seed(page);
+  await page.goto('/404.html');
+  await page.goto(`/class.html#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await expect(review(page)).toContainText('Which lab group are you in?');
+  expect(new URL(page.url()).pathname).toBe('/');
+  await page.goBack();
+  expect(page.url()).toContain('404.html');
+});
+
+test('the preview card has its own title, words and picture, and stays out of search', async ({ request }) => {
+  const html = await (await request.get('/class.html')).text();
+  expect(html).toContain('<meta property="og:title" content="Your class timetable" />');
+  expect(html).toContain('content="Tap to see your week. No scanning, no sign-up."');
+  expect(html).toContain('<meta name="robots" content="noindex" />');
+  const png = await (await request.get('/og-class.png')).body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  expect(png.length).toBeLessThan(300_000);   // chat apps skip a heavy picture
+});
+
+test('offline, /class.html still opens the timetable when the app was opened before', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(async () => !!(await caches.match('./index.html')))).toBe(true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  expect(await page.evaluate(async () => !!(await caches.match('/class.html')))).toBe(false);   // never precached
+  await context.setOffline(true);
+  await page.goto(`/class.html#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
+  await expect(review(page)).toContainText('Which lab group are you in?');
+});
