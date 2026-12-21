@@ -59,8 +59,12 @@ test('the link opens past weeks, newest first, with a count and only the excepti
 });
 
 test('reads only: opening and closing the sheet writes nothing', async ({ page }) => {
-  // Otherwise a tap can dismiss the unrelated first-visit tip and write its flag mid-check.
-  await open(page, { fabHintDismissed: true });
+  // The first-visit tip and the delayed seven-day exam card both write their own flags.
+  // Seed them as seen so the full storage comparison measures only the sheet.
+  await open(page, {
+    fabHintDismissed: true,
+    cos_notified_history: { ...JSON.parse(MESSY_FLAGS.cos_notified_history), 'card_countdown_7_2026-12-01': true },
+  });
   await hub(page, 'Data Structures');
   const before = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
   await page.locator('#page-subjects .hub-weeks-link').click();

@@ -103,3 +103,111 @@ test('phone: the first class and its time are on the first screen', async ({ pag
   const box = (await first.boundingBox())!;
   expect(box.y + box.height).toBeLessThan(812 - 64);   // above the tab bar
 });
+
+async function checkPhoneControls(page: Page, selector: string) {
+  const controls = page.locator(selector);
+  expect(await controls.count()).toBeGreaterThan(0);
+  expect(await controls.evaluateAll(els => els.every(el => {
+    const r = el.getBoundingClientRect();
+    return r.height >= 44 && r.width >= 44 && r.left >= 0 && r.right <= innerWidth;
+  }))).toBe(true);
+}
+
+test('Tomorrow moves one or all pending personal late tasks with Undo', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const day = (offset: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  };
+  const shared = task('shared', 'Class work', day(-1));
+  await page.route('**/data.js*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('export const ASSIGNMENTS = [];', 'export const ASSIGNMENTS = ' + JSON.stringify([shared]) + ';') });
+  });
+  const tasks = [task('a', 'Long assignment with a readable title', day(-5)), task('b', 'Quiz', day(-2)),
+    { ...task('c', 'Done already', day(-1)), status: 'submitted' }, task('d', 'Later', day(4))];
+  await seed(page, { cos_custom_tasks: tasks }, true);
+  const read = () => page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks).map((t: any) => [t.id, t.dueDate, t.status]));
+  const original = tasks.map(t => [t.id, t.dueDate, t.status]);
+  const late = page.locator('#page-dashboard .stale-tasks');
+  await late.locator('.stale-toggle').click();
+  await expect(late.locator('.stale-row', { hasText: 'Class work' })).toHaveCount(1);
+  await expect(late.getByText('Tomorrow', { exact: true })).toHaveCount(2);
+  const picker = late.locator('input[type=date]').first();
+  await picker.evaluate(el => Object.defineProperty(el, 'showPicker', { value: undefined }));
+  await late.getByRole('button', { name: 'Move', exact: true }).first().click();
+  await expect(picker).toBeFocused();
+  await checkPhoneControls(page, '.stale-tasks button, .stale-tasks input.is-shown');
+  for (const bulk of [false, true]) {
+    await page.waitForTimeout(120); // renderPage double-tap guard
+    if (bulk) await late.getByText('Move these 2 to tomorrow').click();
+    else await late.getByText('Tomorrow', { exact: true }).first().click();
+    expect(await read()).toEqual(original.map(([id, date, status]) => [id, id === 'a' || (bulk && id === 'b') ? day(1) : date, status]));
+    await expect(late.locator('.stale-what')).toHaveText(bulk ? '1 Late' : '2 Late');
+    await page.waitForTimeout(120);
+    await page.locator('.toast', { hasText: 'moved to tomorrow' }).getByRole('button', { name: 'Undo' }).click();
+    expect(await read()).toEqual(original);
+    await expect(late.locator('.stale-what')).toHaveText('3 Late');
+  }
+
+  // Quick Add holds the dashboard refresh while the student chooses a date.
+  await late.locator('.stale-toggle').click();
+  await expect(picker).toBeAttached();
+  const input = page.locator('#quick-add-input:visible').first();
+  await input.fill('Finish DBMS assignment');
+  await input.press('Enter');
+  await expect(page.locator('#quick-add-date')).toBeVisible();
+  await picker.evaluate((el: HTMLInputElement, date) => {
+    el.value = date;
+    el.dispatchEvent(new Event('change'));
+  }, day(7));
+  await late.getByText('Tomorrow', { exact: true }).first().click();
+  await late.getByText('Move these 2 to tomorrow').click();
+  expect(await read()).toEqual(original.map(([id, date, status]) => [id, id === 'a' ? day(7) : id === 'b' ? day(1) : date, status]));
+});
+
+for (const [choice, due] of Object.entries({ Today: '2026-09-24', Tomorrow: '2026-09-25', 'No date': '', Save: '2026-10-12', Cancel: null })) {
+  test('Quick Add without a detected date · ' + choice, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await seed(page, { cos_custom_tasks: [] });
+    const input = page.locator('#quick-add-input:visible').first();
+    await input.fill('Finish DBMS assignment');
+    await expect(page.locator('#today-read')).toContainText('No day found · press Add for Today, Tomorrow, or No date.');
+    await input.press('Enter');
+    const prompt = page.locator('#quick-add-container');
+    await expect(prompt.getByText('No date')).toBeFocused();
+    await checkPhoneControls(page, '#quick-add-container :is(button,input)');
+    if (choice === 'Save' || choice === 'No date') await prompt.locator('input').fill('2026-10-12');
+    await prompt.getByRole('button', { name: choice, exact: true }).click();
+    await expect(prompt).toHaveCount(0);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks));
+    if (due === null) {
+      expect(saved).toEqual([]);
+      await expect(input).toHaveValue('Finish DBMS assignment');
+    } else {
+      expect(saved).toMatchObject([{ title: 'Finish DBMS assignment', dueDate: due, noDeadline: !due }]);
+    }
+  });
+}
+
+test('Undo bulk Tomorrow keeps a later completion and a later date edit', async ({ page }) => {
+  await seed(page, { cos_custom_tasks: TASKS.slice(0, 3) });
+  await page.evaluate(() => {
+    const w = window as any;
+    w.resolveStaleTasks('today', 'tomorrow');
+    w.resolveTask('old-1', { done: true });
+    w.resolveTask('old-2', { dueDate: '2026-10-01' });
+  });
+  await page.locator('.toast', { hasText: '3 late tasks moved to tomorrow' }).getByRole('button', { name: 'Undo' }).click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks));
+  expect(saved).toMatchObject([
+    { id: 'old-1', status: 'submitted', dueDate: '2026-08-01' },
+    { id: 'old-2', status: 'pending', dueDate: '2026-10-01' },
+    { id: 'late-1', status: 'pending', dueDate: '2026-09-22' },
+  ]);
+  await page.locator('.toast', { hasText: 'DBMS assignment' }).getByRole('button', { name: 'Undo' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks)[0])).toMatchObject({
+    status: 'pending', dueDate: '2026-08-01',
+  });
+});

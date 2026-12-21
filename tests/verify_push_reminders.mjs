@@ -164,6 +164,13 @@ console.log('\n1b. Evening "Mark today" reminder (opt-in)');
   check('Holiday break: no mark reminder', !markOf(app.buildUpcomingReminders(), '2026-10-26'));
 
   const BAL = { taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '15_min', attendanceAlerts: 'instant', ongoingNudges: 'off' };
+  const { calm, balanced } = app.NOTIF_PRESETS;
+  check('Only Balanced keeps daily overdue reminders', calm.taskOverdue === 'off' && balanced.taskOverdue === 'same_day');
+  check('Previous Calm stays custom', app.notifPresetOf({ ...calm, taskOverdue: 'same_day' }) === 'custom');
+  const late = app.buildTaskReminder('overdue', { id: 'c-1', title: 'Lab', subject: 'DBMS', isCustom: true }, '2026-10-26', 5);
+  check('Gentler overdue reminder keeps its identity', late.body === 'DBMS · move it or mark it done when ready.'
+    && late.tag === 'overdue_c-1_2026-10-26' && late.title === 'Still open: Lab' && late.url === './?task=c-1#assignments');
+  check('Shared tasks only suggest marking done', app.buildTaskReminder('overdue', { subject: 'DBMS' }, '2026-10-26').body === 'DBMS · mark it done when ready.');
   check('Presets ignore the new row: Balanced stays Balanced with it on', app.notifPresetOf({ ...BAL, markReminder: 'evening' }) === 'balanced');
   check('Off preset switches it off; Calm and Balanced leave it alone', app.NOTIF_PRESETS.off.markReminder === 'off' && !('markReminder' in app.NOTIF_PRESETS.calm) && !('markReminder' in app.NOTIF_PRESETS.balanced));
 
