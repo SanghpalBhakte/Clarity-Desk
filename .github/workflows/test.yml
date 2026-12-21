@@ -5,8 +5,10 @@ name: Tests
 # exactly what this tested. A PR that changes only tooling runs lint + npm test; everything else
 # runs the full suite (scripts/ci-scope.mjs, spec docs/superpowers/specs/2026-11-29-cheaper-ci.md).
 #
-# Five jobs run side by side; the `test` job at the bottom is green only when all five are, and
-# is the check merge-pr reads. sync-flows is split in two with Playwright's --shard (~200 tests each).
+# Six jobs run side by side; the `test` job at the bottom is green only when all six are, and
+# is the check merge-pr reads. sync-flows is split in three with Playwright's --shard, which
+# splits by test count in file-name order: 2 parts gave 315 s / 226 s of tests, 3 give
+# 250 / 164 / 127 s (CI timings, 2026-12-21), so no part outlasts the other jobs (~4-4.5 min).
 # Before the split (2026-12-21) sync-flows took ~8.7 min and quick ~8 min, so a run took ~9.5;
 # each job now aims at ~4-5 min. Playwright stays at one worker inside each job: the suites share
 # one local server. tests/verify_ci_jobs.mjs checks this shape.
@@ -73,7 +75,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Sign-in startup and offline sync in a real browser (fake Firebase, no network), half 1 of 2.
+  # Sign-in startup and offline sync in a real browser (fake Firebase, no network), part 1 of 3.
   sync-flows-1:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -97,7 +99,7 @@ jobs:
       - uses: ./.github/actions/install-chromium
         if: steps.scope.outputs.full != 'false'
 
-      - run: npm run test:sync-flows -- --shard=1/2
+      - run: npm run test:sync-flows -- --shard=1/3
         if: steps.scope.outputs.full != 'false'
 
       - name: Upload Playwright report on failure
@@ -111,7 +113,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Sign-in startup and offline sync in a real browser (fake Firebase, no network), half 2 of 2.
+  # Sign-in startup and offline sync in a real browser (fake Firebase, no network), part 2 of 3.
   sync-flows-2:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -135,7 +137,7 @@ jobs:
       - uses: ./.github/actions/install-chromium
         if: steps.scope.outputs.full != 'false'
 
-      - run: npm run test:sync-flows -- --shard=2/2
+      - run: npm run test:sync-flows -- --shard=2/3
         if: steps.scope.outputs.full != 'false'
 
       - name: Upload Playwright report on failure
@@ -143,6 +145,44 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-sync-flows-2
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Sign-in startup and offline sync in a real browser (fake Firebase, no network), part 3 of 3.
+  sync-flows-3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Same setup as quick (see its comments); a tooling-only PR skips everything after scope.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - id: scope
+        run: node scripts/ci-scope.mjs
+
+      - run: npm ci
+        if: steps.scope.outputs.full != 'false'
+
+      - uses: ./.github/actions/install-chromium
+        if: steps.scope.outputs.full != 'false'
+
+      - run: npm run test:sync-flows -- --shard=3/3
+        if: steps.scope.outputs.full != 'false'
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-sync-flows-3
           path: |
             playwright-report/
             test-results/
@@ -234,13 +274,13 @@ jobs:
   # always(): a failed or cancelled job makes this red instead of skipped.
   test:
     if: always()
-    needs: [quick, screens, sync-flows-1, sync-flows-2, a11y-visual]
+    needs: [quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "quick, screens, sync-flows-1, sync-flows-2, a11y-visual: $RESULTS"
+          echo "quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = success ] || exit 1
           done
