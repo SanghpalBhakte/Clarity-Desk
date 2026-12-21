@@ -170,6 +170,126 @@ export const QUICK_LINKS = [
 // new ones are inserted above them.
 export const DEV_UPDATES = [
   {
+    id: "u567",
+    date: "2026-12-21",
+    title: "Keep chosen dates when late tasks stay open or two actions are undone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep chosen dates when late tasks stay open or two actions are undone",
+    points: [
+
+    ]
+  },
+  {
+    id: "u566",
+    date: "2026-12-21",
+    title: "Keep the due date visible beside long subject names",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep the due date visible beside long subject names",
+    points: [
+
+    ]
+  },
+  {
+    id: "u565",
+    date: "2026-12-21",
+    title: "Keep later task edits when undoing a move and clarify shared reminders",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep later task edits when undoing a move and clarify shared reminders",
+    points: [
+
+    ]
+  },
+  {
+    id: "u564",
+    date: "2026-12-21",
+    title: "Move late tasks to tomorrow, pick due dates faster and quiet Calm reminders",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Move late tasks to tomorrow, pick due dates faster and quiet Calm reminders",
+    points: [
+
+    ]
+  },
+  {
+    id: "u563",
+    date: "2026-12-21",
+    title: "Show waiting cards after class even if you leave Today",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Show waiting cards after class even if you leave Today",
+    points: [
+
+    ]
+  },
+  {
+    id: "u562",
+    date: "2026-12-21",
+    title: "Wait until you return to Today if class ends in the background",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Wait until you return to Today if class ends in the background",
+    points: [
+
+    ]
+  },
+  {
+    id: "u561",
+    date: "2026-12-21",
+    title: "Keep unseen countdowns after a reload and skip outdated celebrations",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep unseen countdowns after a reload and skip outdated celebrations",
+    points: [
+
+    ]
+  },
+  {
+    id: "u560",
+    date: "2026-12-21",
+    title: "Keep Today clear until you mark your class or it ends",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep Today clear until you mark your class or it ends",
+    points: [
+
+    ]
+  },
+  {
+    id: "u559",
+    date: "2026-12-21",
+    title: "Keep the Vault viewer's whole × tappable on a phone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The full-screen Vault viewer cut off part of the bigger close button at the screen edge, leaving about 36 px to tap; now all 44 px fit.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u558",
+    date: "2026-12-21",
+    title: "Make the × that closes a sheet easier to tap on a phone",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Every sheet's close button now has a 44 px tap area round its icon, which stays on the sheet's top-right edge.",
+    points: [
+      "Part of #684"
+    ]
+  },
+  {
     id: "u557",
     date: "2026-12-20",
     title: "An old Backup keeps the Lab group you set, even before you add any classes",
