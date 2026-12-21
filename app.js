@@ -2223,7 +2223,7 @@ let syncAuthGen = 0, localPushOwner = null, accountPaused = false;
 let recoveringSync = false, signinUndoPending = false;
 let startingSync = null;
 let deferredSigninSnapshot = null;
-let signinUndoTimer = null;
+let signinUndoTimer = null, signinUndoSync = null;
 
 function ownershipConflict(uid) {
   try {
@@ -2256,6 +2256,7 @@ function establishDeskOwner(uid) {
 }
 function changeSyncUser(user) {
   ++syncAuthGen;
+  signinUndoSync = null;
   pendingPreferences = null;
   clearTimeout(signinUndoTimer);
   deferredSigninSnapshot = null;
@@ -3207,7 +3208,7 @@ function whereSavedLine(status = null) {
   if (!currentUser) return `On ${THIS_PHONE} only`;
   if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
   if (cloudReadFailed || cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
-  if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
+  if (recoveringSync || syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
 }
 
@@ -3415,7 +3416,7 @@ function updateSyncUI(status = null) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
-  } else if (syncLooksPending()) {
+  } else if (currentUser && (recoveringSync || syncLooksPending())) {
     if (isOnline) set('Syncing…', 'var(--yellow)', 'Saved here · syncing to your account', `Syncing to your account, saved on ${THIS_PHONE}`);
     else set('Waiting to sync', 'var(--yellow)', 'Offline · saved here, and it syncs when you are back online', `Waiting to sync, saved on ${THIS_PHONE}`);
   } else if (status === 'offline' || !isOnline) {
@@ -8154,6 +8155,10 @@ function applySigninChoice(choice, cloudData) {
   if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
+  // Undo is session-only. Keep sync metadata out of the saved backup format.
+  signinUndoSync = backupOk && uid ? {
+    uid, base:syncBase, records:[KEY_SYNC_LAST_PUSHED, KEY_SYNC_WAITING, KEY_SYNC_BASE].map(key=>[key,termRead(key)])
+  } : null;
   if (currentUser && !establishDeskOwner(uid)) return 'held';
   if (!backupOk) choice = 'both';
   signinHold = null;
@@ -8211,6 +8216,7 @@ function applySigninChoice(choice, cloudData) {
     const finishUndo = () => {
       if (!ownsSync(uid, gen) || !signinUndoPending) return;
       signinUndoPending = false;
+      signinUndoSync = null;
       const deferred = deferredSigninSnapshot;
       deferredSigninSnapshot = null;
       if (deferred) deferred();
@@ -8258,6 +8264,7 @@ function undoSignin() {
   if (termLocked) return false;
   const b = safeGetStorage(KEY_SIGNIN_BACKUP, null);
   if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
+  if (signinUndoSync && (signinUndoSync.uid !== b?.uid || !ownsSync(b.uid))) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
   clearTimeout(signinUndoTimer);
@@ -8282,7 +8289,18 @@ function undoSignin() {
   state.assignments = loadAssignments();
   try { initTheme(); initAccent(); } catch (e) { /* theme stays as shown until next start */ }
   lastCloudPayloadHash = null;
-  syncToCloud();   // held: schedules reminders only, no cloud write
+  // Release ownership last, only after the whole original desk is back.
+  if (ok && signinUndoSync) {
+    try {
+      for (const [key,value] of signinUndoSync.records) termPut(key,value);
+      syncBase = signinUndoSync.base;
+      localPushOwner = null;
+      localPushPendingAt = 0;
+    } catch { ok = false; }
+  }
+  signinUndoSync = null;
+  schedulePushSync();
+  updateSyncUI();
   if (state.currentPage && state.currentPage !== 'none') renderPage(state.currentPage);
   if (signinHold) showSigninReviewModal();
   return ok;
@@ -8392,7 +8410,7 @@ function subscribeUserCloudData(uid) {
   if (!current() || startingSync) return;
   // With no agreed copy or pending work, compare edits during the first
   // download (including quota retries) to this visit's starting desk only.
-  // Never persist this provisional comparison as an account acknowledgement.
+  // Only a local edit needs this comparison to survive a reload.
   if (!syncLooksPending() && !syncBase && !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length) {
     syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
   }
@@ -8447,6 +8465,7 @@ function subscribeUserCloudData(uid) {
     if (doc.metadata?.fromCache || navigator.onLine === false) {
       recoveringSync = true;
       deferredSigninSnapshot = null;
+      updateSyncUI();
       return;
     }
     if (doc.metadata?.hasPendingWrites) return;
@@ -9635,7 +9654,8 @@ function syncToCloud() {
   localChangeSeq++;
   // A new edit may be the first save after space was freed. Carry the
   // partial comparison across reload without acknowledging the failed pull.
-  if (mergeWriteFailed && !applyingCloudData && syncBase?.uid === owner.uid) {
+  if (!applyingCloudData && !signinHeld(owner.uid) && syncBase?.uid === owner.uid &&
+      (mergeWriteFailed || !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length)) {
     safeSetStorage(KEY_SYNC_BASE, syncBase);
   }
   setSyncWaiting(true);

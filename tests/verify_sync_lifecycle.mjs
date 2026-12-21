@@ -582,3 +582,44 @@ test('verified semester retry releases queued appearance and backup status',()=>
   assert.equal(p.eval('lastBackupLine()'),'Saved to your account');
   assert.equal(p.writes[0].data.accent,'rose');
 });
+
+test('offline reload before first server response preserves the startup comparison',()=>{
+  const p=phone();
+  const data=p.deskCloudCopy();
+  p.subscribeUserCloudData('A');
+  navigator.onLine=false;
+  p.eval('state.customTasks[0].title="Offline edit"; saveCustomTasks()');
+  const q=phone(p.store,{});
+  q.subscribeUserCloudData('A');
+  q.emit({...data,profile:{...data.profile,name:'Fresh'}});
+  assert.equal(q.writes[0].data.profile.name,'Fresh');
+  assert.ok(q.writes[0].data.customTasks.some(t=>t.title==='Offline edit'));
+});
+
+test('Undo on an unowned desk allows normal review with a different account',()=>{
+  const p=phone({cos_signin_seen:'[]'});
+  const data=p.deskCloudCopy();
+  const remote={...data,customTasks:[{...data.customTasks[0],id:'remote',title:'From cloud'}]};
+  p.subscribeUserCloudData('A');
+  p.emit(remote);
+  p.eval('window.chooseSigninOption("both")');
+  assert.ok(p.eval('undoSignin()'));
+  assert.equal(p.store.cos_sync_base,undefined);
+  assert.equal(p.store.cos_sync_waiting,undefined);
+  p.eval('changeSyncUser(null);currentUser={uid:"B"};semesterSwitchRead.add("B")');
+  p.subscribeUserCloudData('B');
+  p.emit(remote);
+  assert.ok(p.eval('signinHeld("B") && !accountPaused'));
+});
+
+test('cache fallback updates both sync labels until confirmation',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const data=p.deskCloudCopy();
+  p.emit(data);
+  p.emit(data,{fromCache:true});
+  assert.equal(p.eval('document.getElementById("settings-sync-text").textContent'),'Syncing…');
+  assert.equal(p.eval('whereSavedLine()'),'Saved here · syncing to your account');
+  p.emit(data);
+  assert.match(p.eval('document.getElementById("settings-sync-text").textContent'),/^Synced/);
+});
