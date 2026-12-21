@@ -308,6 +308,25 @@ test('a ninth lab group is not called missing', async ({ page }) => {
   await expect(page.locator('.tt-link-miss')).toHaveCount(0);
 });
 
+test('a lab group saved only in the older place is known too: no question, and the warning shows', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_user_batch: JSON.stringify('B2') });
+  const labB3 = [...LAB_B1.slice(0, 7), ['B3']];
+  await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, labB3] }, ['B1', 'B3'])}`);
+  await expect(review(page)).toContainText('Lab group B2');
+  await expect(page.locator('.tt-link-miss')).toContainText('This link has labs for B1, B3 only.');
+});
+
+test('a lab group with nothing but breaks in the link can’t save an empty timetable', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B2' }) });
+  const recess = ['12:00', '12:45', 'Recess', '', 'off', '', '', []];
+  await page.goto(`/#tt=${linkCode({ Mon: [LAB_B1, recess] }, ['B1'])}`);
+  await expect(review(page)).toContainText('This link has no classes for lab group B2.');
+  await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
+  await review(page).getByRole('button', { name: 'Open the full list' }).click();
+  await expect(page.locator('#tt-preview-batch-select')).toBeVisible();
+  expect(await saved(page)).toBeNull();
+});
+
 test('a link with no labs skips the question: one tap', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE], Wed: [['15:00', '16:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, [])}`);
@@ -406,6 +425,18 @@ test('the later offer stays quiet on a holiday and over another timetable link',
   await page.goto(`/#tt=${linkCode(DAILY, ['B1', 'B2'])}`);
   await expect(review(page)).toBeVisible();
   await page.clock.runFor(3000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('a sheet the student opened first keeps the later offer for another time', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.clock.setSystemTime(new Date('2026-12-10T08:00:00+05:30'));
+  await page.goto('/');
+  await page.reload();
+  await page.evaluate(() => (window as any).showAddTaskModal());
+  await page.clock.runFor(5000);
   await expect(offer(page)).toHaveCount(0);
   expect((await pushDevice(page)).prompted).toBeUndefined();
 });
