@@ -2244,7 +2244,10 @@ function ownsSync(uid, gen = syncAuthGen) {
 function establishDeskOwner(uid) {
   if (!ownsSync(uid)) return false;
   if (safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid ||
-      safeSetStorage(KEY_SYNC_BASE, {uid, f:{}})) return true;
+      safeSetStorage(KEY_SYNC_BASE, {uid, f:{}})) {
+    if (!mergeWriteFailed) phoneStorageFull = false;
+    return true;
+  }
   phoneStorageFull = recoveringSync = true;
   updateSyncUI();
   return false;
@@ -8435,7 +8438,7 @@ function subscribeUserCloudData(uid) {
       return;
     }
     if (!doc.exists) {
-      if (signinHeld(uid) || mergeWriteFailed) return;
+      if (signinHeld(uid) || mergeWriteFailed || !establishDeskOwner(uid)) return;
       recoveringSync = false;
       lastPushed = null;
       setSyncWaiting(true);
@@ -8458,6 +8461,8 @@ function subscribeUserCloudData(uid) {
       applyCloudDataToLocalState(data, 'server', { pending: cloudApplyPending(uid) });
       if (mergeWriteFailed) return;
     } else if (!lastPushed || lastPushed === ackedPush) {
+      // Matching copies may clear the only waiting marker below.
+      if (!establishDeskOwner(uid)) return;
       markSigninSeen(uid);
       rememberSyncBase(uid, data);
     }

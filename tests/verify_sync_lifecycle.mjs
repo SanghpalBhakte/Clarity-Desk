@@ -380,3 +380,56 @@ test('partial download then local task edit keeps the newest server profile',()=
   p.emit({...data,profile:{...data.profile,name:'Newest'}});
   assert.equal(p.writes[0].data.profile.name,'Newest');
 });
+
+function refuseStorageWrites(p, refuses) {
+  const storage=p.eval('localStorage');
+  const set=storage.setItem;
+  storage.setItem=(key,value)=>{
+    if (refuses(key,value)) throw Error('full');
+    set(key,value);
+  };
+  return ()=>{storage.setItem=set};
+}
+
+test('an interrupted first upload cannot leave the desk available to a second account',async()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const restore=refuseStorageWrites(p,(key,value)=>key==='cos_sync_base' && Object.keys(JSON.parse(value).f).length>0);
+  p.emit(null);
+  p.writes[0].resolve();
+  await tick();
+  restore();
+  const q=phone(p.store,{});
+  q.eval('currentUser={uid:"B"}');
+  q.subscribeUserCloudData('B');
+  if(q.listeners.length) q.emit(null);
+  assert.equal(q.writes.length,0);
+  assert.ok(q.eval('accountPaused'));
+});
+
+test('empty account waits for durable ownership when storage is full',()=>{
+  const p=phone();
+  p.subscribeUserCloudData('A');
+  const restore=refuseStorageWrites(p,key=>key.startsWith('cos_sync_'));
+  p.emit(null);
+  p.syncToCloud();
+  p.eval('flushSyncOnBackground()');
+  assert.equal(p.writes.length,0);
+  restore();
+  p.emit(null);
+  assert.equal(p.writes.length,1);
+  assert.equal(JSON.parse(p.store.cos_sync_base).uid,'A');
+});
+
+test('matching server copy cannot clear the only owner record when storage is full',()=>{
+  const p=phone({cos_sync_waiting:'{"uid":"A"}'});
+  p.subscribeUserCloudData('A');
+  const restore=refuseStorageWrites(p,key=>key==='cos_sync_base');
+  p.emit(p.deskCloudCopy());
+  assert.ok(p.store.cos_sync_waiting);
+  restore();
+  p.emit(p.deskCloudCopy());
+  assert.equal(JSON.parse(p.store.cos_sync_base).uid,'A');
+  assert.equal(p.store.cos_sync_waiting,undefined);
+  assert.equal(p.eval('phoneStorageFull'),false);
+});
