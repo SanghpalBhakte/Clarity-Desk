@@ -5702,7 +5702,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
   pendingTimetableLink = opts.link || null;
   pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
-  const currentProfileBatch = (liveProfile?.batch || '').trim().toUpperCase();
+  // A link's review also reads the older saved lab group, as Today does (calendarUserBatch).
+  const currentProfileBatch = (liveProfile?.batch || (opts.link && safeGetStorage(KEY_USER_BATCH, '')) || '').trim().toUpperCase();
 
   // Real existing-subject list (not []) so re-normalization here can
   // actually reconcile against subjects the user already has -- previously
@@ -6066,11 +6067,13 @@ function linkReviewDayHtml() {
     ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
     ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
     ${linkReviewOffNote(kept, count)}
-    ${termNeedsChoice() ? semesterQuestion() : ''}
+    ${count ? '' : `<p class="ttp-note">This link has no classes for ${all ? 'you to add' : `lab group ${escHtml_cd(selectedTimetablePreviewBatch)}`}. You can add yours in the full list.</p>
+    <div class="ttp-link-acts"><button type="button" class="btn-primary" onclick="openFullLinkReview()">Open the full list</button></div>`}
+    ${!count ? '' : `${termNeedsChoice() ? semesterQuestion() : ''}
     <div class="ttp-link-acts">
       <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
       <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
-    </div>`;
+    </div>`}`;
 }
 
 function linkReviewInAppHtml() {
@@ -6622,7 +6625,8 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   // this student's labs. Memory only.
   lastScanLinkRows = pendingTimetableFromScan ? pendingExtractedSchedule.map(r => ({ ...r })) : null;
   pendingTimetableFromScan = false;
-  if (pendingTimetableLink) trackTimetableLinkSaved();
+  const fromLink = !!pendingTimetableLink;
+  if (fromLink) trackTimetableLinkSaved();
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
@@ -6636,7 +6640,9 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   });
   renderPage(state.currentPage);
   if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
-  if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
+  // From a link, Today comes first: the offer waits for a later day.
+  if (fromLink) { if (!hadClasses) saveReminderOfferForLater(); }
+  else if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
 // ── Timetable link (docs/superpowers/specs/2026-12-10-timetable-link.md, ADR 0002) ──
@@ -10316,6 +10322,7 @@ async function requestDeskPersistence() {
 // Mac Safari. "Not now" hides it for 14 days.
 const INSTALL_SNOOZE_MS = 14 * 86400000;
 let _installBannerTimer = null;
+let installBannerRests = false;   // the reminder offer was shown this visit (offerRemindersAfterLink)
 
 function installBannerKind(dev = detectDevice()) {
   if (dev.standalone || dev.inApp) return null;
@@ -10720,6 +10727,7 @@ function bumpInstallOpens() {
 
 function scheduleInstallBanner(delay = 4000, tries = 6) {
   clearTimeout(_installBannerTimer);
+  if (installBannerRests) return;
   _installBannerTimer = setTimeout(() => {
     const p = safeGetStorage(KEY_INSTALL_PROMPT, null) || {};
     if (p.dismissedAt && Date.now() - p.dismissedAt < INSTALL_SNOOZE_MS) return;
@@ -10846,6 +10854,30 @@ function maybeOfferClosedAppReminders(icsItems = null) {
   if (!mode) return;
   savePushDevice({ prompted: true });
   setTimeout(() => showReminderSheet(mode, icsItems), 900);
+}
+
+// A timetable from a Timetable link: the student has just met the app, so the
+// offer waits for the first open on a later day with a class still to come.
+// `offerAfter` = the day the link was saved. `prompted` still means asked once, ever.
+function saveReminderOfferForLater() {
+  if (hasAnyTimetable() && !loadPushDevice().prompted) savePushDevice({ offerAfter: todayStr() });
+}
+
+function offerRemindersAfterLink() {
+  const d = loadPushDevice();
+  if (!d.offerAfter || d.prompted || todayStr() <= d.offerAfter) return;
+  // Never on top of another sheet; inside Instagram its own card already asks.
+  if (document.querySelector('.modal-backdrop, body.c2-sheeted') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
+  const now = currentTimeMinutes();
+  if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
+  const mode = isClosedAppPushActive() ? null : reminderSheetMode();
+  if (!mode) return;
+  // Shown at once, so nothing can open between the checks above and the sheet.
+  savePushDevice({ prompted: true });
+  // One ask per visit: the install card waits for the next open.
+  installBannerRests = true;
+  clearTimeout(_installBannerTimer);
+  showReminderSheet(mode);
 }
 
 let _reminderSheetIcs = null;
@@ -25644,6 +25676,8 @@ function init() {
   schedulePushSync(5000);
   bumpInstallOpens();
   scheduleInstallBanner();
+  // After whatever this open brings up itself (a link's review, a reminder's task).
+  setTimeout(offerRemindersAfterLink, 1000);
   if (moveAction === 'card') setTimeout(() => showMovedBanner(), 2500);
   if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);
   setInterval(() => {
@@ -25668,6 +25702,7 @@ function init() {
   // An installed app can stay open for days: coming back to it counts that day too.
   document.addEventListener('visibilitychange', () => {
     try { if (!document.hidden) trackWeekActive(); } catch (e) { console.warn('[Usage] skipped:', e); }
+    if (!document.hidden) offerRemindersAfterLink();
   });
   window.addEventListener('focus', catchUpClock);
   window.addEventListener('pageshow', catchUpClock);

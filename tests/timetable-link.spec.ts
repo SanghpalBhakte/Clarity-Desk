@@ -245,7 +245,7 @@ test('after the last class today, the preview is the next day with classes', asy
 });
 
 test('Not sure adds every group, says so, and Today asks for the group', async ({ page }) => {
-  await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+  await seed(page);
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
   await review(page).getByRole('button', { name: /Not sure/ }).click();
   await expect(review(page)).toContainText('Every group’s labs are added. Today will ask for your group.');
@@ -308,6 +308,25 @@ test('a ninth lab group is not called missing', async ({ page }) => {
   await expect(page.locator('.tt-link-miss')).toHaveCount(0);
 });
 
+test('a lab group saved only in the older place is known too: no question, and the warning shows', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_user_batch: JSON.stringify('B2') });
+  const labB3 = [...LAB_B1.slice(0, 7), ['B3']];
+  await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, labB3] }, ['B1', 'B3'])}`);
+  await expect(review(page)).toContainText('Lab group B2');
+  await expect(page.locator('.tt-link-miss')).toContainText('This link has labs for B1, B3 only.');
+});
+
+test('a lab group with nothing but breaks in the link can’t save an empty timetable', async ({ page }) => {
+  await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B2' }) });
+  const recess = ['12:00', '12:45', 'Recess', '', 'off', '', '', []];
+  await page.goto(`/#tt=${linkCode({ Mon: [LAB_B1, recess] }, ['B1'])}`);
+  await expect(review(page)).toContainText('This link has no classes for lab group B2.');
+  await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
+  await review(page).getByRole('button', { name: 'Open the full list' }).click();
+  await expect(page.locator('#tt-preview-batch-select')).toBeVisible();
+  expect(await saved(page)).toBeNull();
+});
+
 test('a link with no labs skips the question: one tap', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE], Wed: [['15:00', '16:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []]] }, [])}`);
@@ -358,6 +377,103 @@ test('Check all opens the full editable list, and a saved timetable still asks b
   await expect(review(page).locator('details.ttp-row')).toHaveCount(4);
 });
 
+// ── The reminder offer waits for a later day (handoff 02, slice C) ──
+const offer = (page: Page) => page.locator('#reminder-sheet-backdrop');
+const pushDevice = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_push_device') || '{}'));
+const DAILY = Object.fromEntries(['Mon', 'Wed', 'Thu', 'Fri'].map(d => [d, [LECTURE, LAB_B1, LAB_B2]]));
+async function saveFromLink(page: Page) {
+  await page.goto(`/#tt=${linkCode(DAILY, ['B1', 'B2'])}`);
+  await pickGroup(page, 'B2');
+  await addToDesk(page);
+  await expect(review(page)).toHaveCount(0);
+}
+async function openAt(page: Page, when: string) {
+  await page.clock.setSystemTime(new Date(when));
+  await page.goto('/');
+  await page.reload();
+  await page.clock.runFor(3000);
+}
+
+test('after a link, nothing covers Today, and reminders are offered once on a later day with a class to come', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);   // Wednesday 9 Dec, 12:00
+  await page.clock.runFor(5000);
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  await expect(page.locator('#install-banner')).toHaveCount(0);
+  expect(await pushDevice(page)).toEqual({ offerAfter: '2026-12-09' });
+
+  await openAt(page, '2026-12-09T12:30:00+05:30');   // the same day
+  await expect(offer(page)).toHaveCount(0);
+  await openAt(page, '2026-12-10T18:00:00+05:30');   // the next day, classes over
+  await expect(offer(page)).toHaveCount(0);
+  await openAt(page, '2026-12-11T08:00:00+05:30');   // Friday morning
+  await expect(offer(page)).toBeVisible();
+  await offer(page).getByRole('button').last().click();
+  await expect(offer(page)).toHaveCount(0);
+  // Chrome can say late that the app is installable: the card still waits for the next open.
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('cos_install_prompt') || '{}');
+    localStorage.setItem('cos_install_prompt', JSON.stringify({ ...p, opens: 9 }));
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) }));
+  });
+  await page.clock.runFor(60000);
+  await expect(page.locator('#install-banner')).toHaveCount(0);
+  await openAt(page, '2026-12-14T08:00:00+05:30');   // asked once, ever
+  await expect(offer(page)).toHaveCount(0);
+});
+
+test('the later offer stays quiet on a holiday and over another timetable link', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.evaluate(() => localStorage.setItem('cos_holiday', JSON.stringify({ on: true, since: '2026-12-10', until: '2026-12-11' })));
+  await openAt(page, '2026-12-10T08:00:00+05:30');
+  await expect(offer(page)).toHaveCount(0);
+  await page.clock.setSystemTime(new Date('2026-12-11T08:00:00+05:30'));
+  await page.goto('about:blank');
+  await page.goto(`/#tt=${linkCode(DAILY, ['B1', 'B2'])}`);
+  await expect(review(page)).toBeVisible();
+  await page.clock.runFor(3000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('a sheet the student opened first keeps the later offer for another time', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.clock.setSystemTime(new Date('2026-12-10T08:00:00+05:30'));
+  await page.goto('/');
+  await page.reload();
+  await page.evaluate(() => (window as any).showAddTaskModal());
+  await page.clock.runFor(5000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('an open class sheet on Today keeps the later offer for another time', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.clock.setSystemTime(new Date('2026-12-10T08:00:00+05:30'));
+  await page.goto('/');
+  await page.reload();
+  await page.locator('#page-dashboard .c2-face').first().click();
+  await expect(page.locator('body.c2-sheeted')).toHaveCount(1);
+  await page.clock.runFor(5000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('a dated task on the first day still offers reminders at once', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.evaluate(() => (window as any).showAddTaskModal());
+  await page.locator('#task-title').fill('DBMS assignment');
+  await page.locator('#task-subject').selectOption({ index: 1 });
+  await page.locator('#task-due').fill('2026-12-15');
+  await page.getByTestId('task-save').click();
+  await page.clock.runFor(1500);
+  await expect(offer(page)).toBeVisible();
+});
+
 // Opening a link takes #tt= out of the address, so the in-app browser's ways out
 // used to point at an empty app. They come before saving, and carry the timetable.
 const INSTAGRAM_ANDROID = 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 Instagram 312.0.0.34.111 Android';
@@ -398,7 +514,7 @@ test.describe('inside Instagram', () => {
   });
 
   test('staying in Instagram goes on to the question, and the card does not ask again over Today', async ({ page }) => {
-    await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+    await seed(page);
     await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2'])}`);
     await review(page).getByRole('button', { name: 'Stay in Instagram' }).click();
     await pickGroup(page, 'B2');
