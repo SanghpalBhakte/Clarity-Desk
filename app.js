@@ -8047,8 +8047,17 @@ function saveSigninBackup(uid) {
   return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys, semesterId: termMeta()?.id });
 }
 
+// Quota can leave only the owner and waiting marker after reload.
+// Neither copy proves which whole fields changed. Recheck after Undo too.
+function waitingWithoutComparison(uid) {
+  // Older clients can leave an unsent attendance mark with no base at all.
+  // Preserve their existing catch-up path before semester migration.
+  return syncWaitingSaved() && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid &&
+    !Object.keys(loadSyncBase(uid).f).length;
+}
+
 // true = hold this cloud copy (review open or decided later); false = apply it.
-function signinGate(uid, data, guarded = false) {
+function signinGate(uid, data, guarded = false, reviewPending = false) {
   if (!guarded && guardTermCopy(data)) return true;
   signinLastCloud = data;
   if (signinHold && signinHold.uid === uid) {
@@ -8056,9 +8065,15 @@ function signinGate(uid, data, guarded = false) {
     if (!signinHold.later && !document.getElementById('signin-review-backdrop')) showSigninReviewModal();
     return true;
   }
-  // Same tasks, vault, timetable and marks on both sides: nothing to mix, no question.
-  if (!needsSigninReview(uid, localHasData(), cloudHasData(data)) || signinSameContent(data)) { markSigninSeen(uid); return false; }
-  signinHold = { uid, data, backupOk: saveSigninBackup(uid), later: false };
+  // The usual sign-in comparison omits profile changes, so it cannot clear a pending review.
+  if (!reviewPending && (!needsSigninReview(uid, localHasData(), cloudHasData(data)) || signinSameContent(data))) { markSigninSeen(uid); return false; }
+  const backupOk = saveSigninBackup(uid);
+  if (reviewPending && !backupOk) {
+    phoneStorageFull = recoveringSync = true;
+    updateSyncUI();
+    return true;
+  }
+  signinHold = { uid, data, backupOk, later: false };
   showSigninReviewModal();
   return true;
 }
@@ -8113,6 +8128,7 @@ function showSigninReviewModal() {
   const here = signinCounts({ customTasks: safeGetStorage(KEY_CUSTOM_TASKS, []), customLinks: safeGetStorage(KEY_CUSTOM_LINKS, []) });
   const there = signinCounts(signinHold.data || {});
   const ok = signinHold.backupOk;
+  const uncertain = waitingWithoutComparison(signinHold.uid);
   const opt = (choice, cls, title, sub) => `
     <button type="button" class="${cls}" onclick="chooseSigninOption('${choice}')" style="display:block;width:100%;text-align:left;padding:10px 14px;margin-bottom:8px;white-space:normal">
       <span style="display:block;font-weight:600;font-size:var(--text-base)">${title}</span>
@@ -8125,7 +8141,7 @@ function showSigninReviewModal() {
     <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" onclick="event.stopPropagation()" style="max-width:480px;padding:22px 18px">
       <h2 class="modal-title" id="signin-review-title" style="margin:0 0 6px;font-size:var(--text-xl);font-weight:700">Your account has saved data too</h2>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:12px;line-height:1.45">
-        ${THIS_PHONE_CAP}: ${here}. Your account: ${there}. Timetable and attendance count too. How should we put them together?
+        ${THIS_PHONE_CAP}: ${here}. Your account: ${there}. ${uncertain ? 'We can’t tell what changed offline. Keep both uses your account’s profile, timetable, attendance and settings. Choose this device to keep its profile, timetable and attendance.' : 'Timetable and attendance count too. How should we put them together?'}
       </div>
       <div style="background:var(--surface-2);border-left:3px solid var(--accent);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:var(--text-sm);color:var(--text-secondary);line-height:1.4">
         ${ok ? `We saved a copy of ${THIS_PHONE} first, so you can undo your choice.`
@@ -8155,6 +8171,13 @@ function applySigninChoice(choice, cloudData) {
   if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
+  // Keep both replaces whole fields too. Never fall back to it without a
+  // safety copy when those fields could contain unsent work.
+  const reviewPending = waitingWithoutComparison(uid);
+  if (!backupOk && reviewPending) {
+    showToast('Free some storage and try again. Syncing is paused.', 'fail');
+    return 'held';
+  }
   // Undo is session-only. Keep sync metadata out of the saved backup format.
   signinUndoSync = backupOk && uid ? {
     uid, base:syncBase, records:[KEY_SYNC_LAST_PUSHED, KEY_SYNC_WAITING, KEY_SYNC_BASE].map(key=>[key,termRead(key)])
@@ -8183,7 +8206,7 @@ function applySigninChoice(choice, cloudData) {
     // is stamped now so it wins here and on other devices. Timetable, marks
     // and profile stay as they are here and are pushed.
     const d = { ...data };
-    ['profile', 'customTimetable', 'timetableChoice', 'attendance', 'attendanceBaseline', 'attendanceLive', 'assignmentStatuses'].forEach(k => { delete d[k]; });
+    if (!reviewPending) ['profile', 'customTimetable', 'timetableChoice', 'attendance', 'attendanceBaseline', 'attendanceLive', 'assignmentStatuses'].forEach(k => { delete d[k]; });
     if (Array.isArray(data.customTasks)) {
       data.customTasks.forEach(t => { if (t) observeStamp(t.updatedAt); });
       const mine = new Map(loadCustomTasks().map(t => [taskKey(t), t]));
@@ -8201,7 +8224,8 @@ function applySigninChoice(choice, cloudData) {
         return l && stableStringify(vaultPlaceholderOrSelf(l)) !== stableStringify(r) ? { ...l, updatedAt: nextStamp() } : r;
       }) } : s);
     }
-    applyCloudDataToLocalState(d);
+    // With an empty comparison the pending path keeps every whole field.
+    applyCloudDataToLocalState(d, null, {pending: reviewPending});
     syncToCloud();
   } else {
     applyCloudDataToLocalState(data);
@@ -8223,7 +8247,13 @@ function applySigninChoice(choice, cloudData) {
       flushPreferences();
       if (semesterChannel) sendSemester(semesterChannel);
       else if (localPushPendingAt) pushLocalDataToCloud(uid);
-      else vaultCloudSweep();
+      else {
+        if (reviewPending && !deferred) {
+          settleSavedWaiting(uid, lastCloudPayloadHash);
+          finishSemesterCatchUp(uid, lastCloudPayloadHash);
+        }
+        vaultCloudSweep();
+      }
     };
     signinUndoTimer = setTimeout(() => {
       if (!ownsSync(uid, gen) || !signinUndoPending) return;
@@ -8490,7 +8520,8 @@ function subscribeUserCloudData(uid) {
     const recovery = recoveringSync || mergeWriteFailed;
     if (!currentHash || currentHash !== lastCloudPayloadHash || mergeWriteFailed ||
         (recovery && currentHash !== localDeskHash()) || signinHeld(uid)) {
-      if (signinGate(uid, data)) {
+      const reviewPending = waitingWithoutComparison(uid) && (!currentHash || currentHash !== localDeskHash());
+      if (signinGate(uid, data, false, reviewPending)) {
         if (signinHeld(uid)) recoveringSync = false;
         return;
       }
