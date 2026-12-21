@@ -245,7 +245,7 @@ test('after the last class today, the preview is the next day with classes', asy
 });
 
 test('Not sure adds every group, says so, and Today asks for the group', async ({ page }) => {
-  await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+  await seed(page);
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
   await review(page).getByRole('button', { name: /Not sure/ }).click();
   await expect(review(page)).toContainText('Every group’s labs are added. Today will ask for your group.');
@@ -358,6 +358,70 @@ test('Check all opens the full editable list, and a saved timetable still asks b
   await expect(review(page).locator('details.ttp-row')).toHaveCount(4);
 });
 
+// ── The reminder offer waits for a later day (handoff 02, slice C) ──
+const offer = (page: Page) => page.locator('#reminder-sheet-backdrop');
+const pushDevice = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_push_device') || '{}'));
+const DAILY = Object.fromEntries(['Mon', 'Wed', 'Thu', 'Fri'].map(d => [d, [LECTURE, LAB_B1, LAB_B2]]));
+async function saveFromLink(page: Page) {
+  await page.goto(`/#tt=${linkCode(DAILY, ['B1', 'B2'])}`);
+  await pickGroup(page, 'B2');
+  await addToDesk(page);
+  await expect(review(page)).toHaveCount(0);
+}
+async function openAt(page: Page, when: string) {
+  await page.clock.setSystemTime(new Date(when));
+  await page.goto('/');
+  await page.reload();
+  await page.clock.runFor(3000);
+}
+
+test('after a link, nothing covers Today, and reminders are offered once on a later day with a class to come', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);   // Wednesday 9 Dec, 12:00
+  await page.clock.runFor(5000);
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  await expect(page.locator('#install-banner')).toHaveCount(0);
+  expect(await pushDevice(page)).toEqual({ offerAfter: '2026-12-09' });
+
+  await openAt(page, '2026-12-09T12:30:00+05:30');   // the same day
+  await expect(offer(page)).toHaveCount(0);
+  await openAt(page, '2026-12-10T18:00:00+05:30');   // the next day, classes over
+  await expect(offer(page)).toHaveCount(0);
+  await openAt(page, '2026-12-11T08:00:00+05:30');   // Friday morning
+  await expect(offer(page)).toBeVisible();
+  await page.clock.runFor(60000);
+  await expect(page.locator('#install-banner')).toHaveCount(0);
+  await openAt(page, '2026-12-14T08:00:00+05:30');   // asked once, ever
+  await expect(offer(page)).toHaveCount(0);
+});
+
+test('the later offer stays quiet on a holiday and over another timetable link', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.evaluate(() => localStorage.setItem('cos_holiday', JSON.stringify({ on: true, since: '2026-12-10', until: '2026-12-11' })));
+  await openAt(page, '2026-12-10T08:00:00+05:30');
+  await expect(offer(page)).toHaveCount(0);
+  await page.clock.setSystemTime(new Date('2026-12-11T08:00:00+05:30'));
+  await page.goto('about:blank');
+  await page.goto(`/#tt=${linkCode(DAILY, ['B1', 'B2'])}`);
+  await expect(review(page)).toBeVisible();
+  await page.clock.runFor(3000);
+  await expect(offer(page)).toHaveCount(0);
+  expect((await pushDevice(page)).prompted).toBeUndefined();
+});
+
+test('a dated task on the first day still offers reminders at once', async ({ page }) => {
+  await seed(page);
+  await saveFromLink(page);
+  await page.evaluate(() => (window as any).showAddTaskModal());
+  await page.locator('#task-title').fill('DBMS assignment');
+  await page.locator('#task-subject').selectOption({ index: 1 });
+  await page.locator('#task-due').fill('2026-12-15');
+  await page.getByTestId('task-save').click();
+  await page.clock.runFor(1500);
+  await expect(offer(page)).toBeVisible();
+});
+
 // Opening a link takes #tt= out of the address, so the in-app browser's ways out
 // used to point at an empty app. They come before saving, and carry the timetable.
 const INSTAGRAM_ANDROID = 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 Instagram 312.0.0.34.111 Android';
@@ -398,7 +462,7 @@ test.describe('inside Instagram', () => {
   });
 
   test('staying in Instagram goes on to the question, and the card does not ask again over Today', async ({ page }) => {
-    await seed(page, { cos_push_device: JSON.stringify({ prompted: true }) });
+    await seed(page);
     await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2] }, ['B1', 'B2'])}`);
     await review(page).getByRole('button', { name: 'Stay in Instagram' }).click();
     await pickGroup(page, 'B2');

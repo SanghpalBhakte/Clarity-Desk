@@ -6622,7 +6622,8 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   // this student's labs. Memory only.
   lastScanLinkRows = pendingTimetableFromScan ? pendingExtractedSchedule.map(r => ({ ...r })) : null;
   pendingTimetableFromScan = false;
-  if (pendingTimetableLink) trackTimetableLinkSaved();
+  const fromLink = !!pendingTimetableLink;
+  if (fromLink) trackTimetableLinkSaved();
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
@@ -6636,7 +6637,9 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   });
   renderPage(state.currentPage);
   if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
-  if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
+  // From a link, Today comes first: the offer waits for a later day.
+  if (fromLink) { if (!hadClasses) saveReminderOfferForLater(); }
+  else if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
 // ── Timetable link (docs/superpowers/specs/2026-12-10-timetable-link.md, ADR 0002) ──
@@ -10846,6 +10849,25 @@ function maybeOfferClosedAppReminders(icsItems = null) {
   if (!mode) return;
   savePushDevice({ prompted: true });
   setTimeout(() => showReminderSheet(mode, icsItems), 900);
+}
+
+// A timetable from a Timetable link: the student has just met the app, so the
+// offer waits for the first open on a later day with a class still to come.
+// `offerAfter` = the day the link was saved. `prompted` still means asked once, ever.
+function saveReminderOfferForLater() {
+  if (hasAnyTimetable() && !loadPushDevice().prompted) savePushDevice({ offerAfter: todayStr() });
+}
+
+function offerRemindersAfterLink() {
+  const d = loadPushDevice();
+  if (!d.offerAfter || d.prompted || todayStr() <= d.offerAfter) return;
+  // Never on top of another sheet; inside Instagram its own card already asks.
+  if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
+  const now = currentTimeMinutes();
+  if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
+  maybeOfferClosedAppReminders();
+  // One ask per visit: the install card waits for the next open.
+  if (loadPushDevice().prompted) clearTimeout(_installBannerTimer);
 }
 
 let _reminderSheetIcs = null;
@@ -25644,6 +25666,8 @@ function init() {
   schedulePushSync(5000);
   bumpInstallOpens();
   scheduleInstallBanner();
+  // After whatever this open brings up itself (a link's review, a reminder's task).
+  setTimeout(offerRemindersAfterLink, 1000);
   if (moveAction === 'card') setTimeout(() => showMovedBanner(), 2500);
   if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);
   setInterval(() => {
@@ -25668,6 +25692,7 @@ function init() {
   // An installed app can stay open for days: coming back to it counts that day too.
   document.addEventListener('visibilitychange', () => {
     try { if (!document.hidden) trackWeekActive(); } catch (e) { console.warn('[Usage] skipped:', e); }
+    if (!document.hidden) offerRemindersAfterLink();
   });
   window.addEventListener('focus', catchUpClock);
   window.addEventListener('pageshow', catchUpClock);

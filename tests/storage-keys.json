@@ -68,7 +68,7 @@
       "why": "per-device push state"
     },
     "cos_push_device": {
-      "why": "per-device push id and secret"
+      "why": "per-device push id and secret, and whether and when to offer reminders"
     },
     "cos_install_prompt": {
       "why": "per-device card dismissal"
