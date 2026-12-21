@@ -1776,7 +1776,13 @@ async function sendSemester(ch = semesterChannel) {
       ch.refresh?.();
     } catch (err) {
       if (active()) {
-        ch.notify('Saved locally · retry pending');
+        if (isTransientOfflineError(err)) {
+          clearTimeout(ch.timer);
+          ch.offline = true;
+          ch.notify('Saved locally · waiting to sync');
+          return;
+        }
+        ch.notify(err?.code === 'permission-denied' ? 'Sync blocked · saved here' : 'Saved locally · retry pending');
         retrySemester(ch, ch.delay);
         ch.delay = Math.min(60000, ch.delay * 2);
       }
@@ -2109,10 +2115,14 @@ function setSemesterOffline(offline) {
   if (!ch) return;
   ch.offline = offline;
   if (offline) clearTimeout(ch.timer);
-  else {retrySemester(ch,0);ch.refresh?.();}
+  else {ch.delay=1000;retrySemester(ch,0);ch.refresh?.();}
 }
 window.addEventListener?.('offline',()=>{
-  if (currentUser && !semesterLocal()) recoveringSync = true;
+  if (currentUser && !semesterLocal()) {
+    recoveringSync = true;
+    clearTimeout(pushRetryTimer);
+    if (pushRetryWaiters.length) interruptSyncRetry();
+  }
   setSemesterOffline(true);
 });
 window.addEventListener?.('online',()=>{
@@ -2768,6 +2778,7 @@ function dismissToast(key) {
 // Retry on a failure toast: the same toast says "Trying again…", then
 // closes when run() resolves true, or turns back into the same failure.
 async function retryToast(key, run) {
+  const gen = syncAuthGen;
   const t = toastState.visible && toastState.visible.key === key ? toastState.visible : null;
   const saved = t && { kind: t.kind, msg: t.msg, item: t.item, detail: t.detail, action: t.action };
   if (t) {
@@ -2781,6 +2792,7 @@ async function retryToast(key, run) {
   try { ok = !!(await run()); } catch (_) { ok = false; }
   if (!t) return;
   t.retrying = false;
+  if (key === 'fail:sync:push' && (gen !== syncAuthGen || !cloudPushFailed)) return;
   if (ok) {
     if (toastState.visible === t) closeToast(t);
     else dismissToast(key);
@@ -3235,7 +3247,7 @@ function settlePushRetry(ok, seq = Infinity) {
   settled.forEach(w => w.fn(ok));
 }
 function retryCloudPush() {
-  if (!currentUser || !db) return Promise.resolve(false);
+  if (!db || !ownsSync(currentUser?.uid) || recoveringSync || mergeWriteFailed || signinUndoPending) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (ok) => { clearTimeout(timer); resolve(ok); };
     const waiter = { fn: done, seq: localChangeSeq };
@@ -3248,7 +3260,16 @@ function retryCloudPush() {
 
 // `sent` is the push this answer belongs to. With two pushes on their way,
 // the older one's answer must not make the newer change look synced.
+function latestPush(sent) {
+  if (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq) return false;
+  if (sent.seq === localChangeSeq && !mergeWriteFailed && !recoveringSync && !signinUndoPending && !signinHeld(sent.uid)) return true;
+  if (lastPushed === sent) lastPushed = null;
+  return false;
+}
 function onCloudPushOk(sent = lastPushed) {
+  if (sent && !latestPush(sent)) return;
+  localPushOwner = null;
+  cloudPushFailToastShown = cloudFullToastShown = false;
   localPushPendingAt = 0;
   if (sent && (!ackedPush || ackedPush.uid !== sent.uid || sent.seq >= ackedPush.seq)) ackedPush = sent;
   // The account now has what the newest confirmed push carried.
@@ -3261,20 +3282,41 @@ function onCloudPushOk(sent = lastPushed) {
   resetPushBackoff();
   markSynced();
   vaultCloudSweep();
-  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, lastCloudPayloadHash);
-  if (!cloudPushFailed) return;
   cloudPushFailed = null;
+  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, sent.hash);
   updateSyncUI();
 }
 
-function onCloudPushError(err) {
+function isTransientOfflineError(err) {
+  return typeof navigator !== 'undefined' && navigator.onLine === false &&
+    (err?.code === 'unavailable' || err?.code === 'deadline-exceeded');
+}
+function interruptSyncRetry() {
+  clearTimeout(pushRetryTimer);
+  pushRetryTimer = null;
+  recoveringSync = true;
+  if (['unavailable', 'deadline-exceeded'].includes(cloudPushFailed)) {
+    cloudPushFailed = null;
+    dismissToast('fail:sync:push');
+  }
+  settlePushRetry(false);
+  updateSyncUI();
+}
+function onCloudPushError(err, sent) {
+  if (sent && (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq)) return;
+  if (sent && sent.seq !== localChangeSeq) {
+    if (sent === lastPushed) lastPushed = null;
+    return;
+  }
   const code = (err && err.code) || 'unknown';
   console.warn('Cloud push error:', err);
   lastPushed = null;   // the next push must not be skipped as "already sent"
   if (currentUser) setSyncWaiting(true);   // not confirmed: keep the saved mark
+  if (isTransientOfflineError(err)) { interruptSyncRetry(); return; }
+  clearTimeout(pushRetryTimer);
   settlePushRetry(false);
-  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
   cloudPushFailed = code;
+  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
   updateSyncUI('failed');
   if (code === 'cloud-full') {
     // Size guard: nothing was sent. Retrying can't help until the desk shrinks.
@@ -3287,10 +3329,11 @@ function onCloudPushError(err) {
   if (code !== 'invalid-argument') {
     pushFailCount++;
     const delay = nextPushDelay(pushFailCount);
+    const uid = currentUser?.uid, gen = syncAuthGen, attempt = syncPushSeq;
     clearTimeout(pushRetryTimer);
     pushRetryTimer = delay == null ? null : setTimeout(() => {
       pushRetryTimer = null;
-      if (currentUser) pushLocalDataToCloud(currentUser.uid);
+      if (ownsSync(uid, gen) && attempt === syncPushSeq) pushLocalDataToCloud(uid);
     }, delay);
   }
   if (!cloudPushFailToastShown) {
@@ -3300,7 +3343,7 @@ function onCloudPushError(err) {
     } else {
       showToast('Couldn’t sync to your account', 'fail', {
         key: 'fail:sync:push',
-        detail: `Everything is still saved on ${THIS_PHONE}. It tries again on your next change.`,
+        detail: `Everything is still saved on ${THIS_PHONE}. Sync will retry automatically.`,
         action: { label: 'Retry', fn: () => retryToast('fail:sync:push', retryCloudPush) },
       });
     }
@@ -3327,9 +3370,9 @@ function updateSyncUI(status = null) {
 
   if (accountPaused || signinHold?.later) {
     set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
-  } else if (status === 'denied') {
+  } else if (status === 'denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
-  } else if (isOnline && currentUser && (status === 'failed' || (cloudPushFailed && !status))) {
+  } else if (currentUser && (status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
@@ -8515,7 +8558,7 @@ function pushLocalDataToCloud(uid) {
   const payload = deskCloudCopy();
   const guard = pushGuard(payload);
   lastCloudBytes = guard.bytes;
-  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }); return; }
+  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }, {uid, gen:syncAuthGen, seq:localChangeSeq, attempt:++syncPushSeq}); return; }
   if (guard.level === 'warn' && !cloudFullWarned) {
     cloudFullWarned = true;
     showToast('Your cloud copy is getting full', 'note', { detail: `Everything is still saved on ${THIS_PHONE}.` });
@@ -8524,13 +8567,16 @@ function pushLocalDataToCloud(uid) {
   if (hash && lastPushed && lastPushed.uid === uid && lastPushed.hash === hash) {
     // Same content as the last push: it stands for this change too.
     lastPushed.seq = localChangeSeq;
-    if (ackedPush === lastPushed) { unconfirmedChange = false; setSyncWaiting(false); }
+    if (ackedPush !== lastPushed) return;
+    unconfirmedChange = false;
+    setSyncWaiting(false);
+    localPushOwner = null;
     localPushPendingAt = 0;
-    if (ackedPush === lastPushed) updateSyncUI();
+    updateSyncUI();
     if (semesterCatchUp === uid) finishSemesterCatchUp(uid, lastCloudPayloadHash);
     return;
   }
-  const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
+  const sent = lastPushed = { uid, gen: syncAuthGen, attempt: ++syncPushSeq, hash, seq: localChangeSeq, payload };
   payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
   // Mark this write's hash as already-seen so its own ack echo (which
   // comes back through onSnapshot once the server confirms it) isn't
@@ -8540,7 +8586,7 @@ function pushLocalDataToCloud(uid) {
   const ref = db.collection('users').doc(uid);
   const prevPushed = safeGetStorage(KEY_SYNC_LAST_PUSHED, null);
   const deletes = computeSyncDeletePaths(prevPushed, payload, attendanceEmptiedByUndo);
-  const pushSeq = ++syncPushSeq;
+  const emptied = attendanceEmptiedByUndo;
   attendanceEmptiedByUndo = false;
   // The push counts as confirmed only once every write in it has landed
   // (the main write and any deletes); the first error reports it once.
@@ -8556,12 +8602,15 @@ function pushLocalDataToCloud(uid) {
       writes.push(ref.update(...args).catch(err => {
         // Put the old "last synced" copy back so the next push works out the
         // same deletes again, then report it like any other failed push.
-        if (pushSeq === syncPushSeq && prevPushed) safeSetStorage(KEY_SYNC_LAST_PUSHED, prevPushed);
+        if (ownsSync(uid, sent.gen) && sent.attempt === syncPushSeq && prevPushed) {
+          safeSetStorage(KEY_SYNC_LAST_PUSHED, prevPushed);
+          attendanceEmptiedByUndo ||= emptied;
+        }
         throw err;
       }));
     }
   }
-  Promise.all(writes).then(() => onCloudPushOk(sent)).catch(onCloudPushError);
+  Promise.all(writes).then(() => onCloudPushOk(sent), err => onCloudPushError(err, sent));
   rememberSyncedAttendance(payload);
 }
 
@@ -9500,12 +9549,26 @@ function syncToCloud() {
   }, 2500);
 }
 
+function flushSyncOnBackground() {
+  if (!currentUser || !db || !ownsSync(currentUser.uid) || signinUndoPending || signinHeld(currentUser.uid)) return;
+  if (semesterChannel) {
+    // sendSemester checks delivery ownership, term, busy/offline and clears its timer.
+    sendSemester(semesterChannel);
+    return;
+  }
+  if (!localPushOwner || !ownsSync(localPushOwner.uid, localPushOwner.gen) ||
+      !localPushPendingAt || recoveringSync || mergeWriteFailed) return;
+  clearTimeout(syncDebounceTimer);
+  pushLocalDataToCloud(localPushOwner.uid);
+}
+window.addEventListener?.('pagehide', flushSyncOnBackground);
+
 // Pause active cloud listener when tab is hidden to save Firestore read quota
 document.addEventListener('visibilitychange', () => {
   if (!currentUser || !db) return;
   if (document.hidden) {
     // The 2.5 s push timer stalls once the app is backgrounded: send the change now.
-    if (localPushPendingAt && cloudUnsubscribe) { clearTimeout(syncDebounceTimer); pushLocalDataToCloud(currentUser.uid); }
+    flushSyncOnBackground();
     if (cloudUnsubscribe) {
       cloudUnsubscribe();
       cloudUnsubscribe = null;
@@ -25221,7 +25284,6 @@ function init() {
 
   // Network connectivity status listeners
   window.addEventListener('online', () => {
-    resetPushBackoff();
     showToast('Back online', 'note', { key: 'note:online', where: true });
     flushPendingSync();
     updateSyncUI();
