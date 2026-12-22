@@ -42,7 +42,7 @@ One column on phone. Two columns on laptop (section 7). From top to bottom:
 | Attendance line | "Overall 84%, you can miss 12 more". Below 75% it says "below the 75% rule", and the smart line explains the risk |
 | Now card | **In class only.** It is the only card on the screen: name, time, room, progress, the way back (below), and Present / More. Swipe right marks Present, swipe left marks Absent |
 | Your day / Rest of today | Class rows (section 5) |
-| Due | Task rows, "+N more in Tasks", quick-add line |
+| Due | Task rows, "+N more in Tasks", quick-add box (same bar as Tasks, grows with the text; 2026-12-23) |
 | Study links | Not a section: the next class row has one quiet link to its subject's top resource, and the class sheet lists all of them (#391) |
 | Foot | Exam countdown line |
 

@@ -159,14 +159,16 @@ for (const width of WIDTHS) {
     test('timetable Present / Absent buttons are full-size and the class name is readable', async ({ page }) => {
       await openApp(page);
       await page.evaluate(() => (window as any).navigate('timetable'));
-      const card = page.locator('.tt-entry:has(.tt-att)').first();
+      const card = page.locator('.tt-blk:has(.tt-att)').first();
       await expect(card).toBeVisible();
-      const present = card.locator('.tt-att .btn').first();
-      await expect(present).toContainText('Present');
+      const present = card.locator('.tt-mk').first();
+      await expect(present).toHaveAccessibleName(/^Present, mark /);
       const box = (await present.boundingBox())!;
-      expect(box.height, 'Present button height').toBeGreaterThanOrEqual(40);
-      const subjectWidth = await card.locator('.tt-subject').evaluate((el) => el.getBoundingClientRect().width);
-      expect(subjectWidth, 'class name width').toBeGreaterThan(width * 0.5);
+      expect(box.height, 'Present button height').toBeGreaterThanOrEqual(44);
+      expect(box.width, 'Present button width').toBeGreaterThanOrEqual(44);
+      // Names swap to the short one when the full one does not fit, so none is ever cut.
+      const cut = await page.locator('#page-timetable .tt-nm b').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+      expect(cut, 'cut class names').toEqual([]);
     });
 
     // v168: the 145px time column pushed Today's Missed button off the
