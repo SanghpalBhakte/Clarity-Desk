@@ -147,6 +147,14 @@ async function main() {
     return true;
   });
 
+  await check('3. "Laboratory" and "Practicals" scan as a lab; a plain name stays a lecture', () => {
+    const read = (t) => createSandbox().reconstructTimetable2DGrid(cell(t), []).schedule[0] || {};
+    for (const t of ['Applied Physics Laboratory', 'Applied Physics Practicals']) {
+      if (read(t).type !== 'lab' || read(t).subject !== 'Applied Physics Lab') return `${t}: ${JSON.stringify(read(t))}`;
+    }
+    return read('Applied Physics').type === 'lecture' ? true : JSON.stringify(read('Applied Physics'));
+  });
+
   console.log(`\n${passed}/${total} passed`);
   if (errors.length) process.exit(1);
 }

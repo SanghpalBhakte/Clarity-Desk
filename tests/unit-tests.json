@@ -14,6 +14,7 @@
   "tests/verify_ruled_grid.mjs",
   "tests/verify_bodytext_retry.mjs",
   "tests/verify_scan_joined_names.mjs",
+  "tests/verify_lab_halves.mjs",
   "tests/verify_gemini_wait_retry.mjs",
   "tests/verify_timetable_link.mjs",
   "tests/verify_subject_code_and_faculty_legend.mjs",
