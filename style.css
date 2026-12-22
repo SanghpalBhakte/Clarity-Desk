@@ -1999,65 +1999,6 @@ a.card:hover,
   font-weight: 600;
 }
 
-.tt-entry {
-  display: flex;
-  gap: 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  margin-bottom: 8px;
-  box-shadow: var(--shadow);
-  transition: border-color var(--motion-fast) var(--ease-calm), box-shadow var(--motion-fast) var(--ease-calm), transform var(--motion-fast) var(--ease-calm);
-  align-items: flex-start;
-}
-
-.tt-entry:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-  border-color: var(--border-btn, var(--border));
-}
-
-.tt-entry.current {
-  border-color: var(--accent);
-  background: var(--accent-dim);
-}
-
-.tt-entry.past:not(.needs-mark) .tt-time-col,
-.tt-entry.past:not(.needs-mark) .tt-info { opacity: 0.5; }
-
-.tt-time-col {
-  flex-shrink: 0;
-  width: 50px;
-  text-align: right;
-}
-
-.tt-time-start { font-size: 0.85rem; font-weight: 700; color: var(--text-primary); }
-.tt-time-end   { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
-
-.tt-divider {
-  width: 2px;
-  align-self: stretch;
-  background: var(--border);
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.tt-entry.current .tt-divider { background: var(--accent); }
-
-.tt-info { flex: 1; min-width: 0; }
-.tt-subject {
-  font-weight: 600;
-  font-size: 0.92rem;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: color var(--motion-fast) var(--ease-calm);
-}
-.tt-subject:hover { color: var(--accent); }
-.tt-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 3px; line-height: 1.4; }
-
 /* Type badges use rectangular shape to distinguish from status pills */
 .type-badge {
   font-size: 0.75rem;
@@ -4071,15 +4012,11 @@ button:disabled {
   .section-page { display: block !important; opacity: 1 !important; }
   .section-page:not(.active) { display: none !important; }
 
-  .card, .tt-entry {
+  .card {
     border: 1px solid #ccc !important;
     box-shadow: none !important;
     break-inside: avoid;
   }
-
-  .tt-entry.past { opacity: 1 !important; }
-  .tt-entry.past .tt-time-col,
-  .tt-entry.past .tt-info,
   .schedule-slot.is-past .schedule-slot-time,
   .schedule-slot.is-past .schedule-slot-info { opacity: 1 !important; }
 
@@ -4923,17 +4860,6 @@ body {
 }
 
 /* ── 9. Timetable Schedule & Day Tabs ─────────────────────── */
-.tt-meta {
-  font-size: 0.78rem;
-  color: var(--color-text-secondary);
-  margin-top: 2px;
-  line-height: 1.35;
-}
-
-.tt-subject {
-  font-size: 0.92rem;
-  font-weight: 600;
-}
 
 .type-badge {
   font-size: 0.75rem;
@@ -4954,8 +4880,6 @@ body {
 
 /* Recess/past slots calm down gracefully without vanishing */
 /* Only the time and title fade; the Present/Absent buttons stay full strength. */
-.tt-entry.past .tt-time-col,
-.tt-entry.past .tt-info,
 .schedule-slot.is-past .schedule-slot-time,
 .schedule-slot.is-past .schedule-slot-info {
   opacity: 0.58;
@@ -5055,28 +4979,6 @@ body {
 }
 
 /* ── 14. Timetable Time Column & 12-Hour AM/PM Alignment ──── */
-.tt-time-col {
-  width: 78px;
-  flex-shrink: 0;
-  text-align: right;
-}
-
-.tt-time-start {
-  font-family: var(--font-sans);
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  letter-spacing: -0.01em;
-}
-
-.tt-time-end {
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  color: var(--color-text-tertiary);
-  margin-top: 2px;
-  white-space: nowrap;
-}
 
 .schedule-slot-time {
   font-family: var(--font-sans);
@@ -5471,25 +5373,8 @@ body::before {
   cursor: pointer;
 }
 
-/* 3. Present / Absent always carry their word next to the icon. On phones
-      they also get their own row with 40px touch targets; the class name
-      gets the full width. */
-.tt-att .btn { gap: 6px; }
+/* 3. Phones. */
 @media (max-width: 540px) {
-  .tt-entry { flex-wrap: wrap; column-gap: 12px; row-gap: 10px; }
-  .tt-entry .tt-time-col { width: 64px; }
-  .tt-entry .tt-subject {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  /* Only cards with Present/Absent get the extra row; breaks keep the
-     edit button inline. */
-  .tt-entry .tt-actions.has-att { flex-basis: 100%; justify-content: flex-end; }
-  .tt-entry .tt-att { flex: 1; margin-right: 0 !important; gap: 8px !important; }
-  .tt-entry .tt-att .btn { flex: 1; height: 40px !important; gap: 6px; }
-  .tt-entry .tt-actions .icon-btn-sm { width: 40px; height: 40px; }
   /* Quick Log buttons on the subject page: finger-sized. */
   .attendance-action-btn { min-height: 40px; }
 
@@ -6083,81 +5968,6 @@ body::before {
 
 .tt-tab:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
-.tt-entry {
-  padding: var(--ds-space-3) var(--ds-space-4);
-  border-radius: var(--ds-radius-2);
-  box-shadow: var(--ds-elev-1);
-}
-
-.tt-entry:hover { transform: none; box-shadow: var(--ds-elev-1); }
-
-.tt-now {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 1px 8px;
-  border-radius: var(--ds-radius-pill);
-  background: var(--color-action-primary);
-  color: var(--brand-primary-text, #ffffff);
-  font-size: var(--ds-text-12);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.tt-chev { display: inline-block; vertical-align: -3px; margin-left: 2px; color: var(--color-text-tertiary); }
-.tt-chev svg { display: block; }
-
-.tt-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  margin-top: 2px;
-  font-size: var(--ds-text-14);
-  color: var(--color-text-secondary);
-}
-
-.tt-meta strong { font-weight: 600; color: var(--color-text-primary); }
-.tt-note { font-style: italic; }
-
-.tt-break {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-space-3);
-  min-height: 40px;
-  margin: 0 0 var(--ds-space-2);
-  padding: 0 var(--ds-space-4);
-  color: var(--color-text-secondary);
-  font-size: var(--ds-text-14);
-}
-
-.tt-break-time {
-  flex: none;
-  width: 78px;
-  text-align: right;
-  font-size: var(--ds-text-12);
-  white-space: nowrap;
-}
-
-.tt-break-label { flex: none; font-weight: 600; }
-
-.tt-break-rule {
-  flex: 1;
-  min-width: 12px;
-  height: 0;
-  border-top: 1px dashed var(--color-rule);
-}
-
-.tt-break .icon-btn-sm { flex: none; width: 40px; height: 40px; }
-.tt-break.past { opacity: 0.58; }
-.tt-break.current .tt-break-label { color: var(--color-text-primary); }
-.tt-break.current .tt-break-rule { border-top-style: solid; border-top-color: var(--color-action-primary); }
-
-@media (max-width: 540px) {
-  .tt-break { padding: 0 var(--ds-space-3); gap: var(--ds-space-2); }
-  .tt-break-time { width: 64px; }
-}
-
 /* Today: class card leads, one stat card, calmer setup notice */
 .chrono-beacon:hover { transform: none; }
 
@@ -6373,8 +6183,7 @@ body::before {
 @keyframes sjRingIn { from { stroke-dashoffset: 125.66; } }
 
 @media (prefers-reduced-motion: no-preference) {
-  .beacon-att[aria-pressed="true"] svg,
-  .tt-att .btn.btn-primary svg { animation: checkPop 0.28s ease-out; }
+  .beacon-att[aria-pressed="true"] svg { animation: checkPop 0.28s ease-out; }
   .sj-ring.animate .sj-ring-fill { animation: sjRingIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
 }
 
@@ -7300,8 +7109,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 }
 
 /* Quick add: a quiet line under the tasks instead of a boxed field. */
-:is(#page-dashboard, .today-preview) #quick-add-input { background: transparent; border: 0; border-bottom: 1px solid var(--color-rule); border-radius: 0; }
-:is(#page-dashboard, .today-preview) #quick-add-input:focus { border-bottom-color: var(--text-primary); }
 
 
 
@@ -7345,8 +7152,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .section-heading,
 .tk-group-head,
 .sj-tier,
-.type-badge,
-.tt-now {
+.type-badge {
   text-transform: none;
   letter-spacing: 0;
 }
@@ -7379,7 +7185,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .rv-week-btn[aria-pressed="true"] { color: var(--text-primary); box-shadow: inset 0 -2px 0 var(--text-primary); border-radius: 0; }
 
 /* ── Calm app pass: lists are ruled lines, not stacks of cards ──────── */
-#page-timetable .tt-entry,
 #page-assignments .assignment-card.tk-card,
 #page-calendar .cal-item,
 #resources-subtab-content .summary-item,
@@ -7392,14 +7197,11 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   margin-bottom: 0;
 }
 #page-assignments .assignment-card.tk-card { padding-left: 4px; }
-#page-assignments .assignment-card.tk-card:hover,
-#page-timetable .tt-entry:hover { box-shadow: none; background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
+#page-assignments .assignment-card.tk-card:hover { box-shadow: none; background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
 #page-assignments .assignment-card.picked { background: color-mix(in srgb, var(--color-action-primary) 7%, transparent); outline: 0; }
 #page-calendar .cal-day-list { gap: 0; }
 
 /* The live class: one signal (the rule and "Now"), not border + tint + pill. */
-#page-timetable .tt-entry.current { background: transparent; border-color: var(--color-rule); }
-.tt-now { background: transparent; color: var(--color-action-primary); padding: 0; font-weight: 700; }
 
 /* Daily Briefing: a written summary, then plain lists. */
 #resources-subtab-content .summary-item { padding-left: 0; padding-right: 0; }
@@ -7426,12 +7228,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 #page-notices .empty-state-card { padding: 28px 8px; background: transparent; border: 0; }
 /* Timetable on phones: compact Present/Absent under the class, not a
    full-width bar per row. */
-@media (max-width: 540px) {
-  #page-timetable .tt-entry .tt-actions.has-att { justify-content: flex-start; padding-left: 76px; }
-  #page-timetable .tt-entry .tt-att { flex: 0 0 auto; }
-  #page-timetable .tt-entry .tt-att .btn { flex: 0 0 auto; height: 40px !important; padding: 0 14px !important; }
-  #page-timetable .tt-entry .tt-actions .icon-btn-sm { width: 36px; height: 36px; margin-left: auto; }
-}
 
 /* Pages stop stretching on wide screens: one comfortable reading width,
    centred in the space beside the sidebar. Phones are unaffected. */
@@ -7453,8 +7249,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 :root[data-theme="midnight-ink"][data-accent="rose"] { --color-thread: #e8957a; }
 
 .desk-greeting .desk-greeting-name { color: var(--color-thread); }
-.tt-now { color: var(--color-now-ink, var(--color-thread)); }
-.tt-entry.current .tt-divider { background: var(--color-now, var(--color-thread)); }
 
 /* Ai & Kaki: section rules as indigo running stitches (sashiko). */
 :root[data-theme="paper-slate"][data-accent="lavender"] .panel-header,
@@ -7468,14 +7262,12 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 
 /* Lo-fi: the class you're in sits in a soft pool of lavender light. */
 :root[data-accent="apricot"] .chrono-beacon.is-live,
-:root[data-accent="apricot"] .schedule-slot.is-now,
-:root[data-accent="apricot"] #page-timetable .tt-entry.current {
+:root[data-accent="apricot"] .schedule-slot.is-now {
   border-radius: 14px;
   background-image: radial-gradient(130% 160% at 12% 40%, rgba(181, 177, 216, 0.34), rgba(181, 177, 216, 0.11) 45%, transparent 75%);
 }
 :root[data-theme="midnight-ink"][data-accent="apricot"] .chrono-beacon.is-live,
-:root[data-theme="midnight-ink"][data-accent="apricot"] .schedule-slot.is-now,
-:root[data-theme="midnight-ink"][data-accent="apricot"] #page-timetable .tt-entry.current {
+:root[data-theme="midnight-ink"][data-accent="apricot"] .schedule-slot.is-now {
   background-image: radial-gradient(130% 160% at 12% 40%, rgba(201, 197, 230, 0.18), rgba(201, 197, 230, 0.05) 45%, transparent 75%);
 }
 
@@ -7505,16 +7297,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   height: 44px; transform: translateY(-50%);
 }
 /* Timetable "Edit class" icon and Today's "Weekly Review →": same look, a 44px tap area. */
-#page-timetable .tt-entry .tt-actions .icon-btn-sm { position: relative; }
-#page-timetable .tt-entry .tt-actions .icon-btn-sm::after {
-  content: ''; position: absolute; top: 50%; left: 50%;
-  width: 44px; height: 44px; transform: translate(-50%, -50%);
-}
 /* Timetable Present / Absent and the calendar arrows + "Today": 40px look, 44px tap area. */
-#page-timetable .tt-entry .tt-att .btn { position: relative; overflow: visible; }
-#page-timetable .tt-entry .tt-att .btn::after {
-  content: ''; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; /* -3: the 1px border sits outside the padding box */
-}
 .cal-nav-btn::after, #page-calendar .cal-today-btn::after {
   content: ''; position: absolute; left: 0; right: 0; top: -2px; bottom: -2px;
 }
@@ -7550,7 +7333,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 
 /* Attendance rows: an answer not given is plain (still a full-size tap target), so nothing looks
    chosen before it is. Present and Absent look the same until one is marked. */
-.tt-att .btn[aria-pressed="false"],
 .slot-att[aria-label$="as skipped"][aria-pressed="false"] {
   background: transparent; border-color: transparent; box-shadow: none; color: var(--text-muted);
 }
@@ -8386,7 +8168,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .tt-due { display: flex; gap: 4px; max-width: 100%; min-height: 44px; align-items: center; margin-bottom: -10px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--text-secondary); text-align: left; white-space: nowrap; cursor: pointer; }
 .tt-due-t { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
 .tt-due:hover .tt-due-t, .tt-due:focus-visible .tt-due-t { text-decoration-color: currentColor; }
-#page-timetable .tt-entry.has-due .tt-info { opacity: 1; }
 .tt-open-link { margin-top: 10px; min-height: 44px; padding: 0 2px; font-size: var(--text-sm); color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
 .tt-open-link:hover, .tt-open-link:focus-visible { color: var(--text-primary); text-decoration-color: currentColor; }
 /* The open page has its own Add class; a second floating one would compete. */
@@ -8678,16 +8459,7 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
   background: var(--color-now-wash, var(--accent-dim)); color: var(--color-now-ink, var(--text-primary));
 }
 .tt-tab.today::after { display: none; }
-#page-timetable .tt-entry.current {
-  border-radius: 0 10px 10px 0;
-  background-color: color-mix(in srgb, var(--color-now-wash, var(--accent-dim)) 55%, transparent);
-}
 /* A marked class shows one filled answer, in Today's green or red. */
-#page-timetable .tt-att .btn[aria-pressed="true"] { background: var(--c2-ok-bg) !important; border-color: transparent !important; color: var(--c2-ok) !important; box-shadow: none; }
-#page-timetable .tt-att .btn[aria-label$="as skipped"][aria-pressed="true"] { background: var(--c2-bad-bg) !important; color: var(--c2-bad) !important; }
-@media (max-width: 360px) {
-  #page-timetable .tt-entry .tt-actions.has-att { padding-left: 0; }
-}
 
 /* ── Board and Sheet: Tasks ──
    Red is the only colour that means late, so nothing else on this page borrows
@@ -8746,8 +8518,6 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   .bottom-nav-item { min-width: 0; padding-left: 0; padding-right: 0; font-size: 0.45rem; letter-spacing: -0.03em; }
   #page-assignments .tk-meta { flex-wrap: wrap; min-width: 0; max-width: 100%; }
   #page-assignments .tk-due.overdue { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-  #page-timetable .tt-entry { flex-wrap: wrap; }
-  #page-timetable .tt-entry .tt-actions, #page-timetable .tt-entry .tt-att { flex-wrap: wrap; max-width: 100%; min-width: 0; }
   .bottom-nav-item > span { max-width: 100%; overflow: hidden; text-overflow: clip; }
 }
 
@@ -9116,8 +8886,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 @media (hover: hover) and (min-width: 1024px) {
   :is(#page-dashboard, .today-preview) .task-ledger-item, :is(#page-dashboard, .today-preview) .rail-row { transition: background-color var(--motion-fast) var(--ease-calm); }
   :is(#page-dashboard, .today-preview) .task-ledger-item:hover, :is(#page-dashboard, .today-preview) .rail-row:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
-  :is(#page-dashboard, .today-preview) .quick-add input, :is(#page-dashboard, .today-preview) #quick-add-input { height: 44px !important; font-size: var(--text-md) !important; }
-  :is(#page-dashboard, .today-preview) #quick-add-input + .btn { height: 44px; font-size: 0.875rem !important; padding-inline: 18px !important; }
+  :is(#page-dashboard, .today-preview) .quick-add input { height: 44px !important; font-size: var(--text-md) !important; }
   #page-settings .st-nav-btn:hover { color: var(--text-primary); }
 }
 @media (hover: hover) and (min-width: 1024px) and (prefers-reduced-motion: reduce) {
@@ -9873,3 +9642,92 @@ body:has(section[data-page="dashboard"].c2-lamp.active)::before {
 .semester-history{width:min(92vw,460px);max-height:80vh;overflow:auto;overflow-wrap:anywhere}
 .semester-history details{border-top:1px solid var(--border);padding:14px 0}
 .semester-history::backdrop{background:color-mix(in srgb,var(--text-primary) 35%,transparent)}
+.today-qa .tk-add { margin-top: 12px; min-height: 48px; }
+.today-qa .tk-add-go { margin-bottom: 0; border: 4px solid transparent; background-clip: padding-box; } /* still a 44px tap */
+.panel-due:has(.due-foot) .today-qa .tk-add { margin-top: 0; }
+
+/* ── Timetable: the day drawn to time ──────────────────────────────
+   Today's strip stood upright. A class is as tall as it is long; the left edge prints a time
+   only where something starts or stops. Over = an outline, on now = the one filled colour,
+   free = the neutral hatch. `--t` `--h` place a block, `--l` of `--n` is its share of the width. */
+#page-timetable .page-title { font-size: 2.125rem; line-height: 1.1; letter-spacing: -0.02em; }
+#page-timetable .page-header { margin-bottom: 12px; }
+#page-timetable .page-subtitle { margin-top: 4px; font-size: var(--ds-text-14); color: var(--c2-mut); font-variant-numeric: tabular-nums; }
+#page-timetable .sj-manage > summary { min-width: 44px; min-height: 44px; justify-content: center; }
+.tt-tab { min-height: 100px; padding: 8px 0 12px; justify-content: flex-start; }
+.tt-tab-n { display: flex; align-items: center; justify-content: center; height: 26px; }
+.tt-mini { position: relative; width: 16px; height: 32px; margin-top: 6px; }
+.tt-mini i { position: absolute; left: 0; right: 0; min-height: 2px; border-radius: 1.5px; background: color-mix(in srgb, var(--c2-ink) 34%, var(--c2-bg)); border-bottom: 1px solid var(--c2-bg); box-sizing: border-box; }
+.tt-tab.active .tt-mini i { background: var(--c2-ink); }
+.tt-day { --gut: 64px; position: relative; margin-top: 24px; color: var(--c2-ink); }
+.tt-time { position: absolute; left: 0; top: var(--t); font-size: var(--ds-text-12); line-height: 1.25; color: var(--c2-mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tt-needle { position: absolute; z-index: 3; left: calc(var(--gut) - 5px); top: calc(var(--now) - 5px); width: 10px; height: 10px; border-radius: 50%; background: var(--c2-acc); box-shadow: 0 0 0 3px var(--c2-bg); transition: top var(--motion-slow) var(--ease-calm); }
+.tt-blk, .tt-break, .tt-gap { position: absolute; box-sizing: border-box; top: var(--t); height: var(--h); left: var(--gut); right: 0; border-radius: 12px; }
+.tt-blk { --w: calc((100% - var(--gut) + 4px) / var(--n)); left: calc(var(--gut) + var(--w) * var(--l)); right: auto; width: calc(var(--w) - 4px); display: flex; align-items: center; overflow: hidden; background: var(--c2-blk); transition: background-color var(--motion-base) var(--ease-calm); }
+.tt-blk.is-ended { background: none; box-shadow: inset 0 0 0 1.5px var(--c2-blk); }
+.tt-blk.is-next { box-shadow: inset 0 0 0 2px var(--c2-ink); }
+.tt-blk.is-live { background: var(--c2-now); color: var(--c2-now-ink); }
+/* The part of this class that is already gone is darker, down to the needle. */
+.tt-blk.is-live::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: calc(var(--now) - var(--t)); background: color-mix(in srgb, black 26%, transparent); transition: height var(--motion-slow) var(--ease-calm); }
+.tt-blk.m-c:not(.is-live), .tt-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--c2-blk-end) 5px 6px); box-shadow: inset 0 0 0 1px var(--c2-blk); }
+.tt-face { position: absolute; inset: 0; display: flex; align-items: center; width: 100%; padding: 0 14px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.has-att > .tt-face { padding-right: 104px; }
+.tt-face:active { background: color-mix(in srgb, currentColor 7%, transparent); }
+.tt-face:focus-visible, .tt-break:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -3px; }
+.is-live > .tt-face:focus-visible { outline-color: var(--c2-now-ink); }
+.is-tall > .tt-face { align-items: flex-start; padding-top: 12px; }
+.tt-nm { flex: 1; min-width: 0; }
+.tt-nm b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-text-16); font-weight: 500; line-height: 1.3; }
+.is-live .tt-nm b, .is-next .tt-nm b { font-weight: 600; }
+.tt-nm small { display: flex; gap: 12px; overflow: hidden; white-space: nowrap; font-size: var(--ds-text-14); line-height: 1.35; color: var(--c2-mut); font-variant-numeric: tabular-nums; }
+.tt-nm small span { overflow: hidden; text-overflow: ellipsis; }
+.is-live .tt-nm small { color: var(--c2-now-mut); }
+.tt-nm em { font-style: normal; font-size: var(--ds-text-14); color: var(--c2-mut); }
+.is-short .tt-nm { display: flex; align-items: baseline; gap: 12px; }
+.is-short .tt-nm b { font-size: var(--ds-text-14); }
+.m-p .tt-nm em { color: var(--c2-ok); }
+.m-a .tt-nm em { color: var(--c2-bad); }
+.is-live .tt-nm em { color: inherit; }
+/* Classes at the same time stand side by side; a tall one keeps its buttons along the bottom. */
+.is-shared > .tt-face { padding-left: 10px; padding-right: 10px; }
+.is-shared.has-att > .tt-face { align-items: flex-start; padding: 12px 10px; }
+.is-shared .tt-nm small { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+.is-shared > .tt-att { align-self: flex-end; margin: 0 auto 4px 4px; }
+.tt-att { position: relative; z-index: 1; display: flex; gap: 4px; margin-left: auto; padding-right: 4px; }
+.tt-mk { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: var(--c2-blk); color: var(--c2-ink); font: inherit; font-size: var(--ds-text-14); font-weight: 600; cursor: pointer; transition: background-color var(--motion-fast) var(--ease-calm), color var(--motion-fast) var(--ease-calm), transform var(--motion-fast) var(--ease-calm); }
+.tt-mk:active { transform: scale(0.94); }
+.tt-mk:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: -2px; }
+.is-live .tt-mk { background: color-mix(in srgb, var(--c2-now-ink) 16%, transparent); color: var(--c2-now-ink); }
+.is-live .tt-mk:focus-visible { outline-color: var(--c2-now-ink); }
+.is-low .tt-mk { border: 4px solid transparent; background-clip: padding-box; } /* still a 44px tap */
+.tt-mk-t { display: none; }
+/* Marked: the answer is filled, the other steps back but stays one tap away. */
+.tt-att:has([aria-pressed="true"]) .tt-mk { background: transparent; color: var(--c2-mut); }
+.is-live .tt-att:has([aria-pressed="true"]) .tt-mk { color: var(--c2-now-mut); }
+#page-timetable .tt-att .tt-mk.is-attended[aria-pressed="true"] { background: var(--c2-ok-bg); color: var(--c2-ok); }
+#page-timetable .tt-att .tt-mk.is-skipped[aria-pressed="true"] { background: var(--c2-bad-bg); color: var(--c2-bad); }
+.tt-gap, .tt-break { display: flex; align-items: center; padding: 0 14px; font: inherit; font-size: var(--ds-text-14); color: var(--c2-mut); font-variant-numeric: tabular-nums; }
+.tt-gap span { padding: 0 6px; margin-left: -6px; border-radius: 6px; background: var(--c2-bg); }
+.tt-gap.is-live { color: var(--c2-ink); }
+.tt-break { border: 0; background: none; line-height: 1; text-align: left; cursor: pointer; }
+.tt-break::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 44px); transform: translateY(-50%); }
+.tt-break + .tt-blk, .tt-blk { z-index: 1; }
+.tt-break.is-live { color: var(--c2-ink); font-weight: 600; }
+/* A task due that day takes the class's lower line. */
+.has-due .tt-nm { padding-bottom: 22px; }
+.is-tight .tt-nm { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
+.is-tight .tt-nm small, .is-tight .tt-nm em { flex: none; }
+.is-live .tt-due-t { color: var(--c2-now-ink); }
+.is-live .tt-due { color: var(--c2-now-mut); }
+.has-due > .tt-due { position: absolute; z-index: 1; left: 14px; bottom: 0; max-width: calc(100% - 28px); margin: 0; padding-top: 14px; }
+.has-due.has-att > .tt-due { max-width: calc(100% - 118px); }
+@media (min-width: 700px) {
+  .tt-day { --gut: 80px; }
+  .tt-blk:not(.is-shared) .tt-mk { padding: 0 16px; }
+  .tt-blk:not(.is-shared) .tt-mk-t { display: inline; }
+  .has-att:not(.is-shared) > .tt-face { padding-right: 232px; }
+  .has-due.has-att:not(.is-shared) > .tt-due { max-width: calc(100% - 250px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-needle, .tt-blk, .tt-blk.is-live::before, .tt-mk { transition: none; }
+}

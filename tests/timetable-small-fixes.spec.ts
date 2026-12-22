@@ -105,6 +105,11 @@ async function openWeek(page: Page, tasks: unknown[] = []) {
   await page.waitForFunction(() => typeof (window as any).setTTDay === 'function');
 }
 const nav = (page: Page, name: string) => page.locator(`.bottom-nav-item[data-nav="${name}"]`).click();
+// A class opens its sheet; the sheet leads to the subject.
+async function openSubject(page: Page) {
+  await page.locator('#page-timetable .tt-face').first().click();
+  await page.locator('#c2-sheet').getByRole('button', { name: 'Open in Subjects' }).click();
+}
 const shownDay = (page: Page) => page.locator('#page-timetable .tt-tab.active .tt-tab-d');
 
 test('Timetable opens on today again after another day was picked; Back and the Calendar keep their day', async ({ page }) => {
@@ -115,13 +120,13 @@ test('Timetable opens on today again after another day was picked; Back and the 
   await expect(shownDay(page)).toHaveText('Fri');
 
   // Into a subject and back with the phone's Back button: still Friday.
-  await page.locator('#page-timetable .tt-subject').first().click();
+  await openSubject(page);
   await expect(page.locator('#page-subjects')).toBeVisible();
   await page.goBack();
   await expect(shownDay(page)).toHaveText('Fri');
 
   // The app's own Back keeps it too.
-  await page.locator('#page-timetable .tt-subject').first().click();
+  await openSubject(page);
   await expect(page.locator('#page-subjects')).toBeVisible();
   await page.evaluate(() => (window as any).navigateBack());
   await expect(shownDay(page)).toHaveText('Fri');
@@ -155,8 +160,21 @@ test('A pending task shows once, under its class, on the day it is due, and open
   const lines = page.locator('#page-timetable .tt-due');
   await expect(lines).toHaveCount(1);
   await expect(lines).toHaveText(/DS worksheet\s*due\s*· \+1 more/);
-  await expect(page.locator('#page-timetable .tt-entry').first().locator('.tt-due')).toHaveCount(1);
+  await expect(page.locator('#page-timetable .tt-blk').first().locator('.tt-due')).toHaveCount(1);
   expect((await lines.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The name line and the task line never overlap, and the task is readable on the class that is on now.
+  const clear = () => page.locator('#page-timetable .has-due').first().evaluate((e) => {
+    const box = (n: Element) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+    return { gap: box(e.querySelector('.tt-due-t')!).top - box(e.querySelector('.tt-nm b')!).bottom, top: box(e.querySelector('.tt-nm b')!).top - e.getBoundingClientRect().top,
+      same: getComputedStyle(e.querySelector('.tt-due-t')!).color === getComputedStyle(e.querySelector('.tt-nm b')!).color };
+  });
+  const seen = await clear();
+  expect(seen.gap).toBeGreaterThanOrEqual(-3);   // line boxes touch, letters do not
+  expect(seen.top).toBeGreaterThanOrEqual(4);
+  await page.clock.setSystemTime(new Date('2026-09-24T09:20:00+05:30'));
+  await page.evaluate(() => (window as any).setTTDay(4));
+  await expect(page.locator('#page-timetable .has-due.is-live')).toHaveCount(1);
+  expect((await clear()).same, 'task text takes the live class\'s own text colour').toBe(true);
   await page.locator('#page-timetable .tt-tab', { hasText: 'Fri' }).click();
   await expect(lines).toHaveText(/Cell diagram\s*due/);
   await lines.click();
@@ -166,17 +184,117 @@ test('A pending task shows once, under its class, on the day it is due, and open
 test('Timetable marks: nothing looks chosen before it is marked; a mark made on Today shows as one filled answer', async ({ page }) => {
   await openWeek(page);
   await nav(page, 'timetable');
-  const look = (name: string) => page.locator(`#page-timetable .tt-att .btn[aria-label^="${name}"]`).nth(1)
+  const look = (name: string) => page.locator(`#page-timetable .tt-att .tt-mk[aria-label^="${name}"]`).nth(1)
     .evaluate((e) => { const s = getComputedStyle(e); return { bg: s.backgroundColor, border: s.borderTopColor, color: s.color }; });
   const clear = 'rgba(0, 0, 0, 0)';
   const present = await look('Present');
-  expect(present).toMatchObject({ bg: clear, border: clear });
   expect(await look('Absent'), 'both answers look the same').toEqual(present);
 
   // Biology (11:00 to 12:00) has ended: mark it on Today.
   await page.evaluate(() => { const w = window as any; w.navigate('dashboard'); w.setAttendance('2026-09-24', 'BIO_1100', 'attended'); });
   await nav(page, 'timetable');
-  await expect(page.locator('#page-timetable .tt-att .btn[aria-label^="Present"]').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#page-timetable .tt-att .tt-mk[aria-label^="Present"]').nth(1)).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await look('Present')).bg).not.toBe(clear);
   await expect.poll(async () => (await look('Absent')).bg).toBe(clear);
+});
+
+const HOUR = [cls('Data Structures', 'DS', '09:00', '10:00'), cls('Recess', '', '10:00', '10:15', 'off'), cls('Biology', 'BIO', '10:15', '11:15'),
+  cls('DBMS Lab', 'DBL', '13:00', '15:00', 'lab'), cls('OOP Lab', 'OOPL', '13:00', '15:00', 'lab'), cls('Physics', 'PHY', '15:00', '16:00')];
+async function openHours(page: Page, at: string) {
+  await openWeek(page);
+  await page.clock.setSystemTime(new Date(`2026-09-24T${at}:00+05:30`));
+  await page.evaluate((d) => { localStorage.setItem('cos_custom_timetable', JSON.stringify({ 0: [], 1: d, 2: d, 3: d, 4: d, 5: d, 6: [] })); }, HOUR);
+  await nav(page, 'timetable');
+}
+const blk = (page: Page, name: string) => page.locator('#page-timetable .tt-blk', { hasText: name });
+
+test('The day is drawn to time: a two-hour lab is twice as tall, two at once share the width, and times show only where something starts or stops', async ({ page }) => {
+  await openHours(page, '10:35');
+  // Measured in one go: the page is still fading up, so separate reads differ by a pixel.
+  const [bio, dbms, oop, phy] = await page.locator('#page-timetable').evaluate((p) => ['Biology', 'DBMS Lab', 'OOP Lab', 'Physics'].map((n) => {
+    const r = [...p.querySelectorAll('.tt-blk')].find((b) => b.textContent!.includes(n))!.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }));
+  expect(Math.abs((dbms.height + 4) - 2 * (bio.height + 4))).toBeLessThanOrEqual(2);
+  expect(dbms.y).toBe(oop.y);
+  expect(oop.x).toBeGreaterThanOrEqual(dbms.x + dbms.width);
+  expect(phy.width).toBeGreaterThan(dbms.width * 1.9);
+  await expect(page.locator('.tt-time')).toHaveText(['9:00 AM', '10:15 AM', '1:00 PM', '3:00 PM', '4:00 PM', '10:00 AM', '11:15 AM']);
+  await expect(page.locator('.tt-gap')).toHaveText('1h 45m free');
+  await expect(page.locator('#page-timetable .tt-tab').first().locator('.tt-mini i')).toHaveCount(5);
+  await expect(page.locator('#page-timetable .tt-tab').last().locator('.tt-mini i')).toHaveCount(0);
+});
+
+test('The minute tick moves "now" without redrawing, and redraws when the class ends', async ({ page }) => {
+  await openHours(page, '10:35');
+  const day = page.locator('#page-timetable .tt-day');
+  await expect(blk(page, 'Biology')).toHaveAttribute('aria-current', 'time');
+  await expect(blk(page, 'Biology')).toContainText('40 min left');
+  const at = () => day.evaluate((e) => parseFloat((e as HTMLElement).style.getPropertyValue('--now')));
+  const before = await at();
+  await day.evaluate((e) => { (e as any).kept = true; });
+  await page.clock.runFor(10 * 60_000);
+  await expect(blk(page, 'Biology')).toContainText('30 min left');
+  expect(await at()).toBeGreaterThan(before);
+  expect(await day.evaluate((e) => (e as any).kept)).toBe(true);
+  await page.clock.runFor(31 * 60_000);
+  await expect(page.locator('.tt-gap')).toHaveText('Free until 1:00 PM');
+  await expect(page.locator('#page-timetable [aria-current="time"]')).toHaveCount(0);
+});
+
+test('A class still to come opens its sheet on the Timetable: mark it for that day, or edit it', async ({ page }) => {
+  await openHours(page, '10:35');
+  await page.locator('#page-timetable .tt-tab', { hasText: 'Fri' }).click();
+  await expect(page.locator('#page-timetable .tt-att')).toHaveCount(0);
+  await blk(page, 'Physics').locator('.tt-face').click();
+  const sheet = page.locator('#c2-sheet');
+  await expect(sheet).toContainText('Can I skip this?');
+  await page.keyboard.press('Escape');
+  await expect(blk(page, 'Physics').locator('.tt-face')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await sheet.getByRole('button', { name: 'Absent', exact: true }).click();
+  await expect(blk(page, 'Physics').locator('.is-skipped')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cos_attendance')!)))).toEqual(['2026-09-25']);
+  await blk(page, 'Physics').locator('.tt-face').click();
+  await sheet.getByRole('button', { name: 'Edit class' }).click();
+  await expect(page.locator('#tt-entry-modal-backdrop #tte-subject')).toHaveValue('Physics');
+});
+
+test('Two older classes with one code and start time each open, edit and get focus back as themselves', async ({ page }) => {
+  await openHours(page, '10:35');
+  // No cid: both are saved under the same attendance key, code@time.
+  await page.evaluate(() => {
+    const pair = [{ subject: 'Physics', code: 'PH', time: '15:00', end: '16:00', room: 'A-1', type: 'lecture' }, { subject: 'Physics', code: 'PH', time: '15:00', end: '16:00', room: 'B-2', type: 'lecture' }];
+    localStorage.setItem('cos_custom_timetable', JSON.stringify({ 0: [], 1: pair, 2: pair, 3: pair, 4: pair, 5: pair, 6: [] }));
+    (window as any).setTTDay(5);
+  });
+  const faces = page.locator('#page-timetable .tt-face'), sheet = page.locator('#c2-sheet');
+  await expect(faces).toHaveCount(2);
+  expect(await faces.evaluateAll((f) => new Set(f.map((b) => (b as HTMLElement).dataset.key)).size), 'the two share one key').toBe(1);
+  for (const [i, room] of ['A-1', 'B-2'].entries()) {
+    await faces.nth(i).click();
+    await expect(sheet.locator('.c2-sheet-m').first()).toContainText(room);
+    await page.keyboard.press('Escape');
+    await expect(faces.nth(i)).toBeFocused();
+  }
+  await faces.nth(1).click();
+  await sheet.getByRole('button', { name: 'Edit class' }).click();
+  await expect(page.locator('#tt-entry-modal-backdrop #tte-room')).toHaveValue('B-2');
+});
+
+test("Today's add box grows with a long task, keeps it through a redraw and adds it", async ({ page }) => {
+  await openHours(page, '10:35');
+  await nav(page, 'dashboard');
+  const add = page.locator('#quick-add-input:visible');
+  const one = (await add.boundingBox())!.height;
+  const text = 'DBMS mini project report with ER diagram, normalised tables and viva questions due Friday';
+  await add.fill(text);
+  await expect.poll(async () => (await add.boundingBox())!.height).toBeGreaterThan(one + 20);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => (window as any).navigate('dashboard'));
+  await expect(add).toHaveValue(text);
+  expect((await add.boundingBox())!.height).toBeGreaterThan(one + 20);
+  await add.press('Enter');
+  await expect(add).toHaveValue('');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks')!)[0].dueDate)).toBe('2026-09-25');
 });

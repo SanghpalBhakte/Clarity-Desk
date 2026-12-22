@@ -4729,22 +4729,6 @@ function formatTeacherName(teacher) {
   return `Prof. ${t}`;
 }
 
-// A class like an Open Elective ("OE-1", "OE-2") often has no separate
-// catalogued full name -- the raw code IS the subject name, so
-// normalizeSubjectIdentity ends up setting both `subject` and `code` to the
-// identical string. Any "{subject} · {code}" display then shows the exact
-// same text twice ("OE-2 · OE-2"), which reads as a glitch even though both
-// fields are individually correct. This only suppresses the code suffix
-// when it adds no new information; a genuinely different code (e.g. "Data
-// Structures · DS") still displays normally.
-function subjectCodeSuffix(subject, code) {
-  const c = (code || '').trim();
-  if (!c) return '';
-  const s = (subject || '').trim();
-  if (c.toLowerCase() === s.toLowerCase()) return '';
-  return '· ' + c;
-}
-
 // ── Bounded Fuzzy Matching for Existing-Subject Reconciliation ──
 // Conservative, name-only (never applied to codes -- codes are short
 // structured tokens where ratio-based fuzzing is dangerous). Used solely to
@@ -11967,7 +11951,7 @@ function restoreTypedDrafts(d) {
   try {
     d.values.forEach(([id, value]) => {
       const el = document.getElementById(id);
-      if (el && !el.value) el.value = value;
+      if (el && !el.value) { el.value = value; if (el.form?.matches('.tk-add')) tkAddTyping(el); }
     });
     (d.edited || []).forEach(([id, value]) => {
       const el = document.getElementById(id);
@@ -12196,6 +12180,7 @@ function findNextClassDay(tt, fromDayIdx) {
 // card, the schedule ledger and the "classes left" count all really do change,
 // so Today is rebuilt once, not on a timer.
 function tickBeacon() {
+  if (typeof state !== 'undefined' && state.currentPage === 'timetable') { if (!refreshIfDayChanged()) ttTick(); return; }
   if (typeof state === 'undefined' || state.currentPage !== 'dashboard') return;
   if (refreshIfDayChanged()) return;
   // Never rebuild Today underneath someone who is typing (e.g. Ask Desk).
@@ -13405,7 +13390,7 @@ function c2WayBackOptHTML(x, st) {
 function c2WayBackItem(key) {
   if (!String(key).startsWith('wayback:')) return null;
   const k = String(key).slice(8);
-  return (c2Day && c2Day.all.find(e => e.key === k)) || null;
+  return c2SheetRow(k);
 }
 function c2WayBackSheetHTML(x) {
   const c = x.c, st = c2Standing(c), short = escHtml_cd(classShortName(c));
@@ -13520,7 +13505,7 @@ function c2NameHTML(c) {
 }
 // Swaps a class name that would be cut for the longest shorter name that fits, at the width it has now. Display only.
 function c2FitNames() {
-  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
+  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
     let names;
     try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
     for (const n of names) {
@@ -13842,8 +13827,13 @@ function c2SheetHTML(x) {
   const later = (x.state === 'later' || x.state === 'next') && x.status === 'unset';
   let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
     <h3 id="c2-sheet-title">${escHtml_cd(c.subject)}</h3>
-    <p class="c2-sheet-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>`;
+    <p class="c2-sheet-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}${x.tt && c.teacher && c.teacher !== '—' ? `, ${escHtml_cd(formatTeacherName(c.teacher))}` : ''}</p>${x.tt && c.notes ? `<p class="c2-sheet-m">${escHtml_cd(c.notes)}</p>` : ''}`;
   if (st) h += `<div class="c2-fx c2-sheet-fx">${c2RingHTML(st)}<div class="c2-fx-t"><b>${st.pct}% in ${escHtml_cd(classShortName(c))}</b><span>${st.attended} of ${st.held} classes so far</span></div></div>`;
+  // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
+  const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  const marks = () => `<p class="c2-sl">Mark this class</p>
+      ${opt('attended', 'Present')}${opt('skipped', 'Absent')}${opt('cancelled', "Didn't happen", 'Not counted, as if it was never held')}${opt('od_pending', 'On duty (OD)', 'Excused by college; counts as present once approved')}`;
+  const inSubjects = `<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
   if (later) {
     if (st) {
       // The verdict comes from the exact counts (getSubjectAttendance's next.skip), never from a rounded
@@ -13861,17 +13851,16 @@ function c2SheetHTML(x) {
     } else {
       h += `<p class="c2-sl">Can I skip this?</p><p class="c2-verdict">Add your attendance counts and this tells you what skipping would do.</p>`;
     }
-    h += `${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
-  } else if (semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) {
-    h += c2ReviewOptsHTML(semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
+    h += `${x.tt ? marks() : ''}${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}${x.tt ? '' : inSubjects}`;
+  } else if (semesterReviewItem(c2SheetDay()?.dateStr || todayStr(), x.key)) {
+    h += c2ReviewOptsHTML(semesterReviewItem(c2SheetDay()?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
   } else {
-    // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
-    const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
-    h += `<p class="c2-sl">Mark this class</p>
-      ${opt('attended', 'Present')}${opt('skipped', 'Absent')}${opt('cancelled', "Didn't happen", 'Not counted, as if it was never held')}${opt('od_pending', 'On duty (OD)', 'Excused by college; counts as present once approved')}
+    h += `${marks()}
       ${x.status !== 'unset' ? `<button type="button" class="c2-opt" data-c2-mark="${x.status}" data-key="${key}">${icons.x()}Clear mark</button>` : ''}
       ${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}`;
   }
+  // From the Timetable the sheet also leads to the subject and to editing the class.
+  if (x.tt) h += `<p class="c2-sl">This class</p>${inSubjects}<button type="button" class="c2-opt" onclick="closeSheet(true); showTimetableEntryModal(${state.ttDay}, ${x.i})">Edit class</button>`;
   return h + c2NameRowHTML(x);
 }
 
@@ -13994,11 +13983,12 @@ function c2NameRowHTML(x) {
 }
 
 function c2SaveName(key) {
-  const x = c2Day && c2Day.all.find(e => e.key === key);
+  const x = c2SheetRow(key);
   const inp = document.querySelector('#c2-sheet .c2-namefield input');
   if (!x || !inp) return;
   saveStripLabel(stripSubjectKey(x.c), inp.value);
   c2NameEdit = null;
+  if (state.currentPage === 'timetable') renderTimetable();
   c2PaintStrip();
   c2PaintSheet();
   const row = document.querySelector('#c2-sheet [data-c2-name]');
@@ -14081,7 +14071,7 @@ function c2PaintSheet() {
     sheet.innerHTML = c2ReviewSheetHTML(it);
     return;
   }
-  const x = c2Day && c2Day.all.find(e => e.key === c2SheetKey);
+  const x = c2SheetRow(c2SheetKey);
   if (!x) { closeSheet(true); return; }
   const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-mark') || '') : '';
   // Typing a strip name survives the minute re-render: same text, focus and caret.
@@ -14092,11 +14082,12 @@ function c2PaintSheet() {
   if (typing) { const inp = sheet.querySelector('.c2-namefield input'); if (inp) { inp.focus(); try { inp.setSelectionRange(caret, caret); } catch (_) {} } }
 }
 
-window.openClassSheet = function(key) {
+window.openClassSheet = function(key, slot = c2SheetSlot) {
   const tid = c2TaskId(key);
-  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
+  c2SheetSlot = slot;
   c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
@@ -14114,8 +14105,8 @@ window.openClassSheet = function(key) {
 // quiet === true: closing because the student acted, so focus is not sent back (the row is rebuilt anyway).
 window.closeSheet = function(quiet) {
   const sheet = document.getElementById('c2-sheet');
-  const key = c2SheetKey;
-  c2SheetKey = null;
+  const key = c2SheetKey, slot = c2SheetSlot;
+  c2SheetKey = c2SheetSlot = null;
   c2NameEdit = null;
   document.body.classList.remove('c2-sheeted');
   placeToasts();
@@ -14123,13 +14114,13 @@ window.closeSheet = function(quiet) {
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
   const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
-    || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
   if (back) back.focus({ preventScroll: true });
 };
 
 // One mark = one call to the old setAttendance (it saves, toasts with Undo and redraws Today).
 function c2Mark(key, status) {
-  const date = (c2Day && c2Day.dateStr) || todayStr();
+  const date = c2SheetDay()?.dateStr || todayStr();
   c2OpenRowKey = null;
   closeSheet(true);
   todaySettle(key);
@@ -15013,7 +15004,7 @@ window.handleQuickAdd = function() {
     const box = document.getElementById('quick-add-container'); if (box) box.remove();
     __renderDeferred = null;
     inputEl.value = '';
-    const liveInput = document.getElementById('quick-add-input'); if (liveInput) liveInput.value = '';
+    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { liveInput.value = ''; tkAddTyping(liveInput); }
     showToast(t.dueDate ? `added, due ${formatDate(t.dueDate)}` : 'added · no due date', 'done', { item: t.title, where: true, key: `done:task:${t.id}` });
     renderPage(state.currentPage);
     if (t.dueDate) maybeOfferClosedAppReminders();
@@ -17232,10 +17223,11 @@ function renderDashboard(opts) {
 
           <!-- Inline Task Quick Add -->
           <div class="today-qa">
-          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
-            <input type="text" id="quick-add-input" class="form-input" aria-label="Add a task" enterkeyhint="done" placeholder="+ e.g. Assignment due Friday" oninput="todayReadDue(this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleQuickAdd()}" style="font-size:var(--text-base);padding:7px 12px;height:36px;flex:1">
-            <button class="btn btn-sm ${setupLast && !blankDesk ? 'btn-primary' : 'btn-secondary'}" onclick="handleQuickAdd()" style="padding:6px 12px;flex-shrink:0">${setupLast && !blankDesk ? 'Add deadline' : 'Add'}</button>
-          </div>
+          <form class="tk-add" onsubmit="event.preventDefault(); handleQuickAdd()">
+            <textarea name="q" id="quick-add-input" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Add a task" placeholder="e.g. Assignment due Friday" oninput="tkAddTyping(this, event); todayReadDue(this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
+            <button type="submit" class="tk-add-go">${setupLast && !blankDesk ? 'Add deadline' : 'Add'}</button>
+          </form>
+          <p class="tk-add-left" role="status"></p>
           <p class="ob-read" id="today-read" role="status" aria-live="polite"></p>
           </div>
         </div>
@@ -17577,6 +17569,132 @@ function ttDueHTML(c, dateStr, shown) {
   return `<button type="button" class="tt-due" onclick="openTaskFromToday(${jsArg_cd(due[0].id)})"><span class="tt-due-t">${escHtml_cd(due[0].title)}</span> <span>${dateStr < todayStr() ? 'was due' : 'due'}${due.length > 1 ? ` · +${due.length - 1} more` : ''}</span></button>`;
 }
 
+// The Timetable's day, stood upright and drawn to time: a class is as tall as it is long.
+// Times are printed only where something starts or stops, and "now" is the only accent.
+let ttSheetDay = null;   // what the Timetable drew, for its class sheet: { dateStr, all, currentMin }
+const c2SheetDay = () => (state.currentPage === 'timetable' ? ttSheetDay : c2Day);
+// Two classes saved without a cid can share one mark key (code@time), so the sheet also remembers which block was tapped.
+let c2SheetSlot = null;
+const c2SheetRow = (key) => { const same = (c2SheetDay()?.all || []).filter(e => e.key === key); return same.find(e => e.i === c2SheetSlot) || same[0] || null; };
+const TT_GAP_MIN = 20;   // a shorter pause is just space
+const TT_ATT_H = 44;     // the least height that holds the 44px buttons
+const ttFrom = (c) => timeToMinutes(c.time || '10:00');
+const ttTo = (c) => { const from = ttFrom(c), to = c.end ? timeToMinutes(c.end) : 0; return to > from ? to : from + 60; };
+
+// Each slot with its state right now. A day before today is over; a day after it is all still to come.
+function ttDayModel(classes, dateStr) {
+  const marks = (safeGetStorage(KEY_ATTENDANCE, {}) || {})[dateStr] || {};
+  const today = todayStr(), currentMin = dateStr < today ? 1e4 : dateStr > today ? -1 : currentTimeMinutes();
+  const all = classes.map((c, i) => {
+    const from = ttFrom(c), to = ttTo(c), teaching = isTeachingClass(c), key = teaching ? attendanceKeyFor(c) : `break:${i}`;
+    const rv = teaching ? semesterReviewItem(dateStr, key) : null;
+    return { c, i, from, to, key, teaching, tt: true, status: rv ? (rv.pick || 'two') : (teaching && marks[key]) || 'unset',
+      state: currentMin >= to ? 'ended' : currentMin >= from ? 'live' : 'later' };
+  }).sort((a, b) => a.from - b.from || a.i - b.i);
+  const next = dateStr === today && all.find(x => x.teaching && x.state === 'later');
+  if (next) all.forEach(x => { if (x.teaching && x.from === next.from) x.state = 'next'; });
+  return { dateStr, all, currentMin };
+}
+
+// Where everything goes, in px. Classes at the same time share the width; `n` is how many share it.
+function ttLayout(all) {
+  const start = all[0].from, end = Math.max(...all.map(x => x.to));
+  const shortest = Math.min(...all.map(x => (x.teaching ? x.to - x.from : 60)));
+  // 66px an hour, more when a short class needs room for its buttons, but never an endless page.
+  const unit = Math.max(66, Math.min((TT_ATT_H + 4) / shortest * 60, 1000 / ((end - start) / 60))) / 60;
+  const y = (min) => Math.round((min - start) * unit);
+  const runs = [];
+  all.forEach(x => {
+    let run = runs[runs.length - 1];
+    if (!run || x.from >= run.to) runs.push(run = { from: x.from, to: x.to, lanes: [], items: [] });
+    let lane = run.lanes.findIndex(to => to <= x.from);
+    if (lane < 0) lane = run.lanes.length;
+    run.lanes[lane] = x.to;
+    run.to = Math.max(run.to, x.to);
+    run.items.push({ x, lane });
+  });
+  const blocks = runs.flatMap(r => r.items.map(({ x, lane }) => ({ x, lane, n: r.lanes.length, top: y(x.from) + 2, h: y(x.to) - y(x.from) - 4 })));
+  const gaps = runs.slice(1).map((r, i) => ({ from: runs[i].to, to: r.from })).filter(g => g.to - g.from >= TT_GAP_MIN);
+  // Class starts win, then the end of the day, breaks and other ends; a label that would touch one is left out.
+  const times = [];
+  const print = (min) => { if (!times.some(t => Math.abs(y(t) - y(min)) < 15)) times.push(min); };
+  all.filter(x => x.teaching).forEach(x => print(x.from));
+  print(end);
+  all.filter(x => !x.teaching).forEach(x => print(x.from));
+  runs.forEach(r => print(r.to));
+  return { start, end, y, blocks, gaps, times };
+}
+
+function ttMarkHTML(x, dateStr) {
+  const name = escAttr_cd(x.c.subject);
+  const btn = (v, word, label, title) => `<button type="button" class="tt-mk is-${v}" onclick="setAttendance('${dateStr}', '${x.key}', '${v}')" title="${title}" aria-label="${label}" aria-pressed="${x.status === v}">${v === 'attended' ? icons.check() : icons.x()}<span class="tt-mk-t">${word}</span></button>`;
+  return `<div class="tt-att">${btn('attended', 'Present', `Present, mark ${name} as attended`, `Mark ${name} Attended`)}${btn('skipped', 'Absent', `Absent, mark ${name} as skipped`, `Mark ${name} as skipped`)}</div>`;
+}
+
+const ttLeft = (x, now) => x.state === 'live' ? `${formatCountdown(x.to - now)} left` : x.state === 'next' ? `in ${formatCountdown(x.from - now)}` : '';
+
+function ttBlockHTML({ x, lane, n, top, h }, day, model, dueShown) {
+  const c = x.c, place = `--t:${top}px;--h:${h}px;--l:${lane};--n:${n}`;
+  if (!x.teaching) {
+    const words = `${escHtml_cd(c.subject || 'Break')}, ${formatCountdown(x.to - x.from)}`;
+    return `<button type="button" class="tt-break is-${x.state}" style="${place}" onclick="showTimetableEntryModal(${day}, ${x.i})" title="Edit break" aria-label="${words.replace(/"/g, '&quot;')}, from ${formatDisplayTime(c.time)}. Edit break"><span>${words}</span></button>`;
+  }
+  const kind = c2MarkKind(x.status), word = x.status === 'two' ? 'Two answers' : C2_STATUS_WORDS[x.status] || '';
+  const tall = h >= 104, canMark = !word && (x.status !== 'unset' || x.state === 'ended' || x.state === 'live');
+  const buttons = canMark && h >= TT_ATT_H && (n === 1 || (n === 2 && tall));
+  const due = h >= 58 ? ttDueHTML(c, model.dateStr, dueShown) : '';
+  const room = c.room && !/^[-—\s]*$/.test(c.room) ? `${/^[a-z]/i.test(String(c.room).trim()) ? '' : 'Room '}${escHtml_cd(c.room)}` : '';
+  const left = ttLeft(x, model.currentMin);
+  const type = c.type && c.type !== 'lecture' && !new RegExp(c.type, 'i').test(c.subject || '') ? escHtml_cd(c.type[0].toUpperCase() + c.type.slice(1)) : '';
+  // With a task under the name there is one line for the rest: the mark's word, else the room.
+  const tight = due && !tall;
+  const bits = (tight && word ? [] : [room, left ? `<span data-tt-left="${x.i}">${left}</span>` : '', !left || tall ? type : ''].filter(Boolean).slice(0, tight ? 1 : 3)).map(b => `<span>${b}</span>`).join('');
+  const teacher = tall && c.teacher && !/^[-—\s]*$/.test(c.teacher) ? `<small>${escHtml_cd(formatTeacherName(c.teacher))}</small>` : '';
+  const note = word || (canMark && !buttons && kind ? (kind === 'p' ? 'Present' : 'Absent') : '');
+  return `
+    <div class="tt-blk is-${x.state}${kind ? ` m-${kind}` : ''}${n > 1 ? ' is-shared' : ''}${h < 44 ? ' is-short' : h >= 140 ? ' is-tall' : ''}${h < 54 ? ' is-low' : ''}${due ? ' has-due' : ''}${tight ? ' is-tight' : ''}${buttons ? ' has-att' : ''}" style="${place}"${x.state === 'live' ? ' aria-current="time"' : ''}>
+      <button type="button" class="tt-face" data-key="${c2Attr(x.key)}" data-slot="${x.i}" aria-haspopup="dialog" onclick="openClassSheet(${jsArg_cd(x.key)}, ${x.i})">
+        <span class="tt-nm">${c2NameHTML(c)}<span class="sr-only">, ${formatDisplayTimeRange(c.time, c.end)}</span>${bits ? `<small>${bits}</small>` : ''}${teacher}${note ? `<em>${note}</em>` : ''}</span>
+      </button>
+      ${due}${buttons ? ttMarkHTML(x, model.dateStr) : ''}
+    </div>`;
+}
+
+function ttDayHTML(model, day) {
+  const { all, currentMin: now, dateStr } = model, lay = ttLayout(all), dueShown = new Set();
+  const gap = (g) => {
+    const live = now >= g.from && now < g.to;
+    return `<div class="tt-gap${live ? ' is-live' : ''}" style="--t:${lay.y(g.from) + 2}px;--h:${lay.y(g.to) - lay.y(g.from) - 4}px"><span>${live ? `Free until ${formatDisplayTime(c2Hhmm(g.to / 60))}` : `${formatCountdown(g.to - g.from)} free`}</span></div>`;
+  };
+  const on = dateStr === todayStr() && now >= lay.start && now <= lay.end;
+  return `<div class="tt-day" data-sig="${ttSig(model)}" style="height:${lay.y(lay.end) + 20}px;--now:${on ? lay.y(now) : -99}px">
+    <div aria-hidden="true">${lay.times.map(t => `<span class="tt-time" style="--t:${lay.y(t)}px">${formatDisplayTime(c2Hhmm(t / 60))}</span>`).join('')}${on ? '<i class="tt-needle"></i>' : ''}</div>
+    ${lay.gaps.map(gap).join('')}${lay.blocks.map(b => ttBlockHTML(b, day, model, dueShown)).join('')}
+  </div>`;
+}
+
+// Once a minute: move "now" and the minutes left. The day is redrawn only when a class or a free gap starts or ends.
+const ttSig = (m) => m.all.map(x => x.state[0]).join('') + m.all.filter(x => m.currentMin >= x.to).length + m.all.filter(x => m.currentMin >= x.from).length;
+function ttTick() {
+  const el = document.querySelector('#page-timetable .tt-day');
+  if (!el || c2SheetKey || !ttSheetDay || ttSheetDay.dateStr !== todayStr()) return;
+  const model = ttDayModel(loadTimetable()[state.ttDay] || [], ttSheetDay.dateStr);
+  if (!model.all.length || ttSig(model) !== el.dataset.sig) { renderTimetable(); return; }
+  ttSheetDay = model;
+  if (el.querySelector('.tt-needle')) el.style.setProperty('--now', `${ttLayout(model.all).y(model.currentMin)}px`);
+  model.all.forEach(x => { const s = el.querySelector(`[data-tt-left="${x.i}"]`); if (s) s.textContent = ttLeft(x, model.currentMin); });
+}
+
+// Each tab carries its own day in miniature, all seven on one scale: a late start or an early finish shows before you tap.
+function ttWeekBars(week) {
+  const days = [0, 1, 2, 3, 4, 5, 6].map(d => (week[d] || []).filter(isTeachingClass).map(c => ({ from: ttFrom(c), to: ttTo(c) })));
+  const flat = days.flat();
+  if (!flat.length) return days.map(() => '');
+  const lo = Math.min(...flat.map(s => s.from)), span = Math.max(360, Math.max(...flat.map(s => s.to)) - lo);
+  const pct = (m) => Math.round(m / span * 1000) / 10;
+  return days.map(d => `<span class="tt-mini" aria-hidden="true">${d.map(s => `<i style="top:${pct(s.from - lo)}%;height:${pct(s.to - s.from)}%"></i>`).join('')}</span>`);
+}
+
 function renderTimetable() {
   const el         = document.getElementById('page-timetable');
   const today      = new Date().getDay();
@@ -17588,13 +17706,13 @@ function renderTimetable() {
   // rendered list below still includes them so the student can see where
   // recess falls in the day; only the summary count is corrected.
   const teachingClassCount = classes.filter(c => !isBreakEntry(c)).length;
-  const currentMin = currentTimeMinutes();
   const isCustom   = isCustomTimetableActive();
-  const attendanceData = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   const weekDays   = getWeekDays(0);
   const targetDayObj = weekDays.find(d => d.getDay() === day) || new Date();
   const dateStr    = localDateKey(targetDayObj);
-  const dueShown   = new Set();
+  const bars       = ttWeekBars(liveTT);
+  const model      = ttDayModel(classes, dateStr);
+  ttSheetDay = model;
   // Kept on this step of the browser history, for Back.
   if (state.currentPage === 'timetable') try { if (history.state?.ttDay !== day) history.replaceState({ ttDay: day }, ''); } catch { /* opens on today */ }
 
@@ -17602,7 +17720,7 @@ function renderTimetable() {
     const dt = weekDays.find(w => w.getDay() === d);
     const dn = dt ? dt.getDate() : '';
     return `
-    <button class="tt-tab ${d===day?'active':''} ${d===today?'today':''}" onclick="setTTDay(${d})" aria-pressed="${d===day}" ><span class="tt-tab-d">${DAY_SHORT[d]}</span> <span class="tt-tab-n">${dn}</span><span class="sr-only">, ${DAY_NAMES[d]}${d===today?', today':''}</span></button>
+    <button class="tt-tab ${d===day?'active':''} ${d===today?'today':''}" onclick="setTTDay(${d})" aria-pressed="${d===day}" ><span class="tt-tab-d">${DAY_SHORT[d]}</span> <span class="tt-tab-n">${dn}</span>${bars[d]}<span class="sr-only">, ${DAY_NAMES[d]}${d===today?', today':''}, ${classCountLabel((liveTT[d] || []).filter(isTeachingClass))}</span></button>
   `;
   }).join('');
 
@@ -17622,79 +17740,7 @@ function renderTimetable() {
         ${weekEmpty && !isSelfStudyMode() ? '<button type="button" class="tt-open-link" onclick="setupSelfStudy()">I study without a timetable</button>' : ''}
       </div>`;
   } else {
-    content = classes.map((c, idx) => {
-      const startMin  = timeToMinutes(c.time || '10:00');
-      const endMin    = timeToMinutes(c.end || '11:00');
-      const isCurrent = day === today && currentMin >= startMin && currentMin < endMin;
-      const isPast    = day === today && currentMin >= endMin;
-      const isTeaching = isTeachingClass(c);
-      if (!isTeaching) {
-        const mins = c.end ? endMin - startMin : 0;
-        return `
-        <div class="tt-break ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}">
-          <span class="tt-break-time">${formatDisplayTime(c.time)}</span>
-          <span class="tt-break-label">${escHtml_cd(c.subject || 'Break')}${mins > 0 ? ` · ${mins} min` : ''}${isCurrent ? ' · Now' : ''}</span>
-          <span class="tt-break-rule" aria-hidden="true"></span>
-          <button class="icon-btn-sm" onclick="showTimetableEntryModal(${day}, ${idx})" title="Edit break" aria-label="Edit break">${icons.edit()}</button>
-        </div>`;
-      }
-      const classKey  = isTeaching ? attendanceKeyFor(c) : null;
-      const status    = isTeaching ? (attendanceData[dateStr]?.[classKey] || 'unset') : 'unset';
-
-      const isAttended = status === 'attended';
-      const isSkipped  = status === 'skipped';
-
-      const attendanceControlsHTML = isTeaching ? `
-        <div class="tt-att" style="display:flex;align-items:center;gap:4px;margin-right:2px">
-          <button class="btn btn-sm ${isAttended ? 'btn-primary' : 'btn-secondary'}"
-                  onclick="event.stopPropagation(); setAttendance('${dateStr}', '${classKey}', 'attended')"
-                  title="Mark ${escAttr_cd(c.subject)} Attended" aria-label="Present, mark ${escAttr_cd(c.subject)} as attended" aria-pressed="${isAttended}"
-                  style="padding:4px 10px;font-size:var(--text-sm);font-weight:700;border-radius:6px;min-width:44px;height:40px;
-                         ${isAttended ? 'background:color-mix(in srgb, var(--status-success) 12%, transparent);border-color:var(--status-success);color:var(--status-success);' : ''}">
-            ${icons.check()}<span class="tt-att-label">Present</span>
-          </button>
-          <button class="btn btn-sm ${isSkipped ? 'btn-primary' : 'btn-secondary'}"
-                  onclick="event.stopPropagation(); setAttendance('${dateStr}', '${classKey}', 'skipped')"
-                  title="Mark ${escAttr_cd(c.subject)} as skipped" aria-label="Absent, mark ${escAttr_cd(c.subject)} as skipped" aria-pressed="${isSkipped}"
-                  style="padding:4px 10px;font-size:var(--text-sm);font-weight:700;border-radius:6px;min-width:44px;height:40px;
-                         ${isSkipped ? 'background:color-mix(in srgb, var(--status-error) 10%, transparent);border-color:var(--status-error);color:var(--status-error);' : ''}">
-            ${icons.x()}<span class="tt-att-label">Absent</span>
-          </button>
-          ${attStatusChipHTML(status)}
-        </div>` : '';
-
-      // Some saved subjects already carry the code, e.g. "Statistics (PBST)":
-      // don't print it a second time after the name.
-      const codeInName = c.code && new RegExp('\\b' + String(c.code).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(c.subject || '');
-      const codeSuffix = codeInName ? '' : subjectCodeSuffix(c.subject, c.code);
-      const metaBits = [
-        c.type && c.type !== 'lecture' ? `<span class="type-badge type-${c.type}">${c.type}</span>` : '',
-        c.room ? `<span>${/^[a-z]/i.test(String(c.room).trim()) ? '' : 'Room '}<strong>${escHtml_cd(c.room)}</strong></span>` : '',
-        c.teacher ? `<span><strong>${escHtml_cd(formatTeacherName(c.teacher))}</strong></span>` : '',
-        c.notes ? `<span class="tt-note">${escHtml_cd(c.notes)}</span>` : ''
-      ].filter(Boolean);
-
-      const dueHTML = ttDueHTML(c, dateStr, dueShown);
-      return `
-        <div class="tt-entry ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}${isPast && isTeaching && status === 'unset' ? ' needs-mark' : ''}${dueHTML ? ' has-due' : ''}"${isCurrent ? ' aria-current="time"' : ''}>
-          <div class="tt-time-col">
-            <div class="tt-time-start">${formatDisplayTime(c.time)}</div>
-            <div class="tt-time-end">${c.end ? formatDisplayTime(c.end) : ''}</div>
-            ${isCurrent ? '<div class="tt-now">Now</div>' : ''}
-          </div>
-          <div class="tt-divider"></div>
-          <div class="tt-info">
-            <div class="tt-subject" role="button" tabindex="0" onclick="openSubjectHub(${jsArg_cd(c.subject)})" title="Open ${escAttr_cd(c.subject)} Hub">${escHtml_cd(c.subject)} ${escHtml_cd(codeSuffix)}<span class="tt-chev">${svg('<path d="M9 6l6 6-6 6"/>', 14)}</span></div>
-            ${metaBits.length ? `<div class="tt-meta">${metaBits.join('')}</div>` : ''}
-            ${dueHTML}
-          </div>
-          <div class="tt-actions ${isTeaching ? 'has-att' : ''}" style="display:flex;align-items:center;gap:6px">
-            ${attendanceControlsHTML}
-            <button class="icon-btn-sm" onclick="showTimetableEntryModal(${day}, ${idx})" title="Edit class" aria-label="Edit class">${icons.edit()}</button>
-          </div>
-        </div>
-      `;
-    }).join('');
+    content = ttDayHTML(model, day);
   }
 
   const hasPollution = detectDeskPollution();
@@ -17702,11 +17748,11 @@ function renderTimetable() {
   el.innerHTML = `
     <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap">
       <div style="flex:1;min-width:0">
-        <div class="page-title">Timetable</div>
-        <div class="page-subtitle">${teachingClassCount} class${teachingClassCount!==1?'es':''} on ${DAY_NAMES[day]} ${isCustom ? '· Custom Schedule' : '· Regular Schedule'}</div>
+        <div class="page-title">${DAY_NAMES[day]}</div>
+        ${classes.length ? `<div class="page-subtitle">${teachingClassCount} class${teachingClassCount!==1?'es':''}, ${formatDisplayTime(c2Hhmm(model.all[0].from / 60))} to ${formatDisplayTime(c2Hhmm(Math.max(...model.all.map(x => x.to)) / 60))}</div>` : ''}
       </div>
       <details class="tk-more sj-manage">
-        <summary aria-label="Manage timetable">${svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', 18)} Manage${hasPollution ? '<span class="sj-dot" title="Duplicate or other-batch sessions found"></span>' : ''}</summary>
+        <summary aria-label="Manage timetable">${svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', 22)}${hasPollution ? '<span class="sj-dot" title="Duplicate or other-batch sessions found"></span>' : ''}</summary>
         <div class="tk-more-menu">
           <button type="button" onclick="showTimetableEntryModal(${day}, null)">${icons.plus()} Add class</button>
           ${classes.length ? `<button type="button" onclick="triggerTimetableImport()">${icons.camera()} Scan timetable</button>` : ''}
@@ -17720,8 +17766,8 @@ function renderTimetable() {
     <div class="tt-day-tabs">${tabs}</div>
     ${(() => { const n = endedUnmarkedClassKeys(dateStr).length; return n >= 2 ? `<button type="button" class="tt-markall" onclick="markEndedPresent('${dateStr}')">${icons.check()} Mark all ${n} ended classes Present</button>` : ''; })()}
     ${content}
-
   `;
+  c2FitNames();
 }
 
 // ── Subject Hub System ─────────────────────────────────────────
@@ -22582,7 +22628,7 @@ window.tkAddTyping = (el, e) => {
   el.style.height = 'auto';
   el.style.height = `${el.scrollHeight}px`;
   const left = el.maxLength - el.value.length;
-  el.form.nextElementSibling.textContent = left > 20 ? '' : left > 0 ? `${left} characters left` : 'That’s the limit. You can add notes after you tap Add.';
+  el.form.parentElement.querySelector('.tk-add-left').textContent = left > 20 ? '' : left > 0 ? `${left} characters left` : 'That’s the limit. You can add notes after you tap Add.';
   if (e && e.inputType === 'insertLineBreak') el.form.requestSubmit();
 };
 

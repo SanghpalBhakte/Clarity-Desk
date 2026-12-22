@@ -94,10 +94,13 @@ test('two codeless classes at the same time keep separate marks', async ({ page 
   await addClass(page, 'Geology');
   await addClass(page, 'Ecology');
   await timetable(page);
-  await present(page, 'Geology').click();
+  // Side by side for an hour, each is too narrow for two full-size buttons: the class opens its sheet.
+  const block = (name: string) => page.locator('#page-timetable .tt-blk', { hasText: name });
+  await block('Geology').locator('.tt-face').click();
+  await page.locator('#c2-sheet').getByRole('button', { name: 'Present', exact: true }).click();
   await reload(page);
-  await expect(present(page, 'Geology')).toHaveAttribute('aria-pressed', 'true');
-  await expect(present(page, 'Ecology')).toHaveAttribute('aria-pressed', 'false');
+  await expect(block('Geology').locator('em')).toHaveText('Present');
+  await expect(block('Ecology').locator('em')).toHaveCount(0);
 });
 
 test('a desk with old marks (classes saved before ids) shows the same marks', async ({ page }) => {
