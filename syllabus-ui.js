@@ -75,13 +75,13 @@ export function createSyllabusUi(deps) {
   // ── Pop-ups ───────────────────────────────────────────────────
   // Each fires once a day per subject (seen-markers share the reminder
   // history map, "card_" prefix like the countdown cards).
-  function celebrateSyllabusOnce(key, icon, title, subtitle) {
+  function celebrateSyllabusOnce(key, icon, title, subtitle, still) {
     const seen = safeGetStorage('cos_notified_history', {}) || {};
     const k = `card_${key}_${todayStr()}`;
     if (seen[k]) return;
     seen[k] = true;
     safeSetStorage('cos_notified_history', seen);
-    showCelebration(icon, title, subtitle);
+    showCelebration(icon, title, subtitle, still);
   }
 
   function checkSyllabusCelebrations(before, list, subjectKey) {
@@ -92,12 +92,14 @@ export function createSyllabusUi(deps) {
     const allBefore = visibleSyllabusEntries(before);
     const allNow = visibleSyllabusEntries(list);
     const everyDone = (arr) => arr.length > 0 && arr.every(e => syllabusStats(e).complete);
+    // Read again from storage: a card held off a sheet is checked before it returns.
+    const current = () => syllabusStats(loadSyllabus().find(e => e.subjectKey === subjectKey));
     if (!everyDone(allBefore) && everyDone(allNow) && allNow.length > 1) {
-      celebrateSyllabusOnce('syllabus_all', '🏁', 'Whole syllabus done', `Every topic in all ${allNow.length} subjects is covered. Time to revise.`);
+      celebrateSyllabusOnce('syllabus_all', '🏁', 'Whole syllabus done', `Every topic in all ${allNow.length} subjects is covered. Time to revise.`, () => everyDone(visibleSyllabusEntries(loadSyllabus())));
     } else if (!was.allRevised && now.allRevised) {
-      celebrateSyllabusOnce(`syllabus_rev_${subjectKey}`, '✅', `${entry.subjectName} fully revised`, `All ${now.total} topics revised. You're ready for this one.`);
+      celebrateSyllabusOnce(`syllabus_rev_${subjectKey}`, '✅', `${entry.subjectName} fully revised`, `All ${now.total} topics revised. You're ready for this one.`, () => current().allRevised);
     } else if (!was.complete && now.complete) {
-      celebrateSyllabusOnce(`syllabus_done_${subjectKey}`, '📘', `${entry.subjectName} syllabus done`, `All ${now.total} topics covered. Revision next.`);
+      celebrateSyllabusOnce(`syllabus_done_${subjectKey}`, '📘', `${entry.subjectName} syllabus done`, `All ${now.total} topics covered. Revision next.`, () => current().complete);
     }
   }
 

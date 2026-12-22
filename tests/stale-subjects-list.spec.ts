@@ -87,3 +87,99 @@ for (const vp of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
     expect(res.sheetScrolls).toBe(false);
   });
 }
+
+// The countdown card shares the toasts' stack. With a message as well, the
+// stack is too tall for either edge, so the card waits for the message to go.
+for (const order of ['card first', 'message first']) {
+  test(`a countdown card and a message never stack onto the sheet's title (${order})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await page.clock.runFor(10000);   // whatever the path itself showed is gone
+    await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+    await page.evaluate((first) => {
+      const w = window as any;
+      const card = () => w.showCelebration('', '7 days to End-Sem', 'Final stretch. You can do this.', () => true);
+      const note = () => w.showToast('Timetable cleared', 'done');
+      if (first) { card(); note(); } else { note(); card(); }
+    }, order === 'card first');
+    await page.clock.runFor(300);
+    const covered = () => page.evaluate(() => {
+      const bd = document.getElementById('stale-subjects-backdrop')!;
+      const keep = [bd.querySelector('.modal-title')!, bd.querySelector('.btn-primary')!].map((e) => e.getBoundingClientRect());
+      return [...document.querySelectorAll('#toast-container .toast')].some((t) => {
+        const a = t.getBoundingClientRect();
+        return keep.some((b) => a.bottom > b.top && a.top < b.bottom && a.left < b.right && b.left < a.right);
+      });
+    });
+    expect(await covered()).toBe(false);
+    await expect(page.locator('#toast-container .toast:not(.celebrate-card)')).toContainText('Timetable cleared');
+    // The card is not lost: it returns once the message has gone, without being read out again.
+    await page.evaluate(() => { document.getElementById('cd-announce')!.textContent = ''; });
+    await expect(async () => {
+      await page.clock.runFor(500);
+      await expect(page.locator('#toast-container .celebrate-card')).toHaveCount(1, { timeout: 100 });
+    }).toPass();
+    await page.clock.runFor(300);
+    expect(await covered()).toBe(false);
+    expect(await page.evaluate(() => document.getElementById('cd-announce')!.textContent)).not.toContain('End-Sem');
+  });
+}
+
+// A card that left the sheet is checked again before it returns.
+test('a held card that is no longer true, or was tapped away, does not come back', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.clock.runFor(10000);
+  await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__true = true;
+    w.showCelebration('', 'Back on track', 'You’re at 80%.', () => w.__true);
+    w.showToast('Timetable cleared', 'done');
+    w.__true = false;
+  });
+  await expect(page.locator('#toast-container .celebrate-card')).toHaveCount(0);
+  await page.clock.runFor(15000);
+  await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+  await page.evaluate(() => (window as any).showCelebration('', 'All caught up', 'Every task is done.'));
+  await page.clock.runFor(300);
+  await page.locator('#toast-container .celebrate-card').click();
+  await page.evaluate(() => (window as any).showToast('Timetable cleared', 'done'));
+  await page.clock.runFor(15000);
+  await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+});
+
+// A held "All caught up" returns only while every task is still done.
+for (const still of [true, false]) {
+  test(`a held "All caught up" ${still ? 'returns while every task is done' : 'does not return once a task is pending again'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await page.clock.runFor(10000);
+    await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+    await page.evaluate(() => {
+      const w = window as any;
+      const mk = (id: string) => ({ id, subject: 'DBMS', code: '', title: id, description: '', taskType: 'assignment', noDeadline: false, dueDate: '2026-11-30', priority: 'medium', status: 'pending', marks: 0, isCustom: true });
+      w.state.customTasks = [mk('t1'), mk('t2')];
+      w.state.assignments = [];
+      w.__drawn = 0;
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+        if ((n as HTMLElement).classList?.contains('celebrate-card')) w.__drawn++;
+      }))).observe(document.getElementById('toast-container')!, { childList: true });
+      w.toggleAssignment('t1');   // its "is done" message stays up
+      w.toggleAssignment('t2');   // the last one: the card
+    });
+    const card = page.locator('#toast-container .celebrate-card');
+    await expect(card).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__drawn)).toBe(1);   // drawn, then held
+    await page.evaluate((keep) => {
+      const w = window as any;
+      if (!keep) w.toggleAssignment('t1');
+    }, still);
+    // A message leaving is what brings a held card back; its fade runs on real time.
+    for (let i = 0; i < 60; i++) {
+      await page.clock.runFor(500);
+      await page.waitForTimeout(30);
+    }
+    expect(await page.evaluate(() => (window as any).__drawn > 1)).toBe(still);
+  });
+}
