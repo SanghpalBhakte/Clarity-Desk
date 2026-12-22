@@ -2656,7 +2656,7 @@ function closeToast(t, now = false) {
     el.classList.remove('toast-show');
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (now || reduce || !el.animate) el.remove();
-    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }).onfinish = () => el.remove();
+    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }).onfinish = () => { el.remove(); releaseWaitingCelebration(); };   // a card waiting on this room
   }
   if (hadFocus && t.prevFocus && document.contains(t.prevFocus)) t.prevFocus.focus();
   showNextToast();
@@ -2723,7 +2723,21 @@ function placeToasts() {
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);
-  if (covers()) c.classList.toggle('toast-at-top', top);
+  if (!covers()) return;
+  c.classList.toggle('toast-at-top', top);
+  if (sheet) holdCardsOffSheet(cards);
+}
+
+// Neither edge is clear: a message and a card together are too tall. The card
+// arrived unasked, so it leaves and comes back once a message closes.
+function holdCardsOffSheet(cards) {
+  const held = cards.filter((t) => t.celebration);
+  if (!held.length) return;
+  held.forEach((t) => t.remove());
+  const { icon, title, subtitle, still } = held[held.length - 1].celebration;
+  // Checked again when it returns: what it says may have stopped being true.
+  celebrationWaiting = celebrationWaiting || (() => { if (!still || still()) drawCelebration(icon, title, subtitle, still, true); });
+  placeToasts();
 }
 
 function presentToast(t) {
@@ -3046,15 +3060,16 @@ function whenCelebrationReady(run) {
   else run();
 }
 
-function showCelebration(icon, title, subtitle = '') {
-  whenCelebrationReady(() => drawCelebration(icon, title, subtitle));
+function showCelebration(icon, title, subtitle = '', still = null) {
+  whenCelebrationReady(() => drawCelebration(icon, title, subtitle, still));
 }
 
-function drawCelebration(icon, title, subtitle) {
+function drawCelebration(icon, title, subtitle, still = null, heard = false) {
   const container = getToastContainer();
 
   const card = document.createElement('div');
   card.className = 'toast celebrate-card';
+  card.celebration = { icon, title, subtitle, still };
   const iconEl = document.createElement('span');
   iconEl.className = 'celebrate-ring';
   iconEl.setAttribute('aria-hidden', 'true');
@@ -3073,13 +3088,15 @@ function drawCelebration(icon, title, subtitle) {
   card.appendChild(body);
 
   const close = () => {
+    card.celebration = null;   // closed: never brought back
     card.classList.remove('toast-show');
     setTimeout(() => card.remove(), 250);
   };
   card.addEventListener('click', close);
   container.appendChild(card);
   requestAnimationFrame(() => { card.classList.add('toast-show'); placeToasts(); });
-  announceToast(subtitle ? `${title}. ${subtitle}` : title, false, true);
+  if (!heard) announceToast(subtitle ? `${title}. ${subtitle}` : title, false, true);
+  placeToasts();   // at once: no frame with the stack on a sheet's title
   setTimeout(close, 4500);
 }
 
@@ -3099,7 +3116,8 @@ function maybeCelebrateAttendanceTarget(wasOnTarget) {
     if (isOverallAttendanceOnTarget() !== true) return;
     const o = getOverallAttendance();
     const pct = o.pctLabel ?? o.pct;
-    drawCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+    drawCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`,
+      () => isOverallAttendanceOnTarget() === true && (getOverallAttendance().pctLabel ?? getOverallAttendance().pct) === pct);
   });
 }
 
@@ -12701,7 +12719,8 @@ function maybeShowCountdownCelebration() {
     if (todayStr() !== today || liveProfile?.examDate !== examDate || holidayHidesCountdown(days) || onbGet(key)) return;
     const label = getCountdownLabel();
     const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
-    drawCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days));
+    drawCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days),
+      () => todayStr() === today && liveProfile?.examDate === examDate && !holidayHidesCountdown(days));
     onbSet(key, true);
   }), 600);
 }
