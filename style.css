@@ -3197,6 +3197,15 @@ a.card:hover,
   flex-shrink: 0;
 }
 
+/* A quiet link with a taller tap than its line of text. */
+.dev-notes-older {
+  display: inline-block;
+  padding: 6px 0;
+  margin-bottom: -6px;
+  color: inherit;
+  text-decoration: underline;
+}
+
 @keyframes slideUp { from { transform: translateY(12px); opacity:0; } to { transform: none; opacity:1; } }
 
 .modal-close {

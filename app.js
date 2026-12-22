@@ -24957,10 +24957,10 @@ function renderDevNotesEntriesHtml(filter) {
       <div class="empty-state-card" style="padding:28px 16px;margin:10px 0">
         <span class="empty-state-icon">${icons.clock()}</span>
         <div class="empty-state-title">No Updates for Selected Filter</div>
-        <div class="empty-state-desc">No release notes found for this time range. You can switch to <strong>This Week</strong> or <strong>All Updates</strong> to view recent improvements.</div>
+        <div class="empty-state-desc">No release notes found for this time range. You can switch to <strong>This Week</strong> or <strong>Recent</strong> to view recent improvements.</div>
         <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
           <button class="btn btn-sm btn-primary" onclick="setDevNotesFilter('week')">View This Week</button>
-          <button class="btn btn-sm btn-secondary" onclick="setDevNotesFilter('all')">View All Updates</button>
+          <button class="btn btn-sm btn-secondary" onclick="setDevNotesFilter('all')">View Recent</button>
         </div>
       </div>
     `;
@@ -25063,7 +25063,7 @@ function showDevNotesModal(filter = null) {
           This Month
         </button>
         <button class="dev-filter-pill ${_devNotesFilter === 'all' ? 'active' : ''}" data-filter="all" role="tab" aria-selected="${_devNotesFilter === 'all'}" onclick="setDevNotesFilter('all')">
-          All Updates
+          Recent
         </button>
       </div>
 
@@ -25072,7 +25072,10 @@ function showDevNotesModal(filter = null) {
       </div>
 
       <div class="dev-notes-footer">
-        <span style="font-size:var(--text-sm);color:var(--text-muted)">Clarity Desk Engine · Local-first</span>
+        <div style="font-size:var(--text-sm);color:var(--text-muted)">
+          <div>Clarity Desk Engine · Local-first</div>
+          <a class="dev-notes-older" href="https://github.com/SanghpalBhakte/Clarity-Desk/commits/main" target="_blank" rel="noopener">Older updates on GitHub</a>
+        </div>
         <button class="btn-primary" onclick="document.getElementById('dev-notes-modal-backdrop')?.remove()" style="padding:6px 18px;font-size:var(--text-base)">Done</button>
       </div>
     </div>
