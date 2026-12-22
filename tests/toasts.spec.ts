@@ -9,6 +9,9 @@ import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
 // Run: npx playwright test tests/toasts.spec.ts --project=chromium-desktop
 // ==================================================================
 
+// A Sunday noon: with the real clock, a live class holds celebration cards back,
+// so the card tests failed whenever they ran during college hours.
+const NO_CLASSES = '2026-11-22T12:00:00';
 async function openApp(page: Page) {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('__seeded')) return;
@@ -20,11 +23,11 @@ async function openApp(page: Page) {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!(window as any).__hid });
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ((window as any).__hid ? 'hidden' : 'visible') });
   });
+  await page.clock.install({ time: new Date(NO_CLASSES) });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof (window as any).navigate === 'function');
   // Fake, paused time after start-up, so every timing check is exact; tests move it with runFor.
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 2000));
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 2000));
   // Clear start-up toasts (if any) before each test's own toast.
   await page.evaluate(() => {
     const w = window as any;
@@ -536,12 +539,12 @@ async function openSignedIn(page: Page) {
     localStorage.setItem('cos_onboarding_done', '1');
     localStorage.setItem('cos_timetable_choice', 'aids');
   });
+  await page.clock.install({ time: new Date(NO_CLASSES) });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof (window as any).whereSavedLine === 'function' && !/^On this (phone|computer) only$/.test((window as any).whereSavedLine()));
   await page.waitForFunction(() => !!(window as any).__snap);
   await page.evaluate(() => (window as any).__snap({exists:true, metadata:{fromCache:false}, data:()=>({})}));
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 2000));
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 2000));
   await page.evaluate(() => {
     const w = window as any;
     if (w.toastState && w.toastState.visible && w.closeToast) w.closeToast(w.toastState.visible, true);
