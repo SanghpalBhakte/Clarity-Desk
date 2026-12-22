@@ -17013,7 +17013,7 @@ function renderDashboard(opts) {
         </span>
       </li>`;
   };
-  // Quiet on purpose: the count and one tap. How old and the red live on Tasks, not here too.
+  // Quiet on purpose: the count, the names on one line and one tap. How old and the red live on Tasks, not here too.
   const staleHTML = lateTasks.length ? `
     <div class="stale-tasks${staleTasksOpen ? ' is-open' : ''}${dueShown.length ? '' : ' is-alone'}">
       <div class="stale-line">
@@ -17022,6 +17022,7 @@ function renderDashboard(opts) {
           <button type="button" class="stale-toggle" aria-expanded="${staleTasksOpen}" aria-controls="stale-list" onclick="toggleStaleTasks()">${staleTasksOpen ? 'Hide' : 'Look through'}</button>
         </span>
       </div>
+      ${staleTasksOpen ? '' : `<p class="stale-names">${lateTasks.map(t => escHtml_cd(t.title)).join(', ')}</p>`}
       <ul id="stale-list" class="stale-list"${staleTasksOpen ? '' : ' hidden'}>${staleTasksOpen ? lateTasks.map(staleRowHTML).join('') : ''}</ul>
       ${staleTasksOpen && staleOwn.length > 1 ? `<p class="stale-bulk"><button type="button" class="stale-all" onclick="resolveStaleTasks('today', 'tomorrow')">Move these ${staleOwn.length} to tomorrow</button> <button type="button" class="stale-all" onclick="resolveStaleTasks('today')">Mark these ${staleOwn.length} done</button></p>` : ''}
     </div>` : '';
@@ -22555,21 +22556,35 @@ function renderAssignments() {
         ${cards}
       </div>
       ${paneHTML}
-      <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
-        <button type="submit" class="tk-add-plus" data-testid="add-task-button" aria-label="Add a task" title="Add a task">+</button>
-        <input name="q" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th">
-        ${all.length ? `<button type="button" class="tk-add-paste" data-testid="wa-import-button" onclick="showWhatsAppImport()" aria-label="Paste a message or circular" title="Paste a message or circular">Paste</button>` : ''}
-      </form>
+      <div class="tk-addbox">
+        <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
+          <textarea name="q" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th" oninput="tkAddTyping(this, event)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
+          <button type="submit" class="tk-add-go" data-testid="add-task-button">Add</button>
+        </form>
+        <p class="tk-add-left" role="status"></p>
+        ${all.length ? '<button type="button" class="tk-link tk-add-msg" data-testid="wa-import-button" onclick="showWhatsAppImport()">Get deadlines from a message</button>' : ''}
+      </div>
     </div>
   `;
 }
+
+// The add bar grows with the text and says when the limit is near. A title is one line of text, so
+// pasted line breaks become spaces, and a phone keyboard that types one instead of Enter adds the task.
+window.tkAddTyping = (el, e) => {
+  if (/\n/.test(el.value)) el.value = el.value.replace(/\s*\n\s*/g, ' ');
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+  const left = el.maxLength - el.value.length;
+  el.form.nextElementSibling.textContent = left > 20 ? '' : left > 0 ? `${left} characters left` : 'That’s the limit. You can add notes after you tap Add.';
+  if (e && e.inputType === 'insertLineBreak') el.form.requestSubmit();
+};
 
 // Tasks add bar: "WD assignment 2 by 13 Nov" + Enter opens the usual
 // Add Task form with the title, a date and a subject filled in from the
 // text (the WhatsApp import's date reader), so nothing saves unchecked.
 async function tkQuickAdd(input) {
   const text = String(input && input.value || '').trim();
-  // The + with nothing typed opens the full Add Task form.
+  // Add with nothing typed opens the full Add Task form.
   if (!text) { showAddTaskModal(); return; }
   let dateKey = null, cleanTitle = '', dueTime = '', question = '';
   try {

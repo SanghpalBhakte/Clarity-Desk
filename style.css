@@ -7007,6 +7007,7 @@ body.holiday-mode .holiday-banner {
 .stale-what > .c2-st { vertical-align: top; } /* the icon no longer lifts "3 Late" off the line's baseline */
 .stale-what strong { color: var(--text-primary); font-weight: 600; }
 .stale-what .c2-st.bad strong { color: inherit; }
+.stale-names { margin: -12px 0 0; padding-bottom: 8px; font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stale-acts { display: flex; gap: 14px; margin-left: auto; }
 .stale-toggle, .stale-all {
   min-height: 44px; padding: 4px 0; background: none; border: none; cursor: pointer;
@@ -7547,10 +7548,9 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   }
 }
 
-/* Attendance rows: Present is the clear button, Absent is a quiet one (still a
-   full-size tap target). A pressed Absent keeps its normal filled look. */
-.tt-att .btn[aria-label$="as attended"][aria-pressed="false"] { border-color: var(--status-success); color: var(--status-success); font-weight: 700; }
-.tt-att .btn[aria-label$="as skipped"][aria-pressed="false"],
+/* Attendance rows: an answer not given is plain (still a full-size tap target), so nothing looks
+   chosen before it is. Present and Absent look the same until one is marked. */
+.tt-att .btn[aria-pressed="false"],
 .slot-att[aria-label$="as skipped"][aria-pressed="false"] {
   background: transparent; border-color: transparent; box-shadow: none; color: var(--text-muted);
 }
@@ -8082,18 +8082,19 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 #page-assignments .tk-fold > .tk-card:last-child { border-bottom: 0; }
 
 /* The add bar: type a task, Enter opens the form filled in. */
-.tk-add { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 6px 0 4px; border: 1.5px solid var(--text-primary); border-radius: 16px; background: var(--color-surface, var(--color-canvas)); }
+.tk-add { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 4px 0 16px; border: 1.5px solid var(--text-primary); border-radius: 16px; background: var(--color-surface, var(--color-canvas)); }
 .tk-add:focus-within { border-color: var(--color-thread, var(--accent)); }
-.tk-add-plus { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; line-height: 1; color: var(--color-thread, var(--accent)); cursor: pointer; }
-.tk-add input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 1rem; color: var(--text-primary); }
-.tk-add input::placeholder { color: var(--text-muted); }
-.tk-add input { text-overflow: ellipsis; }
+.tk-add-go { flex: none; align-self: flex-end; min-width: 56px; min-height: 44px; margin-bottom: 4px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--text-primary); font: inherit; font-size: 0.875rem; font-weight: 700; color: var(--color-canvas, var(--bg)); cursor: pointer; }
+.tk-add textarea { flex: 1; min-width: 0; min-height: 44px; padding: 10px 0; border: 0; background: none; resize: none; overflow: hidden; font: inherit; font-size: 1rem; line-height: 24px; color: var(--text-primary); }
+.tk-add textarea::placeholder { color: var(--text-muted); white-space: nowrap; }
+.tk-add-left { margin: 6px 0 0; font-size: 0.875rem; color: var(--text-secondary); }
+.tk-add-left:empty { display: none; }
 /* The bar is the field: no square ring inside the rounded edge (the global
    text-field rule is more specific, hence [name]). Keyboard focus thickens the
    bar's own rounded edge instead. */
-.tk-add input[name="q"]:focus-visible { outline: 0 !important; }
-.tk-add:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--color-thread, var(--accent)); }
-.tk-add-paste { flex: none; min-height: 44px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: 0.875rem; font-weight: 700; color: var(--text-secondary); cursor: pointer; }
+.tk-add textarea[name="q"]:focus-visible { outline: 0 !important; }
+.tk-add:has(textarea:focus-visible) { box-shadow: 0 0 0 1px var(--color-thread, var(--accent)); }
+.tk-add-msg { margin-top: 4px; font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); }
 
 /* Two weeks strip (laptops only): one column a day, ticks for deadlines,
    a thread-coloured needle on today. */
@@ -8128,7 +8129,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   /* The add line ends the list and scrolls with it, so it never covers a
      row, the tab bar or the keyboard. */
   #page-assignments .tk-add { margin-top: 12px; border: 0; border-bottom: 1px solid var(--text-primary); border-radius: 0; padding-left: 0; background: none; }
-  #page-assignments .tk-add:has(input:focus-visible) { box-shadow: 0 1px 0 0 var(--color-thread, var(--accent)); }
+  #page-assignments .tk-add:has(textarea:focus-visible) { box-shadow: 0 1px 0 0 var(--color-thread, var(--accent)); }
   #page-assignments .tk-page { padding-bottom: 16px; }
 }
 
@@ -8138,7 +8139,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   #page-assignments .tk-page.has-strip { grid-template-areas: "head add" "strip strip" "main main"; }
   #page-assignments .tk-strip { display: block; grid-area: strip; }
   #page-assignments .tk-head { grid-area: head; }
-  #page-assignments .tk-add { grid-area: add; }
+  #page-assignments .tk-addbox { grid-area: add; }
   /* Capped so the tick box stays beside its task, not 1000px away. */
   #page-assignments .tk-main { grid-area: main; align-self: start; min-width: 0; max-width: 760px; }
   #page-assignments .tk-kicker { justify-content: flex-start; gap: 16px; }
@@ -8681,12 +8682,9 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
   border-radius: 0 10px 10px 0;
   background-color: color-mix(in srgb, var(--color-now-wash, var(--accent-dim)) 55%, transparent);
 }
-.tt-att .btn[aria-label$="as attended"][aria-pressed="false"] { border-color: var(--border-strong, var(--text-secondary)); color: var(--text-primary); }
-/* A marked class shows one filled button (same as Today), readable in every palette. */
-#page-timetable .tt-att .btn[aria-pressed="true"] {
-  background: var(--text-primary) !important; border-color: var(--text-primary) !important;
-  color: var(--color-canvas, var(--bg)) !important; box-shadow: none;
-}
+/* A marked class shows one filled answer, in Today's green or red. */
+#page-timetable .tt-att .btn[aria-pressed="true"] { background: var(--c2-ok-bg) !important; border-color: transparent !important; color: var(--c2-ok) !important; box-shadow: none; }
+#page-timetable .tt-att .btn[aria-label$="as skipped"][aria-pressed="true"] { background: var(--c2-bad-bg) !important; color: var(--c2-bad) !important; }
 @media (max-width: 360px) {
   #page-timetable .tt-entry .tt-actions.has-att { padding-left: 0; }
 }
@@ -8716,9 +8714,9 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
 html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 12px); }
 @media (min-width: 769px) { html { scroll-padding-bottom: 12px; } }
 
-#page-assignments .tk-add:has(input:focus-visible) { box-shadow: 0 2px 0 0 var(--text-primary); }
+#page-assignments .tk-add:has(textarea:focus-visible) { box-shadow: 0 2px 0 0 var(--text-primary); }
 @media (max-width: 768px) {
-  #page-assignments .tk-add:has(input:focus-visible) { box-shadow: 0 2px 0 0 var(--text-primary); border-bottom-color: var(--text-primary); }
+  #page-assignments .tk-add:has(textarea:focus-visible) { box-shadow: 0 2px 0 0 var(--text-primary); border-bottom-color: var(--text-primary); }
 }
 
 /* Near-zero, not none, so transitionend and animationend still fire. */
@@ -8950,7 +8948,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 }
 @media (max-width: 767px) {
   :is(#page-dashboard, .today-preview) .today-risk-line, :is(#page-dashboard, .today-preview) .today-risk-line .today-risk-subj { font-size: 15px; line-height: 1.4; }
-  :is(#page-dashboard, .today-preview) .stale-tasks, :is(#page-dashboard, .today-preview) .stale-tasks button { font-size: 14px; }
+  :is(#page-dashboard, .today-preview) .stale-tasks, :is(#page-dashboard, .today-preview) .stale-tasks :is(button, .stale-names) { font-size: 14px; }
   :is(#page-dashboard, .today-preview) .dashboard-panel .att-stat-label, :is(#page-dashboard, .today-preview) .dashboard-panel .att-note, :is(#page-dashboard, .today-preview) .dashboard-panel .att-stat-sub { font-size: 14px; }
 }
 @media (max-width: 767px) {

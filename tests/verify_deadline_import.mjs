@@ -273,7 +273,7 @@ console.log('\n10. Plain pasted text (a circular, no WhatsApp timestamps)');
   TITLES.forEach(([s, want]) => { const got = clean(s); check(`quick-add title: "${s}" -> "${want}"`, got === want, got); });
   check('findDate still returns the same date as findDateMatch', P.findDate('quiz on 13 nov', NOW).getTime() === P.findDateMatch('quiz on 13 nov', NOW).date.getTime());
   check('findDate without the flag keeps DD/MM only', P.findDate('due 11/30/2026', NOW, true) === null);
-  check('entry points say "Paste a message or circular"', (appSrc2.match(/Paste a message or circular/g) || []).length >= 4 && !/Paste from WhatsApp|>From WhatsApp</.test(appSrc2));
+  check('the empty Tasks page and the sheet say "Paste a message or circular"; the link under the add bar says what it gets', (appSrc2.match(/Paste a message or circular/g) || []).length >= 2 && />Get deadlines from a message</.test(appSrc2) && !/Paste from WhatsApp|>From WhatsApp</.test(appSrc2));
   // The import screen's promise must match what is saved: the chat itself is
   // never uploaded, but each added deadline keeps its message (description)
   // and syncs like any task, so the screen must say so.
