@@ -71,8 +71,14 @@ check('one class: one block', one.blocks.length === 1 && one.blocks[0].kind === 
 const two = app.layoutStrip([E('a', 'DS Lab A1', 9, 11), E('b', 'OS Lab A2', 9, 11), E('c', 'Maths III', 11, 12)], { width: 340, measure, own: {} });
 check('two batch labs merge into "2 labs"', two.blocks.length === 2 && two.blocks[0].kind === 'group' && two.blocks[0].label === '2 labs' && eq(two.blocks[0].ids, ['a', 'b']));
 
-const three = app.layoutStrip([E('a', 'L1', 14, 16), E('b', 'L2', 14, 16), E('c', 'L3', 15, 17)], { width: 340, measure, own: {} });
+const three = app.layoutStrip([E('a', 'DS Lab A1', 14, 16), E('b', 'OS Lab A2', 14, 16), E('c', 'CN Practicals A3', 15, 17)], { width: 340, measure, own: {} });
 check('three overlapping -> "3 labs"', three.blocks.length === 1 && three.blocks[0].label === '3 labs');
+const both = (a, b) => app.layoutStrip([E('a', a, 10, 12), E('b', b, 10, 12), E('c', 'Maths III', 13, 14)], { width: 340, measure, own: {} }).blocks[0];
+check('one lab saved for two groups is that lab, not "2 labs"', both('OS Lab A1', 'OS Lab A2').label === 'OS Lab' && both('OS Lab A1', 'OS Lab A2').kind === 'one');
+check('one lab saved once whole and once as an hour is still one', app.layoutStrip([E('a', 'OS Lab', 10, 12), E('b', 'OS Lab', 11, 12)], { width: 340, measure, own: {} }).blocks.map(b => b.label).join() === 'OS Lab');
+check('two lectures at the same time are "2 classes", never labs', both('Maths III', 'Data Structures').label === '2 classes');
+check('a lecture and its lab at the same time are "2 classes"', both('Operating Systems', 'OS Lab').label === '2 classes');
+check('one 2-hour lecture keeps its name, with no "Lab"', app.layoutStrip([E('a', 'Data Structures', 10, 12)], { width: 340, measure, own: {} }).blocks[0].label === 'Data Structures');
 
 const cn = app.layoutStrip([E('a', 'Computer Networks', 9, 9.5), E('b', 'Compiler Notes', 9.5, 10), E('c', 'Seminar', 10, 15)], { width: 340, measure, own: {} });
 const [la, lb] = [cn.blocks[0].label, cn.blocks[1].label];
@@ -108,6 +114,9 @@ check('a batch tag code ("A2") is not a short form', !C('Maths III', 'A2').inclu
 check('lowercase course number goes last', C('Signals', 'cs302').slice(-1)[0] === 'cs302');
 check('hyphenated name: Object-Oriented Programming -> OOP', C('Object-Oriented Programming').includes('OOP'));
 check('combined lab row -> whole text, "DS Lab + OS Lab", "2 labs"', eq(C('DS Lab A1 + OS Lab A2'), ['DS Lab A1 + OS Lab A2', 'DS + OS', '2 labs']));
+check('combined row of one lab for two groups is one lab', eq(C('OS Lab A1 + OS Lab A2'), ['Operating Systems Lab', 'OS Lab', 'OS']));
+check('combined row of lectures says "classes"', C('Maths III + Data Structures').slice(-1)[0] === '2 classes');
+check('"Laboratory" is a lab: "Physics Laboratory" -> no second "Lab"', C('Physics Laboratory').every(x => !/laboratory lab/i.test(x)) && C('Physics Laboratory').includes('Physics Lab'));
 check('C++ is one subject, not two labs', !C('Object Oriented Programming Using C++', 'OOP', 'lab').includes('2 labs') && C('Object Oriented Programming Using C++', 'OOP', 'lab').includes('OOP Lab'));
 check('C++ beside another lab is still two labs', eq(C('C++ Lab B1 + OS Lab B2').slice(-1), ['2 labs']));
 check('blank own name falls back to automatic', C('DBMS').length === app.stripLabelCandidates({ subject: 'DBMS' }, '   ').length);

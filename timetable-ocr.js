@@ -22,6 +22,12 @@ export function createTimetableOcr(deps) {
     updateTimetableLoadingModal
   } = deps;
 
+// A scanned "Physics Laboratory" or "Physics Practicals" is a lab like "Physics
+// Lab". Only here: normalizeSubjectIdentity also tidies saved attendance, where
+// reading those words as "lab" would move old records.
+const normalizeScannedSubject = (text, ...rest) => normalizeSubjectIdentity(
+  typeof text === 'string' ? text.replace(/\b(?:labs|laborator(?:y|ies)|practicals)\b/gi, 'Lab') : text, ...rest);
+
 // ── Auto-Deskew (Rotation Correction) ──────────────────────────
 // Detects small handheld-photo tilt via a projection-profile angle
 // search: for each candidate angle, rotate a cheap downscaled copy of
@@ -614,7 +620,7 @@ function trySplitByIndependentLines(clusterWords, existingSubjects) {
     return { fragments: null, wasSplit: false };
   }
 
-  const norms = lineTexts.map(t => normalizeSubjectIdentity(t, existingSubjects));
+  const norms = lineTexts.map(t => normalizeScannedSubject(t, existingSubjects));
   // 'General Subject' is normalizeSubjectIdentity's own explicit fallback
   // sentinel for "nothing meaningful resolved" (e.g. a line that's entirely
   // a teacher name, like "Prof. Rao") -- it must never count as a real,
@@ -991,18 +997,20 @@ async function reOcrCellRegion(preprocessedDataUrl, worker, bboxFullImage) {
 // genuinely separate classes that happen to share a subject name but have
 // a different teacher/room -- so it only ever removes a duplicate, never a
 // real distinct class.
+// A lab (by type or name, never by length) also joins when a half is only
+// missing its teacher or room: the detail is filled in and the row is marked
+// to check in the review. If two first halves could fit, nothing is guessed.
 function mergeAdjacentDuplicatePeriods(schedule) {
   if (!schedule || schedule.length < 2) return schedule || [];
 
-  const sameCell = (a, b) => {
-    const norm = s => (s || '').trim().toLowerCase();
-    if (norm(a.subject) !== norm(b.subject)) return false;
-    if (norm(a.teacher) !== norm(b.teacher)) return false;
-    if (norm(a.room) !== norm(b.room)) return false;
-    if ((a.type || 'lecture') !== (b.type || 'lecture')) return false;
-    const batchKey = item => (item.batches || []).slice().sort().join(',');
-    return batchKey(a) === batchKey(b);
-  };
+  const norm = s => (s || '').trim().toLowerCase();
+  const batchKey = item => (item.batches || []).slice().sort().join(',');
+  const isLab = item => item.type === 'lab' || /\b(labs?|laborator(y|ies)|practicals?)\b/i.test(item.subject || '');
+  const sameClass = (a, b) => norm(a.subject) === norm(b.subject) && batchKey(a) === batchKey(b);
+  const sameCell = (a, b) => sameClass(a, b) && norm(a.teacher) === norm(b.teacher) && norm(a.room) === norm(b.room)
+    && (a.type || 'lecture') === (b.type || 'lecture');
+  const agree = (x, y) => !norm(x) || !norm(y) || norm(x) === norm(y);
+  const sameLab = (a, b) => sameClass(a, b) && isLab(a) && isLab(b) && agree(a.teacher, b.teacher) && agree(a.room, b.room);
 
   const dayOrder = [];
   const byDay = new Map();
@@ -1014,23 +1022,29 @@ function mergeAdjacentDuplicatePeriods(schedule) {
   const merged = [];
   dayOrder.forEach(day => {
     const items = byDay.get(day).slice().sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
-    let i = 0;
-    while (i < items.length) {
-      let curr = items[i];
-      let j = i + 1;
-      while (j < items.length && items[j].time === curr.end && sameCell(curr, items[j])) {
-        curr = {
-          ...curr,
-          end: items[j].end,
-          endSlot: items[j].endSlot !== undefined ? items[j].endSlot : curr.endSlot,
-          isUncertain: !!(curr.isUncertain || items[j].isUncertain),
-          subjectInferred: !!(curr.subjectInferred || items[j].subjectInferred)
-        };
-        j++;
+    // Each row is compared with every class ending as it starts, not just the
+    // row before it: two groups' labs at the same time sit between each other.
+    const rows = [];
+    items.forEach(item => {
+      const before = rows.map((r, i) => i).filter(i => rows[i].end === item.time);
+      let at = before.find(i => sameCell(rows[i], item));
+      const exact = at !== undefined;
+      if (!exact) {
+        const labs = before.filter(i => sameLab(rows[i], item));
+        if (labs.length === 1) at = labs[0];
       }
-      merged.push(curr);
-      i = j;
-    }
+      if (at === undefined) { rows.push(item); return; }
+      const curr = rows[at];
+      rows[at] = {
+        ...curr,
+        ...(exact ? {} : { teacher: curr.teacher || item.teacher, room: curr.room || item.room, type: 'lab' }),
+        end: item.end,
+        endSlot: item.endSlot !== undefined ? item.endSlot : curr.endSlot,
+        isUncertain: !!(curr.isUncertain || item.isUncertain || !exact),
+        subjectInferred: !!(curr.subjectInferred || item.subjectInferred)
+      };
+    });
+    merged.push(...rows);
   });
   return merged;
 }
@@ -1223,7 +1237,7 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
         const guardrailDeclinedSplit = cellRaw.includes('+') && !plusWasSplit;
 
         fragments.forEach(fragmentText => {
-          const norm = normalizeSubjectIdentity(fragmentText, existingSubjects, null, facultyLegend, subjectLegend);
+          const norm = normalizeScannedSubject(fragmentText, existingSubjects, null, facultyLegend, subjectLegend);
           if (!norm.canonicalName || TIMETABLE_JUNK_TOKENS.has(norm.canonicalName.toLowerCase())) return;
 
           const isUncertainRow = !norm.canonicalName
@@ -1341,7 +1355,7 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
         const guardrailDeclinedSplit = cellRaw.includes('+') && !plusWasSplit;
 
         fragments.forEach(fragmentText => {
-          const norm = normalizeSubjectIdentity(fragmentText, existingSubjects, null, facultyLegend, subjectLegend);
+          const norm = normalizeScannedSubject(fragmentText, existingSubjects, null, facultyLegend, subjectLegend);
           if (!norm.canonicalName || TIMETABLE_JUNK_TOKENS.has(norm.canonicalName.toLowerCase())) return;
 
           const isUncertainRow = !norm.canonicalName
@@ -2083,7 +2097,7 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
           && [...code].filter((ch, i) => ch !== e.subject[i].toUpperCase()).length <= 1)
         : [];
       if (near.length === 1) e = { ...e, subject: near[0], guessed: true };
-      const norm = normalizeSubjectIdentity(e.subject, existingSubjects, e.batch ? 'lab' : null, faculty, subjects);
+      const norm = normalizeScannedSubject(e.subject, existingSubjects, e.batch ? 'lab' : null, faculty, subjects);
       // Initials one letter off the only close name in the staff list ("SNG" for "SDG").
       const staff = !e.teacher || faculty[e.teacher] ? [] : Object.keys(faculty)
         .filter(k => k.length === e.teacher.length && [...k].filter((ch, i) => ch !== e.teacher[i]).length === 1);
@@ -2589,7 +2603,7 @@ Notice: full subject name with its short code in parentheses, "Prof. <initials>"
     const rawOcrText = ocrResult.data.text;
     const aiResult = await AIService.generateContentFromText(rawOcrText, schemaInstruction + legendHint);
     if (aiResult && Array.isArray(aiResult.schedule) && aiResult.schedule.length > 0) {
-      const sanitized = sanitizeAiScheduleRows(aiResult.schedule);
+      const sanitized = mergeAdjacentDuplicatePeriods(sanitizeAiScheduleRows(aiResult.schedule));
       // sanitized.length === 0 here means the text-repair call returned
       // *something* but every row got rejected by sanitizeAiScheduleRows --
       // that's a raw, un-repaired deterministic result reaching the user

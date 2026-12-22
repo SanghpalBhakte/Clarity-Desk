@@ -59,7 +59,7 @@ Mode differences:
 ## 4. The strip
 
 - The span runs from the first class start to the last class end. If the day is shorter than 6 h, it is padded to 6 h. Blocks are drawn to scale with a 2 px gap.
-- Overlapping classes (batches not chosen) merge into one striped block labelled "2 labs". The rows list each one.
+- Overlapping classes (batches not chosen) merge into one striped block labelled "2 labs", or "2 classes" if any of them is not a lab. The rows list each one. The same class saved twice (one lab for two groups) is one plain block with its own name. A class is a lab by its type or name, never by its length.
 - Block states:
   - later: filled
   - ended: lighter fill with a 1.5 px outline; never see-through text

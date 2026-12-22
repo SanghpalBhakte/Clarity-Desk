@@ -13035,7 +13035,10 @@ const STRIP_SHORT_FORMS = Object.assign({}, SUBJECT_CODE_MAP, {
   'Computer Organisation and Architecture': 'COA'
 });
 const STRIP_STOP_WORDS = new Set(['and', 'of', 'the', '&', 'for', 'in', 'to', 'with', 'on']);
-const STRIP_SUFFIX = { lab: 'Lab', labs: 'Lab', practical: 'Lab', practicals: 'Lab', tutorial: 'Tut' };
+const STRIP_SUFFIX = { lab: 'Lab', labs: 'Lab', laboratory: 'Lab', laboratories: 'Lab', practical: 'Lab', practicals: 'Lab', tutorial: 'Tut' };
+// A class is a lab by its type or its name, never by how long it is.
+const stripIsLab = (e) => (e && e.type === 'lab') || /\b(labs?|laborator(y|ies)|practicals?)\b/i.test(String((e && e.subject) || ''));
+const stripClassKey = (e) => `${stripSubjectKey(e)}|${stripIsLab(e)}`;
 const STRIP_ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
 const STRIP_COURSE_NO = /^[A-Z]{2,4}\s?-?\d{3}/i;
 
@@ -13116,16 +13119,18 @@ function stripLabelCandidates(entry, own) {
   const raw = String((entry && entry.subject) || '').trim();
   const uniq = (list) => list.filter((x, i) => x && list.indexOf(x) === i);
   // A combined lab row ("DS Lab A1 + OS Lab A2"): the whole text, each part's shortest name, then "2 labs".
+  // The same lab for two groups is that one lab.
   // The "++" of C++ joins nothing.
   const parts = raw.replace(/\+{2,}/g, m => '＋'.repeat(m.length)).split('+').map(p => p.replace(/＋/g, '+').trim()).filter(Boolean);
+  if (parts.length > 1 && new Set(parts.map(p => stripClassKey({ subject: p }))).size === 1) return stripLabelCandidates({ ...entry, subject: parts[0] });
   if (parts.length > 1) {
     const shortest = (p) => stripLabelCandidates({ subject: p }).slice(1).sort((a, b) => a.length - b.length)[0] || '';
     const joined = parts.map(shortest);
-    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', `${parts.length} labs`]);
+    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', `${parts.length} ${stripIsLab(entry) ? 'labs' : 'classes'}`]);
   }
-  const isLab = (entry && entry.type === 'lab') || /\b(lab|labs|practicals?)\b/i.test(raw);
+  const isLab = stripIsLab(entry);
   const name = stripSubjectKey(entry);
-  const full = isLab && !/\b(lab|labs|practicals?)$/i.test(name) ? name + ' Lab' : name;
+  const full = isLab && !/\b(labs?|laborator(y|ies)|practicals?)$/i.test(name) ? name + ' Lab' : name;
   const rawCode = String((entry && entry.code) || '').trim();
   const course = STRIP_COURSE_NO.test(rawCode) ? rawCode : '';
   // Only a real short form counts as a code: not a batch tag ("A2"), "Lab"/"Theory", or a course number.
@@ -13168,7 +13173,9 @@ function layoutStrip(entries, opts) {
     const left = x(g.from) + 1;
     const w = Math.max(0, x(g.to) - x(g.from) - 2);
     let label = '';
-    if (g.items.length === 1) {
+    // The same class saved twice (two groups, or a whole lab and one of its hours) is one class.
+    const count = new Set(g.items.map(stripClassKey)).size;
+    if (count === 1) {
       const e = g.items[0];
       const key = stripSubjectKey(e);
       for (const c of stripLabelCandidates(e, ownName(key))) {
@@ -13176,10 +13183,10 @@ function layoutStrip(entries, opts) {
         if (fits(c, w)) { used.set(c, key); label = c; break; }
       }
     } else {
-      const c = `${g.items.length} labs`;
+      const c = `${count} ${g.items.every(stripIsLab) ? 'labs' : 'classes'}`;
       if (fits(c, w)) label = c;
     }
-    return { left, width: w, label, ids: g.items.map(e => e.id), kind: g.items.length === 1 ? 'one' : 'group' };
+    return { left, width: w, label, ids: g.items.map(e => e.id), kind: count === 1 ? 'one' : 'group' };
   });
 
   let gap = null;
