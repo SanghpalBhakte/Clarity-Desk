@@ -13390,7 +13390,7 @@ function c2WayBackOptHTML(x, st) {
 function c2WayBackItem(key) {
   if (!String(key).startsWith('wayback:')) return null;
   const k = String(key).slice(8);
-  return c2SheetDay()?.all.find(e => e.key === k) || null;
+  return c2SheetRow(k);
 }
 function c2WayBackSheetHTML(x) {
   const c = x.c, st = c2Standing(c), short = escHtml_cd(classShortName(c));
@@ -13983,7 +13983,7 @@ function c2NameRowHTML(x) {
 }
 
 function c2SaveName(key) {
-  const x = c2SheetDay()?.all.find(e => e.key === key);
+  const x = c2SheetRow(key);
   const inp = document.querySelector('#c2-sheet .c2-namefield input');
   if (!x || !inp) return;
   saveStripLabel(stripSubjectKey(x.c), inp.value);
@@ -14071,7 +14071,7 @@ function c2PaintSheet() {
     sheet.innerHTML = c2ReviewSheetHTML(it);
     return;
   }
-  const x = c2SheetDay()?.all.find(e => e.key === c2SheetKey);
+  const x = c2SheetRow(c2SheetKey);
   if (!x) { closeSheet(true); return; }
   const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-mark') || '') : '';
   // Typing a strip name survives the minute re-render: same text, focus and caret.
@@ -14082,11 +14082,12 @@ function c2PaintSheet() {
   if (typing) { const inp = sheet.querySelector('.c2-namefield input'); if (inp) { inp.focus(); try { inp.setSelectionRange(caret, caret); } catch (_) {} } }
 }
 
-window.openClassSheet = function(key) {
+window.openClassSheet = function(key, slot = c2SheetSlot) {
   const tid = c2TaskId(key);
   if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
+  c2SheetSlot = slot;
   c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
@@ -14104,8 +14105,8 @@ window.openClassSheet = function(key) {
 // quiet === true: closing because the student acted, so focus is not sent back (the row is rebuilt anyway).
 window.closeSheet = function(quiet) {
   const sheet = document.getElementById('c2-sheet');
-  const key = c2SheetKey;
-  c2SheetKey = null;
+  const key = c2SheetKey, slot = c2SheetSlot;
+  c2SheetKey = c2SheetSlot = null;
   c2NameEdit = null;
   document.body.classList.remove('c2-sheeted');
   placeToasts();
@@ -14113,7 +14114,7 @@ window.closeSheet = function(quiet) {
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
   const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
-    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
   if (back) back.focus({ preventScroll: true });
 };
 
@@ -17572,6 +17573,9 @@ function ttDueHTML(c, dateStr, shown) {
 // Times are printed only where something starts or stops, and "now" is the only accent.
 let ttSheetDay = null;   // what the Timetable drew, for its class sheet: { dateStr, all, currentMin }
 const c2SheetDay = () => (state.currentPage === 'timetable' ? ttSheetDay : c2Day);
+// Two classes saved without a cid can share one mark key (code@time), so the sheet also remembers which block was tapped.
+let c2SheetSlot = null;
+const c2SheetRow = (key) => { const same = (c2SheetDay()?.all || []).filter(e => e.key === key); return same.find(e => e.i === c2SheetSlot) || same[0] || null; };
 const TT_GAP_MIN = 20;   // a shorter pause is just space
 const TT_ATT_H = 44;     // the least height that holds the 44px buttons
 const ttFrom = (c) => timeToMinutes(c.time || '10:00');
@@ -17649,7 +17653,7 @@ function ttBlockHTML({ x, lane, n, top, h }, day, model, dueShown) {
   const note = word || (canMark && !buttons && kind ? (kind === 'p' ? 'Present' : 'Absent') : '');
   return `
     <div class="tt-blk is-${x.state}${kind ? ` m-${kind}` : ''}${n > 1 ? ' is-shared' : ''}${h < 44 ? ' is-short' : h >= 140 ? ' is-tall' : ''}${h < 54 ? ' is-low' : ''}${due ? ' has-due' : ''}${tight ? ' is-tight' : ''}${buttons ? ' has-att' : ''}" style="${place}"${x.state === 'live' ? ' aria-current="time"' : ''}>
-      <button type="button" class="tt-face" data-key="${c2Attr(x.key)}" aria-haspopup="dialog" onclick="openClassSheet(${jsArg_cd(x.key)})">
+      <button type="button" class="tt-face" data-key="${c2Attr(x.key)}" data-slot="${x.i}" aria-haspopup="dialog" onclick="openClassSheet(${jsArg_cd(x.key)}, ${x.i})">
         <span class="tt-nm">${c2NameHTML(c)}<span class="sr-only">, ${formatDisplayTimeRange(c.time, c.end)}</span>${bits ? `<small>${bits}</small>` : ''}${teacher}${note ? `<em>${note}</em>` : ''}</span>
       </button>
       ${due}${buttons ? ttMarkHTML(x, model.dateStr) : ''}

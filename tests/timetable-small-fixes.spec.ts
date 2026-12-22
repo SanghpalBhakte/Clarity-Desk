@@ -260,6 +260,28 @@ test('A class still to come opens its sheet on the Timetable: mark it for that d
   await expect(page.locator('#tt-entry-modal-backdrop #tte-subject')).toHaveValue('Physics');
 });
 
+test('Two older classes with one code and start time each open, edit and get focus back as themselves', async ({ page }) => {
+  await openHours(page, '10:35');
+  // No cid: both are saved under the same attendance key, code@time.
+  await page.evaluate(() => {
+    const pair = [{ subject: 'Physics', code: 'PH', time: '15:00', end: '16:00', room: 'A-1', type: 'lecture' }, { subject: 'Physics', code: 'PH', time: '15:00', end: '16:00', room: 'B-2', type: 'lecture' }];
+    localStorage.setItem('cos_custom_timetable', JSON.stringify({ 0: [], 1: pair, 2: pair, 3: pair, 4: pair, 5: pair, 6: [] }));
+    (window as any).setTTDay(5);
+  });
+  const faces = page.locator('#page-timetable .tt-face'), sheet = page.locator('#c2-sheet');
+  await expect(faces).toHaveCount(2);
+  expect(await faces.evaluateAll((f) => new Set(f.map((b) => (b as HTMLElement).dataset.key)).size), 'the two share one key').toBe(1);
+  for (const [i, room] of ['A-1', 'B-2'].entries()) {
+    await faces.nth(i).click();
+    await expect(sheet.locator('.c2-sheet-m').first()).toContainText(room);
+    await page.keyboard.press('Escape');
+    await expect(faces.nth(i)).toBeFocused();
+  }
+  await faces.nth(1).click();
+  await sheet.getByRole('button', { name: 'Edit class' }).click();
+  await expect(page.locator('#tt-entry-modal-backdrop #tte-room')).toHaveValue('B-2');
+});
+
 test("Today's add box grows with a long task, keeps it through a redraw and adds it", async ({ page }) => {
   await openHours(page, '10:35');
   await nav(page, 'dashboard');
