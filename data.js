@@ -169,6 +169,42 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u599",
+    date: "2026-12-23",
+    title: "Two classes at the same time in an older timetable each open and edit as themselves",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Two classes at the same time in an older timetable each open and edit as themselves",
+    points: [
+
+    ]
+  },
+  {
+    id: "u598",
+    date: "2026-12-23",
+    title: "Timetable shows your day drawn to time, and Today's add box grows as you type",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A class is as tall as it is long, so a 2-hour lab looks like 2 hours.",
+    points: [
+      "Free time, the class on now and how much of it is left show at a glance, and each day tab carries a small picture of its day. Tap a class to mark it, edit it or see if you can skip it."
+    ]
+  },
+  {
+    id: "u597",
+    date: "2026-12-23",
+    title: "One 2-hour lab shows as one lab on Today, not \"2 labs\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The day strip counted saved entries, so one lab saved for two groups said \"2 labs\", and so did two lectures at the same time.",
+    points: [
+      "A photo scan also joins a lab it read as two halves, even if one half is missing its room or teacher, and marks it for you to check."
+    ]
+  },
+  {
     id: "u596",
     date: "2026-12-23",
     title: "Timetable shows clearly what is marked, Today names late tasks, and the Tasks box grows as you type",
