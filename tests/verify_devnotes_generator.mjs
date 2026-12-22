@@ -139,6 +139,10 @@ Nothing changes for students.`;
   const small = file(many(5, '2025-01-01', 5));
   check('a short list is left as it was', pruneDevUpdates(small, today) === small);
 
+  const odd = file([...many(20, today, 100), '\n  // keep: written by hand', entry(2, '2025-01-01')]);
+  const inline = file([...many(20, today, 100), '\n  { id: "u2", date: "2025-01-01" }', entry(1, '2025-01-01')]);
+  check('text it cannot read is never deleted', pruneDevUpdates(odd, today) === odd && pruneDevUpdates(inline, today) === inline);
+
   const gen = fs.readFileSync(new URL('../scripts/generate-devnotes.mjs', import.meta.url), 'utf8');
   check('ids are chosen before pruning', gen.indexOf('let nextIdNum') < gen.indexOf('pruneDevUpdates(updatedSrc'));
 }

@@ -17,6 +17,12 @@ export function pruneDevUpdates(src, today) {
   const cutoff = daysBefore(today, KEEP_DAYS);
   return src.replace(LIST, (whole, open, body, close) => {
     const entries = body.match(ENTRY) || [];
+    // Anything between entries that is not one (a comment, another layout) would
+    // be lost by rebuilding the list, so then nothing is pruned.
+    if (body.replace(ENTRY, '').replace(/[\s,]/g, '')) {
+      console.warn('Dev Notes: the list has text that is not an entry, so old notes were not removed.');
+      return whole;
+    }
     const kept = entries.filter((entry, i) => {
       const date = entry.match(/^ {4}date: ['"](\d{4}-\d\d-\d\d)['"]/m);
       return i < KEEP_AT_LEAST || !date || date[1] >= cutoff;
