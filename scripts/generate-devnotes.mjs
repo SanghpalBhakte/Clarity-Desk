@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pruneDevUpdates } from './devnotes-prune.mjs';
 import { stripFooter, toSummaryAndPoints } from './devnotes-text.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -167,7 +168,10 @@ if (!existingSrc.includes(marker)) {
   process.exit(1);
 }
 const updatedSrc = existingSrc.replace(marker, `${marker}\n${newEntriesJs},`);
-fs.writeFileSync(DATA_FILE, updatedSrc);
+// Old entries go after the new ids are chosen, so ids keep rising.
+const now = new Date();
+const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+fs.writeFileSync(DATA_FILE, pruneDevUpdates(updatedSrc, today));
 
 if (!sinceOverride) writeState(head);
 
