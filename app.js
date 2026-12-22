@@ -11802,6 +11802,7 @@ const PAGES = ['dashboard', 'timetable', 'subjects', 'assignments', 'calendar', 
 const sectionHistory = [];
 
 
+let ttDayHeld = false;   // a day was picked for the Timetable from another page (Calendar, Today, a Back step)
 function navigate(page, isBack = false, keepActiveSubject = false) {
   if (page !== 'assignments' && (taskSelectMode || taskSelection.size)) { taskSelectMode = false; taskSelection.clear(); }
   if (!PAGES.includes(page)) page = 'dashboard';
@@ -11825,6 +11826,11 @@ function navigate(page, isBack = false, keepActiveSubject = false) {
     if (!state.resourcesTab) state.resourcesTab = 'links';
   }
 
+  // The Timetable opens on today, not on the day last looked at, unless a day was picked for it.
+  if (page === 'timetable') {
+    if (current !== page && !isBack && !ttDayHeld) state.ttDay = new Date().getDay();
+    ttDayHeld = false;
+  }
   state.currentPage = page;
   window.location.hash = (page === 'resources') ? (state.resourcesTab || 'resources') : page;
 
@@ -17544,7 +17550,7 @@ window.calQuickAdd = (key) => {
 window.calOpenItem = (type, id) => {
   document.getElementById('cal-day-backdrop')?.remove();
   if (type === 'class') {
-    state.ttDay = Number(id);
+    setTTDay(Number(id));
     navigateTo('timetable');
   } else if (state.customTasks.some(t => t.id === id)) {
     showAddTaskModal(id);
@@ -17554,6 +17560,15 @@ window.calOpenItem = (type, id) => {
 };
 
 // ── Timetable ─────────────────────────────────────────────────
+// The pending tasks due on dateStr, on one line under their class. `shown` keeps a task to one class a day.
+function ttDueHTML(c, dateStr, shown) {
+  const due = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject || '' })
+    .filter(t => t.subject && t.status === 'pending' && t.dueDate === dateStr && !shown.has(t.id));
+  if (!due.length) return '';
+  due.forEach(t => shown.add(t.id));
+  return `<button type="button" class="tt-due" onclick="openTaskFromToday(${jsArg_cd(due[0].id)})"><span class="tt-due-t">${escHtml_cd(due[0].title)}</span> <span>${dateStr < todayStr() ? 'was due' : 'due'}${due.length > 1 ? ` · +${due.length - 1} more` : ''}</span></button>`;
+}
+
 function renderTimetable() {
   const el         = document.getElementById('page-timetable');
   const today      = new Date().getDay();
@@ -17571,6 +17586,9 @@ function renderTimetable() {
   const weekDays   = getWeekDays(0);
   const targetDayObj = weekDays.find(d => d.getDay() === day) || new Date();
   const dateStr    = localDateKey(targetDayObj);
+  const dueShown   = new Set();
+  // Kept on this step of the browser history, for Back.
+  if (state.currentPage === 'timetable') try { if (history.state?.ttDay !== day) history.replaceState({ ttDay: day }, ''); } catch { /* opens on today */ }
 
   const tabs = [1,2,3,4,5,6,0].map(d => {
     const dt = weekDays.find(w => w.getDay() === d);
@@ -17648,8 +17666,9 @@ function renderTimetable() {
         c.notes ? `<span class="tt-note">${escHtml_cd(c.notes)}</span>` : ''
       ].filter(Boolean);
 
+      const dueHTML = ttDueHTML(c, dateStr, dueShown);
       return `
-        <div class="tt-entry ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}${isPast && isTeaching && status === 'unset' ? ' needs-mark' : ''}"${isCurrent ? ' aria-current="time"' : ''}>
+        <div class="tt-entry ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}${isPast && isTeaching && status === 'unset' ? ' needs-mark' : ''}${dueHTML ? ' has-due' : ''}"${isCurrent ? ' aria-current="time"' : ''}>
           <div class="tt-time-col">
             <div class="tt-time-start">${formatDisplayTime(c.time)}</div>
             <div class="tt-time-end">${c.end ? formatDisplayTime(c.end) : ''}</div>
@@ -17659,6 +17678,7 @@ function renderTimetable() {
           <div class="tt-info">
             <div class="tt-subject" role="button" tabindex="0" onclick="openSubjectHub(${jsArg_cd(c.subject)})" title="Open ${escAttr_cd(c.subject)} Hub">${escHtml_cd(c.subject)} ${escHtml_cd(codeSuffix)}<span class="tt-chev">${svg('<path d="M9 6l6 6-6 6"/>', 14)}</span></div>
             ${metaBits.length ? `<div class="tt-meta">${metaBits.join('')}</div>` : ''}
+            ${dueHTML}
           </div>
           <div class="tt-actions ${isTeaching ? 'has-att' : ''}" style="display:flex;align-items:center;gap:6px">
             ${attendanceControlsHTML}
@@ -25389,7 +25409,7 @@ if (typeof MutationObserver !== 'undefined' && document.body) {
 // ── Global Handlers ───────────────────────────────────────────
 
 window.navigateTo       = navigate;
-window.setTTDay         = (d) => { state.ttDay = d; renderTimetable(); };
+window.setTTDay         = (d) => { ttDayHeld = state.currentPage !== 'timetable'; state.ttDay = d; renderTimetable(); };
 window.setAssignFilter  = (f) => { state.assignFilter = f; renderAssignments(); };
 window.toggleAssignFilters = () => { state.assignFiltersOpen = !state.assignFiltersOpen; renderAssignments(); };
 document.addEventListener('click', (e) => {
@@ -25666,6 +25686,8 @@ function init() {
     if (linkCode) { openTimetableLink(linkCode); return; }
     const targetHash = window.location.hash.replace('#', '') || 'dashboard';
     if (targetHash && targetHash !== state.currentPage && targetHash !== state.resourcesTab) {
+      // Browser Back returns to the day that was open; a reminder's link has no saved day, so it opens today.
+      if (targetHash === 'timetable' && history.state?.ttDay !== undefined) setTTDay(history.state.ttDay);
       navigate(targetHash);
     }
   });
