@@ -162,3 +162,21 @@ test('A pending task shows once, under its class, on the day it is due, and open
   await lines.click();
   await expect(page.locator('#ac-t3')).toBeVisible();
 });
+
+test('Timetable marks: nothing looks chosen before it is marked; a mark made on Today shows as one filled answer', async ({ page }) => {
+  await openWeek(page);
+  await nav(page, 'timetable');
+  const look = (name: string) => page.locator(`#page-timetable .tt-att .btn[aria-label^="${name}"]`).nth(1)
+    .evaluate((e) => { const s = getComputedStyle(e); return { bg: s.backgroundColor, border: s.borderTopColor, color: s.color }; });
+  const clear = 'rgba(0, 0, 0, 0)';
+  const present = await look('Present');
+  expect(present).toMatchObject({ bg: clear, border: clear });
+  expect(await look('Absent'), 'both answers look the same').toEqual(present);
+
+  // Biology (11:00 to 12:00) has ended: mark it on Today.
+  await page.evaluate(() => { const w = window as any; w.navigate('dashboard'); w.setAttendance('2026-09-24', 'BIO_1100', 'attended'); });
+  await nav(page, 'timetable');
+  await expect(page.locator('#page-timetable .tt-att .btn[aria-label^="Present"]').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await look('Present')).bg).not.toBe(clear);
+  await expect.poll(async () => (await look('Absent')).bg).toBe(clear);
+});

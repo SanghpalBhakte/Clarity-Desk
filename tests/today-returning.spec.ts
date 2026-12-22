@@ -39,7 +39,10 @@ test('late tasks fold into one line; the day and the next due task lead', async 
   await expect(today.locator('.task-ledger-item')).toHaveCount(1);
   await expect(today.locator('.task-ledger-item').first()).toContainText('CN worksheet');
   await expect(today.locator('.stale-what')).toHaveText('3 Late');
-  await expect(today).not.toContainText('DBMS assignment');
+  // The late ones are named on one line, not listed as rows.
+  await expect(today.locator('.stale-names')).toContainText('DBMS assignment');
+  await expect(today.locator('.task-ledger-item', { hasText: 'DBMS assignment' })).toHaveCount(0);
+  expect(await today.locator('.stale-names').evaluate((e) => e.getClientRects().length === 1 && e.clientHeight < 40)).toBe(true);
   await expect(today).not.toContainText(/\d{2,} days overdue/);
   await expect(today.locator('.stale-list')).toBeHidden();
 });

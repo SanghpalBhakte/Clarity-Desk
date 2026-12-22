@@ -95,6 +95,38 @@ test('quick-add: Enter opens the form with the date read and gone from the title
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]').length)).toBe(1);
 });
 
+test('add bar: long text wraps and grows, the limit is said before it is reached, and Add submits', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const tk = await open(page, [task('a', 'OS quiz', '2026-09-22')]);
+  const box = tk.getByRole('textbox', { name: 'Type a task and press Enter' });
+  const left = tk.locator('.tk-add-left');
+  const oneLine = (await box.boundingBox())!.height;
+  await box.fill('CN quiz');
+  await expect(left).toBeHidden();
+  await box.fill('x'.repeat(10) + ' ' + 'word '.repeat(19));   // 106 characters
+  await expect(left).toHaveText('14 characters left');
+  expect((await box.boundingBox())!.height).toBeGreaterThan(oneLine + 20);
+  expect(await box.evaluate((e) => e.scrollHeight <= e.clientHeight + 1), 'all of it shows').toBe(true);
+  await box.fill('y'.repeat(120));
+  await expect(left).toContainText('the limit');
+  // A pasted line break is a space; Add opens the form with the title.
+  await box.fill('CN quiz\nchapter 4');
+  await expect(box).toHaveValue('CN quiz chapter 4');
+  await tk.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('#task-title')).toHaveValue('CN quiz chapter 4');
+});
+
+test('the chat import has its own named line under the add bar', async ({ page }) => {
+  const tk = await open(page, [task('a', 'OS quiz', '2026-09-22')]);
+  await expect(tk.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+  const link = tk.getByRole('button', { name: 'Get deadlines from a message' });
+  const bar = (await tk.locator('.tk-add').boundingBox())!, at = (await link.boundingBox())!;
+  expect(at.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(Math.round(at.height)).toBeGreaterThanOrEqual(44);
+  await link.click();
+  await expect(page.getByTestId('wa-import-modal')).toBeVisible();
+});
+
 test('a task with no subject shows no "General" label', async ({ page }) => {
   const tk = await open(page, [{ id: 'g', subject: 'General', code: 'GEN', title: 'Pay hostel fee', taskType: 'assignment', dueDate: '2026-09-26', priority: 'medium', status: 'pending' }]);
   const row = tk.locator('.tk-card', { hasText: 'Pay hostel fee' });

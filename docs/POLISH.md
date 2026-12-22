@@ -29,7 +29,7 @@ Anything new on Today must replace or fold something already there, or change th
 - No year on this year's dates. No course codes. Initials for subjects with no short name.
 - Class names never wrap: the full name if it fits one line, else the short name.
 - Large titles fit on one line.
-- Late never piles up on Today: one line, "3 Late · oldest 104 days · Look through".
+- Late never piles up on Today: "3 Late · Look through" with the task names on one line under it, cut with "…".
 
 ## Themes
 
