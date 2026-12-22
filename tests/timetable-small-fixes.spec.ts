@@ -210,8 +210,11 @@ const blk = (page: Page, name: string) => page.locator('#page-timetable .tt-blk'
 
 test('The day is drawn to time: a two-hour lab is twice as tall, two at once share the width, and times show only where something starts or stops', async ({ page }) => {
   await openHours(page, '10:35');
-  const box = async (n: string) => (await blk(page, n).boundingBox())!;
-  const [bio, dbms, oop, phy] = [await box('Biology'), await box('DBMS Lab'), await box('OOP Lab'), await box('Physics')];
+  // Measured in one go: the page is still fading up, so separate reads differ by a pixel.
+  const [bio, dbms, oop, phy] = await page.locator('#page-timetable').evaluate((p) => ['Biology', 'DBMS Lab', 'OOP Lab', 'Physics'].map((n) => {
+    const r = [...p.querySelectorAll('.tt-blk')].find((b) => b.textContent!.includes(n))!.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }));
   expect(Math.abs((dbms.height + 4) - 2 * (bio.height + 4))).toBeLessThanOrEqual(2);
   expect(dbms.y).toBe(oop.y);
   expect(oop.x).toBeGreaterThanOrEqual(dbms.x + dbms.width);

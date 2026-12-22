@@ -37,7 +37,7 @@ test('long subject names never overlap and every subject is listed', async ({ pa
 
 test('typing in the add bar shows no square ring inside the rounded bar', async ({ page }) => {
   await open(page);
-  const q = page.locator('.tk-add textarea[name="q"]');
+  const q = page.locator('#page-assignments .tk-add textarea[name="q"]');
   await q.focus();
   await page.keyboard.type('CN quiz');
   expect(await q.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('none');
