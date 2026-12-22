@@ -28,6 +28,7 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - If you change structure or data flow, update `docs/ARCHITECTURE.md` in the same task.
 - Read `docs/ARCHITECTURE.md` for structure and data flow instead of exploring from scratch; `docs/AUDIT.md` lists known issues.
 - Screens students see follow `docs/POLISH.md`: anything new on Today replaces or folds something, or changes the spec first.
+- `app.js` and `style.css` have a line ceiling (`tests/size-ceiling.json`). New features go in their own lazy file. Raising it needs a written reason.
 
 ## Daily loop
 - Start with `git status -sb`, the intended outcome and one way to prove it. Check existing tests and prior decisions. Carry approvals forward within scope. Ask again only if a new decision is needed.
