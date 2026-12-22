@@ -1,4 +1,4 @@
 {
-  "app.js": { "lines": 26241, "raised": [{ "date": "2026-12-22", "from": 26222, "to": 26241, "why": "Bug fix in place: a countdown card and a message no longer stack over an open sheet" }] },
+  "app.js": { "lines": 26242, "raised": [{ "date": "2026-12-22", "from": 26222, "to": 26242, "why": "Bug fix in place: a countdown card and a message no longer stack over an open sheet" }] },
   "style.css": { "lines": 9872, "raised": [] }
 }

@@ -2729,14 +2729,15 @@ function placeToasts() {
 }
 
 // Neither edge is clear: a message and a card together are too tall. The card
-// arrived unasked, so it leaves and comes back once a message closes.
+// arrived unasked, so it leaves and comes back once a message closes. One
+// with no "still true?" check does not come back: it could be stale by then.
 function holdCardsOffSheet(cards) {
   const held = cards.filter((t) => t.celebration);
   if (!held.length) return;
   held.forEach((t) => t.remove());
   const { icon, title, subtitle, still } = held[held.length - 1].celebration;
   // Checked again when it returns: what it says may have stopped being true.
-  celebrationWaiting = celebrationWaiting || (() => { if (!still || still()) drawCelebration(icon, title, subtitle, still, true); });
+  if (still) celebrationWaiting = celebrationWaiting || (() => { if (still()) drawCelebration(icon, title, subtitle, still, true); });
   placeToasts();
 }
 
@@ -25489,7 +25490,7 @@ function celebrateTaskDone(undo, task) {
   dismissToast(`done:task:${task.id}`);
   if (pendingCount() === 0) {
     whenCelebrationReady(() => {
-      if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
+      if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
     });
   } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
 }
