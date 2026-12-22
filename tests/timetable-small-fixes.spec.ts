@@ -83,3 +83,81 @@ test('Scan preview: a row ending before it starts is refused inline and nothing 
   await expect(preview.getByText(/the end time must be after the start time/)).toBeVisible();
   expect(await savedTimetable(page)).toBe(before);
 });
+
+// Timetable opens on today, and shows a task due that day under its class.
+const cls = (subject: string, code: string, time: string, end: string, type = 'lecture') => ({ subject, code, time, end, type, batches: [] });
+const WEEK_DAY = [cls('Data Structures', 'DS', '09:00', '10:00'), cls('Biology', 'BIO', '11:00', '12:00'), cls('Data Structures', 'DS', '14:00', '15:00')];
+const due = (id: string, title: string, dueDate: string, subject: string, status = 'pending') => ({ id, subject, title, taskType: 'assignment', dueDate, priority: 'medium', status });
+
+// 2026-09-24 is a Thursday.
+async function openWeek(page: Page, tasks: unknown[] = []) {
+  await page.clock.install({ time: new Date('2026-09-24T12:30:00+05:30') });
+  await page.addInitScript((d) => {
+    if (sessionStorage.getItem('__seeded')) return;
+    sessionStorage.setItem('__seeded', '1');
+    for (const [k, v] of Object.entries(d)) localStorage.setItem(k, JSON.stringify(v));
+  }, {
+    cos_onboarding_dismissed: true, cos_onboarding_done: 1, cos_profile: { name: 'Riya' }, cos_custom_tasks: tasks,
+    cos_custom_timetable: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, WEEK_DAY])), cos_notified_history: { onb_tt_day: '2026-09-20' },
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).setTTDay === 'function');
+}
+const nav = (page: Page, name: string) => page.locator(`.bottom-nav-item[data-nav="${name}"]`).click();
+const shownDay = (page: Page) => page.locator('#page-timetable .tt-tab.active .tt-tab-d');
+
+test('Timetable opens on today again after another day was picked; Back and the Calendar keep their day', async ({ page }) => {
+  await openWeek(page);
+  await nav(page, 'timetable');
+  await expect(shownDay(page)).toHaveText('Thu');
+  await page.locator('#page-timetable .tt-tab', { hasText: 'Fri' }).click();
+  await expect(shownDay(page)).toHaveText('Fri');
+
+  // Into a subject and back with the phone's Back button: still Friday.
+  await page.locator('#page-timetable .tt-subject').first().click();
+  await expect(page.locator('#page-subjects')).toBeVisible();
+  await page.goBack();
+  await expect(shownDay(page)).toHaveText('Fri');
+
+  // The app's own Back keeps it too.
+  await page.locator('#page-timetable .tt-subject').first().click();
+  await expect(page.locator('#page-subjects')).toBeVisible();
+  await page.evaluate(() => (window as any).navigateBack());
+  await expect(shownDay(page)).toHaveText('Fri');
+
+  // From the navigation, and from a reminder's link, it is today.
+  await nav(page, 'dashboard');
+  await nav(page, 'timetable');
+  await expect(shownDay(page)).toHaveText('Thu');
+  await page.locator('#page-timetable .tt-tab', { hasText: 'Fri' }).click();
+  await nav(page, 'dashboard');
+  await page.evaluate(() => { location.hash = '#timetable'; });
+  await expect(page.locator('#page-timetable')).toBeVisible();
+  await expect(shownDay(page)).toHaveText('Thu');
+
+  // A class opened from the Calendar shows its own day.
+  await nav(page, 'dashboard');
+  await page.evaluate(() => (window as any).calOpenItem('class', '1'));
+  await expect(shownDay(page)).toHaveText('Mon');
+});
+
+test('A pending task shows once, under its class, on the day it is due, and opens the task', async ({ page }) => {
+  await openWeek(page, [
+    due('t1', 'DS worksheet', '2026-09-24', 'Data Structures'),
+    due('t2', 'DS quiz', '2026-09-24', 'DS'),
+    due('t3', 'Cell diagram', '2026-09-25', 'Biology'),
+    due('t4', 'Finished sheet', '2026-09-24', 'Biology', 'submitted'),
+    due('t5', 'Buy pens', '2026-09-24', 'General'),
+    due('t6', 'No subject', '2026-09-24', ''),
+  ]);
+  await nav(page, 'timetable');
+  const lines = page.locator('#page-timetable .tt-due');
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toHaveText(/DS worksheet\s*due\s*· \+1 more/);
+  await expect(page.locator('#page-timetable .tt-entry').first().locator('.tt-due')).toHaveCount(1);
+  expect((await lines.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.locator('#page-timetable .tt-tab', { hasText: 'Fri' }).click();
+  await expect(lines).toHaveText(/Cell diagram\s*due/);
+  await lines.click();
+  await expect(page.locator('#ac-t3')).toBeVisible();
+});
