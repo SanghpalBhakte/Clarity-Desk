@@ -17562,8 +17562,8 @@ window.calOpenItem = (type, id) => {
 // ── Timetable ─────────────────────────────────────────────────
 // The pending tasks due on dateStr, on one line under their class. `shown` keeps a task to one class a day.
 function ttDueHTML(c, dateStr, shown) {
-  const due = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject })
-    .filter(t => t.status === 'pending' && t.dueDate === dateStr && !shown.has(t.id));
+  const due = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject || '' })
+    .filter(t => t.subject && t.status === 'pending' && t.dueDate === dateStr && !shown.has(t.id));
   if (!due.length) return '';
   due.forEach(t => shown.add(t.id));
   return `<button type="button" class="tt-due" onclick="openTaskFromToday(${jsArg_cd(due[0].id)})"><span class="tt-due-t">${escHtml_cd(due[0].title)}</span> <span>${dateStr < todayStr() ? 'was due' : 'due'}${due.length > 1 ? ` · +${due.length - 1} more` : ''}</span></button>`;

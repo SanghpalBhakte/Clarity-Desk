@@ -86,7 +86,8 @@ test('Scan preview: a row ending before it starts is refused inline and nothing 
 
 // Timetable opens on today, and shows a task due that day under its class.
 const cls = (subject: string, code: string, time: string, end: string, type = 'lecture') => ({ subject, code, time, end, type, batches: [] });
-const WEEK_DAY = [cls('Data Structures', 'DS', '09:00', '10:00'), cls('Biology', 'BIO', '11:00', '12:00'), cls('Data Structures', 'DS', '14:00', '15:00')];
+const WEEK_DAY = [cls('Data Structures', 'DS', '09:00', '10:00'), cls('Biology', 'BIO', '11:00', '12:00'), cls('Data Structures', 'DS', '14:00', '15:00'),
+  { time: '16:00', end: '17:00', type: 'lecture', batches: [] }];   // a saved class with no name must not break the page or take tasks with no subject
 const due = (id: string, title: string, dueDate: string, subject: string, status = 'pending') => ({ id, subject, title, taskType: 'assignment', dueDate, priority: 'medium', status });
 
 // 2026-09-24 is a Thursday.
