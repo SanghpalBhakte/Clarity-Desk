@@ -169,6 +169,138 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u593",
+    date: "2026-12-22",
+    title: "A held card only comes back if what it says is still true",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A held card only comes back if what it says is still true",
+    points: [
+
+    ]
+  },
+  {
+    id: "u592",
+    date: "2026-12-22",
+    title: "A countdown card no longer pushes a message over a sheet's title",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When a card and a message were both showing over an open sheet, neither edge of the screen had room.",
+    points: [
+      "The card now waits and returns after the message, unless what it says is no longer true."
+    ]
+  },
+  {
+    id: "u591",
+    date: "2026-12-22",
+    title: "Dev Notes keep recent updates, with older ones on GitHub",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Keep the last 31 days of notes, never fewer than 20, so the file every first visit downloads stops growing.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u590",
+    date: "2026-12-22",
+    title: "The later reminder offer waits while a class sheet is open, and the install card stays away for that visit",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The later reminder offer waits while a class sheet is open, and the install card stays away for that visit",
+    points: [
+
+    ]
+  },
+  {
+    id: "u589",
+    date: "2026-12-22",
+    title: "The class link review knows a lab group you saved earlier, and never saves a timetable with only breaks",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The class link review knows a lab group you saved earlier, and never saves a timetable with only breaks",
+    points: [
+
+    ]
+  },
+  {
+    id: "u588",
+    date: "2026-12-22",
+    title: "A timetable link in your class group now shows its own card, so classmates can see what it is before they tap",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A timetable link in your class group now shows its own card, so classmates can see what it is before they tap",
+    points: [
+
+    ]
+  },
+  {
+    id: "u587",
+    date: "2026-12-22",
+    title: "Got your timetable from a classmate's link? Today now opens with nothing on top of it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The offer to turn on reminders waits for a later day that still has a class to come.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u586",
+    date: "2026-12-22",
+    title: "The class link review no longer offers Not sure to a phone that already has a lab group",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The class link review no longer offers Not sure to a phone that already has a lab group",
+    points: [
+
+    ]
+  },
+  {
+    id: "u585",
+    date: "2026-12-22",
+    title: "The class link review names any class it will not count, and never shows a class as live during a holiday",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The class link review names any class it will not count, and never shows a class as live during a holiday",
+    points: [
+
+    ]
+  },
+  {
+    id: "u584",
+    date: "2026-12-22",
+    title: "A classmate's timetable link now asks one thing, your lab group, then shows your next day before you add it",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Inside Instagram, Open in Chrome comes first so the timetable is not lost.",
+    points: [
+      "A subject named C++ is no longer shortened to \"2 labs\"."
+    ]
+  },
+  {
+    id: "u583",
+    date: "2026-12-22",
+    title: "Opened a classmate's timetable link inside Instagram? Open in Chrome and Copy link now bring the timetable with you",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Opened a classmate's timetable link inside Instagram? Open in Chrome and Copy link now bring the timetable with you",
+    points: [
+
+    ]
+  },
+  {
     id: "u582",
     date: "2026-12-21",
     title: "Protect offline edits when storage fills before sync",
