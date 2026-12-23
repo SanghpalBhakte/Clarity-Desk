@@ -58,6 +58,8 @@ Mode differences:
 
 ## 4. The strip
 
+_Removed from Today on 2026-12-23 (#716, last section). Short names below still apply._
+
 - The span runs from the first class start to the last class end. If the day is shorter than 6 h, it is padded to 6 h. Blocks are drawn to scale with a 2 px gap.
 - Overlapping classes (batches not chosen) merge into one striped block labelled "2 labs", or "2 classes" if any of them is not a lab. The rows list each one. The same class saved twice (one lab for two groups) is one plain block with its own name. A class is a lab by its type or name, never by its length.
 - Block states:
@@ -300,3 +302,16 @@ JUNO's app now shows a ring and an "attend the next N" count, so the ring stoppe
 - **Labs** keep the plain line ("72% in DBMS · 26 of 36 classes so far"): their counts can be the lecture's.
 - Tapping it, or "Your next DBMS classes" in the class sheet, opens the **way back sheet**: the date you're back, the next 10 classes of that subject from the timetable as dated rows (break days and marked classes left out), the % after each, and Go / Spare / "This one gets you back". Skip / Undo on a row shows what a miss moves ("Skipping 1 class moves your date from Monday 21 Dec to Monday 28 Dec"). Nothing is saved; skips reset when the sheet closes.
 - Math: `wayBackPlan` in app.js, from the exact counts, rounded down like everything else. Checked by `tests/verify_way_back.mjs`.
+
+## The card with two sides (#716, 2026-12-23; replaces the strip, the now card and swipe-to-mark on it)
+
+Approved on the board https://claude.ai/artifact/KPZi3PDRzM2S9u8aTaNSpk. One card leads Today: the front is for doing, the back is for knowing.
+
+- **Which class:** the one you are in, else the next one, else (classes over) the day itself. At night, tomorrow's first class.
+- **Front:** in class: time left, name, time and room, Present / Absent / More. Before class: "Can I skip this?" and the first study link. Classes over: how many are marked, one button for the rest, "One by one".
+- **Back:** the percentage and counts, one line on what going or skipping does (tap for the dates), and the subject's nearest task. Classes over: the next class day.
+- **Nothing urgent is only on the back**, and another class always starts on the front.
+- **Turning:** a sideways swipe or the button. Under half way it falls back; past half way, or a flick, it goes over. A swipe on the card never marks anything (class rows still swipe to mark).
+- **One question:** when a class ended unmarked and there is a class on or next, the line under the title asks "Went to UHV?" with Yes and No. Otherwise the line stays only when the card does not already say it.
+- **On a phone** the day is the card, the class after it and one line that opens the rest; tasks are the next one due and one line. Free time straight after the card's class stays in sight. A laptop keeps full lists.
+- **Parked:** woven patterns on the back, and Lens. Maybe for an event; not basics.

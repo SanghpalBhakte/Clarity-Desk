@@ -223,7 +223,7 @@ test.describe('Settings on a laptop (#479)', () => {
 
   test('the preview looks like the real Today, and follows the Theme and Light / Dark', async ({ browser, baseURL }) => {
     const { ctx, page } = await open(browser, baseURL, 1280, 'settings');
-    const sel = '[data-testid="today-preview"] .c2-now';
+    const sel = '[data-testid="today-preview"] .c2-now .front';
     // A Theme sets the page colour, which the picture sits on.
     const canvas = await nowBg(page, '.st-preview');
     await page.getByRole('button', { name: /Campus Sunset/ }).click();
@@ -236,7 +236,7 @@ test.describe('Settings on a laptop (#479)', () => {
     const inPreview = await nowBg(page, sel);
     await page.evaluate(() => (window as any).navigate('dashboard'));
     await page.waitForTimeout(450);
-    expect(await nowBg(page, '#page-dashboard .c2-now')).toBe(inPreview);
+    expect(await nowBg(page, '#page-dashboard .c2-now .front')).toBe(inPreview);
     await ctx.close();
   });
 

@@ -6816,13 +6816,22 @@ body.holiday-mode .holiday-banner {
 .stale-what > .c2-st { vertical-align: top; } /* the icon no longer lifts "3 Late" off the line's baseline */
 .stale-what strong { color: var(--text-primary); font-weight: 600; }
 .stale-what .c2-st.bad strong { color: inherit; }
+.stale-more { min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: var(--text-secondary); cursor: pointer; }
+@media (min-width: 768px) { .stale-more { display: none; } }
+@media (max-width: 767px) {
+  .stale-names, .due-foot.with-late { display: none !important; }
+  /* The page title already says Today: a phone keeps these headings for screen readers only */
+  :is(#page-dashboard, .today-preview) :is(.panel-day, .panel-due) > .panel-header { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  :is(#page-dashboard, .today-preview) :is(.panel-day, .panel-due) > .panel-header .c2-hlinks { display: none; }
+}
+.desk-greeting.c2-smart:empty { display: none; }
 .stale-names { margin: -12px 0 0; padding-bottom: 8px; font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stale-acts { display: flex; gap: 14px; margin-left: auto; }
 .stale-toggle, .stale-all {
   min-height: 44px; padding: 4px 0; background: none; border: none; cursor: pointer;
   font: inherit; font-size: var(--text-sm); font-weight: 600;
 }
-.stale-toggle { color: var(--accent); }
+.stale-toggle { color: var(--text-primary); font-weight: 500; }
 .stale-all { color: var(--text-muted); }
 .stale-toggle:hover, .stale-all:hover { text-decoration: underline; text-underline-offset: 3px; }
 .stale-toggle:focus-visible, .stale-all:focus-visible, .stale-open:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
@@ -7795,7 +7804,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .tk-kicker { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: var(--text-sm); color: var(--text-secondary); }
 .tk-headline { margin: 4px 0 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 500; line-height: 1.3; color: var(--text-primary); }
 .tk-headline b { font-weight: 700; }
-.tk-headline svg { width: 0.85em; height: 0.85em; margin-right: 3px; vertical-align: -0.08em; }
 .tk-headline-late.is-late { color: var(--color-thread, var(--accent)); }
 .tk-link { min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--color-rule); text-underline-offset: 3px; cursor: pointer; }
 .tk-narrow, .tk-none { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
@@ -7826,7 +7834,6 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 #page-assignments .tk-card .assignment-body:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 #page-assignments .tk-card .assignment-title { display: block; font-size: 1rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: unset; }
 #page-assignments .tk-meta { gap: 0; font-size: 0.875rem; }
-#page-assignments .tk-due.overdue svg { width: 0.9em; height: 0.9em; margin-right: 3px; vertical-align: -0.1em; }
 /* One line: the details keep their width and only a long subject name gives
    way (ellipsis), so a wrapped line never starts with a stray dot. */
 #page-assignments .tk-meta { flex-wrap: nowrap; min-width: 0; }
@@ -8466,7 +8473,7 @@ html.sidebar-collapsed .sidebar .nav-item::after { background: var(--board-ink);
    a warm or green tone: the headline stays ink, an unticked box is a plain ink
    outline (bigger on rows to do first), and today in the two-week strip uses
    the same "now" colour as Today and Timetable. */
-.tk-headline-late.is-late { color: var(--status-error, var(--color-error)); font-weight: 600; }
+.tk-headline-late.is-late { color: var(--status-error, var(--color-error)); font-weight: 500; }
 #page-assignments .tk-card.is-late .assignment-checkbox,
 #page-assignments .tk-card.is-key .assignment-checkbox { border-color: var(--text-primary); }
 .tk-strip-day.is-today .tk-strip-date { color: var(--text-primary); }
@@ -8798,7 +8805,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
   /* The day panel spans down to the flexible last row, so it never stretches the rows the right column sets. */
   :is(#page-dashboard, .today-preview).active .panel-day { grid-column: 1; grid-row: 10 / -1; }
   :is(#page-dashboard, .today-preview).active .panel-due { grid-column: 2; grid-row: 11; }
-  :is(#page-dashboard, .today-preview).active .dashboard-right-panel { grid-column: 2; grid-row: 12; }
+  :is(#page-dashboard, .today-preview).active .dashboard-right-panel { grid-column: 2; grid-row: 12; margin-top: 28px; }
   :is(#page-dashboard, .today-preview).active .desk-setup-guide.setup-first { grid-row: 13; }
   /* No day panel (no timetable, or on a break): Due keeps column 1 as before, nothing sits beside an empty column. */
   :is(#page-dashboard, .today-preview).active:has(.panel-day[style*="display:none"]) .panel-due { grid-column: 1; grid-row: 10 / 12; }
@@ -9164,32 +9171,7 @@ html body .bottom-nav, html body .sidebar {
 :root { --c2-faint: color-mix(in srgb, var(--c2-ink) 48%, var(--c2-bg)); --c2-now-line: rgba(255, 255, 255, 0.14); --c2-ring-bg: var(--c2-blk-end); }
 .c2-day { display: block; }
 
-/* strip */
-.c2-strip { position: relative; height: 72px; margin-top: 8px; }
-.c2-strip .c2-track { position: absolute; left: 0; right: 0; top: 0; height: 44px; border-radius: 10px; background: var(--c2-blk-end); }
-.c2-blk { position: absolute; top: 0; height: 44px; border-radius: 10px; background: var(--c2-blk); color: var(--c2-ink); font-size: 12px; letter-spacing: -0.01em; font-weight: 600; display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; cursor: pointer; transition: background var(--motion-base) var(--ease-calm), color var(--motion-base) var(--ease-calm); }
-.c2-blk.ended { background: var(--c2-blk-end); color: var(--c2-mut); box-shadow: inset 0 0 0 1.5px var(--c2-blk); }
-.c2-blk.p, .c2-blk.a { background: var(--c2-blk-end); box-shadow: inset 0 0 0 1.5px var(--c2-blk); overflow: visible; }
-.c2-blk.p { color: var(--c2-ok); }
-.c2-blk.a { color: var(--c2-bad); }
-.c2-blk.p::after, .c2-blk.a::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--c2-ok); }
-.c2-blk.a::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c2-bad); } /* missed is a ring, present a dot: not colour alone */
-/* Marked while the class is still on: on the "now" chip green and red sink into its fill (1.5:1), so the dot and ring take the chip's own text colour; the shape still says which */
-.c2-blk.live.p::after { background: currentColor; }
-.c2-blk.live.a::after { box-shadow: inset 0 0 0 1.5px currentColor; }
-.c2-blk.c { background-color: var(--c2-blk-end); color: var(--c2-mut); box-shadow: none; background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--c2-blk) 5px 6px); }
-.c2-blk.live { background: var(--c2-now); color: var(--c2-now-ink); }
-.c2-blk.next { box-shadow: inset 0 0 0 2px var(--c2-ink); }
-.c2-blk.gap { background: var(--c2-acc-soft); color: var(--c2-acc-ink); cursor: default; }
-:root[data-theme="midnight-ink"] .c2-blk.gap { color: var(--c2-acc); }
-.c2-blk.two { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.07) 6px 12px); }
-.c2-blk.twice { background: var(--c2-blk-end); box-shadow: inset 0 0 0 1.5px var(--c2-blk); color: var(--c2-ink); overflow: visible; }
-.c2-blk.twice::after, .c2-split { content: ""; width: 6px; height: 6px; border-radius: 50%; background: linear-gradient(90deg, var(--c2-ok) 50%, var(--c2-bad) 50%); }
-.c2-blk.twice::after { position: absolute; top: 5px; right: 5px; }
-.c2-nowmark { position: absolute; top: -6px; height: 56px; width: 2px; margin-left: -1px; background: linear-gradient(var(--c2-acc) 0 9px, transparent 9px 47px, var(--c2-acc) 47px); border-radius: 2px; pointer-events: none; }
-.c2-nowmark::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--c2-acc); }
-.c2-ends { position: absolute; left: 0; right: 0; top: 52px; display: flex; justify-content: space-between; font-size: 12px; color: var(--c2-mut); }
-
+.c2-split { content: ""; border-radius: 50%; background: linear-gradient(90deg, var(--c2-ok) 50%, var(--c2-bad) 50%); }
 .c2-att { font-size: 16px; color: var(--c2-mut); margin: 4px 0 0; min-height: 30px; display: flex; align-items: center; }
 .c2-att b { color: var(--c2-ink); font-weight: 600; }
 
@@ -9215,11 +9197,9 @@ html body .bottom-nav, html body .sidebar {
 .c2-row.next time, .c2-row.next .c2-nm b, .c2-row.next .c2-st { color: var(--c2-ink); font-weight: 600; }
 .c2-gaprow .c2-face-static { cursor: default; background: linear-gradient(90deg, var(--c2-acc-soft), var(--c2-bg) 85%); }
 .c2-gaprow .c2-nm b { font-weight: 600; }
-.c2-row.c2-flash .c2-face { animation: c2-flash 1.1s ease; }
-@keyframes c2-flash { 0%, 40% { background: var(--c2-acc-soft); } 100% { background: var(--c2-bg); } }
-.c2-skipq { display: inline-flex; align-items: center; min-height: 44px; margin: -4px 0 4px 86px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--c2-ink); text-decoration: underline; text-decoration-color: var(--c2-acc); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+.c2-skipq { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 400; color: var(--c2-mut); text-decoration: underline; text-decoration-color: var(--c2-line); text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer; }
 .c2-fold { border-bottom: 1px solid var(--c2-line); }
-.c2-fold-btn { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--c2-mut); text-align: left; cursor: pointer; }
+.c2-fold-btn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--c2-mut); text-align: left; cursor: pointer; }
 .c2-all { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--c2-ink); text-decoration: underline; text-decoration-color: var(--c2-acc); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
 .c2-more { min-height: 44px; }
 
@@ -9236,32 +9216,52 @@ html body .bottom-nav, html body .sidebar {
 .c2-row.dr .c2-ul-r { visibility: hidden; }
 
 /* now card: the one card on Today */
-.c2-now { position: relative; margin-top: 18px; border-radius: 22px; overflow: hidden; background: var(--c2-ok-bg); }
-.c2-now-ul { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-weight: 600; }
-.c2-now-ul .y { color: var(--c2-ok); }
-.c2-now-ul .n { color: var(--c2-bad); opacity: 0; }
-.c2-now.left { background: var(--c2-bad-bg); }
-.c2-now.left .c2-now-ul .y { opacity: 0; }
-.c2-now.left .c2-now-ul .n { opacity: 1; }
-.c2-now .c2-face { display: block; position: relative; background: var(--c2-now); color: var(--c2-now-ink); padding: 18px 18px 12px; cursor: grab; min-height: 0; }
-.c2-now .c2-face.c2-lift { background: var(--c2-now); }
-.c2-now-k { font-size: 14px; font-weight: 600; color: var(--c2-now-ink); margin: 0; } /* the accent is too light on the wine now card (3.1:1); ink passes */
-.c2-now h2 { font-size: 22px; line-height: 1.16; font-weight: 600; margin: 6px 0 2px; letter-spacing: -0.015em; color: inherit; }
-.c2-now-m { font-size: 14px; color: var(--c2-now-mut); margin: 0; }
-.c2-prog { height: 4px; border-radius: 4px; background: var(--c2-now-line); margin: 14px 0 12px; overflow: hidden; }
-.c2-prog i { display: block; height: 100%; background: var(--c2-acc); border-radius: 4px; }
-.c2-now .c2-acts { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--c2-now-line); padding-top: 6px; margin-top: 4px; }
-.c2-hint { font-size: 14px; color: var(--c2-now-mut); margin-right: auto; }
-.c2-now .c2-acts button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 600; font-size: 14px; color: var(--c2-now-ink); cursor: pointer; }
-.c2-now .c2-acts button:active { background: var(--c2-now-line); }
-.c2-done { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; margin-right: auto; }
-.c2-done .ok { color: var(--c2-now-ok); }
-.c2-done .no { color: var(--c2-now-bad); }
+/* Today's card: two sides, one on screen at a time. Swiped or turned with its button (app.js, "The turn"). */
+.c2-card { margin: 14px 0 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.c2-turner { display: grid; }
+.c2-turner::after { content: ""; grid-area: 1 / 1; z-index: 1; border-radius: 24px; background: black; opacity: var(--turn-shade, 0); pointer-events: none; }
+.c2-side { --side-ink: var(--c2-ink); --side-mut: var(--c2-mut); --side-fill: color-mix(in srgb, var(--c2-ink) 9%, transparent); grid-area: 1 / 1; position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 204px; padding: 16px 18px; border-radius: 24px; background: var(--c2-blk-end); color: var(--side-ink); }
+.c2-side[inert] { visibility: hidden; }
+:is(.c2-now, .c2-eve) .c2-side.front { --side-ink: var(--c2-now-ink); --side-mut: var(--c2-now-mut); --side-fill: var(--c2-now-line); background: var(--c2-now); }
+.c2-now-k { margin: 0; padding-right: 96px; font-size: var(--c2-fs-14); font-weight: 400; color: var(--side-mut); }
+.c2-card h2 { font-size: 24px; line-height: 1.16; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.015em; color: inherit; overflow-wrap: anywhere; }
+.c2-now-m { font-size: var(--c2-fs-14); color: var(--side-mut); margin: 0; }
+.c2-turn { position: absolute; top: 2px; right: 2px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 24px; background: none; font: inherit; font-size: var(--c2-fs-14); font-weight: 500; color: var(--side-ink); cursor: pointer; }
+/* The time gone fills the card itself, in place of a bar */
+.c2-prog { position: absolute; inset: 0; z-index: -1; }
+.c2-prog i { display: block; height: 100%; background: rgba(0, 0, 0, 0.2); }
+.c2-card .c2-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 18px; }
+.c2-card .c2-acts button:not(.c2-skipq) { min-height: 44px; padding: 0 12px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 500; font-size: var(--c2-fs-14); color: var(--side-ink); cursor: pointer; }
+.c2-card .c2-acts .c2-pill.c2-pill { margin: 0; padding: 0 18px; text-decoration: none; background: var(--side-fill); }
+.c2-card .c2-acts button:active { opacity: 0.7; }
+.c2-card button:focus-visible { outline: 2.5px solid var(--side-ink); outline-offset: -3px; }
+.c2-card :is(.c2-skipq, .c2-card-plan) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+.c2-card .c2-skipq { color: var(--side-mut); }
+.c2-big { margin: 8px 0 6px; font-size: var(--c2-fs-14); color: var(--side-mut); }
+.c2-big b { margin-right: 6px; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; color: var(--side-ink); font-variant-numeric: tabular-nums; }
+.c2-card-line { margin: 0; font-size: var(--c2-fs-16); }
+.c2-card-plan { min-height: 44px; padding: 0 0 8px; border: 0; background: none; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--c2-line); text-decoration-thickness: 1px; text-underline-offset: 4px; cursor: pointer; }
+.c2-card-due { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; margin: auto 0 -8px; padding: 0; border: 0; border-top: 1px solid var(--side-fill); background: none; font: inherit; font-size: var(--c2-fs-14); color: inherit; text-align: left; cursor: pointer; }
+.c2-card-due span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c2-card-due span:last-child { flex: none; color: var(--side-mut); }
+/* The question at the top: one class that ended without a mark */
+:is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(.c2-went) { flex: 1 1 100%; }
+.c2-went { display: flex; align-items: center; gap: 10px; }
+.c2-went-t { flex: 1; min-width: 0; }
+.c2-went small { display: block; font-size: var(--c2-fs-14); font-weight: 400; letter-spacing: 0; color: var(--c2-mut); }
+.c2-went button { flex: none; min-width: 48px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--c2-blk-end); font: inherit; font-size: var(--c2-fs-14); font-weight: 500; letter-spacing: 0; color: var(--c2-ink); cursor: pointer; }
+.c2-went button:active { background: var(--c2-blk); }
+@media (min-width: 768px) { :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child > .desk-greeting.c2-smart:has(.c2-went) { margin-top: 14px; } .c2-went-t { flex: 0 1 auto; margin-right: 14px; } }
+.c2-went button:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
+.c2-done { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; margin-right: auto; }
+.c2-done .ok { color: var(--c2-ok); }
+.c2-done .no { color: var(--c2-bad); }
+.c2-now .c2-done .ok { color: var(--c2-now-ok); }
+.c2-now .c2-done .no { color: var(--c2-now-bad); }
 .c2-done svg { width: 18px; height: 18px; }
 .c2-fx { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
 .c2-fx-t { font-size: 16px; }
 .c2-fx-t span { display: block; color: var(--c2-mut); font-size: 14px; }
-.c2-now .c2-fx-t span { color: var(--c2-now-mut); }
 .c2-ring { position: relative; width: 52px; height: 52px; flex-shrink: 0; }
 .c2-ring svg { width: 52px; height: 52px; transform: rotate(-90deg); fill: none; }
 .c2-ring circle { fill: none; stroke-width: 4.5; }
@@ -9269,17 +9269,7 @@ html body .bottom-nav, html body .sidebar {
 .c2-ring .fg { stroke: var(--c2-ok); }
 .c2-ring.low .fg { stroke: var(--c2-bad); }
 .c2-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The way back: on the now card in place of the ring, and its own sheet. */
-.c2-wb { display: block; width: 100%; margin: 4px 0 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.c2-wb-h { margin: 4px 0 8px; font-size: var(--c2-fs-16); font-weight: 500; }
-.c2-wb-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.c2-wb-tile { display: grid; place-items: center; align-content: center; min-height: 44px; border-radius: 10px; border: 1px dashed var(--c2-now-mut); color: var(--c2-now-mut); line-height: 1.2; }
-.c2-wb-tile small { font-size: var(--c2-fs-12); letter-spacing: 0.04em; text-transform: uppercase; }
-.c2-wb-tile b { font-size: var(--c2-fs-14); font-weight: 600; font-variant-numeric: tabular-nums; }
-.c2-wb-tile.now { border: 0; background: var(--c2-now-ink); color: var(--c2-now); }
-.c2-wb-tile.back { border: 1.5px solid var(--c2-acc); background: var(--c2-acc-soft); color: var(--c2-ink); }
-.c2-wb-line, .c2-wb-more { display: block; margin-top: 8px; font-size: var(--c2-fs-14); color: var(--c2-now-mut); }
-.c2-wb-more { margin-top: 0; text-decoration: underline; text-underline-offset: 3px; }
+/* The way back sheet */
 .c2-wb-lead { margin: 2px 0; font-size: var(--text-sm); color: var(--c2-mut); }
 .c2-wb-big { margin: 0; font-size: var(--text-xl); font-weight: 700; line-height: 1.15; color: var(--c2-ink); }
 .c2-wb-big.low { color: var(--c2-bad); }
@@ -9350,12 +9340,11 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
   .c2-grab { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .c2-face, .c2-face.settle, .c2-face.c2-lift, .c2-blk, .c2-scrim, .c2-sheet, body.c2-sheeted .c2-sheet { transition: none !important; animation: none !important; }
-  .c2-row.c2-flash .c2-face { animation: none !important; }
+  .c2-face, .c2-face.settle, .c2-face.c2-lift, .c2-scrim, .c2-sheet, body.c2-sheeted .c2-sheet { transition: none !important; animation: none !important; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(#page-dashboard, .today-preview) .c2-row.is-settling .c2-face, :is(#page-dashboard, .today-preview) .c2-now.is-settling { animation: cd-settle 200ms ease-out; }
+  :is(#page-dashboard, .today-preview) .c2-row.is-settling .c2-face, :is(#page-dashboard, .today-preview) .c2-card.is-settling { animation: cd-settle 200ms ease-out; }
 }
 
 /* Today task rows: the same row, swipe underlay and sheet as the class rows (plan Task 6) */
@@ -9411,7 +9400,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
    The older masthead grid (date number beside the greeting) is switched off for it. ── */
 .c2-dtitle { display: none; }
 :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) { display: block; }
-:is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child > .desk-greeting.c2-smart { font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: -0.01em; color: var(--c2-ink); margin: 4px 0 0; text-shadow: none; font-variation-settings: normal; }
+:is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child > .desk-greeting.c2-smart { font-size: 20px; line-height: 1.3; font-weight: 500; letter-spacing: -0.01em; color: var(--c2-ink); margin: 4px 0 0; text-shadow: none; font-variation-settings: normal; }
 @media (max-width: 767px) {
   :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { display: none; }
 }
@@ -9425,12 +9414,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 }
 
 /* ── Evening and night (C2): the one-tap button, and the quiet tip lines ── */
-.c2-markall { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin: 14px 0 4px; padding: 0 18px; border: 0; border-radius: 99px; background: var(--c2-acc); color: var(--c2-acc-ink); font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; transition: transform var(--motion-fast) var(--ease-calm), filter var(--motion-fast) var(--ease-calm); }
-.c2-markall svg { width: 18px; height: 18px; stroke-width: 2.6; }
-.c2-markall:active { transform: scale(0.985); filter: brightness(0.94); }
-.c2-markall:focus-visible { outline: 2.5px solid var(--c2-ink); outline-offset: 2px; }
 .c2-tip { margin: 10px 0 0; font-size: 14px; color: var(--c2-mut); }
-@media (prefers-reduced-motion: reduce) { .c2-markall { transition: none; } }
 
 /* ── Calm Today details (C2): sentence-case section titles, the quiet holiday line ── */
 :is(#page-dashboard, .today-preview) .panel-title.is-label { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--c2-ink); }
@@ -9459,12 +9443,10 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 .c2-foot-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .c2-foot-link:focus-visible { outline: 2.5px solid var(--c2-ink); outline-offset: 2px; border-radius: 4px; }
 
-/* ── Study shortcuts on the class: a quiet link beside "Can I skip this?", and an Open list in the class sheet ── */
-.c2-rowlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: -8px 0 8px 86px; }
-.c2-rowlinks .c2-skipq { margin: 0; }
+/* ── Study shortcuts on the class: a quiet link beside "Can I skip this?" on the card, and an Open list in the class sheet ── */
 .c2-reslink { max-width: 100%; text-decoration: none; }
 .c2-reslink svg { width: 16px; height: 16px; flex: none; margin-right: 6px; }
-.c2-reslink span { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--c2-acc); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.c2-reslink span { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--c2-line); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .c2-reslink:focus-visible { outline: 2.5px solid var(--c2-ink); outline-offset: 2px; border-radius: 4px; }
 .c2-res > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .c2-res .chk { margin-left: auto; padding-left: 12px; color: var(--c2-mut); }
@@ -9529,44 +9511,25 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 }
 
 /* ═══ Themes (#459): one font (Lexend), so a Theme is its colours (C2 tokens above), its title weight and one "now" detail.
-   Layout never changes between Themes. Status colours stay fixed. The accent marks only "now"; a free gap is a neutral
-   hatched outline, so red or pink never means free. Lexend here stops at weight 700. Board: issue #458. ═══ */
+   Layout never changes between Themes. Status colours stay fixed. The accent marks only "now".
+   Lexend here stops at weight 700. Board: issue #458. ═══ */
 :root { --th-tw: 600; --th-tls: -0.02em; }
 :root[data-accent="terracotta"] { --th-tw: 700; --th-tls: -0.03em; }
 :root[data-accent="lavender"] { --th-tw: 650; --th-tls: -0.022em; }
 :root[data-accent="apricot"] { --th-tw: 500; --th-tls: -0.01em; }
-.c2-lt-title, :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle, .c2-now h2 { font-weight: var(--th-tw); letter-spacing: var(--th-tls); }
+.c2-lt-title, :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle, .c2-card h2 { font-weight: var(--th-tw); letter-spacing: var(--th-tls); }
 
-/* Free gap: hatched outline in every Theme */
-:root .c2-blk.gap, :root[data-theme] .c2-blk.gap { background-color: transparent; color: var(--c2-mut); box-shadow: inset 0 0 0 1.5px var(--c2-line); background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--c2-blk-end) 6px 8px); }
 .c2-gaprow .c2-face-static { background: none; }
-
-/* Highlighter: a see-through marker stroke across the class happening now, behind its name; the now line is thin ink */
-:root[data-accent="terracotta"] .c2-blk.live { background: var(--c2-blk); color: var(--c2-ink); isolation: isolate; }
-:root[data-accent="terracotta"] .c2-blk.live::before { content: ""; position: absolute; z-index: -1; left: 3px; right: 2px; top: 30%; bottom: 24%; border-radius: 4px 9px 6px 10px / 8px 5px 9px 6px; background: color-mix(in srgb, var(--c2-acc) 62%, transparent); transform: rotate(-2deg) skewX(-6deg); pointer-events: none; }
-:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-blk.live { background: var(--c2-live-chip); color: var(--c2-live-chip-ink); }
-:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-blk.live::before { content: none; } /* the half-strength stroke left light text at 4.1:1 */
-:root[data-accent="terracotta"] .c2-nowmark { width: 1.5px; background: linear-gradient(var(--c2-faint) 0 9px, transparent 9px 47px, var(--c2-faint) 47px); }
-/* The head is a slanted marker nib, see-through so the block under it still reads; its darker collar is the pen. */
-:root[data-accent="terracotta"] .c2-nowmark::before { top: -10px; left: -5px; width: 11.5px; height: 13px; border-radius: 1px 1px 2px 2px; clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 100%); background: linear-gradient(to top, color-mix(in srgb, var(--c2-ink) 38%, transparent) 0 3.5px, color-mix(in srgb, var(--c2-acc) 58%, transparent) 3.5px); }
-:root[data-theme="midnight-ink"][data-accent="terracotta"] .c2-nowmark::before { background: linear-gradient(to top, color-mix(in srgb, var(--c2-ink) 32%, transparent) 0 3.5px, color-mix(in srgb, var(--c2-acc) 50%, transparent) 3.5px); }
 
 /* Old Campus: no title rules (removed: the notebook and margin lines looked busy on Today); its "now" detail is the plain dot. */
 /* The date line is 22px in every Theme. */
 .c2-lt-date, :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .desk-date { line-height: 22px; }
 
-/* Campus Sunset: a setting sun marks now, on the strip and on the now card */
-:root[data-accent="lavender"] .c2-nowmark::before { width: 16px; height: 8px; left: -7px; top: -8px; border-radius: 16px 16px 0 0; }
+/* Campus Sunset: a setting sun marks now, on the card */
 :root[data-accent="lavender"] .c2-now-k::before { content: ""; display: inline-block; width: 14px; height: 7px; margin-right: 8px; border-radius: 14px 14px 0 0; background: var(--c2-acc); vertical-align: 0.1em; }
 
-/* Lo-fi: dotted tape for progress and the now line, square ticks */
-:root[data-accent="apricot"] .c2-prog { background: radial-gradient(circle, var(--c2-now-line) 1.6px, transparent 2px) 0 0 / 8px 4px; }
-:root[data-accent="apricot"] .c2-prog i { background: radial-gradient(circle, var(--c2-acc) 2.2px, transparent 2.6px) 0 0 / 8px 4px; }
-:root[data-accent="apricot"] .c2-nowmark { width: 3px; background: repeating-linear-gradient(to bottom, var(--c2-acc) 0 4px, transparent 4px 7px); }
-/* The dotted line runs the full height, so it sits behind the blocks: it shows on the track and above and below them, never across a name */
-:root[data-accent="apricot"] .c2-strip { isolation: isolate; }
-:root[data-accent="apricot"] .c2-strip .c2-blk { z-index: 2; }
-:root[data-accent="apricot"] .c2-nowmark { z-index: 1; }
+/* Lo-fi: dotted tape for progress, square ticks */
+:root[data-accent="apricot"] .c2-prog i { border-right: 4px dotted var(--c2-acc); }
 :root[data-accent="apricot"] .c2-tface .task-checkbox::before { border-radius: 7px; }
 
 /* One detail per Theme: the older stitched section rules of this palette are off (they read as clutter next to the sun). */

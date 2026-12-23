@@ -24,7 +24,7 @@ A task the student has ticked off.
 _Avoid_: finished, completed, submitted
 
 **Now**
-The class happening at this moment. The only thing on Today shown as a card.
+The class happening at this moment. It is the card on Today; before it starts, **Next** is.
 
 **Next**
 The first class still to come today.

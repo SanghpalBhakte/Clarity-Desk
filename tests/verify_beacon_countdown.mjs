@@ -105,12 +105,12 @@ check('beaconProgressPct: 0 at start, 50 halfway, 100 at end, clamped, safe on e
   return got === '0,50,100,0,100,0' ? true : got;
 });
 
-check('Before class: the Next row counts down to the start ("1h 20m until it starts")', () => {
+check('Before class: the Next card counts down to the start ("1h 20m until it starts")', () => {
   const { html } = today('2026-09-29T08:40:00');
   if (attr(html, 'data-beacon') !== 'next') return `state ${attr(html, 'data-beacon')}`;
   if (attr(html, 'data-start') !== '600' || attr(html, 'data-end') !== '720') return `data ${attr(html, 'data-start')}-${attr(html, 'data-end')}`;
   if (countText(html) !== '1h 20m') return `count ${countText(html)}`;
-  return html.includes('In <span data-beacon-count>') && html.includes('c2-row next') ? true : 'label/row wrong';
+  return html.includes('Next, in <span data-beacon-count>') && html.includes('c2-card c2-next') ? true : 'label/row wrong';
 });
 
 check('In class: the row says "In class" and counts down to the end; the next class follows as its own row', () => {
@@ -130,9 +130,9 @@ check('Boundary minutes: 09:59 = "1 min" until start, 10:00 = in class, 11:59 = 
   return attr(d, 'data-beacon') === 'next' && countText(d) === '45 min' ? true : `12:00 → ${attr(d, 'data-beacon')} ${countText(d)}`;
 });
 
-check('Last class has no Next row; finished day and rest day carry no countdown', () => {
+check('Last class has no Next card; finished day and rest day carry no countdown', () => {
   const last = today('2026-09-29T13:00:00').html;
-  if (attr(last, 'data-beacon') !== 'live' || last.includes('c2-row next')) return 'last class shows a Next row';
+  if (attr(last, 'data-beacon') !== 'live' || last.includes('c2-card c2-next')) return 'last class shows a Next card';
   const done = today('2026-09-29T15:30:00').html, free = today('2026-09-27T11:00:00').html;   // Sunday
   return !done.includes('data-beacon') && !free.includes('data-beacon') && !done.includes('data-beacon-count') ? true : 'countdown on a finished/free card';
 });
@@ -142,7 +142,7 @@ check('A class with no end time gets no countdown or progress (nothing to count 
   store.cos_custom_timetable = JSON.stringify({ 0: [], 1: [], 2: [{ subject: 'Seminar', code: 'SEM', time: '10:00', type: 'lecture' }], 3: [], 4: [], 5: [], 6: [] });
   const app = makeApp(); app.renderDashboard();
   const html = domCache['page-dashboard'].innerHTML;
-  return html.includes('In class now') && !html.includes('data-beacon') ? true : 'countdown shown without an end time';
+  return html.includes('In class</p>') && !html.includes('data-beacon') ? true : 'countdown shown without an end time';
 });
 
 // ── Look-ahead: what the card says when today has nothing left ─────────
@@ -155,11 +155,13 @@ function todayWith(iso, tt) {
   const app = makeApp(); app.renderDashboard();
   return domCache['page-dashboard'].innerHTML;
 }
+// With classes over it is the back of the card; on a day with none, a line.
+const nextBack = (html) => (html.match(/class="c2-side back"[^>]*><p class="c2-now-k">([^<]*)<\/p><h2>([^,]*), ([^<]*)</) || []).slice(1).join(' | ');
 const nextLine = (html) => (html.match(/Next class: <strong>([^<]*)<\/strong> at ([^·]*) · ([^<]*)</) || []).slice(1).join(' | ');
 
 check("Day finished: card points at tomorrow's earliest class (not just the first listed)", () => {
-  const got = nextLine(todayWith('2026-09-29T15:30:00', { 2: [DSL, OE2], 3: [OS, DM] }));   // Tue evening; Wed lists OS before DM
-  return got === 'Tomorrow | 8:00 AM | Discrete Mathematics' ? true : got;
+  const got = nextBack(todayWith('2026-09-29T15:30:00', { 2: [DSL, OE2], 3: [OS, DM] }));   // Tue evening; Wed lists OS before DM
+  return got === 'Tomorrow | 8:00 AM | DM' ? true : got;
 });
 
 check('Rest day: card names the weekday of the next class ("Tuesday"), later than tomorrow', () => {
@@ -168,13 +170,13 @@ check('Rest day: card names the weekday of the next class ("Tuesday"), later tha
 });
 
 check('Recess/breaks are not classes: a day with only a break is skipped', () => {
-  const got = nextLine(todayWith('2026-09-29T15:30:00', { 2: [DSL], 3: [REC], 4: [OS] }));  // Wed only a break -> Thursday
-  return got === 'Thursday | 9:00 AM | Operating Systems' ? true : got;
+  const got = nextBack(todayWith('2026-09-29T15:30:00', { 2: [DSL], 3: [REC], 4: [OS] }));  // Wed only a break -> Thursday
+  return got === 'Thursday | 9:00 AM | OS' ? true : got;
 });
 
 check('Only one teaching day in the week: after the last class it says "Next Tuesday"', () => {
-  const got = nextLine(todayWith('2026-09-29T15:30:00', { 2: [DSL, OE2] }));
-  return got === 'Next Tuesday | 10:00 AM | Data Structures Lab' ? true : got;
+  const got = nextBack(todayWith('2026-09-29T15:30:00', { 2: [DSL, OE2] }));
+  return got === 'Next Tuesday | 10:00 AM | DSL Lab' ? true : got;
 });
 
 check('Nothing scheduled anywhere: no look-ahead line, and no crash', () => {
@@ -188,7 +190,7 @@ check('Nothing scheduled anywhere: no look-ahead line, and no crash', () => {
 check('While a class is running or coming up the look-ahead stays out of the way', () => {
   const a = todayWith('2026-09-29T10:25:00', { 2: [DSL, OE2], 3: [OS] });
   const b = todayWith('2026-09-29T08:40:00', { 2: [DSL, OE2], 3: [OS] });
-  return !a.includes('Next class:') && !b.includes('Next class:') ? true : 'look-ahead shown mid-day';
+  return !/<p class="c2-now-k">Tomorrow/.test(a + b) ? true : 'look-ahead shown mid-day';
 });
 
 function fakeCard(kind, start, end) {

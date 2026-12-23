@@ -39,7 +39,7 @@ const storeFor = (present, absent, extra = {}) => ({
   ...extra
 });
 const NOW = '2026-12-15T10:40:00+05:30';
-const NAMES = ['wayBackPlan', 'c2UpcomingFor', 'c2WayBackNowHTML', 'c2WayBackSheetHTML', 'c2Standing', 'localDateKey'];
+const NAMES = ['wayBackPlan', 'c2UpcomingFor', 'c2ClassBackHTML', 'c2WayBackSheetHTML', 'c2Standing', 'localDateKey'];
 
 // ── The plan, on numbers alone ──
 {
@@ -95,10 +95,11 @@ const NAMES = ['wayBackPlan', 'c2UpcomingFor', 'c2WayBackNowHTML', 'c2WayBackShe
   const c = TT[2][0];
   const st = app.c2Standing(c);
   const key = app.c2UpcomingFor(c, new Date(NOW), 1)[0].key;
-  const html = String(app.c2WayBackNowHTML({ c, key, status: 'unset' }, st));
-  check('now card: this class is 1 of 4', /This class is 1 of 4 on your way back to 75%/.test(html), html);
-  check('now card: the date you are back, no ring', /Back above 75% after Monday's 9:15 AM/.test(html) && !/c2-ring/.test(html), html);
-  check('now card opens the way back sheet', html.includes(`data-key="wayback:${key}"`), html);
+  const html = String(app.c2ClassBackHTML({ c, key, status: 'unset', state: 'live' }));
+  check('card back: 26 of 36 is 72%, four to go', /<b>72%<\/b> <span>26 of 36 classes/.test(html) && /Go to the next 4 to reach 75%/.test(html), html);
+  check('card back opens the way back sheet', html.includes(`data-key="wayback:${key}"`), html);
+  const ahead = String(app.c2ClassBackHTML({ c, key, status: 'unset', state: 'next' }));
+  check('before a class: what going and skipping do', /If you go, 72%\. If you skip, 70%, under the 75% rule\./.test(ahead), ahead);
   const sheet = String(app.c2WayBackSheetHTML({ c, key }));
   check('sheet: headline date', /Back above 75% on/.test(sheet) && /Monday 21 Dec/.test(sheet), sheet.slice(0, 600));
   check('sheet: ten dated rows with Skip', (sheet.match(/data-c2-wb-skip=/g) || []).length === 10 && /This one gets you back/.test(sheet), '');
@@ -110,8 +111,8 @@ const NAMES = ['wayBackPlan', 'c2UpcomingFor', 'c2WayBackNowHTML', 'c2WayBackShe
 {
   const app = loadApp(NAMES, { store: storeFor(34, 6), now: NOW });
   const c = TT[2][0];
-  const html = String(app.c2WayBackNowHTML({ c, key: 'x', status: 'unset' }, app.c2Standing(c)));
-  check('above the rule: what it can spare', /85% in .* · can miss 5/.test(html), html);
+  const html = String(app.c2ClassBackHTML({ c, key: 'x', status: 'unset', state: 'live' }));
+  check('above the rule: what it can spare', /You can miss 5 and keep 75%/.test(html), html);
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

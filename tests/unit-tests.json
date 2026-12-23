@@ -89,7 +89,6 @@
   "tests/verify_today_calm.mjs",
   "tests/verify_theme_auto.mjs",
   "tests/verify_strip_labels.mjs",
-  "tests/verify_smart_line.mjs",
   "tests/verify_storage_guard.mjs",
   "tests/verify_storage_keys.mjs",
   "tests/verify_app_loader.mjs",

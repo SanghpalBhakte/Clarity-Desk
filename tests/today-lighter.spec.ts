@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { seedBusyToday, tapTargetsOnFirstScreen, marked } from './helpers/today-busy-seed';
+import { seedBusyToday as seedToday, tapTargetsOnFirstScreen, marked } from './helpers/today-busy-seed';
+
+// A phone folds the day into one line (#716); the checks about rows open it first.
+async function seedBusyToday(...args: Parameters<typeof seedToday>) {
+  const today = await seedToday(...args);
+  const fold = today.locator('.c2-list-toggle[aria-expanded="false"]');
+  if (await fold.count()) await fold.click();
+  return today;
+}
 
 // Today, lighter: rows carry their controls on the status line, late tasks fold their
 // choices behind "Move", and the busy day measures within the guardrails.
@@ -55,15 +63,16 @@ test.describe('lighter rows', () => {
     await expect(page.locator('#c2-sheet').getByRole('button', { name: 'Tomorrow' })).toBeFocused();
   });
 
-  test('late work is one line above the rows, so the list needs no order note; one "more" link', async ({ page }) => {
+  test('late work is one line under the rows, so the list needs no order note; one "more" link', async ({ page }) => {
     const today = await seedBusyToday(page);
     await expect(today.locator('.dash-why')).toHaveCount(0);
     await expect(today.locator('.stale-what')).toHaveText('2 Late');
-    await expect(today.locator('.due-foot')).toHaveText('+1 more in Tasks');
+    await expect(today.locator('.due-foot')).toBeHidden();   // on a phone the Late line carries it, so there is one line and not two
+    await expect(today.locator('.stale-more')).toHaveText('3 more to do');
   });
 
   test('busy phone day fits the guardrails', async ({ page }) => {
-    await seedBusyToday(page);
+    await seedToday(page);
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     // Re-based with the user (2026-11-14): was 1.90 screens and 23 tap targets on this seed.
     // The 1.3 / 12 targets are re-measured after Tasks 2 and 3; the top and tab bars alone are 8 targets.
@@ -150,7 +159,8 @@ test.describe('come back', () => {
   test('all classes ended and marked', async ({ page }) => {
     const today = await seedBusyToday(page, { at: '2026-09-24T17:00:00', extra: marked('DS_0900', 'PBST_1000', 'DBMS_1100', 'DBL_1400') });
     await expect(today.locator('.rail-earlier-toggle')).toHaveText('4 earlier classes, marked');
-    const done = today.locator('.rail-then', { hasText: 'Day marked. Books down, feet up.' });
+    const done = today.locator('.c2-card .front', { hasText: 'Books down, feet up.' });
+    await expect(done).toContainText('All 4 marked');
     await expect(done).toBeVisible();
     await expect(done).toBeInViewport();
   });
@@ -164,8 +174,10 @@ test.describe('come back', () => {
     await expect(six.locator('.dash-more-link', { hasText: 'more class' })).toHaveCount(0);
   });
 
-  test('nine classes leave "+1 more class"', async ({ page }) => {
+  test('nine classes: a laptop leaves "+1 more class", a phone\'s opened list has them all', async ({ page }) => {
     const nine = await seedBusyToday(page, { at: '2026-09-24T09:30:00', day: many(9), extra: { cos_attendance: { '2026-09-24': { C0_0700: 'attended', C1_0800: 'attended' } } } });
+    await expect(visibleRows(nine)).toHaveCount(6);
+    await nine.page().setViewportSize({ width: 1280, height: 900 });
     await expect(visibleRows(nine)).toHaveCount(5);
     await expect(nine.locator('.c2-now')).toHaveCount(1);
     await expect(nine.locator('.dash-more-link', { hasText: '+1 more class' })).toBeVisible();
@@ -198,10 +210,10 @@ test.describe('come back', () => {
   test('ticking a task still works: the row leaves and the next one comes up', async ({ page }) => {
     const today = await seedBusyToday(page, { install: true });
     await expect(today.locator('.task-ledger-item').nth(0)).toContainText('End sem prep');
-    await expect(today.locator('.task-ledger-item').nth(2)).toContainText('Maths sheet');
+    await expect(today.locator('.task-ledger-item')).toHaveCount(1);
     await today.locator('.task-ledger-item').nth(0).getByRole('checkbox').click();
     await expect(today.locator('.task-ledger-item').nth(0)).toContainText('Mini project');
-    await expect(today.locator('.task-ledger-item').nth(2)).toContainText('Report draft');
+    await expect(today.locator('.task-ledger-item')).toHaveCount(1);
   });
 });
 

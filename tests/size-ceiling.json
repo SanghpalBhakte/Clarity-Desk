@@ -6,8 +6,9 @@
     { "date": "2026-12-23", "from": 26279, "to": 26286, "why": "Bug fix in place: one lab saved for two groups said \"2 labs\" on the Today strip, and so did two lectures at the same time" },
     { "date": "2026-12-23", "from": 26286, "to": 26332, "why": "The Timetable day is drawn to time: it replaces the old list inside renderTimetable(), shares the class sheet with Today and is needed on first open, so it is not a lazy file (style.css falls by more than this grows)" }
   ] },
-  "style.css": { "lines": 9733, "raised": [
+  "style.css": { "lines": 9700, "raised": [
     { "date": "2026-12-22", "from": 9872, "to": 9877, "why": "Timetable opens on today and shows due tasks under their class: a few lines inside navigate() and the Timetable page itself, too small for a file of its own" },
-    { "date": "2026-12-23", "from": 9877, "to": 9733, "why": "Lowered: the old Timetable list styles are gone" }
+    { "date": "2026-12-23", "from": 9877, "to": 9733, "why": "Lowered: the old Timetable list styles are gone" },
+    { "date": "2026-12-23", "from": 9733, "to": 9700, "why": "Lowered: the day strip on Today is gone" }
   ] }
 }
