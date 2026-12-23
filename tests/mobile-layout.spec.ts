@@ -259,9 +259,11 @@ for (const width of WIDTHS) {
             .map(({ n, r }) => `${n} ${Math.round(r.left)}–${Math.round(r.right)}`);
         }, row);
         expect(bad, `row contents outside the screen at ${width}px`).toEqual([]);
-        for (const b of await r.locator('.c2-acts button:visible').all()) {
-          expect((await b.boundingBox())!.height, 'Present / More height').toBeGreaterThanOrEqual(43.99);   // 44, less the browser's rounding
-        }
+        // Read inside the page in one step: Today can redraw between finding a button and measuring it.
+        const heights = await page.evaluate((sel) => [...document.querySelectorAll(`#page-dashboard ${sel} .c2-acts button`)]
+          .filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().height), row);
+        expect(heights.length, 'the row has buttons to measure').toBeGreaterThan(0);
+        for (const h of heights) expect(h, 'Present / More height').toBeGreaterThanOrEqual(43.99);   // 44, less the browser's rounding
       });
     }
   });
