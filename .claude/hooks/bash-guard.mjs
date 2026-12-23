@@ -40,10 +40,11 @@ if (/^npm\s+(?:--prefix|-C)[=\s]/.test(bare) && /\srun\s+test/.test(bare)) {
   console.error('Put --prefix after the script name: `npm run test:pwa-smoke --prefix <worktree>`. It runs the same tests, and only a command that starts with `npm run test` matches the sandbox exclusion (otherwise Chromium is blocked at launch).');
   process.exit(2);
 }
-const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+test)`;
+// Saving output to a file counts too: `gh run view … > ci.log` failed TLS (retro 2026-12-23).
+const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+(?:test|ui:shots))`;
 const first = new RegExp('^' + TOOL).test(bare);
 const later = new RegExp(String.raw`(?:&&|\|\|?|;|\n)\s*` + TOOL).test(bare);
-if (later || (first && (cmd.includes('\n') || /\||;|&&/.test(bare)))) {
-  console.error('Run gh / npx playwright / npm run test* as the whole command: first word, one line, no pipe, nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write .pr/pr-body.md with the Write tool and pass --body-file .pr/pr-body.md.');
+if (later || (first && (cmd.includes('\n') || /\||;|&&|>(?!&)/.test(bare)))) {
+  console.error('Run gh / npx playwright / npm run test* / npm run ui:shots as the whole command: first word, one line, no pipe, no > file (long output is saved for you), nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write .pr/pr-body.md with the Write tool and pass --body-file .pr/pr-body.md.');
   process.exit(2);
 }

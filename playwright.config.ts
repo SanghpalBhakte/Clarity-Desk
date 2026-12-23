@@ -4,6 +4,9 @@ import { localPort } from './tests/helpers/port.cjs';
 // Each .claude/worktrees/<name> folder gets its own port (tests/helpers/port.cjs). The main folder and CI keep 4173.
 const PORT = localPort();
 process.env.PORT = PORT; // the web server (tests/serve.mjs) and tests/global-setup.ts read it
+// Students are in India, GitHub's computers run on UTC: a test that passed here failed there (#717).
+// TZ covers the test code (its own `new Date()`), timezoneId below covers the page.
+process.env.TZ = 'Asia/Kolkata';
 const TARGET_URL = process.env.SMOKE_BASE_URL || process.env.CLARITY_BASE_URL;
 const BASE_URL = TARGET_URL || `http://127.0.0.1:${PORT}`;
 
@@ -34,6 +37,7 @@ export default defineConfig({
   ],
   use: {
     baseURL: BASE_URL,
+    timezoneId: 'Asia/Kolkata',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

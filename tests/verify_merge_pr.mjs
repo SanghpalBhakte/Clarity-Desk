@@ -45,6 +45,9 @@ expect('draft -> wait for gh pr ready', with_({ pr: { isDraft: true } }), 'wait'
 expect('draft with a new head commit -> wait, not stop (review fixes land while it is a draft)', with_({ pr: { isDraft: true, headRefOid: 'bbb222' } }), 'wait', /draft/);
 expect('still a draft after 30 minutes -> stop', with_({ pr: { isDraft: true }, draftWaitedMs: 30 * 60 * 1000 + 1 }), 'stop', /still a draft/);
 expect('unresolved review thread -> stop', with_({ unresolvedThreads: 2 }), 'stop', /2 review thread/);
+expect('unresolved thread while CI runs -> stop now, not after CI', with_({ unresolvedThreads: 1, checks: [{ name: 'test', bucket: 'pending' }] }), 'stop', /1 review thread/);
+expect('unresolved thread and behind main -> stop, no update', with_({ unresolvedThreads: 1, behind: 2 }), 'stop', /1 review thread/);
+expect('draft with an open thread -> wait (its fixes are still coming)', with_({ unresolvedThreads: 1, pr: { isDraft: true } }), 'wait', /draft/);
 expect('not a claude/* branch -> stop', with_({ pr: { headRefName: 'feature/x' } }), 'stop', /not a claude\/\* branch/);
 expect('Dependabot author -> stop', with_({ pr: { author: { login: 'app/dependabot' } } }), 'stop', /Dependabot/);
 expect('base is not main -> stop', with_({ pr: { baseRefName: 'dev' } }), 'stop', /targets dev/);
