@@ -169,6 +169,18 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u600",
+    date: "2026-12-23",
+    title: "Today leads with one card you can turn over: your class on the front, your attendance on the back",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Swipe it or tap Turn over.",
+    points: [
+      "Today asks about one missed mark at a time, the rest of the day folds into one line on a phone, and late work is said calmly, without red warning signs. A new short name shows on Today at once."
+    ]
+  },
+  {
     id: "u599",
     date: "2026-12-23",
     title: "Two classes at the same time in an older timetable each open and edit as themselves",
