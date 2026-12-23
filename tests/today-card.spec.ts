@@ -86,6 +86,16 @@ test('a swipe the phone takes over (its own back gesture) puts the card back and
   expect(await marks(page)).toEqual(before);
 });
 
+test('before class, the keyboard opens the class details from its name and comes back to it', async ({ page }) => {
+  const card = await open(page, '11:05'), name = card.locator('.front h2 button');
+  await name.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveClass(/c2-sheeted/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/c2-sheeted/);
+  await expect(name).toBeFocused();
+});
+
 test('the button turns it from the keyboard and focus follows to the other side', async ({ page }) => {
   const card = await open(page, '10:20');
   await card.locator('.front .c2-turn').focus();

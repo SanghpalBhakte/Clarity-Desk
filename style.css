@@ -9234,6 +9234,8 @@ html body .bottom-nav, html body .sidebar {
 .c2-card .c2-acts button:not(.c2-skipq) { min-height: 44px; padding: 0 12px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 500; font-size: var(--c2-fs-14); color: var(--side-ink); cursor: pointer; }
 .c2-card .c2-acts .c2-pill.c2-pill { margin: 0; padding: 0 18px; text-decoration: none; background: var(--side-fill); }
 .c2-card .c2-acts button:active { opacity: 0.7; }
+/* The class name opens its details; the padding is the 44px tap and moves nothing */
+.c2-card-name { display: block; width: 100%; margin: -9px 0; padding: 9px 0; border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; overflow-wrap: inherit; cursor: pointer; }
 .c2-card button:focus-visible { outline: 2.5px solid var(--side-ink); outline-offset: -3px; }
 .c2-card :is(.c2-skipq, .c2-card-plan) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
 .c2-card .c2-skipq { color: var(--side-mut); }

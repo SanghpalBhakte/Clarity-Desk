@@ -13265,7 +13265,7 @@ function c2ClassCardHTML(x, currentMin) {
     : live ? `<button type="button" class="c2-pill" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${name} as attended">Present</button><button type="button" class="c2-pill" data-c2-mark="skipped" data-key="${key}" aria-label="Absent, mark ${name} as missed">Absent</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${name}">More</button>`
     : `<button type="button" class="c2-skipq" data-c2-turn>Can I skip this?</button>${top ? `<button type="button" class="c2-skipq c2-reslink" ${c2ResAttr(top)}>${icons.book()}<span>${escHtml_cd(top.r.label || 'Untitled')}</span></button>` : ''}`;
   const front = `${live && x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}<p class="c2-now-k">${kick}</p>
-        <h2>${escHtml_cd(c.subject)}</h2>
+        <h2>${live || x.status !== 'unset' ? escHtml_cd(c.subject) : `<button type="button" class="c2-card-name" data-c2-open data-key="${key}">${escHtml_cd(c.subject)}</button>`}</h2>
         <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>
         <div class="c2-acts">${acts}</div>`;
   return c2CardHTML(live ? 'c2-now' : 'c2-next', x.key, `${live ? 'In class now' : x.tomorrow ? 'First class' : 'Next class'}: ${c.subject}`, front, c2ClassBackHTML(x));
@@ -14104,7 +14104,7 @@ window.closeSheet = function(quiet) {
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
   const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
-    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector('#page-dashboard .c2-card .c2-side:not([inert]) [data-c2-open]');
   if (back) back.focus({ preventScroll: true });
 };
 
