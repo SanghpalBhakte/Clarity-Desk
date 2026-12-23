@@ -3,6 +3,7 @@ import { MESSY_DESK, MESSY_FLAGS } from './messy-desk.mjs';
 
 // Today's card (#716): two sides, turned by a swipe or its button. Only one side is ever on screen, a swipe on
 // it never marks anything, and marking is the buttons on the front.
+test.use({ timezoneId: 'Asia/Kolkata' });
 async function open(page: Page, time: string, extra: Record<string, string> = {}, width = 393) {
   await page.setViewportSize({ width, height: 852 });
   await page.addInitScript((d: Record<string, string>) => { if (location.protocol === 'about:' || localStorage.zz) return; Object.entries(d).forEach(([k, v]) => localStorage.setItem(k, v)); localStorage.zz = '1'; }, { ...MESSY_DESK, ...MESSY_FLAGS, ...extra } as any);
@@ -52,7 +53,7 @@ test.describe('turning', () => {
       const seen: string[] = ((window as any).__seen = []);
       new MutationObserver(() => {
         const t = document.querySelector('#page-dashboard .c2-turner') as HTMLElement;
-        const m = new DOMMatrix(getComputedStyle(t).transform), up = [...t.children].filter((s) => getComputedStyle(s).visibility !== 'hidden').length;
+        const m = new DOMMatrix(getComputedStyle(t).transform), up = [...t.querySelectorAll('.c2-side')].filter((s) => getComputedStyle(s).visibility !== 'hidden').length;
         seen.push(`${m.a > 0 ? 'right way' : 'MIRRORED'} ${up}`);
       }).observe(document.querySelector('#page-dashboard .c2-turner')!, { attributes: true, attributeFilter: ['style'] });
     });
@@ -68,6 +69,21 @@ test.describe('turning', () => {
     expect(await isBack(page)).toBe(false);
     expect(await page.evaluate(() => (document.querySelector('#page-dashboard .c2-turner') as HTMLElement).style.transform)).toBe('');
   });
+});
+
+test('a swipe the phone takes over (its own back gesture) puts the card back and marks nothing', async ({ page }) => {
+  await open(page, '10:20');
+  const before = await marks(page);
+  await page.evaluate(() => {
+    const f = document.querySelector('#page-dashboard .c2-card .front h2') as HTMLElement, y = f.getBoundingClientRect().top + 5;
+    const ev = (type: string, x: number) => f.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, button: 0 }));
+    ev('pointerdown', 30);
+    for (let i = 1; i <= 12; i++) ev('pointermove', 30 + i * 18);
+    ev('pointercancel', 246);
+  });
+  await settled(page);
+  expect(await isBack(page)).toBe(false);
+  expect(await marks(page)).toEqual(before);
 });
 
 test('the button turns it from the keyboard and focus follows to the other side', async ({ page }) => {

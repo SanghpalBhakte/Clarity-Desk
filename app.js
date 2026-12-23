@@ -13249,7 +13249,7 @@ function c2CardHTML(cls, key, label, front, back) {
   if (c2CardBack && c2CardBack !== key) c2CardBack = '';
   const over = c2CardBack === key, k = c2Attr(key);
   const side = (name, off, html, word) => `<div class="c2-side ${name}"${off ? ' inert' : ''}>${html}<button type="button" class="c2-turn" data-c2-turn>${word}</button></div>`;
-  return `<section class="c2-card ${cls}${todaySettling(key) ? ' is-settling' : ''}" data-row="${k}" aria-label="${c2Attr(label)}"${cls === 'c2-now' ? ' aria-current="time"' : ''}><div class="c2-turner">${side('front', over, front, 'Turn over')}${side('back', !over, back, 'Turn back')}</div></section>`;
+  return `<section class="c2-card ${cls}${todaySettling(key) ? ' is-settling' : ''}" data-row="${k}" aria-label="${c2Attr(label)}"${cls === 'c2-now' ? ' aria-current="time"' : ''}><div class="c2-turner">${side('front', over, front, 'Turn over')}${side('back', !over, back, 'Turn back')}<i class="c2-shade"></i></div></section>`;
 }
 const c2Short = (c) => { const n = subjectShortName(c.subject, c.code); return attV2IsLab(c.subject, c.type) && !/\blab\b/i.test(n) ? `${n} Lab` : n; };
 const c2CardDueHTML = (t, when) => t ? `<button type="button" class="c2-card-due" onclick="openTaskFromToday(${jsArg_cd(t.id)})"><span>${escHtml_cd(t.title)}</span><span>${when}</span></button>` : '';
@@ -13324,8 +13324,9 @@ let c2Turn = null;   // a finger turning the card; Today is not rebuilt undernea
 function c2TurnShow(card, a) {
   const q = a * Math.PI / 180, co = Math.cos(q), t = card.firstElementChild, back = co < 0;
   t.style.transform = Math.abs(co) > 0.9995 ? '' : `scale(${Math.max(0.015, Math.abs(co))},${1 - 0.035 * Math.abs(Math.sin(q))}) skewY(${(Math.sin(2 * q) * -3).toFixed(2)}deg)`;
-  t.style.setProperty('--turn-shade', (Math.abs(Math.sin(q)) * 0.28).toFixed(3));
-  t.children[0].inert = back; t.children[1].inert = !back;
+  t.style.willChange = t.style.transform && 'transform';
+  t.lastElementChild.style.opacity = (Math.abs(Math.sin(q)) * 0.28).toFixed(3);
+  if (t.children[0].inert !== back) { t.children[0].inert = back; t.children[1].inert = !back; }   // only on a change: this runs every frame
   card.__a = a;
 }
 // Settles on a side like something with a little weight. `v` is the speed it was let go at, in degrees a second.
@@ -13353,13 +13354,13 @@ function c2TurnMove(e) {
   if (!d.moved) {
     if (Math.abs(dy) > C2_FEEL.lock && Math.abs(dy) >= Math.abs(dx)) { c2Turn = null; return; }
     if (Math.abs(dx) <= C2_FEEL.lock) return;
-    d.moved = true; d.x += Math.sign(dx) * C2_FEEL.lock;
+    d.moved = true; d.x += Math.sign(dx) * C2_FEEL.lock; d.w = d.card.offsetWidth * 0.8;
     d.a0 = Math.round((d.card.__a ?? (c2CardBack === d.card.dataset.row ? 180 : 0)) / 180) * 180;
     d.pts = [[d.t, d.a0]];
     cancelAnimationFrame(d.card.__r);
     try { d.card.setPointerCapture(d.pid); } catch (_) {}
   }
-  const a = d.a0 + Math.max(-180, Math.min(180, (e.clientX - d.x) / (d.card.offsetWidth * 0.8) * 180));
+  const a = d.a0 + Math.max(-180, Math.min(180, (e.clientX - d.x) / d.w * 180));
   d.pts.push([e.timeStamp, a]);
   if (d.pts.length > 5) d.pts.shift();
   if (!c2Reduced()) c2TurnShow(d.card, a);
