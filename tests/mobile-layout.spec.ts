@@ -243,8 +243,8 @@ for (const width of WIDTHS) {
     test.use({ viewport: { width, height: 640 } });
 
     for (const [label, iso, count, row, words] of [
-      ['Next', '2026-09-29T08:40:00', '1h 20m', '.c2-row.next', 'In 1h 20m'],
-      ['In class', '2026-09-29T10:25:00', '1h 35m', '.c2-now', 'In class now']
+      ['Next', '2026-09-29T08:40:00', '1h 20m', '.c2-next', 'Next, in 1h 20m'],
+      ['In class', '2026-09-29T10:25:00', '1h 35m', '.c2-now', 'In class, 1h 35m left']
     ]) {
       test(`${label} row shows the countdown in words and stays inside the screen`, async ({ page }) => {
         await openAppAt(page, iso);
@@ -260,7 +260,7 @@ for (const width of WIDTHS) {
         }, row);
         expect(bad, `row contents outside the screen at ${width}px`).toEqual([]);
         for (const b of await r.locator('.c2-acts button:visible').all()) {
-          expect((await b.boundingBox())!.height, 'Present / More height').toBeGreaterThanOrEqual(44);
+          expect((await b.boundingBox())!.height, 'Present / More height').toBeGreaterThanOrEqual(43.99);   // 44, less the browser's rounding
         }
       });
     }

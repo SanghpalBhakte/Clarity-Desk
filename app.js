@@ -5949,7 +5949,7 @@ function revealPreviewField(el) {
 
 function previewTableStatus(item) {
   const overlaps = previewOverlapRows.has(item);
-  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
+  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">Inside a class</span>' : item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
 }
 
 function previewCheckLabel(count) {
@@ -6244,7 +6244,7 @@ function renderTimetablePreviewModalContent(backdrop) {
            every configured one failed or returned nothing usable. Read as
            "this is a raw, unverified OCR guess", not "some fields are fuzzy". -->
       <div style="display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb, var(--yellow) 12%, var(--surface-2));border:1px solid var(--yellow);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px">
-        <span style="font-size:var(--text-md);line-height:1">⚠️</span>
+        <span style="font-size:var(--text-md);line-height:1">${icons.alert()}</span>
         <div style="font-size:var(--text-sm);line-height:1.4">
           ${pendingExtractionNeedsReview === 'device'
             ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed here, and reading here makes more mistakes. Check every row before saving.`
@@ -13217,7 +13217,7 @@ function c2StatusHTML(x, currentMin, sameTime) {
   if (x.state === 'ended') return '<span class="c2-st">Not marked</span>';
   if (x.state === 'live') return `<span class="c2-st">${sameTime ? 'Same time' : 'In class'}</span>`;
   if (x.state === 'next') return x.tomorrow ? '' : `<span class="c2-st">In <span data-beacon-count>${formatCountdown(x.from - currentMin)}</span></span>`;
-  return sameTime ? '<span class="c2-st">Same time</span>' : '';
+  return sameTime || x.after ? `<span class="c2-st">${sameTime ? 'Same time' : x.after}</span>` : '';
 }
 
 // A subject's standing as numbers for the ring and the skip check; null when there are no counts.
@@ -13240,28 +13240,142 @@ function c2RingHTML(st) {
   return `<div class="c2-ring${st.low ? ' low' : ''}" aria-hidden="true"><svg viewBox="0 0 52 52"><circle class="bgc" cx="26" cy="26" r="21.5"/><circle class="fg" cx="26" cy="26" r="21.5" style="stroke-dasharray:${dash} ${C2_RING_LEN}"/></svg><b>${st.pct}%</b></div>`;
 }
 
-function c2NowHTML(x, currentMin) {
-  const c = x.c;
-  const name = escHtml_cd(c.subject);
-  const st = c2Standing(c);
-  const pct = x.to !== null ? beaconProgressPct(x.from, x.to, currentMin) : 0;
-  const mk = c2MarkKind(x.status);
-  const done = x.status === 'unset' ? '' : `<span class="c2-done">${mk === 'p' ? `<span class="ok">${icons.check()}</span>` : mk === 'a' ? `<span class="no">${icons.x()}</span>` : ''}${x.status === 'attended' ? 'Present' : x.status === 'skipped' ? 'Absent' : C2_STATUS_WORDS[x.status] || ''}</span>`;
-  const key = c2Attr(x.key);
-  return `
-    <section class="c2-now${todaySettling(x.key) ? ' is-settling' : ''}" data-row="${key}" aria-label="In class now: ${c2Attr(c.subject)}" aria-current="time">
-      <div class="c2-now-ul" aria-hidden="true"><span class="y">Present</span><span class="n">Absent</span></div>
-      <div class="c2-face"${x.status === 'unset' ? ' data-swipe="now"' : ''} data-key="${key}">
-        <p class="c2-now-k">In class now${x.to !== null ? ` · <span data-beacon-count>${formatCountdown(x.to - currentMin)}</span> left` : ''}</p>
-        <h2>${name}</h2>
-        <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? ` · ${escHtml_cd(c.room)}` : ''}</p>
-        ${x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}
-        ${st ? c2WayBackNowHTML(x, st) : ''}
-        <div class="c2-acts">${x.status === 'unset'
-          ? `<span class="c2-hint">Swipe right to mark</span><button type="button" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${c2Attr(c.subject)} as attended">Present</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${c2Attr(c.subject)}">More</button>`
-          : `${done}<button type="button" data-c2-open data-key="${key}" aria-label="Change the mark for ${c2Attr(c.subject)}">Change</button>`}</div>
-      </div>
-    </section>`;
+// Today's one card (docs/POLISH.md): the front is for doing, the back is for knowing. A swipe or its button
+// turns it over; only one side is ever on screen, so nothing can show through backwards.
+let c2CardBack = '';   // the card lying on its back; another class starts on the front
+const c2Phone = () => !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+let c2DrawnPhone = null, c2ListOpen = false;
+function c2CardHTML(cls, key, label, front, back) {
+  if (c2CardBack && c2CardBack !== key) c2CardBack = '';
+  const over = c2CardBack === key, k = c2Attr(key);
+  const side = (name, off, html, word) => `<div class="c2-side ${name}"${off ? ' inert' : ''}>${html}<button type="button" class="c2-turn" data-c2-turn>${word}</button></div>`;
+  return `<section class="c2-card ${cls}${todaySettling(key) ? ' is-settling' : ''}" data-row="${k}" aria-label="${c2Attr(label)}"${cls === 'c2-now' ? ' aria-current="time"' : ''}><div class="c2-turner">${side('front', over, front, 'Turn over')}${side('back', !over, back, 'Turn back')}<i class="c2-shade"></i></div></section>`;
+}
+const c2Short = (c) => { const n = subjectShortName(c.subject, c.code); return attV2IsLab(c.subject, c.type) && !/\blab\b/i.test(n) ? `${n} Lab` : n; };
+const c2CardDueHTML = (t, when) => t ? `<button type="button" class="c2-card-due" onclick="openTaskFromToday(${jsArg_cd(t.id)})"><span>${escHtml_cd(t.title)}</span><span>${when}</span></button>` : '';
+
+// The class that is on, or the next one.
+function c2ClassCardHTML(x, currentMin) {
+  const c = x.c, key = c2Attr(x.key), live = x.state === 'live', name = c2Attr(c.subject), mk = c2MarkKind(x.status);
+  const pct = live && x.to !== null ? beaconProgressPct(x.from, x.to, currentMin) : 0;
+  const kick = live ? `In class${x.to !== null ? `, <span data-beacon-count>${formatCountdown(x.to - currentMin)}</span> left` : ''}` : x.tomorrow ? 'First class' : `Next, in <span data-beacon-count>${formatCountdown(x.from - currentMin)}</span>`;
+  const top = live ? null : c2ClassResources(c)[0];
+  const acts = x.status !== 'unset'
+    ? `<span class="c2-done">${mk === 'p' ? `<span class="ok">${icons.check()}</span>` : mk === 'a' ? `<span class="no">${icons.x()}</span>` : ''}${x.status === 'attended' ? 'Present' : x.status === 'skipped' ? 'Absent' : C2_STATUS_WORDS[x.status] || 'Two answers'}</span><button type="button" data-c2-open data-key="${key}" aria-label="Change the mark for ${name}">Change</button>`
+    : live ? `<button type="button" class="c2-pill" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${name} as attended">Present</button><button type="button" class="c2-pill" data-c2-mark="skipped" data-key="${key}" aria-label="Absent, mark ${name} as missed">Absent</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${name}">More</button>`
+    : `<button type="button" class="c2-skipq" data-c2-turn>Can I skip this?</button>${top ? `<button type="button" class="c2-skipq c2-reslink" ${c2ResAttr(top)}>${icons.book()}<span>${escHtml_cd(top.r.label || 'Untitled')}</span></button>` : ''}`;
+  const front = `${live && x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}<p class="c2-now-k">${kick}</p>
+        <h2>${live || x.status !== 'unset' ? escHtml_cd(c.subject) : `<button type="button" class="c2-card-name" data-c2-open data-key="${key}">${escHtml_cd(c.subject)}</button>`}</h2>
+        <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>
+        <div class="c2-acts">${acts}</div>`;
+  return c2CardHTML(live ? 'c2-now' : 'c2-next', x.key, `${live ? 'In class now' : x.tomorrow ? 'First class' : 'Next class'}: ${c.subject}`, front, c2ClassBackHTML(x));
+}
+
+// The back: where this subject stands, one line on what to do, and the task due for it.
+function c2ClassBackHTML(x) {
+  const c = x.c, st = c2Standing(c);
+  let big = '', line = 'Add your attendance counts to see where you stand.';
+  if (st) {
+    const t = st.target, g = computeNowGuidance(st.attended, st.held, t), at = (n) => Math.floor((n / (st.held + 1)) * 100);
+    big = `<p class="c2-big"><b>${st.pct}%</b> <span>${st.attended} of ${st.held} classes</span></p>`;
+    if (x.state !== 'live' && x.status === 'unset') {
+      const under = (st.next ? st.next.skip : computeNowGuidance(st.attended, st.held + 1, t)).isSafe === false;
+      line = `If you go, ${at(st.attended + 1)}%. If you skip, ${at(st.attended)}%${under ? `, under the ${t}% rule` : ''}.`;
+    } else if (attV2IsLab(c.subject, c.type)) line = '';
+    else if (st.low) line = !g.reachable ? `Under ${t}%.` : `Go to the next ${g.classesToAttend === 1 ? 'one' : g.classesToAttend} to reach ${t}%.`;
+    else line = g.safeSkips > 0 ? `You can miss ${g.safeSkips} and keep ${t}%.` : st.pct > t ? `Above ${t}%, none to spare.` : `Right on ${t}%.`;
+    if (line && !attV2IsLab(c.subject, c.type) && c2UpcomingFor(c).length) line = `<button type="button" class="c2-card-plan" data-c2-open data-key="${c2Attr('wayback:' + x.key)}">${line}</button>`;
+  }
+  const task = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject || '' })
+    .filter(t => t.subject && t.status === 'pending' && t.dueDate && !isTaskStale(t)).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+  return `<p class="c2-now-k">${escHtml_cd(c2Short(c))}</p>${big}${line ? `<p class="c2-card-line">${line}</p>` : ''}${task ? c2CardDueHTML(task, formatRelativeDueDate(task.dueDate).label.replace(' overdue', ' late')) : ''}`;
+}
+
+// Classes are over: finish marking on the front, the next class day on the back.
+function c2OverCardHTML(all, dateStr, dayIdx, ahead) {
+  const left = all.filter(x => x.status === 'unset' || x.status === 'two'), unset = new Set(left.filter(x => x.status === 'unset').map(x => x.key)).size;
+  const names = [...new Set(left.map(x => c2Short(x.c)))], some = names.slice(0, names.length > 3 ? 2 : 3), more = names.length - some.length;
+  const said = more ? `${some.join(', ')} and ${more} more` : some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some[some.length - 1]}` : some[0];
+  const front = `<p class="c2-now-k">Classes are over</p><h2>${left.length ? `${all.length - left.length} of ${all.length} marked` : all.length === 1 ? 'Day marked' : `All ${all.length} marked`}</h2>
+        <p class="c2-now-m">${left.length ? `${escHtml_cd(said)} ${names.length > 1 ? 'are' : 'is'} left.` : 'Books down, feet up.'}</p>
+        ${left.length ? `<div class="c2-acts">${unset ? `<button type="button" class="c2-pill rail-all" onclick="markEndedPresent('${dateStr}')">${unset === 1 ? 'Present' : unset === 2 ? 'Both present' : `All ${unset} present`}</button>` : ''}<button type="button" class="c2-pill" data-c2-list>${left.length === 1 ? 'Show it' : 'One by one'}</button></div>` : ''}`;
+  let back = '<p class="c2-now-k">Coming up</p><h2>No more classes</h2>';
+  if (ahead) {
+    const list = (loadTimetable()[(dayIdx + ahead.offset) % 7] || []).filter(isTeachingClass), day = new Date();
+    day.setDate(day.getDate() + ahead.offset);
+    const end = Math.max(...list.map(c => c.end ? timeToMinutes(c.end) : timeToMinutes(c.time || '00:00') + 60)), key = localDateKey(day);
+    back = `<p class="c2-now-k">${ahead.label}</p><h2>${formatDisplayTime(ahead.cls.time)}, ${escHtml_cd(c2Short(ahead.cls))}</h2><p class="c2-now-m">${list.length} class${list.length === 1 ? '' : 'es'}, done by ${formatDisplayTime(c2Hhmm(end / 60))}</p>${c2CardDueHTML(allTasks().find(t => t.status === 'pending' && t.dueDate === key), `due ${ahead.offset === 1 ? 'tomorrow' : 'that day'}`)}`;
+  }
+  return c2CardHTML(left.length ? 'c2-eve' : 'c2-next', 'day:' + dateStr, 'Classes are over', front, back);
+}
+
+// The one question at the top: the first class that ended without a mark.
+function c2AskHTML(dayClasses, keys) {
+  const c = dayClasses.find(e => attendanceKeyFor(e) === keys[0]);
+  if (!c) return '';
+  const st = c2Standing(c), key = c2Attr(keys[0]), name = c2Attr(c.subject), n = keys.length - 1;
+  const sub = [st ? `It's at ${st.pct}%` : '', n ? `${n} more to mark` : ''].filter(Boolean).join(', ');
+  const b = (v, word, say) => `<button type="button" data-c2-mark="${v}" data-key="${key}" aria-label="${word}, ${say} ${name}">${word}</button>`;
+  return `<span class="c2-went"><span class="c2-went-t">Went to ${escHtml_cd(c2Short(c))}?${sub ? `<small>${sub}</small>` : ''}</span>${b('attended', 'Yes', 'present in')}${b('skipped', 'No', 'absent from')}</span>`;
+}
+
+// The turn. One angle: 0 is the front, 180 the back. It is flat: the width is the cosine, and the side swaps at the edge.
+let c2Turn = null;   // a finger turning the card; Today is not rebuilt underneath it
+function c2TurnShow(card, a) {
+  const q = a * Math.PI / 180, co = Math.cos(q), t = card.firstElementChild, back = co < 0;
+  t.style.transform = Math.abs(co) > 0.9995 ? '' : `scale(${Math.max(0.015, Math.abs(co))},${1 - 0.035 * Math.abs(Math.sin(q))}) skewY(${(Math.sin(2 * q) * -3).toFixed(2)}deg)`;
+  t.style.willChange = t.style.transform && 'transform';
+  t.lastElementChild.style.opacity = (Math.abs(Math.sin(q)) * 0.28).toFixed(3);
+  if (t.children[0].inert !== back) { t.children[0].inert = back; t.children[1].inert = !back; }   // only on a change: this runs every frame
+  card.__a = a;
+}
+// Settles on a side like something with a little weight. `v` is the speed it was let go at, in degrees a second.
+function c2TurnTo(card, to, v = 0, focus = false) {
+  cancelAnimationFrame(card.__r);
+  const back = Math.abs(Math.round(to / 180)) % 2 === 1;
+  c2CardBack = back ? card.dataset.row : '';
+  let a = card.__a ?? (back ? 0 : 180), last = performance.now();
+  const end = () => { c2TurnShow(card, back ? 180 : 0); if (focus) card.querySelector(back ? '.back .c2-turn' : '.front .c2-turn')?.focus({ preventScroll: true }); };
+  if (c2Reduced()) { end(); return; }
+  const step = (now) => {
+    if (!card.isConnected) return;
+    const dt = Math.min(0.032, (now - last) / 1000) / 4; last = now;
+    for (let i = 0; i < 4; i++) { v += (150 * (to - a) - 19 * v) * dt; a += v * dt; }
+    if (Math.abs(to - a) < 0.4 && Math.abs(v) < 6) { end(); return; }
+    c2TurnShow(card, a);
+    card.__r = requestAnimationFrame(step);
+  };
+  card.__r = requestAnimationFrame(step);
+}
+function c2TurnMove(e) {
+  const d = c2Turn;
+  if (!d || e.pointerId !== d.pid) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.moved) {
+    if (Math.abs(dy) > C2_FEEL.lock && Math.abs(dy) >= Math.abs(dx)) { c2Turn = null; return; }
+    if (Math.abs(dx) <= C2_FEEL.lock) return;
+    d.moved = true; d.x += Math.sign(dx) * C2_FEEL.lock; d.w = d.card.offsetWidth * 0.8;
+    d.a0 = Math.round((d.card.__a ?? (c2CardBack === d.card.dataset.row ? 180 : 0)) / 180) * 180;
+    d.pts = [[d.t, d.a0]];
+    cancelAnimationFrame(d.card.__r);
+    try { d.card.setPointerCapture(d.pid); } catch (_) {}
+  }
+  const a = d.a0 + Math.max(-180, Math.min(180, (e.clientX - d.x) / d.w * 180));
+  d.pts.push([e.timeStamp, a]);
+  if (d.pts.length > 5) d.pts.shift();
+  if (!c2Reduced()) c2TurnShow(d.card, a);
+}
+function c2TurnUp(e, cancelled = false) {
+  const d = c2Turn;
+  c2Turn = null;
+  if (!d || !d.moved) return;
+  c2SuppressClick = true;
+  setTimeout(() => { c2SuppressClick = false; }, 60);
+  const [t0, a0] = d.pts[0], [t1, a1] = d.pts[d.pts.length - 1];
+  const v = !cancelled && t1 > t0 && e.timeStamp - t1 < 80 ? Math.max(-1400, Math.min(1400, (a1 - a0) / (t1 - t0) * 1000)) : 0;
+  d.card.__a = c2Reduced() ? d.a0 : a1;
+  c2TurnTo(d.card, cancelled ? d.a0 : Math.max(d.a0 - 180, Math.min(d.a0 + 180, Math.round((a1 + v * 0.18) / 180) * 180)), v);
+  c2EndDrag();
 }
 
 // ── The way back ─────────────────────────────────────────────
@@ -13336,49 +13450,7 @@ function wayBackPlan(attended, held, target, n, skips = new Set()) {
   return { rows, goal, need: step, below: !ok0, lost: !!last && !last.ok, skipped: rows.filter(r => r.skip).length };
 }
 
-function c2WbDay(date, today = new Date()) {
-  const d0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const diff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - d0) / 86400000);
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'tomorrow';
-  if (diff < 7) return DAY_NAMES[date.getDay()];
-  return `${DAY_SHORT[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
-}
 const c2WbDate = (date) => `${DAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
-
-// Today's now card: in place of the ring, the classes that get the subject back
-// to the rule (or what it can spare). Tapping it opens the way back sheet.
-function c2WayBackNowHTML(x, st) {
-  const c = x.c, short = escHtml_cd(classShortName(c)), t = st.target;
-  const open = `data-c2-open data-key="${c2Attr('wayback:' + x.key)}"`;
-  const plain = (line) => `<p class="c2-wb-h">${line}</p>`;
-  if (attV2IsLab(c.subject, c.type)) return plain(`${st.pct}% in ${short} · ${st.attended} of ${st.held} classes so far`);
-  const up = c2UpcomingFor(c);
-  const g = computeNowGuidance(st.attended, st.held, t);
-  if (!st.low) {
-    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : Number(st.pct) > t ? `above ${t}%, none to spare` : `right on ${t}%`}`;
-    return up.length ? `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${st.pct}% in ${classShortName(c)}. See your next classes`)}">${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
-  }
-  const plan = wayBackPlan(st.attended, st.held, t, up.length);
-  if (plan.goal < 0) {
-    const line = `${st.pct}% in ${short} · ${g.reachable ? `back above ${t}% takes ${g.classesToAttend} in a row` : `under ${t}%`}`;
-    return up.length ? `<button type="button" class="c2-wb" ${open}>${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
-  }
-  const goal = up[plan.goal];
-  const first = up[0].dateStr === todayStr() && up[0].key === x.key;
-  const head = first ? (plan.need === 1 ? `This class gets you back to ${t}%` : `This class is 1 of ${plan.need} on your way back to ${t}%`)
-    : `${plan.need} more ${short} ${plan.need === 1 ? 'class' : 'classes'} to get back to ${t}%`;
-  const idx = plan.goal < 4 ? up.slice(0, plan.goal + 1).map((_, i) => i) : [0, 1, 2, plan.goal];
-  const tiles = idx.map(i => {
-    const u = up[i], isGoal = i === plan.goal;
-    const day = u.dateStr === todayStr() ? 'Today' : DAY_SHORT[u.date.getDay()];
-    return `<span class="c2-wb-tile${i === 0 && first ? ' now' : ''}${isGoal ? ' back' : ''}"><small>${day}</small><b>${isGoal ? 'Back' : escHtml_cd(formatDisplayTime(u.c.time))}</b></span>`;
-  }).join('');
-  const when = `${c2WbDay(goal.date)}'s ${formatDisplayTime(goal.c.time)}`;
-  const line = `Now ${st.pct}%. Back above ${t}% after ${when}.`;
-  return `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${head}. ${line} See all`)}">
-    ${plain(head)}<span class="c2-wb-tiles" aria-hidden="true">${tiles}</span><span class="c2-wb-line">${line}</span></button>`;
-}
 
 // The way back sheet for one subject: the next classes as dated rows, the %
 // after each, and Skip / Undo to see what a miss moves.
@@ -13529,9 +13601,6 @@ function c2RowHTML(x, { currentMin, sameTime }) {
   // The next class says how long it is until it starts, so "same time" moves to its sub-line.
   const subLine = [sub, x.state === 'next' && sameTime ? 'Same time' : ''].filter(Boolean).join(' · ');
   const next = x.state === 'next';
-  // One quiet link to the subject's first saved resource (only the next class, only when there is one).
-  const top = next ? c2ClassResources(c)[0] : null;
-  const studyLink = top ? `<button type="button" class="c2-skipq c2-reslink" ${c2ResAttr(top)}>${icons.book()}<span>${escHtml_cd(top.r.label || 'Untitled')}</span></button>` : '';
   return `
     <li class="c2-row${next ? ' next' : ''}${x.state === 'ended' && x.status === 'unset' ? ' needs-mark' : ''}${todaySettling(x.key) ? ' is-settling' : ''}" data-row="${key}"${x.state === 'live' ? ' aria-current="time"' : ''}>
       ${swipe ? `<div class="c2-ul" aria-hidden="true"><span class="c2-ul-l">${icons.check()}Present</span><span class="c2-ul-r"><button type="button" class="ab" tabindex="-1" data-c2-mark="skipped" data-key="${key}">Absent</button><button type="button" class="mo" tabindex="-1" data-c2-open data-key="${key}">More</button></span></div>` : ''}
@@ -13540,7 +13609,6 @@ function c2RowHTML(x, { currentMin, sameTime }) {
         <span class="c2-nm">${c2NameHTML(c)}${subLine ? `<small>${subLine}</small>` : ''}</span>
         ${status}
       </button>
-      ${next ? `<div class="c2-rowlinks"><button type="button" class="c2-skipq" data-c2-open data-key="${key}">Can I skip this?</button>${studyLink}</div>` : ''}
     </li>
 `;
 }
@@ -13561,48 +13629,6 @@ function c2IsNight() {
 // so tickBeacon redraws when this changes (6 PM evening, 9 PM tomorrow).
 const c2Mode = () => c2IsNight() ? 'night' : currentTimeMinutes() >= C2_EVENING_MIN ? 'evening' : 'day';
 let c2RenderedMode = null;
-
-// The one line under the title (display only): a fact plus a suggestion from today's classes.
-// Returns plain text, or '' when the day has nothing class-based to say (holiday, no classes, no timetable):
-// the older context line covers those.
-function c2SmartLine({ mode = 'day', dayClasses = [], tomorrowClasses = [], activeClass = null, nextClass = null, currentMin = 0, unmarkedCount = 0, dueTomorrowTitle = '' } = {}) {
-  const from = (c) => timeToMinutes(c.time || '00:00');
-  const to = (c) => (c.end ? timeToMinutes(c.end) : from(c) + 60);
-  const label = (c) => classShortName(c) || 'Class';
-  const byTime = (list) => list.slice().sort((x, y) => from(x) - from(y));
-  if (mode === 'night') {
-    const first = byTime(tomorrowClasses)[0];
-    if (!first) return '';
-    return `Tomorrow starts at ${formatDisplayTime(first.time)} with ${label(first)}.${dueTomorrowTitle ? ` ${dueTomorrowTitle} is due.` : ''}`;
-  }
-  if (!dayClasses.length) return '';
-  if (mode === 'evening') {
-    if (unmarkedCount <= 0) return "Today's classes are marked. The evening is yours.";
-    const n = dayClasses.length;
-    return unmarkedCount === n ? `${n} class${n !== 1 ? 'es' : ''} today. Mark them in one tap.` : `${unmarkedCount} class${unmarkedCount !== 1 ? 'es' : ''} left to mark.`;
-  }
-  const sorted = byTime(dayClasses);
-  if (activeClass) {
-    const left = Math.max(1, Math.round(to(activeClass) - currentMin));
-    const head = `${left} minute${left !== 1 ? 's' : ''} left.`;
-    // While a class runs, nextClass is empty: the one after it is the first that starts when this one ends.
-    const after = sorted.find(c => c !== activeClass && from(c) >= to(activeClass));
-    if (!after) return `${head} Then you are done for today.`;
-    const gap = from(after) - to(activeClass);
-    return `${head} Then ${gap >= 30 ? 'free until ' : ''}${label(after)} at ${formatDisplayTime(after.time)}.`;
-  }
-  if (!nextClass) return "That's all your classes for today.";
-  if (currentMin < from(sorted[0])) {
-    let best = null;
-    for (let i = 0; i + 1 < sorted.length; i++) {
-      const gap = from(sorted[i + 1]) - to(sorted[i]);
-      if (gap >= 90 && (!best || gap > best.gap)) best = { gap, a: to(sorted[i]), b: from(sorted[i + 1]) };
-    }
-    const at = (m) => formatDisplayTime(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-    return `${label(sorted[0])} at ${formatDisplayTime(sorted[0].time)}.${best ? ` Free from ${at(best.a)} to ${at(best.b)}.` : ''}`;
-  }
-  return `Next: ${label(nextClass)} at ${formatDisplayTime(nextClass.time)}.`;
-}
 
 // Keep all earlier days' catch-up tasks. Today's timed deadlines must still be ahead when work can start.
 function c2GapSuggestion(startMin, currentMin) {
@@ -13629,7 +13655,7 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       const state = c === activeClass ? 'live' : c === nextClass ? 'next' : ended ? 'ended' : 'later';
       return { c, i, from, to, key, status, state, tomorrow };
     });
-    c2Day = { dateStr, all, currentMin, strip: null, tomorrow };
+    c2Day = { dateStr, all, currentMin, tomorrow };
     if (!all.length) return '';
     if (c2OpenRowKey && !c2TaskId(c2OpenRowKey) && !all.some(x => x.key === c2OpenRowKey && x.status === 'unset' && x.state !== 'later' && x.state !== 'next')) c2OpenRowKey = null;
     // Up to six rows, most urgent first (ended but unmarked, now, next, later, then ended and marked), shown in
@@ -13643,24 +13669,22 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       .sort((a, b) => a.from - b.from || a.i - b.i);
     const more = rest.length - shown.length;
     const sameTime = (x) => shown.some(y => y !== x && y.from === x.from);
-    const live = shown.find(x => x.state === 'live');
+    const on = all.find(x => x.state === 'live') || all.find(x => x.state === 'next');   // the card, not a row
     const rowOpts = (x) => ({ currentMin, sameTime: sameTime(x) });
     if (!earlier.length) railEarlierOpen = false;
 
-    // The strip keeps its data here; c2PaintStrip lays it out once the width is known.
     const stripEntries = all.map(x => ({ id: x.key, subject: x.c.subject, code: x.c.code, type: x.c.type, from: x.from / 60, to: (x.to !== null ? x.to : x.from + 60) / 60 }));
-    c2Day.strip = stripEntries;
 
     // The longest free gap still ahead shows as a row, where it falls between classes.
     const gapInfo = layoutStrip(stripEntries, { width: 300 }).gap;
     const showGap = !tomorrow && gapInfo && gapInfo.to * 60 > currentMin;
     const gapStart = showGap ? Math.round(gapInfo.from * 60) : 0;
     const hint = showGap ? c2GapSuggestion(gapStart, currentMin) : '';
-    const gapRow = showGap   // tomorrow's list has no "free until" row: the strip shows the gap
+    const gapRow = showGap   // tomorrow's list has no "free until" row
       ? `<li class="c2-gaprow"><div class="c2-face-static"><time>${formatDisplayTime(c2Hhmm(gapInfo.from))}</time><span class="c2-nm"><b>Free until ${formatDisplayTime(c2Hhmm(gapInfo.to))}</b>${hint ? `<small data-gap-start="${gapStart}">${escHtml_cd(hint)}</small>` : ''}</span><span></span></div></li>`
       : '';
     let gapDone = !gapRow;
-    const rowsHTML = shown.filter(x => x !== live).map(x => {
+    const listRows = (list) => list.map(x => {
       let out = '';
       if (!gapDone && x.from >= gapInfo.to * 60) { out += gapRow; gapDone = true; }
       return out + c2RowHTML(x, rowOpts(x));
@@ -13674,20 +13698,25 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       ? ` data-beacon="live" data-start="${timeToMinutes(activeClass.time || '00:00')}" data-end="${timeToMinutes(activeClass.end)}"`
       : nextClass ? ` data-beacon="next" data-start="${timeToMinutes(nextClass.time || '00:00')}" data-end="${timeToMinutes(nextClass.end || '23:59')}"` : '';
     const unmarked = [...new Set(all.filter(x => x.state === 'ended' && x.status === 'unset').map(x => x.key))].length;
-    const over = !activeClass && !nextClass;
-    const allMarked = over && all.every(x => x.state !== 'ended' || x.status !== 'unset');
+    // On a phone the list is one more class and one line; the rest opens under it. A laptop has the room for all of it.
+    const phone = c2Phone(), rows = (phone ? rest.slice().sort((a, b) => a.from - b.from || a.i - b.i) : shown).filter(x => x !== on);
+    const after = phone && on ? rows.find(x => x.state !== 'ended' && x.from >= on.from) : null;
+    if (after) after.after = on.state === 'live' ? 'Next' : 'Then';
+    const folded = rows.filter(x => x !== after), later = folded.filter(x => x.state !== 'ended'), n = later.length || folded.length + earlier.length;
+    const open = !phone || c2ListOpen, last = Math.max(...all.map(x => x.to ?? x.from + 60));
+    const foldLine = !on ? `All ${n} class${n === 1 ? '' : 'es'}` : later.length ? `${n} more class${n === 1 ? '' : 'es'}, until ${formatDisplayTime(c2Hhmm(last / 60))}` : `${n} earlier class${n === 1 ? '' : 'es'}`;
+    const fold = phone && n ? `<li class="c2-fold"><button type="button" class="c2-fold-btn c2-list-toggle" data-c2-list aria-expanded="${c2ListOpen}"><span>${foldLine}</span><span>${c2ListOpen ? 'Hide' : 'Show'}</span></button></li>` : '';
+    // Free time straight after the card's class stays in sight: it is when a student can get something done.
+    const lead = after && showGap && gapStart >= on.from && after.from >= gapInfo.to * 60 ? gapRow : '';
+    if (lead) gapDone = true;
+    const listHTML = phone ? `${lead}${after ? c2RowHTML(after, rowOpts(after)) : ''}${fold}${open ? earlierHTML + listRows(folded) : ''}` : earlierHTML + listRows(rows);
     return `
       <div class="c2-day" data-date="${dateStr}"${beaconAttrs}>
-        <div class="c2-strip" aria-hidden="true"><div class="c2-track"></div></div>
-        ${live ? c2NowHTML(live, currentMin) : ''}
+        ${on ? c2ClassCardHTML(on, currentMin) : c2OverCardHTML(all, dateStr, dayIdx, lookAhead)}
         ${attLine ? `<p class="c2-att"><span>${attLine}</span></p>` : ''}
-        ${evening && unmarked >= 1 ? `<button type="button" class="c2-markall rail-all" onclick="markEndedPresent('${dateStr}')">${icons.check()}Mark all present</button>` : ''}
-        <ol class="c2-rows" aria-label="${tomorrow ? 'Your classes tomorrow' : 'Your classes today'}">${earlierHTML}${rowsHTML}</ol>
-        ${evening && unmarked >= 1 ? `<p class="c2-tip">Missed one? Swipe its row left, then mark the rest.</p>` : ''}
-        ${!evening && unmarked >= 2 ? `<button type="button" class="c2-all rail-all" onclick="markEndedPresent('${dateStr}')">I was at all ${unmarked}, mark them present</button>` : ''}
-        ${more > 0 ? `<button type="button" class="dash-more-link c2-more" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">+${more} more class${more !== 1 ? 'es' : ''} →</button>` : ''}
-        ${over && allMarked ? `<p class="rail-then">${icons.check()} Day marked. Books down, feet up.</p>` : ''}
-        ${over && lookAhead ? `<p class="rail-then"><span>Next class: <strong>${lookAhead.label}</strong> at ${formatDisplayTime(lookAhead.cls.time)} · ${escHtml_cd(lookAhead.cls.subject)}</span></p>` : ''}
+        ${listHTML ? `<ol class="c2-rows" aria-label="${tomorrow ? 'Your classes tomorrow' : 'Your classes today'}">${listHTML}</ol>` : ''}
+        ${open && on && unmarked >= 2 ? `<button type="button" class="c2-all rail-all" onclick="markEndedPresent('${dateStr}')">I was at all ${unmarked}, mark them present</button>` : ''}
+        ${!phone && more > 0 ? `<button type="button" class="dash-more-link c2-more" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">+${more} more class${more !== 1 ? 'es' : ''} →</button>` : ''}
       </div>`;
   } catch (e) {
     return '';
@@ -13695,54 +13724,14 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
 }
 const c2Hhmm = (h) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
-// Lays the strip out at its real width. Blocks are to scale; a label shows only if the whole word fits.
-let c2MeasureCtx = null;
-function c2PaintStrip() {
-  c2FitNames();
-  const strip = document.querySelector('#page-dashboard .c2-strip');
-  if (!strip || !c2Day || !c2Day.strip) return;
-  const width = strip.clientWidth;
-  if (!width) return;
-  if (!c2MeasureCtx) { const cv = document.createElement('canvas'); c2MeasureCtx = cv.getContext('2d'); }
-  c2MeasureCtx.font = `600 12px ${getComputedStyle(strip).fontFamily}`;
-  const lay = layoutStrip(c2Day.strip, { width, measure: (t) => c2MeasureCtx.measureText(t).width, own: loadStripLabels() });
-  if (!lay.blocks.length) return;
-  const byKey = new Map(c2Day.all.map(x => [x.key, x]));
-  const x = (h) => ((h - lay.start) / (lay.end - lay.start)) * width;
-  const blocks = lay.blocks.map(b => {
-    const e = byKey.get(b.ids[0]);
-    const kind = c2MarkKind(e.status);
-    const cls = ['c2-blk', e.state === 'ended' ? 'ended' : '', e.state === 'live' ? 'live' : '', e.state === 'next' ? 'next' : '', kind, b.kind === 'group' ? 'two' : ''].filter(Boolean).join(' ');
-    return `<div class="${cls}" style="left:${b.left}px;width:${b.width}px" data-go="${c2Attr(b.ids[0])}">${escHtml_cd(b.label)}</div>`;
-  }).join('');
-  let gap = '';
-  if (lay.gap && lay.gap.to * 60 > c2Day.currentMin) {
-    const left = x(lay.gap.from) + 1, w = x(lay.gap.to) - x(lay.gap.from) - 2;
-    const fits = c2MeasureCtx.measureText('Free').width + 14 <= w;
-    gap = `<div class="c2-blk gap" style="left:${left}px;width:${w}px">${fits ? 'Free' : ''}</div>`;
-  }
-  const nowH = c2Day.currentMin / 60;
-  const mark = !c2Day.tomorrow && nowH <= lay.end ? `<span class="c2-nowmark" style="left:${Math.max(1, Math.min(width - 1, x(nowH)))}px"></span>` : '';
-  const first = Math.min(...c2Day.strip.map(e => e.from)), last = Math.max(...c2Day.strip.map(e => e.to));
-  strip.innerHTML = `<div class="c2-track"></div>${gap}${blocks}${mark}<div class="c2-ends"><span>${formatDisplayTime(c2Hhmm(first))}</span><span>${formatDisplayTime(c2Hhmm(last))}</span></div>`;
-}
-
-// Everything on Today that depends on the width it has: the strip, class names, the large title.
+// Everything on Today that depends on the width it has: class names, the large title, and which lines fold.
 function c2Refit() {
-  c2PaintStrip();
+  if (c2DrawnPhone !== null && c2DrawnPhone !== c2Phone() && state.currentPage === 'dashboard') { renderDashboard(); return; }
+  c2FitNames();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
 }
 
 // Tapping a block takes you to its row and flashes it once; a class with no row (the live one) opens its sheet.
-function c2GoTo(key) {
-  const row = document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"]`);
-  if (!row) { openClassSheet(key); return; }
-  row.scrollIntoView({ block: 'center', behavior: c2Reduced() ? 'auto' : 'smooth' });
-  row.classList.remove('c2-flash');
-  void row.offsetWidth;
-  row.classList.add('c2-flash');
-}
-
 // ── Class sheet ──
 function c2SheetEls() {
   let sheet = document.getElementById('c2-sheet');
@@ -13989,7 +13978,8 @@ function c2SaveName(key) {
   saveStripLabel(stripSubjectKey(x.c), inp.value);
   c2NameEdit = null;
   if (state.currentPage === 'timetable') renderTimetable();
-  c2PaintStrip();
+  else if (state.currentPage === 'dashboard') renderDashboard();
+  c2FitNames();
   c2PaintSheet();
   const row = document.querySelector('#c2-sheet [data-c2-name]');
   if (row) row.focus();
@@ -14114,7 +14104,7 @@ window.closeSheet = function(quiet) {
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
   const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
-    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector('#page-dashboard .c2-card .c2-side:not([inert]) [data-c2-open]');
   if (back) back.focus({ preventScroll: true });
 };
 
@@ -14197,10 +14187,12 @@ function c2EndDrag() {
 function c2PointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   c2SuppressClick = false;
+  const card = e.target.closest('.c2-card');
+  if (card && e.clientX >= C2_FEEL.edge) c2Turn = { card, x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, moved: false, pts: [] };
   const face = e.target.closest('.c2-face');
-  const li = face && face.closest('.c2-row, .c2-now');
+  const li = face && face.closest('.c2-row');
   if (c2OpenRowKey && !e.target.closest('.c2-ul') && !(li && li.dataset.row === c2OpenRowKey)) c2CloseOpenRow();
-  if (!face || !li || e.target.closest('.c2-acts button')) return;
+  if (!face || !li) return;
   // A right swipe that starts at the screen edge is the browser's back gesture: leave it alone.
   if (e.clientX < C2_FEEL.edge) return;
   if (e.target.closest('.task-checkbox')) return;
@@ -14221,6 +14213,7 @@ function c2PointerDown(e) {
 }
 
 function c2PointerMove(e) {
+  if (c2Turn) { c2TurnMove(e); return; }
   if (c2Hold && !c2Hold.fired && Math.hypot(e.clientX - c2Hold.x, e.clientY - c2Hold.y) > C2_FEEL.lock) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d || e.pointerId !== d.pid) return;
@@ -14235,7 +14228,7 @@ function c2PointerMove(e) {
   const now = performance.now();
   d.v = (e.clientX - d.lx) / Math.max(1, now - d.lt);
   d.lx = e.clientX; d.lt = now; d.moved = true;
-  const maxL = d.kind === 'now' ? -180 : d.kind === 'taskro' ? 0 : c2OpenAt(d.key);
+  const maxL = d.kind === 'taskro' ? 0 : c2OpenAt(d.key);
   let x = d.base + dx;
   if (x < maxL) x = maxL + (x - maxL) * 0.25;
   if (x > 160) x = 160 + (x - 160) * 0.25;
@@ -14247,7 +14240,8 @@ function c2PointerMove(e) {
 }
 
 // The system took the touch (notification shade, app switch): the row goes back, nothing is marked.
-function c2PointerCancel() {
+function c2PointerCancel(e) {
+  if (c2Turn) { c2TurnUp(e, true); return; }
   if (c2Hold && !c2Hold.fired) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d) return;
@@ -14260,7 +14254,8 @@ function c2PointerCancel() {
   c2EndDrag();
 }
 
-function c2PointerUp() {
+function c2PointerUp(e) {
+  if (c2Turn) { c2TurnUp(e); return; }
   if (c2Hold && !c2Hold.fired) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d) { if (c2SuppressClick) setTimeout(() => { c2SuppressClick = false; }, 60); return; }
@@ -14275,10 +14270,7 @@ function c2PointerUp() {
     face.style.transform = 'translateX(110%)';
     c2OpenRowKey = null;
     setTimeout(() => (c2TaskId(key) ? c2TaskDone(key) : c2Mark(key, 'attended')), c2Reduced() ? 0 : 180);
-  } else if (kind === 'now' && (dx < -C2_FEEL.commit || flickL)) {
-    face.style.transform = 'translateX(-110%)';
-    setTimeout(() => c2Mark(key, 'skipped'), c2Reduced() ? 0 : 180);
-  } else if (kind !== 'now' && kind !== 'taskro' && (dx < -60 || flickL)) {
+  } else if (kind !== 'taskro' && (dx < -60 || flickL)) {
     face.style.transform = `translateX(${c2OpenAt(key)}px)`;
     c2OpenRowKey = key;
   } else reset();
@@ -14288,8 +14280,9 @@ function c2PointerUp() {
 function c2Click(e) {
   if (c2SuppressClick) { c2SuppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
   const t = e.target;
-  const go = t.closest('.c2-blk[data-go]');
-  if (go) { c2GoTo(go.dataset.go); return; }
+  const tn = t.closest('[data-c2-turn]');
+  if (tn) { const card = tn.closest('.c2-card'); c2TurnTo(card, c2CardBack === card.dataset.row ? 0 : 180, 0, true); return; }
+  if (t.closest('[data-c2-list]')) { c2ListOpen = t.closest('.c2-card') ? true : !c2ListOpen; renderDashboard(); document.querySelector('#page-dashboard .c2-list-toggle')?.focus({ preventScroll: true }); return; }
   const mk = t.closest('[data-c2-mark]');
   if (mk) { c2Mark(mk.dataset.key, mk.dataset.c2Mark); return; }
   const rs = t.closest('[data-c2-res]');
@@ -14300,7 +14293,9 @@ function c2Click(e) {
   const mv = t.closest('[data-c2-move]');
   if (mv) { c2CloseOpenRow(); openMoveSheet(mv.dataset.id); return; }
   const face = t.closest('.c2-face');
-  if (face) openClassSheet(face.dataset.key);
+  if (face) { openClassSheet(face.dataset.key); return; }
+  const card = t.closest('.c2-now, .c2-next[data-row]');
+  if (card && !t.closest('button') && !card.dataset.row.startsWith('day:')) openClassSheet(card.dataset.row);
 }
 
 // One set of listeners on Today's root; the rows inside are rebuilt freely.
@@ -14842,7 +14837,7 @@ const icons = {
   check:       () => svg('<polyline points="20 6 9 17 4 12"/>'),
   clock:       () => svg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
   book:        () => svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'),
-  alert:       () => svg('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+  alert:       () => svg('<circle cx="12" cy="12" r="9"/><line x1="12" y1="7.8" x2="12" y2="12.6"/><line x1="12" y1="16.2" x2="12.01" y2="16.2"/>'),
   search:      () => svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>'),
   sun:         () => svg('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
   moon:        () => svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
@@ -16657,7 +16652,8 @@ function renderDashboard(opts) {
   // Evening and night: a still, warm corner behind Today (no layer, no motion).
   el.classList.toggle('c2-lamp', c2Mode() !== 'day');
   // Never rebuild Today under a swipe in progress; it redraws when the finger lifts.
-  if (c2Drag && c2Drag.moved) { c2RerenderPending = true; return; }
+  if ((c2Drag && c2Drag.moved) || (c2Turn && c2Turn.moved)) { c2RerenderPending = true; return; }
+  c2DrawnPhone = c2Phone();
   liveProfile    = loadProfile();
   // quiet: drawn only for the Settings picture (#479), so no usage count and no countdown card.
   const quiet = !!(opts && opts.quiet === true);
@@ -16990,7 +16986,8 @@ function renderDashboard(opts) {
   const lateTasks = staleTasks.concat(urgentTasks.filter(isTaskOverdue)).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)));
   todayLateIds = lateTasks.map(t => t.id);
   const dueRows = pickDueRows(urgentTasks.filter(a => !isTaskOverdue(a)));
-  const dueShown = night ? dueRows.rows.slice(0, 2) : dueRows.rows;
+  // A phone shows the one that is due first (two once classes are over); the rest is one line.
+  const dueShown = dueRows.rows.slice(0, night || (evening && c2Phone()) ? 2 : c2Phone() ? 1 : undefined);
   const moreTasks = Math.max(0, pending - dueShown.length - lateTasks.length);
 
   // "Look through" opens the late tasks here, each with Done, Tomorrow or Move (the same resolveTask as the next-step row).
@@ -17017,6 +17014,7 @@ function renderDashboard(opts) {
       <div class="stale-line">
         <span class="stale-what"><strong>${lateTasks.length} Late</strong></span>
         <span class="stale-acts">
+          ${moreTasks > 0 ? `<button type="button" class="stale-more" onclick="navigateTo('assignments')">${moreTasks} more to do</button>` : ''}
           <button type="button" class="stale-toggle" aria-expanded="${staleTasksOpen}" aria-controls="stale-list" onclick="toggleStaleTasks()">${staleTasksOpen ? 'Hide' : 'Look through'}</button>
         </span>
       </div>
@@ -17090,20 +17088,22 @@ function renderDashboard(opts) {
   const ctxFirst = onHoliday || selfStudy || isEmptyDesk || !hasCustomTT
     || (!(night || evening) && (recentOverdue > 0 || examSoon || (isAttendanceAtRisk && banner !== 'risk') || !!ctxOpts.rhythm || !!finishAimLine(ctxOpts.finish)));
   const unmarkedNow = (dayClasses.length && !night) ? endedUnmarkedClassKeys(dateStr).length : 0;
-  const dueTom = night ? dueShown.find(a => dueDaysLeft(a.dueDate) === 1) : null;
-  const smartText = c2SmartLine({ mode: night ? 'night' : evening ? 'evening' : 'day', dayClasses, tomorrowClasses, activeClass, nextClass, currentMin, unmarkedCount: unmarkedNow, dueTomorrowTitle: dueTom ? dueTom.title : '' });
+  // A day with classes has its card, which says what is on or next, so this line only speaks when something needs an answer.
+  const hasCard = !onHoliday && (night ? tomorrowClasses : dayClasses).length > 0 && !hideSchedulePanel;
+  const askSmart = unmarkedNow && (activeClass || nextClass) ? c2AskHTML(dayClasses, endedUnmarkedClassKeys(dateStr)) : '';
   // The greeting is the large title by day and in the evening; at night the title stays "Tomorrow" and the greeting takes the date's place.
   const headGreeting = askName ? '' : getDynamicGreeting(firstName, { overdue: recentOverdue, holiday: onHoliday, parts: true, plain: true }).title;
   // Short form for a narrow phone: "Morning, Asha." (the large title never wraps).
   const greetHour = now.getHours();
   const headShort = firstName ? `${greetHour >= 5 && greetHour < 12 ? 'Morning' : greetHour >= 12 && greetHour < 17 ? 'Afternoon' : greetHour >= 17 && greetHour < 21 ? 'Evening' : 'Hi'}, ${firstName}.` : '';
+  const cardSays = hasCard && !askName;
   if (typeof window !== 'undefined') window.c2Head = headGreeting ? { greeting: headGreeting, short: headShort, night } : null;
   const blankSmart = blankDesk ? 'Start with a deadline or your timetable.' : '';
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
   const reviewSmart = deskConflictLineHTML() || c2ReviewElsewhereHTML();
-  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
+  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : askSmart ? askSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : hasCard ? '' : (greetingSub || blankSmart);
 
   el.innerHTML = `
     <!-- 1. ARCHITECTURAL MASTHEAD & GREETING -->
@@ -17112,8 +17112,8 @@ function renderDashboard(opts) {
         <div>
           <div class="desk-date">${headGreeting && night ? `<span class="desk-dday">${escHtml_cd(headGreeting)}</span>` : `<span class="desk-dnum" aria-hidden="true">${now.getDate()}</span><span class="desk-dday"><span class="sr-only">${now.getDate()} </span>${now.toLocaleDateString('en-GB', { weekday: 'long' })} · ${now.toLocaleDateString('en-GB', { month: 'long' })}</span>`}</div>
           <div class="c2-dtitle" aria-hidden="true">${night ? 'Tomorrow' : headGreeting ? escHtml_cd(headGreeting) : 'Today'}</div>
-          <div class="desk-greeting${smartHTML ? ' c2-smart' : ''}">${askName ? `Hey there.` : smartHTML || greetingParts.title}</div>
-          ${greetingParts.quip && !askName && smartHTML ? `<p class="c2-quip">${escHtml_cd(greetingParts.quip)}</p>` : ''}
+          <div class="desk-greeting${smartHTML || cardSays ? ' c2-smart' : ''}">${askName ? `Hey there.` : smartHTML || (cardSays ? '' : greetingParts.title)}</div>
+          ${greetingParts.quip && !askName && (smartHTML || cardSays) ? `<p class="c2-quip">${escHtml_cd(greetingParts.quip)}</p>` : ''}
           ${askName ? `
           <div class="greet-ask">
             <label class="greet-ask-line" for="greet-name">Your week's all set. What should we call you?</label>
@@ -17124,7 +17124,7 @@ function renderDashboard(opts) {
             </div>
             <button type="button" class="setup-first-alt greet-ask-skip" onclick="onbSaveGreetingName(true)">Not now</button>
           </div>` : ''}
-          ${subHTML && !smartHTML ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
+          ${subHTML && !smartHTML && !cardSays ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
           ${deskNoteLinksHTML}
           ${holidaySoonHTML}
         </div>
@@ -17179,9 +17179,8 @@ function renderDashboard(opts) {
             <span class="c2-hlinks">${hideSchedulePanel ? `<button class="panel-action" onclick="navigateTo('summary')">This week →</button>` : ''}<button class="panel-action" onclick="navigateTo('assignments')">All tasks →</button></span>
           </div>
 
-          <!-- Late first, as one line; then the open task rows -->
+          <!-- The open task rows; then late work and the rest, as one line -->
           <div style="position:relative">
-            ${staleHTML}
             ${dueShown.length > 0 ? `<ol class="c2-rows c2-trows" aria-label="Due soon">` + dueShown.map(a => {
               const isOngoing = !!a.noDeadline || (a.taskType === 'mission' && !a.dueDate);
               const rel = isOngoing ? { label: 'Ongoing', cls: 'ongoing' } : formatRelativeDueDate(a.dueDate);
@@ -17200,7 +17199,7 @@ function renderDashboard(opts) {
               const tid = escAttr_cd(a.id);
               const time = c2DueTime(a);
               const when = daysLeft !== null && daysLeft < 0
-                ? `<span class="c2-st bad due-badge ${rel.cls}">${icons.alert()}${rel.label.replace(' overdue', ' late')}</span>`
+                ? `<span class="c2-st bad due-badge ${rel.cls}">${rel.label.replace(' overdue', ' late')}</span>`
                 : `<span class="c2-st due-badge ${rel.cls}">${rel.label}${time ? `<time>${time}</time>` : ''}</span>`;
               return `
                 <li class="c2-row t task-ledger-item ${pCls}${todaySettling(a.id) ? ' is-settling' : ''}" data-row="task:${tid}" data-task="${tid}">
@@ -17215,7 +17214,8 @@ function renderDashboard(opts) {
                 </li>`;
             }).join('') + `</ol>` : lateTasks.length || blankDesk ? '' : `<div style="padding:12px 0;color:var(--text-muted);font-size:var(--text-base)">${iconText(icons.check(), onHoliday ? 'Nothing due. Go enjoy your break.' : allTasks().length ? 'All caught up. No urgent tasks.' : 'No tasks yet.')}</div>
               ${onHoliday || isEmptyDesk ? '' : `<p class="dash-quiet-next">Know what's coming? <button type="button" class="holiday-note-action" onclick="const i=document.getElementById('quick-add-input');if(i){i.focus();i.scrollIntoView({block:'center'})}">Add the next thing that's due</button>${sylTodayPct !== null ? ` or <button type="button" class="holiday-note-action" onclick="navigateTo('subjects')">pick up a syllabus topic</button>` : ''}.</p>`}`}
-            ${moreTasks > 0 ? `<div class="due-foot">
+            ${staleHTML}
+            ${moreTasks > 0 ? `<div class="due-foot${lateTasks.length ? ' with-late' : ''}">
               <button type="button" class="dash-more-link" onclick="navigateTo('assignments')">+${moreTasks} more in Tasks</button>
             </div>` : ''}
             ${restingCount > 0 ? `<div class="holiday-rest-note">${icons.sun()} ${restingCount} ongoing task${restingCount !== 1 ? 's are' : ' is'} resting until you're back.</div>` : ''}
@@ -17280,7 +17280,7 @@ function renderDashboard(opts) {
   `;
   dashboardSettled = true;
   wireRowGestures(el);
-  c2PaintStrip();
+  c2FitNames();
   c2RestoreUi();
   releaseWaitingCelebration();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
@@ -20724,7 +20724,7 @@ function renderDeclutterPreviewModal(plan, userBatch) {
   const archivedHTML = plan.archivedSlots.length > 0 ? plan.archivedSlots.map(a => `
     <div style="font-size:var(--text-sm);color:var(--text-muted);padding:4px 8px;background:var(--surface-2);border-radius:4px;margin-bottom:4px;display:flex;justify-content:space-between">
       <span>${escHtml_cd(a.subject)}</span>
-      <span style="color:var(--yellow)">${a.reason === 'garbled-ocr' ? '⚠️ Jumbled scan text' : `Group ${(a.batches || []).join(', ') || 'Other'}`}</span>
+      <span style="color:var(--yellow)">${a.reason === 'garbled-ocr' ? 'Jumbled scan text' : `Group ${(a.batches || []).join(', ') || 'Other'}`}</span>
     </div>
   `).join('') : '<div style="font-size:var(--text-sm);color:var(--text-muted)">Nothing to remove. Every class here is yours.</div>';
 
@@ -20818,7 +20818,7 @@ function renderDeclutterPreviewModal(plan, userBatch) {
 
         ${(plan.removedGarbledLinks && plan.removedGarbledLinks.length > 0) || (plan.droppedGarbledBaselines && plan.droppedGarbledBaselines.length > 0) ? `
           <div style="font-weight:700;font-size:var(--text-base);margin:14px 0 6px 0;color:var(--text-secondary)">
-            ⚠️ Jumbled scan text removed
+            Jumbled scan text removed
           </div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);background:var(--surface-2);padding:8px 12px;border-radius:6px">
             ${plan.removedGarbledLinks.length > 0 ? `${plan.removedGarbledLinks.length} quick link${plan.removedGarbledLinks.length !== 1 ? 's' : ''} saved under jumbled scan text (like "${plan.removedGarbledLinks[0].subject}")` : ''}
@@ -20952,7 +20952,7 @@ function showRestoreDeskModal() {
       </div>
 
       <div style="background:color-mix(in srgb, var(--status-error) 8%, var(--bg-surface));border-left:3px solid var(--status-error);border-radius:var(--radius-xs,6px);padding:10px 12px;margin-bottom:18px;font-size:var(--text-sm);color:var(--text-secondary)">
-        ⚠️ <strong>Note:</strong> Restoring this backup will replace current timetable slots, attendance baselines, and daily logs with the state saved on ${formattedDate}.
+        <strong>Note:</strong> Restoring this backup will replace current timetable slots, attendance baselines, and daily logs with the state saved on ${formattedDate}.
       </div>
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--border)">
@@ -22326,7 +22326,7 @@ function renderAssignments() {
   // Numbers, not a sentence (#461): "12 to do · 3 Late". Older tasks count too; the list folds them.
   const todoN = live.length + staleN, allLateN = lateN + staleN;
   const headA = !all.length ? 'A clean slate.' : todoN ? `<b>${todoN} to do</b>` : 'All clear.';
-  const headB = todoN && allLateN ? `${icons.alert()}${allLateN} Late` : '';
+  const headB = todoN && allLateN ? `${allLateN} Late` : '';
 
   // Filters opened from elsewhere (Today's "late" line, the Calendar) still
   // apply. One plain line says so, with the way back.
@@ -22403,7 +22403,7 @@ function renderAssignments() {
     if (done) when = 'done';
     else if (isOngoing) { const wk = goalCheckinsThisWeek(a); when = isTaskPausedForHoliday(a) ? 'resting for the holiday' : wk ? `${wk} this week` : 'keeps going'; whenCls = 'ongoing'; }
     // The date shows once, here, in words (#461): Today, Tomorrow, a weekday this week, else "2 Dec".
-    else if (days !== null && days < 0) { const n = Math.abs(days); when = `${icons.alert()}${n} ${n === 1 ? 'day' : 'days'} late`; whenCls = 'overdue'; }
+    else if (days !== null && days < 0) { const n = Math.abs(days); when = `${n} ${n === 1 ? 'day' : 'days'} late`; whenCls = 'overdue'; }
     else if (days !== null) { when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? DAY_SHORT[new Date(a.dueDate + 'T00:00:00').getDay()] : shortDate(a.dueDate); whenCls = days === 0 ? 'today' : ''; }
     const isCategory = ['GEN', 'MIS', 'OTH'].includes(String(a.code || '').toUpperCase());
     // The old "Mission" category reads as General (missions are a Task Type now).

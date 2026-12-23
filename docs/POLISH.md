@@ -16,7 +16,8 @@ Anything new on Today must replace or fold something already there, or change th
 ## Type and space
 
 - One font: Lexend, for every screen and every Theme.
-- Five sizes on a phone: 34 title, 20 smart line, 16 rows, 14 second lines, 12 strip.
+- Five sizes on a phone: 34 title, 20 smart line, 16 rows, 14 second lines, 12 smallest.
+  Today's card adds two of its own: 24 for the class name, 44 for the percentage on its back.
   A laptop adds 38 (title) and 22 (smart line).
 - Spacing in steps of 4 and 8. Side gutter 20. Rows at least 58 tall, taps at least 44.
 - Numbers line up: percentages and times sit in a fixed column with tabular figures.
@@ -29,13 +30,15 @@ Anything new on Today must replace or fold something already there, or change th
 - No year on this year's dates. No course codes. Initials for subjects with no short name.
 - Class names never wrap: the full name if it fits one line, else the short name.
 - Large titles fit on one line.
-- Late never piles up on Today: "3 Late · Look through" with the task names on one line under it, cut with "…".
+- Late never piles up on Today: one line, "3 Late · Look through", under the task rows. On a phone that line also says
+  how many more there are; a laptop has room for the late names.
+- Nothing shouts. Late is said in words and weight: no warning triangle, no red block. The alert mark is a round one.
 
 ## Themes
 
 - A Theme is its colours, its title weight and one "now" detail. Layout is the same in all four.
 - Status colours (green, red, the Late icon) never change.
-- The accent marks only "now". A free gap is a neutral hatched outline; red or pink never means free.
+- The accent marks only "now": the class you are in, and in the evening the day still to be marked. Red or pink never means free.
 - Words: "Theme" and "Light / Dark / Auto" (GLOSSARY.md).
 
 ## Motion
@@ -48,7 +51,8 @@ Motion shows that something happened or where something went. It never asks for 
   animates layout and older phones stay smooth.
 - Nothing loops forever except a spinner while something loads. A hint moves a few times and then rests.
 - The one bounce is the tab bar tap and ticking a task. Nothing else bounces.
-- Reduce Motion: no slides, lifts or loops; changes are instant.
+- Today's card turns with the finger and settles with some weight, without bouncing. One side shows at a time, never mirrored.
+- Reduce Motion: no slides, lifts, turns or loops; changes are instant.
 - Checked by `tests/verify_style_tokens.mjs`: no `transition: all`, and loose transition speeds do not grow.
 
 ## Big screens

@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const MAX = { hex: 42, fontPx: 72, transitionAll: 0, looseSpeeds: 12 };
+const MAX = { hex: 42, fontPx: 66, transitionAll: 0, looseSpeeds: 12 };
 
 const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const decls = css.split(/[;{}]/).map((d) => d.trim()).filter((d) => d.includes(':') && !d.startsWith('--') && !d.startsWith('@'));

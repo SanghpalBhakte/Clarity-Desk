@@ -39,24 +39,26 @@ test('late tasks fold into one line; the day and the next due task lead', async 
   await expect(today.locator('.task-ledger-item')).toHaveCount(1);
   await expect(today.locator('.task-ledger-item').first()).toContainText('CN worksheet');
   await expect(today.locator('.stale-what')).toHaveText('3 Late');
-  // The late ones are named on one line, not listed as rows.
+  // The late ones are named on one line on a laptop (a phone keeps the count), not listed as rows.
   await expect(today.locator('.stale-names')).toContainText('DBMS assignment');
   await expect(today.locator('.task-ledger-item', { hasText: 'DBMS assignment' })).toHaveCount(0);
-  expect(await today.locator('.stale-names').evaluate((e) => e.getClientRects().length === 1 && e.clientHeight < 40)).toBe(true);
+  const phone = (page.viewportSize()?.width || 0) < 768;
+  expect(await today.locator('.stale-names').evaluate((e, phone) => e.getClientRects().length === (phone ? 0 : 1) && e.clientHeight < 40, phone)).toBe(true);
   await expect(today).not.toContainText(/\d{2,} days overdue/);
   await expect(today.locator('.stale-list')).toBeHidden();
 });
 
-test('with only older tasks late, the headline talks about the day', async ({ page }) => {
+test('with only older tasks late, the card leads with the day', async ({ page }) => {
   await seed(page, { cos_custom_tasks: TASKS.filter((t) => t.id !== 'late-1') });
-  await expect(page.locator('#page-dashboard .desk-greeting')).toHaveText(/^(Next: .+ at \d{1,2}:\d{2} (AM|PM)\.|.+ at 9:00 AM\.)/);
+  await expect(page.locator('#page-dashboard .desk-greeting')).toHaveText('');
+  await expect(page.locator('#page-dashboard .c2-card .front')).toContainText('9:00 AM');
 });
 
 test('"Look through" lists late tasks; Done closes one, and "Mark these N done" only appears inside the open list, with Undo', async ({ page }) => {
   const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   await seed(page, { cos_custom_tasks: [task('old-1', 'DBMS assignment', inDays(-40)), task('old-2', 'Revise trees', inDays(-39)), task('old-3', 'Read chapter 4', inDays(-38)), task('soon-1', 'CN worksheet', inDays(2))] }, true);
   const today = page.locator('#page-dashboard');
-  // Collapsed: no bulk action next to the summary. (Tasks only: after 6 PM Today also has the classes' "Mark all present".)
+  // Collapsed: no bulk action next to the summary. (Tasks only: after 6 PM Today also has the classes' "All 2 present".)
   await expect(today.getByRole('button', { name: /^Mark (all|these)\b.*\bdone/ })).toHaveCount(0);
   await today.getByRole('button', { name: 'Look through' }).click();
   const list = today.locator('#stale-list');
