@@ -45,6 +45,6 @@ const TOOL = String.raw`(?:gh\s|npx\s+playwright\s|npm\s+run\s+(?:test|ui:shots)
 const first = new RegExp('^' + TOOL).test(bare);
 const later = new RegExp(String.raw`(?:&&|\|\|?|;|\n)\s*` + TOOL).test(bare);
 if (later || (first && (cmd.includes('\n') || /\||;|&&|>(?!&)/.test(bare)))) {
-  console.error('Run gh / npx playwright / npm run test* / npm run ui:shots as the whole command: first word, one line, no pipe, no > file (long output is saved for you), nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write .pr/pr-body.md with the Write tool and pass --body-file .pr/pr-body.md.');
+  console.error('Run gh / npx playwright / npm run test* / npm run ui:shots as the whole command: first word, one line, no pipe, no > file (long output is saved for you), nothing chained with && or ;. Otherwise the sandbox exclusion does not match (gh fails with x509: OSStatus -26276; Chromium crashes at launch). Playwright: use --reporter=line instead of | tail. For a PR or issue body, write .pr/pr-body.md with the Write tool and pass --body-file .pr/pr-body.md. For a failed CI run, `npm run test:ci-log -- <run-id>` saves the log and prints only the failures.');
   process.exit(2);
 }
