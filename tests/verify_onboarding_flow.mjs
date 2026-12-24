@@ -143,7 +143,7 @@ check('Pruning old reminder keys never drops onb_ flags', () => {
 // ── Task 2: welcome and name screen ──
 check('Welcome is value first: headline, add field, paste, optional setup', () => {
   seed(); makeApp(); const html = welcomeHtml();
-  const want = ['What’s due next?', 'Start with one task. Add a date if you know it.', 'Task or deadline', 'Review deadline', 'Paste a class group message', 'Use a photo as reference',
+  const want = ['What’s due next?', 'Start with one task. Add a date if you know it.', 'Task or deadline', 'Review deadline', 'Paste a class group message', 'Keep a notice photo open while I type',
     'More options', 'Add my timetable', 'Study without a timetable', 'Example day', 'Tour Today',
     'Made by a student, for students. No account needed. Your desk stays in this browser.', 'Tour the full app', 'Log in'];
   const t = visibleText(html).replace(/\s+/g, ' ');

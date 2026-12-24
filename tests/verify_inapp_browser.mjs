@@ -38,7 +38,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const app = new Function(`${code}\n return { isInAppBrowserUA, detectDevice, chromeIntentUrl, inAppBannerHtml, loginWithGoogle, showInAppBanner };`)();
+const app = new Function(`${code}\n return { isInAppBrowserUA, detectDevice, chromeIntentUrl, inAppOpenUrl, inAppBannerHtml, loginWithGoogle, showInAppBanner };`)();
 
 const UA = {
   instagramAndroid: 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36 Instagram 312.0.0.34.111 Android',
@@ -76,6 +76,13 @@ check('Android: one-tap "Open in Chrome" for this exact page, plus Copy link', (
   const intent = 'intent://claritydesk.web.app/#dashboard#Intent;scheme=https;package=com.android.chrome;end';
   return app.chromeIntentUrl() === intent && html.includes(intent) && html.includes('Open in Chrome') && html.includes('copyInAppLink()') && html.includes('inside Instagram')
     ? true : html;
+});
+
+check('A reel link keeps its tag and its start screen on the way into Chrome; an unknown tag is dropped', () => {
+  const loc = (search) => ({ protocol: 'https:', host: 'claritydesk.web.app', pathname: '/', search, hash: '#start=photo' });
+  const got = [app.chromeIntentUrl(loc('?ref=reel')), app.inAppOpenUrl(loc('?ref=shorts&x=1')), app.inAppOpenUrl(loc('?ref=evil'))];
+  const want = ['intent://claritydesk.web.app/?ref=reel#start=photo#Intent;scheme=https;package=com.android.chrome;end', 'https://claritydesk.web.app/?ref=shorts#start=photo', 'https://claritydesk.web.app/#start=photo'];
+  return got.join(' | ') === want.join(' | ') ? true : got.join(' | ');
 });
 
 check('iPhone: "••• → Open in browser" steps and Copy link, no Chrome button', () => {
