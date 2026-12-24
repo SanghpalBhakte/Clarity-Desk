@@ -280,6 +280,31 @@ check('A content link tag (?ref=reel) is sent once per device', () => {
   return r.length === 2 && r.includes('ref_visit/reel') && r.includes('ref_visit/linkedin') ? true : `ref events: ${r}`;
 });
 
+check('A new student from a reel: the day after says the reel; without a link nothing changes', () => {
+  const nextDay = (search) => {
+    seed(); location.search = search; app.trackAppOpen(); location.search = '';
+    const u = JSON.parse(store.cos_usage); const ref = u.ref || '';
+    u.firstOpen = '2026-01-01'; store.cos_usage = JSON.stringify(u); app.trackAppOpen();
+    return [ref, paths().filter(p => p.startsWith('day2_return')).join()].join(':');
+  };
+  const got = [nextDay('?ref=shorts'), nextDay(''), nextDay('?ref=evil')].join(' ');
+  return got === 'shorts:day2_return/shorts :day2_return :day2_return' ? true : got;
+});
+
+check('A student who already had a desk is never counted for a reel', () => {
+  seed({ cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2026-10-28' }]) });
+  location.search = '?ref=reel'; app.trackAppOpen(); location.search = '';
+  return !JSON.parse(store.cos_usage).ref && paths().includes('ref_visit/reel') ? true : store.cos_usage;
+});
+
+check('The start screen sends only fixed names', () => {
+  const lazy = fs.readFileSync(`${ROOT}/start-link.js`, 'utf8');
+  const names = [...new Set([...lazy.matchAll(/deps\.track\('([a-z_]+)'/g)].map(m => m[1]))];
+  const choices = [...lazy.matchAll(/data-do="([a-z]+)"/g)].map(m => m[1]);
+  seed(); for (const c of choices) app.trackUsage('start_choice', c); app.trackUsage('start_shown', 'inapp');
+  return names.sort().join() === 'start_choice,start_shown' && choices.length && paths().length === choices.length + 1 ? true : `${names} ${paths()}`;
+});
+
 check('An unknown or hand-typed ?ref value sends nothing', () => {
   seed();
   for (const q of ['?ref=evil', '?ref=Reel%20x', '?ref=', '?ref=../x', '?x=1']) { location.search = q; app.trackAppOpen(); }
@@ -308,7 +333,7 @@ check('Every event is wired to the screen it measures', () => {
     welcome_shown: "trackUsage('welcome_shown')",
     'welcome_choice scan/manual/self/look': ["'welcome_choice', 'scan'", "'welcome_choice', 'manual'", "'welcome_choice', 'self'", "'welcome_choice', 'look'"],
     scan: ["trackUsage('scan_started')", "trackUsage('scan_review_shown'", "trackUsage('scan_failed'"],
-    first_class_saved: "trackUsageOnce('firstClass', 'first_class_saved')",
+    first_class_saved: "trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref)",
     signin: ["'signin_started', 'google'", "'signin_started', 'email_link'", "'signin_started', create ? 'password_new' : 'password'", "'signin_done', 'google'", "'signin_done', 'email_link'", "'signin_done', 'password'"],
     app_open: 'try { trackAppOpen(); }',
     week4_return: "trackUsageOnce('week4', 'week4_return')",

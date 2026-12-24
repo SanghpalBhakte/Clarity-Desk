@@ -6643,8 +6643,8 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   });
   renderPage(state.currentPage);
   if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
-  // From a link, Today comes first: the offer waits for a later day.
-  if (fromLink) { if (!hadClasses) saveReminderOfferForLater(); }
+  // From a link or the reel start screen, their own day comes first: the offer waits for a later day.
+  if (fromLink || document.querySelector('#onboarding-backdrop.sl')) { if (!hadClasses) saveReminderOfferForLater(); }
   else if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
@@ -10457,14 +10457,20 @@ function inAppHash(loc) {
   return visitTimetableCode ? `#tt=${visitTimetableCode}` : (loc.hash || '');
 }
 
+// A reel's ?ref= goes along, so the visit in Chrome still counts for that reel.
+function inAppRef(loc) {
+  const ref = usageRef(loc.search);
+  return ref ? `?ref=${ref}` : '';
+}
+
 function inAppOpenUrl(loc = location) {
-  return `${loc.protocol}//${loc.host}${loc.pathname}${inAppHash(loc)}`;
+  return `${loc.protocol}//${loc.host}${loc.pathname}${inAppRef(loc)}${inAppHash(loc)}`;
 }
 
 // Android: an intent link opens the same page in Chrome. Android reads the
 // options after the last '#', so the page's own '#…' before it survives.
 function chromeIntentUrl(loc = location) {
-  return `intent://${loc.host}${loc.pathname}${inAppHash(loc)}#Intent;scheme=https;package=com.android.chrome;end`;
+  return `intent://${loc.host}${loc.pathname}${inAppRef(loc)}${inAppHash(loc)}#Intent;scheme=https;package=com.android.chrome;end`;
 }
 
 function inAppName(ua = navigator.userAgent || '') {
@@ -10530,9 +10536,9 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
   'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
-  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active'];
+  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active', 'start_shown', 'start_choice'];
 const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active'];
-const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
+const USAGE_REFS = ['reel', 'shorts', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
 let _scanStartedAt = 0;
@@ -10546,9 +10552,16 @@ function loadUsage() {
     day2: !!o.day2,
     once: (o.once && typeof o.once === 'object') ? o.once : {},
     linkSaved: typeof o.linkSaved === 'string' ? o.linkSaved : '',
+    ref: USAGE_REFS.includes(o.ref) ? o.ref : '',
     week: (o.week && typeof o.week.start === 'string' && Array.isArray(o.week.days)) ? o.week : null,
     queue: Array.isArray(o.queue) ? o.queue.filter(p => typeof p === 'string').slice(-USAGE_QUEUE_MAX) : []
   };
+}
+
+// The link tag in ?ref=, or '' when it is not one of ours.
+function usageRef(search) {
+  const ref = (new URLSearchParams(search || '').get('ref') || '').toLowerCase();
+  return USAGE_REFS.includes(ref) ? ref : '';
 }
 
 function usageActive() {
@@ -10680,8 +10693,8 @@ function trackAppOpen() {
   // Content link tag (?ref=reel). Whitelisted, once per tag per device. Runs before
   // loadUsage() below so its saved flag is not overwritten by that older copy.
   try {
-    const ref = (new URLSearchParams(location.search).get('ref') || '').toLowerCase();
-    if (USAGE_REFS.includes(ref)) trackUsageOnce('ref_' + ref, 'ref_visit', ref);
+    const ref = usageRef(location.search);
+    if (ref) trackUsageOnce('ref_' + ref, 'ref_visit', ref);
   } catch (_) {}
   const u = loadUsage();
   const today = todayStr();
@@ -10689,12 +10702,13 @@ function trackAppOpen() {
     u.firstOpen = today;
     const existing = hasExistingUserData();
     if (existing) { u.day2 = true; u.once.firstClass = true; u.once.attTwoWeeks = true; }
+    else u.ref = usageRef(location.search);   // the link that brought a new student: first class and next day say it
     safeSetStorage(KEY_USAGE, u);
     trackUsage('first_open', existing ? 'existing' : 'new');
   } else if (!u.day2 && today > u.firstOpen) {
     u.day2 = true;
     safeSetStorage(KEY_USAGE, u);
-    trackUsage('day2_return');
+    trackUsage('day2_return', u.ref);
   }
   // Habit signals, each sent once per device. Read-only: nothing here changes attendance data.
   // trackUsageOnce re-reads cos_usage, so it is safe after the saves above.
@@ -15986,6 +16000,45 @@ function checkOnboarding() {
   }
 }
 
+// A reel link (#start=photo) opens start-link.js, one job, in place of the welcome. Only for an
+// empty desk, even one whose welcome was closed before; anyone else gets Today as usual.
+function takeStartLink() {
+  if (window.location.hash !== '#start=photo') return false;
+  try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) { /* keep going */ }
+  return !(window.cdLocalApp && termMeta()) && loadProfile().studyMode !== 'self' && !hasExistingUserData();
+}
+
+function showStartLink() {
+  const root = document.createElement('div');
+  root.className = 'modal-backdrop ob-full';   // plain paper at once, so an empty Today never flashes
+  root.id = 'onboarding-backdrop';
+  document.body.appendChild(root);
+  setAppBehindWelcomeInert(true);
+  const welcome = () => { root.remove(); showOnboardingModal(); };
+  const failed = () => { if (root.isConnected && !root.firstChild) welcome(); };
+  setTimeout(failed, 6000);   // a stuck download must not leave a blank screen
+  import('./start-link.js').then(m => { if (root.isConnected) m.openStartLink(root, startLinkDeps(welcome)); })
+    .catch(err => { console.warn('[Start] opening the welcome instead:', err); root.replaceChildren(); failed(); });
+}
+
+function startLinkDeps(welcome) {
+  const dev = detectDevice();
+  return {
+    inApp: dev.inApp ? { name: inAppName(), android: dev.os === 'android', url: () => chromeIntentUrl() } : null,
+    logo: OB_MARK, counting: usageActive(), track: trackUsage, hasTimetable: hasAnyTimetable,
+    copyLink: copyInAppLink, stay: () => { inAppCardDeclined = true; inAppBannerWaiting = false; },
+    photo: selectTimetableFile, deadline: welcome,
+    login: () => { welcome(); window.onboardingLogin(); },
+    typeItIn: () => { window.dismissOnboarding(); window.setupAddClasses(); },
+    toTimetable: () => { window.dismissOnboarding(); navigate('timetable'); },
+    openDesk: () => window.dismissOnboarding(),
+    today: () => ({ day: new Date().getDay(), minutes: currentTimeMinutes() }), dayNames: DAY_NAMES,
+    classesOn: (day) => (loadTimetable()[day] || []).filter(c => isTeachingClass(c) && shouldKeepClassForUserBatch(c, liveProfile.batch || 'all'))
+      .map(c => ({ time: formatDisplayTime(c.time), start: timeToMinutes(c.time), end: timeToMinutes(c.end), room: (c.room || '').trim(), subject: c.subject,
+        short: classShortName(c).length > 20 ? subjectShortName(c.subject, c.code) : classShortName(c) }))
+  };
+}
+
 // A returning student (e.g. restored from a backup that didn't carry the
 // dismissed flag, or one who never typed a name) must never see the welcome
 // again. Read-only: looks at what is stored, writes nothing.
@@ -16257,7 +16310,7 @@ window.showOnboardingModal = function() {
         <p class="ob-read" id="ob-read" role="status" aria-live="polite"></p>
         <div class="ob-capture">
           <button type="button" class="ob-paste" onclick="onboardingPasteMessage()">Paste a class group message</button>
-          <button type="button" class="ob-paste" onclick="onboardingTakePhoto()">Use a photo as reference</button>
+          <button type="button" class="ob-paste" onclick="onboardingTakePhoto()">Keep a notice photo open while I type</button>
         </div>
         ${onboardingComingUpHtml()}
         <button type="button" class="ob-tt" onclick="dismissOnboarding(); showAddTimetableChoice()">Add my timetable<span class="ob-tt-go" aria-hidden="true">→</span></button>
@@ -16618,7 +16671,7 @@ function renderDashboard(opts) {
   liveProfile    = loadProfile();
   // quiet: drawn only for the Settings picture (#479), so no usage count and no countdown card.
   const quiet = !!(opts && opts.quiet === true);
-  if (!quiet && usageActive() && hasAnyTimetable()) trackUsageOnce('firstClass', 'first_class_saved');
+  if (!quiet && usageActive() && hasAnyTimetable()) trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref);
   if (!quiet) maybeShowCountdownCelebration();
   const now      = new Date();
   const dateStr  = todayStr();
@@ -25680,6 +25733,7 @@ function init() {
   // Opened from a Timetable link: take it out of the address before routing
   // (Today shows behind its review), and skip the welcome on this visit.
   const ttLinkCode = takeTimetableLinkFromAddress();
+  const reelStart = takeStartLink();
   const pending = window._pendingNav;
   if (pending) {
     delete window._pendingNav;
@@ -25709,6 +25763,7 @@ function init() {
   const draft = takeFirstDeadline();
   if (ttLinkCode) openTimetableLink(ttLinkCode);
   else if (draft) resumeFirstDeadline(draft);
+  else if (reelStart) showStartLink();
   else checkOnboarding();
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);

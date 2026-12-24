@@ -21,7 +21,7 @@ for (const size of sizes) {
   test(`welcome fits one screen at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await freshWelcome(page);
-    for (const name of ['Review deadline', 'Paste a class group message', 'Use a photo as reference', 'Add my timetable', 'Example day', 'Log in']) {
+    for (const name of ['Review deadline', 'Paste a class group message', 'Keep a notice photo open while I type', 'Add my timetable', 'Example day', 'Log in']) {
       await expect(page.locator('#onboarding-modal-box').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
     await expect(page.locator('#onboarding-modal-box').getByText('More options')).toBeInViewport({ ratio: 1 });

@@ -11,7 +11,7 @@ async function welcome(page: Page) {
   await expect(page.locator('#onboarding-backdrop')).toBeVisible();
 }
 async function pick(page: Page, file: any) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Use a photo as reference' }).click()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Keep a notice photo open while I type' }).click()]);
   await chooser.setFiles(file);
 }
 const sheet = (page: Page) => page.locator('#photo-step-backdrop');
@@ -22,7 +22,7 @@ test.describe('Photo as reference', () => {
     await welcome(page);
     const add = await page.locator('#onboarding-backdrop').getByRole('button', { name: 'Review deadline' }).boundingBox();
     const paste = await page.getByRole('button', { name: 'Paste a class group message' }).boundingBox();
-    const ref = await page.getByRole('button', { name: 'Use a photo as reference' }).boundingBox();
+    const ref = await page.getByRole('button', { name: 'Keep a notice photo open while I type' }).boundingBox();
     const sameRow = Math.abs(paste!.y - ref!.y) < 6;
     const stacked = Math.abs(paste!.x - ref!.x) < 6 && ref!.y > paste!.y && ref!.y - (paste!.y + paste!.height) < 16;
     expect(sameRow || stacked, 'photo sits beside Paste, or right under it').toBe(true);
@@ -56,10 +56,10 @@ test.describe('Photo as reference', () => {
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toHaveCount(0);
     await expect(page.locator('#onboarding-backdrop')).toHaveJSProperty('inert', false);
-    await expect(page.getByRole('button', { name: 'Use a photo as reference' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Keep a notice photo open while I type' })).toBeFocused();
     await pick(page, photo());
     await sheet(page).getByRole('button', { name: 'Cancel and go back' }).click();
-    await expect(page.getByRole('button', { name: 'Use a photo as reference' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Keep a notice photo open while I type' })).toBeFocused();
     await expect(page.locator('#onboarding-backdrop')).toBeVisible();
   });
 
