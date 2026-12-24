@@ -169,6 +169,42 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u603",
+    date: "2026-12-25",
+    title: "On a day with no classes left, Today says your next class, not today's classes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a day with no classes left, Today says your next class, not today's classes",
+    points: [
+
+    ]
+  },
+  {
+    id: "u602",
+    date: "2026-12-25",
+    title: "Today keeps what you type next while a deadline is being added",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Text typed after pressing Add stays in the box, and \"15th at 5 PM\" is read as a day and time.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u601",
+    date: "2026-12-24",
+    title: "Deadlines you type keep the day and time you wrote",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today's add box saved \"Monday 4 January at 5 PM\" as the coming Monday with no time, and the welcome and Tasks boxes dropped the time beside a weekday and date.",
+    points: [
+      "All three now use one reader. Today asks for the day when the text can mean two days or the day has passed, instead of guessing."
+    ]
+  },
+  {
     id: "u600",
     date: "2026-12-23",
     title: "Today leads with one card you can turn over: your class on the front, your attendance on the back",
@@ -3092,210 +3128,6 @@ export const DEV_UPDATES = [
     tag: "Update",
     tagColor: "var(--blue)",
     summary: "Before, it appeared behind the welcome screen, so new students never saw it.",
-    points: [
-
-    ]
-  },
-  {
-    id: "u361",
-    date: "2026-11-23",
-    title: "If copying a link fails, the app now shows the link to copy instead of a browser pop-up",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Inside Instagram or WhatsApp the browser pop-up is often blocked, so tapping Copy link did nothing.",
-    points: [
-      "The timing report also shows local time, not UTC."
-    ]
-  },
-  {
-    id: "u360",
-    date: "2026-11-23",
-    title: "Safer handling of Vault file buttons, and the safety test now checks every app file",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Vault file buttons and the Ask Desk buttons now pass names to the page the same safe way as the rest of the app.",
-    points: [
-      "The safety test that guards this used to read only two files; it now reads every app file."
-    ]
-  },
-  {
-    id: "u359",
-    date: "2026-11-23",
-    title: "Backup reminder waits a full week after the update for everyone, and never stops the move to the new address",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Backup reminder waits a full week after the update for everyone, and never stops the move to the new address",
-    points: [
-
-    ]
-  },
-  {
-    id: "u358",
-    date: "2026-11-23",
-    title: "Not signed in? Once a month, a gentle reminder to back up, because this phone holds your only copy",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Not signed in? Once a month, a gentle reminder to back up, because this phone holds your only copy",
-    points: [
-
-    ]
-  },
-  {
-    id: "u357",
-    date: "2026-11-23",
-    title: "Signed in but not syncing, Settings shows your last backup date instead of \"Saved to your account\"",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Signed in but not syncing, Settings shows your last backup date instead of \"Saved to your account\"",
-    points: [
-
-    ]
-  },
-  {
-    id: "u356",
-    date: "2026-11-23",
-    title: "Settings now shows when you last made a backup file",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Closes #434",
-    points: [
-
-    ]
-  },
-  {
-    id: "u355",
-    date: "2026-11-23",
-    title: "The evening mark reminder stays quiet once you've marked all of today's classes",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Closes #435",
-    points: [
-
-    ]
-  },
-  {
-    id: "u354",
-    date: "2026-11-23",
-    title: "New in Settings → Reminders: one evening reminder to mark today's classes, off unless you turn it on",
-    category: "Feature",
-    tag: "Feature",
-    tagColor: "var(--accent)",
-    summary: "Closes #433",
-    points: [
-
-    ]
-  },
-  {
-    id: "u353",
-    date: "2026-11-23",
-    title: "A Vault link changed to a new address no longer keeps its old icon",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "A Vault link changed to a new address no longer keeps its old icon",
-    points: [
-
-    ]
-  },
-  {
-    id: "u352",
-    date: "2026-11-23",
-    title: "The welcome screens no longer play sounds",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The welcome screens no longer play sounds",
-    points: [
-
-    ]
-  },
-  {
-    id: "u351",
-    date: "2026-11-23",
-    title: "The Vault no longer asks for an icon, and the unused weekly review key is gone",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The Vault no longer asks for an icon, and the unused weekly review key is gone",
-    points: [
-
-    ]
-  },
-  {
-    id: "u350",
-    date: "2026-11-23",
-    title: "The Vault's New subject sheet no longer asks for a color",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The Vault's New subject sheet no longer asks for a color",
-    points: [
-
-    ]
-  },
-  {
-    id: "u349",
-    date: "2026-11-23",
-    title: "The Study Vault opens without a loading pause for students who use it",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The Study Vault opens without a loading pause for students who use it",
-    points: [
-
-    ]
-  },
-  {
-    id: "u348",
-    date: "2026-11-23",
-    title: "Study Vault screens now load from their own file, so the app opens a little faster",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Study Vault screens now load from their own file, so the app opens a little faster",
-    points: [
-
-    ]
-  },
-  {
-    id: "u347",
-    date: "2026-11-22",
-    title: "Syllabus screens now load from their own file, so the app opens a little faster",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Adding topics, editing them and adding a subject move out of app.js into syllabus-ui.js, loaded the first time a syllabus screen is used.",
-    points: [
-      "The file is saved for offline use, so the syllabus works with no signal."
-    ]
-  },
-  {
-    id: "u346",
-    date: "2026-11-22",
-    title: "Paste a message or circular now loads from its own file, so the app opens a little faster",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The import screen moves out of app.js into whatsapp-import.js, loaded the first time it opens.",
-    points: [
-      "It and its parser are saved for offline use, so pasting a circular with no signal still works."
-    ]
-  },
-  {
-    id: "u345",
-    date: "2026-11-22",
-    title: "If some saved data was ever damaged, Settings → Backup now says so and lets you download or clear the kept copy",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "If some saved data was ever damaged, Settings → Backup now says so and lets you download or clear the kept copy",
     points: [
 
     ]
