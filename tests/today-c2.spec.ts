@@ -80,6 +80,19 @@ test.describe('rows', () => {
     // innerText is what is drawn: a flex parent used to swallow the space before the bold figure ("Overall84%").
     expect(await today.locator('.c2-att').evaluate((e) => (e as HTMLElement).innerText)).toMatch(/Overall \d+%/);
   });
+
+  // 19 of 26 overall. The one-subject tip is put away with "Not now", so the overall line speaks.
+  for (const [when, day, at, says] of [
+    ['on a free day', [], '10:00', 'your next class'],
+    ['with a class left', DAY, '08:00', "today's classes"],
+  ] as const) test('low attendance ' + when + ' names ' + says, async ({ page }) => {
+    const today = await open(page, `2026-09-24T${at}:00`, {
+      cos_custom_timetable: { ...every(DAY), 4: day },
+      cos_attendance_baseline: { DBMS: { ...BASE.DBMS, present: 19, absent: 7 } },
+      cd_focus_dismissed: { day: '2026-09-24', ids: ['risk:Database Management Systems'] },
+    });
+    await expect(today.locator('.desk-greeting')).toHaveText(`Attendance is below your 75% target. Try not to miss ${says}.`);
+  });
 });
 
 test.describe('class sheet', () => {
