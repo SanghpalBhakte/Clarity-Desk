@@ -169,6 +169,18 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u604",
+    date: "2026-12-25",
+    title: "Links from our reels open a college corridor where the doors become your own rooms",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Walk through an example day, then use a photo of your timetable.",
+    points: [
+      "Once you save it, the boards turn over to your own classes. On the welcome screen, the photo button now says \"Keep a notice photo open while I type\"."
+    ]
+  },
+  {
     id: "u603",
     date: "2026-12-25",
     title: "On a day with no classes left, Today says your next class, not today's classes",
