@@ -25,6 +25,8 @@
     "test:attendance-kit:ai": "node tests/verify_attendance_test_kit.mjs --proxy https://clarity-desk-ai.sanghapal2006.workers.dev",
     "test:practice-kit": "node tests/verify_ocr_test_kit.mjs --kit scanner-practice-kit && node tests/verify_attendance_test_kit.mjs --kit scanner-practice-kit/attendance",
     "test:practice-kit:ai": "node tests/verify_ocr_test_kit.mjs --kit scanner-practice-kit --proxy https://clarity-desk-ai.sanghapal2006.workers.dev && node tests/verify_attendance_test_kit.mjs --kit scanner-practice-kit/attendance --proxy https://clarity-desk-ai.sanghapal2006.workers.dev",
+    "test:changed": "node scripts/test-changed.mjs",
+    "test:ci-log": "node scripts/ci-log.mjs",
     "release:check": "node tests/release-check.mjs",
     "clear:pwa-cache": "node tests/clear-pwa-cache.mjs",
     "clear:pwa-cache:full": "node tests/clear-pwa-cache.mjs --full",
@@ -50,8 +52,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.2",
-    "eslint": "^10.16.0",
+    "@playwright/test": "^1.66.1",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "jszip": "3.10.2"
   }
