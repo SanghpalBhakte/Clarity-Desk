@@ -14888,45 +14888,31 @@ const SUBJECT_ALIASES = {
   'OE-2': 'Open Elective 2'
 };
 
-// Today's add field reads a day from: today, tomorrow, next week, a weekday
-// (the next one, never today) or a date like "15th". Null when none is found.
-function quickAddDueDate(lowerText, now = new Date()) {
-  const dueDate = new Date(now);
-  if (lowerText.includes('today')) {
-    return dueDate;
-  } else if (lowerText.includes('tomorrow')) {
-    dueDate.setDate(dueDate.getDate() + 1);
-    return dueDate;
-  } else if (lowerText.includes('next week')) {
-    dueDate.setDate(dueDate.getDate() + 7);
-    return dueDate;
-  } else if (lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)) {
-    const days = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
-    const match = lowerText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/)[0];
-    const targetIdx = days.indexOf(match);
-    const currentIdx = dueDate.getDay();
-    let diff = targetIdx - currentIdx;
-    if (diff <= 0) diff += 7;
-    dueDate.setDate(dueDate.getDate() + diff);
-    return dueDate;
-  } else if (lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/)) {
-    const match = lowerText.match(/\b(\d{1,2})(st|nd|rd|th)\b/);
-    const dayNum = parseInt(match[1]);
-    dueDate.setDate(dayNum);
-    if (dueDate < now) dueDate.setMonth(dueDate.getMonth() + 1);
-    return dueDate;
-  }
-
-  return null;
+// A typed deadline, read the same way in the welcome, Tasks and Today boxes.
+// If the reader can't load, or is slow on a first visit, the box asks for the day.
+async function readTypedTask(text) {
+  try { return (await withTimeout(loadWaParser(), 3000, 'date reader')).readTypedDeadline(text); }
+  catch (e) { return { date: null, time: '', title: text, question: '' }; }
+}
+// Why Today must ask for the day instead of saving ('' = the day is clear).
+function typedDayDoubt({ date, question }) {
+  return question || (date && localDateKey(date) < todayStr() ? `${formatDate(localDateKey(date))} has passed.` : '');
 }
 
-window.handleQuickAdd = function() {
+let quickAddReading = false; // a second Enter while the first is being read adds nothing
+window.handleQuickAdd = async function() {
+  if (quickAddReading) return;
   // The input lives on Today (and in the cancel fallback); pick the visible one.
-  const inputEl = [...document.querySelectorAll('#quick-add-input')].find(el => el.offsetParent !== null && el.value.trim())
+  const findInput = () => [...document.querySelectorAll('#quick-add-input')].find(el => el.offsetParent !== null && el.value.trim())
     || document.getElementById('quick-add-input');
+  let inputEl = findInput();
   if (!inputEl) return;
   const text = inputEl.value.trim();
   if (!text) { inputEl.focus(); return; }
+  quickAddReading = true;
+  const read = await readTypedTask(text);
+  quickAddReading = false;
+  if (!inputEl.isConnected) inputEl = findInput() || inputEl; // Today was redrawn meanwhile
   // Today has no #quick-add-container any more, so feedback and the date
   // prompt had nowhere to go and the button looked dead. Make one under the input.
   let qaBox = document.getElementById('quick-add-container');
@@ -14971,9 +14957,7 @@ window.handleQuickAdd = function() {
     console.log("[Quick Add] Assigned general category for text:", text);
   }
 
-  const found = quickAddDueDate(lowerText);
-  const dueDate = found || new Date();
-  const dateFound = !!found;
+  const doubt = typedDayDoubt(read);
 
   const finalizeQuickAdd = (finalDateStr) => {
     const isMission = subjectCode === 'MIS' || subjectName === 'Mission';
@@ -14992,25 +14976,26 @@ window.handleQuickAdd = function() {
       marks: 0,
       isCustom: true
     };
-    
+    if (t.dueDate && read.time) t.startTime = read.time;
     state.customTasks.push(t);
     saveCustomTasks();
     delete window._qaFinalize;
     const box = document.getElementById('quick-add-container'); if (box) box.remove();
     __renderDeferred = null;
-    inputEl.value = '';
-    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { liveInput.value = ''; tkAddTyping(liveInput); }
-    showToast(t.dueDate ? `added, due ${formatDate(t.dueDate)}` : 'added · no due date', 'done', { item: t.title, where: true, key: `done:task:${t.id}` });
+    // Only the text that was added leaves the box: anything typed since then stays.
+    if (inputEl.value.trim() === text) inputEl.value = '';
+    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { if (liveInput.value.trim() === text) liveInput.value = ''; tkAddTyping(liveInput); }
+    showToast(t.dueDate ? `added, due ${formatDate(t.dueDate)}${t.startTime ? ` at ${formatDisplayTime(t.startTime)}` : ''}` : 'added · no due date', 'done', { item: t.title, where: true, key: `done:task:${t.id}` });
     renderPage(state.currentPage);
     if (t.dueDate) maybeOfferClosedAppReminders();
   };
 
-  if (!dateFound) {
+  if (!read.date || doubt) {
     const container = qaBox;
     if (container) {
       container.innerHTML = `
         <div class="card card-sm" style="display:flex;flex-direction:column;gap:10px;padding:12px;margin-top:8px">
-          <div style="font-size:var(--text-base);color:var(--text-secondary)">When is <strong>"${escHtml_cd(text)}"</strong> due?</div>
+          <div style="font-size:var(--text-base);color:var(--text-secondary)">${doubt ? escHtml_cd(doubt) + ' ' : ''}When is <strong>"${escHtml_cd(text)}"</strong> due?</div>
           <div class="qa-choices">
             <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('today')">Today</button>
             <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('tomorrow')">Tomorrow</button>
@@ -15030,10 +15015,11 @@ window.handleQuickAdd = function() {
         if (choice === 'tomorrow') return finalizeQuickAdd(tomorrowDateKey());
         finalizeQuickAdd(document.getElementById('quick-add-date')?.value || '');
       };
-      document.getElementById('qa-no-date').focus();
+      // Gone if the student left Today meanwhile; the cursor stays put if they typed on.
+      if (inputEl.value.trim() === text) document.getElementById('qa-no-date')?.focus();
     }
   } else {
-    finalizeQuickAdd(localDateKey(dueDate));
+    finalizeQuickAdd(localDateKey(read.date));
   }
 };
 
@@ -16339,43 +16325,15 @@ function onboardingDrawMark(backdrop) {
 // While the student types, the same reader the review uses says
 // which day it found, so they see it understood before they press Review.
 // Display only: nothing is saved here.
-function readQuickTaskDate(P, masked) {
-  const now = new Date();
-  const hit = P.findDateMatch(masked, now);
-  if (!hit) return { hit, choice: '' };
-  let alt = hit.alt;
-  // Only compare day/month order for a numeric date, not an ISO date or
-  // a weekday that already corroborates a particular reading.
-  if (hit.spans.length === 1) {
-    const [a, b] = hit.spans[0];
-    if (/^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?$/.test(masked.slice(a, b))) {
-      const other = P.findDateMatch(masked, now, false);
-      if (other && other.spans.some(([x, y]) => x === a && y === b)) alt = other.date;
-    }
-  }
-  if (!alt || +alt === +hit.date) return { hit, choice: '' };
-  const sameYear = alt.getFullYear() === hit.date.getFullYear();
-  const label = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
-  return { hit, choice: `${label(hit.date)} or ${label(alt)}${sameYear ? ' ' + alt.getFullYear() : ''}?` };
-}
-
 let obReadTimer = null;
 window.onboardingReadDue = function(input) {
   clearTimeout(obReadTimer);
   obReadTimer = setTimeout(async () => {
     if (!input.isConnected) return; // added or closed before the pause ended
     const text = (input.value || '').trim();
-    let date = null, question = '';
-    if (text) {
-      try {
-        const P = await loadWaParser();
-        const { hit, choice } = readQuickTaskDate(P, P.findTimes(text).masked);
-        question = choice;
-        if (hit && !choice) date = hit.date;
-      } catch (e) { date = null; }
-    }
+    const { date, question } = await readTypedTask(text);
     if (!input.isConnected || input.value.trim() !== text) return;
-    renderDueRead(document.getElementById('ob-read'), text, date, question ? question + ' Choose in review.' : 'No day in it yet. You can pick one in the review.');
+    renderDueRead(document.getElementById('ob-read'), text, question ? null : date, question ? question + ' Choose in review.' : 'No day in it yet. You can pick one in the review.');
   }, 140);
 };
 
@@ -16401,15 +16359,18 @@ function renderDueRead(out, text, date, noneText) {
   out.classList.remove('is-on'); void out.offsetWidth; out.classList.add('is-on');
 }
 
-// Today's add field: the same tile, read with Today's own rules
-// (quickAddDueDate), so it always shows the day Add will save.
+// Today's add field: the same tile and the same reader as Add, so it always
+// shows the day Add will save, or says that Add will ask.
 let todayReadTimer = null;
 window.todayReadDue = function(input) {
+  loadWaParser().catch(() => {}); // ready before Add is pressed
   clearTimeout(todayReadTimer);
-  todayReadTimer = setTimeout(() => {
+  todayReadTimer = setTimeout(async () => {
     if (!input.isConnected) return; // added (Today redrawn) before the pause ended
     const text = (input.value || '').trim();
-    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found · press Add for Today, Tomorrow, or No date.');
+    const read = await readTypedTask(text), doubt = typedDayDoubt(read);
+    if (!input.isConnected || input.value.trim() !== text) return;
+    renderDueRead(document.getElementById('today-read'), text, doubt ? null : read.date, doubt ? doubt + ' Press Add to choose.' : 'No day found · press Add for Today, Tomorrow, or No date.');
   }, 140);
 };
 
@@ -22639,27 +22600,8 @@ async function tkQuickAdd(input) {
   const text = String(input && input.value || '').trim();
   // Add with nothing typed opens the full Add Task form.
   if (!text) { showAddTaskModal(); return; }
-  let dateKey = null, cleanTitle = '', dueTime = '', question = '';
-  try {
-    const P = await loadWaParser();
-    const { masked, times } = P.findTimes(text);
-    const { hit, choice } = readQuickTaskDate(P, masked);
-    if (hit) {
-      question = choice;
-      if (!choice) dateKey = localDateKey(hit.date);
-      cleanTitle = P.titleWithoutDate(text, hit.spans);
-      // Only move an explicit clock time directly after the date. Keep ranges,
-      // guessed hours and other instructions in the title for review.
-      if (times.length === 1 && !times[0].end && hit.spans.length === 1 && masked.length === text.length) {
-        const [from, to] = hit.spans[0];
-        const suffix = text.slice(to);
-        if (/^\s+(?:(?:at|by)\s+)?(?:(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]\.?\s?m\.?|(?:[01]\d|2[0-3]):[0-5]\d)$/i.test(suffix)) {
-          dueTime = times[0].start.map(n => String(n).padStart(2, '0')).join(':');
-          cleanTitle = P.titleWithoutDate(text, [[from, text.length]]);
-        }
-      }
-    }
-  } catch (e) { /* offline before the parser was cached: the form still opens */ }
+  const { date, time: dueTime, title: cleanTitle, question } = await readTypedTask(text);
+  const dateKey = date && !question ? localDateKey(date) : null;
   const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const subj = getSubjectList().find(sj => (sj.code && words.includes(String(sj.code).toLowerCase()))
     || (sj.name && text.toLowerCase().includes(String(sj.name).toLowerCase())));

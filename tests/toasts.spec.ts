@@ -561,6 +561,7 @@ async function quickAdd(page: Page, text: string) {
   const input = page.locator('#quick-add-input:visible').first();
   await input.fill(text);
   await input.press('Enter');
+  await expect(input).toHaveValue('');   // saved: the date reader loads on the first add
 }
 // Let the 2.5 s push debounce run so the fake push is waiting.
 const pushWaiting = async (page: Page) => {

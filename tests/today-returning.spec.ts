@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, Route } from '@playwright/test';
 
 // Today for a student coming back: the day leads, every task past its date
 // waits in one "N Late" line (nothing closed or deleted until the student
@@ -195,6 +195,88 @@ for (const [choice, due] of Object.entries({ Today: '2026-09-24', Tomorrow: '202
     }
   });
 }
+
+// The clock in seed() is Thursday 24 September 2026.
+const addOnToday = async (page: Page, text: string) => {
+  await seed(page, { cos_custom_tasks: [] });
+  const input = page.locator('#quick-add-input:visible').first();
+  await input.fill(text);
+  return input;
+};
+const savedTasks = (page: Page) => page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks));
+
+for (const [text, tile, dueDate, startTime] of [
+  ['DBMS sheet Monday 5 October at 5 PM', 'Due Monday 5 Oct', '2026-10-05', '17:00'],
+  ['DBMS sheet 15th March', 'Due Monday 15 Mar', '2027-03-15', undefined],
+  ['DBMS sheet 28 September', 'Due Monday 28 Sep', '2026-09-28', undefined],
+  ['DBMS sheet at 5 PM on Friday', 'Due Friday 25 Sep', '2026-09-25', '17:00'],
+  ['DBMS sheet next week', 'Due Thursday 1 Oct', '2026-10-01', undefined],
+] as const) {
+  test('Quick Add saves the day and time written: ' + text, async ({ page }) => {
+    const input = await addOnToday(page, text);
+    await expect(page.locator('#today-read')).toContainText(tile);
+    await input.press('Enter');
+    await expect(page.locator('.toast-line1')).toHaveText(startTime ? / at 5:00 PM$/ : / \d{4}$/);
+    const tasks = await savedTasks(page);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ title: text, dueDate });
+    expect(tasks[0].startTime).toBe(startTime);
+    await expect(input).toHaveValue('');
+  });
+}
+
+for (const [text, says] of [['Essay 04/05/2030 at 5 PM', '4 May or 5 Apr'], ['Essay Tuesday 28 September', '28 Sept is not a Tuesday'], ['Essay 1 September', 'has passed']]) {
+  test('Quick Add asks instead of guessing: ' + text, async ({ page }) => {
+    const input = await addOnToday(page, text);
+    await expect(page.locator('#today-read')).toContainText(says);
+    await input.press('Enter');
+    const prompt = page.locator('#quick-add-container');
+    await expect(prompt).toContainText(says);
+    expect(await savedTasks(page)).toEqual([]);
+    await prompt.locator('input').fill('2030-05-04');
+    await prompt.getByRole('button', { name: 'Save', exact: true }).click();
+    const [saved] = await savedTasks(page);
+    expect(saved.dueDate).toBe('2030-05-04');
+    expect(saved.startTime).toBe(text.includes('5 PM') ? '17:00' : undefined);
+  });
+}
+
+test('Quick Add: two quick Enters save one task', async ({ page }) => {
+  await addOnToday(page, 'DBMS sheet Friday');
+  await page.evaluate(() => Promise.all([(window as any).handleQuickAdd(), (window as any).handleQuickAdd()]));
+  expect(await savedTasks(page)).toHaveLength(1);
+});
+
+test.describe('without the saved copy of the app', () => {
+  test.use({ serviceWorkers: 'block' }); // else it still serves the date reader
+  for (const [how, block] of [['cannot load', (r: Route) => r.abort()], ['never answers', () => {}]] as const) test('Quick Add asks for the day when the date reader ' + how, async ({ page }) => {
+    await page.route('**/deadline-import.js*', block);
+    const input = await addOnToday(page, 'DBMS sheet Friday');
+    await input.press('Enter');
+    await expect(page.locator('#quick-add-date')).toBeVisible();
+    await expect(input).toHaveValue('DBMS sheet Friday');
+    expect(await savedTasks(page)).toEqual([]);
+  });
+
+  for (const [text, day] of [['DBMS sheet Friday', '2026-09-25'], ['DBMS sheet', '2026-09-24']]) test('Quick Add keeps what is typed while the date reader loads: ' + text, async ({ page }) => {
+    let arrive = () => {};
+    const slow = new Promise<void>((r) => { arrive = r; });
+    await page.route('**/deadline-import.js*', async (r) => { await slow; await r.continue(); });
+    const input = await addOnToday(page, text);
+    await input.press('Enter');
+    await input.fill('OS journal');
+    arrive();
+    if (day === '2026-09-24') {
+      const prompt = page.locator('#quick-add-container');
+      await expect(prompt).toContainText('When is "DBMS sheet" due?');
+      await expect(input, 'the prompt leaves the cursor where the student is typing').toBeFocused();
+      await prompt.getByRole('button', { name: 'Today', exact: true }).click();
+    }
+    await expect(page.locator('.toast-line1')).toContainText('DBMS sheet');
+    expect(await savedTasks(page)).toMatchObject([{ title: text, dueDate: day }]);
+    await expect(input).toHaveValue('OS journal');
+  });
+});
 
 test('Undo bulk Tomorrow keeps a later completion and a later date edit', async ({ page }) => {
   await seed(page, { cos_custom_tasks: TASKS.slice(0, 3) });
