@@ -58,8 +58,8 @@ check('mode words are Light and Dark', app.THEME_LABELS['paper-slate'] === 'Ligh
 check('every Theme has a name and a swatch', app.ALL_ACCENTS.every(a => app.ACCENT_LABELS[a] && app.PALETTE_SWATCHES.some(p => p.accent === a)));
 check('old flat theme values still map to a Theme', Object.values(app.LEGACY_ACCENT_THEME_MAP).every(a => app.ALL_ACCENTS.includes(a)) && app.normalizeThemeSetting('honeyed-lavender') === 'paper-slate');
 const note = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.note]));
-check('palette notes', note.terracotta === 'Charcoal · marigold' && note.rose === 'Wine · olive' && note.lavender === 'Navy · persimmon' && note.apricot === 'Iron teal · lilac');
+check('palette notes', note.terracotta === 'Charcoal · marigold' && note.rose === 'Wine · olive' && note.lavender === 'Blue · pink' && note.apricot === 'Plum · lavender');
 const sw = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.colors.join(',').toLowerCase()]));
-check('swatch colours (page, ink, now card)', sw.terracotta === '#f3f1ea,#1d2024,#25292f' && sw.rose === '#eef0e4,#2e3428,#683238' && sw.lavender === '#eaeef2,#1d3346,#223f5d' && sw.apricot === '#e7edeb,#1d3433,#1c4a4e');
+check('swatch colours (page, ink, now card)', sw.terracotta === '#f3f1ea,#1d2024,#25292f' && sw.rose === '#eef0e4,#2e3428,#802626' && sw.lavender === '#eaeef2,#1d3346,#1c4286' && sw.apricot === '#eeebf1,#2b1f30,#501345');
 if (fails) { console.error(`${fails} theme check(s) failed`); process.exit(1); }
 console.log('All theme auto checks passed.');

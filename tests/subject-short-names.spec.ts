@@ -58,9 +58,9 @@ test('Subjects and Today: initials in the ring and on the class sheet', async ({
 
   await go(page, 'dashboard');
   const today = page.locator('#page-dashboard');
-  await expect(today.locator('.c2-now h2')).toContainText('Art of Public Speaking');
+  await expect(today.locator('.c2-now .front h2')).toContainText('Art of Public Speaking');
   await expect(today).not.toContainText('MGM51OEL115');
-  await today.locator('.c2-now [data-c2-open]').click();
+  await today.locator('.c2-now .front h2').click();
   const row = page.locator('#c2-sheet').getByRole('button', { name: /^Short name/ });
   await expect(row).toContainText('APS');
   await expect(row).toContainText('Made from the name');

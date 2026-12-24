@@ -34,6 +34,13 @@ export function failures(log, around = 2) {
   return out;
 }
 
+// A run can fail with no failed job: GitHub refused it before any job started, or it was cancelled.
+export function noFailedJob(run, conclusion, jobCount) {
+  if (!conclusion || conclusion === 'success') return `Run ${run}: no failed job.`;
+  if (!jobCount) return `Run ${run}: ${conclusion}, but no job ever started, so there is no log. Open the run on GitHub for the reason.`;
+  return `Run ${run}: ${conclusion}, but no single job failed.`;
+}
+
 function gh(...args) {
   const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) { console.error(`gh ${args.join(' ')} failed:\n${r.stderr.trim()}`); process.exit(1); }
@@ -48,11 +55,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!runs.length) { console.error(`No CI run found for ${branch}.`); process.exit(1); }
     run = String(runs[0].databaseId);
   }
-  const { jobs } = JSON.parse(gh('run', 'view', run, '--json', 'jobs'));
+  const { jobs, conclusion } = JSON.parse(gh('run', 'view', run, '--json', 'jobs,conclusion'));
   const bad = jobs.filter((j) => j.conclusion === 'failure');
   const pending = jobs.filter((j) => j.status !== 'completed').map((j) => j.name);
   if (pending.length) console.log(`Still running: ${pending.join(', ')}`);
-  if (!bad.length) { console.log(`Run ${run}: no failed job.`); process.exit(0); }
+  if (!bad.length) { console.log(noFailedJob(run, conclusion, jobs.length)); process.exit(0); }
   fs.mkdirSync('test-results', { recursive: true });
   for (const job of bad) {
     const log = gh('api', '--allow-escape-sequences', `repos/{owner}/{repo}/actions/jobs/${job.databaseId}/logs`);

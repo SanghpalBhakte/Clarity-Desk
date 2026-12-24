@@ -22,6 +22,12 @@ function check(name, problems) {
 }
 
 const CDN_RE = /^https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@([0-9a-f]{40})\/(.+)$/;
+// A fallback can be served at any path, so its relative assets resolve from
+// the hosting root. Everything else must match the main shell.
+check('404.html matches index.html with a root base URL',
+  read('404.html') === html.replace('<head>\n', '<head>\n  <base href="/" />\n')
+    ? [] : ['Sync 404.html with index.html, keeping its root base URL.']);
+
 const listStart = sw.indexOf('PRECACHE_ASSETS = [');
 const precache = [...sw.slice(listStart, sw.indexOf('];', listStart)).matchAll(/'([^']+)'/g)].map((m) => m[1]);
 // The file a precache entry stands for, relative to the repo root.

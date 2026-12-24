@@ -19,11 +19,12 @@ import { decide } from './ci-scope.mjs';
 
 // The npm steps of test.yml, in order. `full` marks a step CI skips on a tooling-only PR
 // (the `if: steps.scope.outputs.full != 'false'` line right after it).
+// A suite CI splits with `-- --shard=1/3` is listed once and runs whole here.
 export function ciSteps(yaml) {
   const lines = yaml.split('\n');
   const steps = [];
   lines.forEach((line, i) => {
-    const m = line.match(/^\s*-\s*run:\s*npm (?:run (\S+)|(test))\s*$/);
+    const m = line.match(/^\s*-\s*run:\s*npm (?:run (\S+)|(test))(?:\s+--\s+--shard=\d+\/\d+)?\s*$/);
     if (!m) return;
     const script = m[1] || m[2];
     const full = /steps\.scope\.outputs\.full\s*!=\s*'false'/.test(lines[i + 1] || '');

@@ -24,7 +24,8 @@ const RUNS = [
   ...THEMES.flatMap((t) => [393, 1280].map((w) => ({ t, w, m: 'midnight-ink' }))),
 ];
 
-// Font sizes a screen may use (px): phone 34 title, 20 smart line, 16 rows, 14 second lines, 12 strip; laptop 38 and 22.
+// Font sizes a screen may use (px): phone 34 title, 20 smart line, 16 rows, 14 second lines, 12 smallest; laptop 38 and 22.
+// Today's card alone adds 24 (class name) and 44 (the percentage on its back).
 const SIZES = [12, 14, 16, 20, 34, 38, 22];
 
 // Not calm yet: [screen][rule] -> the ticket that makes it pass. Remove an entry when its ticket lands.
@@ -41,7 +42,7 @@ function collect(args: { sizes: number[]; year: string }): { rule: string; what:
   const page = document.querySelector('.section-page.active') as HTMLElement | null;
   if (!page) return [{ rule: 'no-sideways-scroll', what: 'no active page' }];
   const vis = (el: Element) => {
-    if (el.closest('.c2-ul, .c2-now-ul')) return false;   // swipe underlays: under the row, seen only mid-swipe
+    if (el.closest('.c2-ul, .c2-side[inert]')) return false;   // swipe underlays: under the row, seen only mid-swipe
     const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
     for (let e: Element | null = el; e; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
     return true;
@@ -92,8 +93,8 @@ function collect(args: { sizes: number[]; year: string }): { rule: string; what:
   for (const el of texts) {
     const cs = getComputedStyle(el);
     const cut = (cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none') && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
-    // Only a task's title may end in "…" (Today's task rows and the Tasks list).
-    if (cut && !el.closest('.c2-tname, .assignment-title')) out.push({ rule: 'no-clipped-text', what: name(el) });
+    // Only a task's title may end in "…" (Today's task rows, the late tasks' names, and the Tasks list).
+    if (cut && !el.closest('.c2-tname, .stale-names, .assignment-title')) out.push({ rule: 'no-clipped-text', what: name(el) });
   }
 
   if (page.id === 'page-dashboard') {
@@ -118,7 +119,7 @@ function collect(args: { sizes: number[]; year: string }): { rule: string; what:
     const fam = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
     if (fam !== 'Lexend') out.push({ rule: 'only-lexend', what: `${fam}: ${name(el)}` });
     const px = Math.round(parseFloat(cs.fontSize));
-    if (!args.sizes.includes(px)) out.push({ rule: 'font-sizes', what: `${px}px: ${name(el)}` });
+    if (!args.sizes.includes(px) && !([24, 44].includes(px) && el.closest('.c2-card'))) out.push({ rule: 'font-sizes', what: `${px}px: ${name(el)}` });
   }
 
   // The accent (and its soft wash) only on "now": the live strip block, the now card, the now mark.
@@ -128,7 +129,7 @@ function collect(args: { sizes: number[]; year: string }): { rule: string; what:
   const acc = [rgb(root.getPropertyValue('--c2-acc').trim()), rgb(root.getPropertyValue('--c2-acc-soft').trim())];
   probe.remove();
   for (const el of page.querySelectorAll('*')) {
-    if (!vis(el) || el.closest('.c2-blk.live, .c2-now, .c2-nowmark, .palette-swatch, .theme-swatch')) continue;
+    if (!vis(el) || el.closest('.c2-now, .palette-swatch, .theme-swatch')) continue;
     const cs = getComputedStyle(el);
     if (acc.includes(cs.backgroundColor) || (acc.includes(cs.color) && (el.textContent || '').trim())) out.push({ rule: 'accent-only-now', what: name(el) });
   }

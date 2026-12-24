@@ -10,8 +10,8 @@ async function freshWelcome(page: Page, width: number, height: number) {
 }
 
 async function startTour(page: Page, name: string | null) {
-  await page.getByText('More setup options').click();
-  await page.getByRole('button', { name: 'Show me around' }).click();
+  await page.getByText('More options').click();
+  await page.getByRole('button', { name: 'Tour the full app' }).click();
   if (name) {
     await page.locator('#ob-name').fill(name);
     await page.locator('#ob-name').press('Enter');
@@ -187,20 +187,22 @@ test.describe('First-run tour', () => {
   });
 });
 
-// Look around first: a short tour of Today on a new desk. It never saves
+// Tour Today: a short tour of Today on a new desk. It never saves
 // anything, and Escape on the welcome still just closes it.
-test.describe('Look around first tour', () => {
+test.describe('Tour Today', () => {
   for (const [w, h, last] of [[390, 844, 'in More'], [320, 640, 'in More'], [1280, 720, 'further down']] as const) {
     test(`${w}px: walks Today, types an example it never adds, ends on Add timetable`, async ({ page }) => {
       await freshWelcome(page, w, h);
-      await page.getByRole('button', { name: 'Look around first' }).click();
+      await page.locator('#onboarding-backdrop').getByText('More options').click();
+      await page.getByRole('button', { name: 'Tour Today' }).click();
       await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
       const bubble = page.locator('.tour-bubble');
       await expect(bubble).toContainText('1 of 5');
       await expect(bubble).toContainText('Your day, at a glance');
       await expect(page.locator('.tour-ghost')).toHaveCount(3);
       await page.locator('.tour-next').click();
-      await expect(bubble).toContainText('Three ways to start');
+      await expect(bubble).toContainText('Two ways to start');
+      await expect(bubble).toContainText('You can add attendance later.');
       await expect(page.locator('.tour-ghost')).toHaveCount(0);
       await page.locator('.tour-next').click();
       await expect(bubble).toContainText('3 of 5');
@@ -219,6 +221,7 @@ test.describe('Look around first tour', () => {
         await page.locator('.tour-next').click();
       }
       await expect(bubble).toContainText("That's Today");
+      await expect(bubble).toContainText('choose Later to start with a deadline');
       await page.getByRole('button', { name: "Let's do it" }).click();
       await expect(page.locator('#tour-root')).toHaveCount(0);
       expect(await page.evaluate(() => localStorage.getItem('cos_custom_tasks'))).toBeNull();
@@ -232,7 +235,8 @@ test.describe('Look around first tour', () => {
     await page.waitForTimeout(800);
     await expect(page.locator('#tour-root')).toHaveCount(0);
     await page.evaluate(() => (window as any).showOnboardingModal());
-    await page.getByRole('button', { name: 'Look around first' }).click();
+    await page.locator('#onboarding-backdrop').getByText('More options').click();
+    await page.getByRole('button', { name: 'Tour Today' }).click();
     await page.locator('.tour-next').click();
     await page.locator('.tour-next').click();
     await expect(page.locator('#quick-add-input:visible')).not.toHaveValue('', { timeout: 4000 });

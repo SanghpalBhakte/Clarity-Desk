@@ -1,5 +1,6 @@
 {
   "backup": {
+    "backupFormat": 1,
     "profile": {
       "name": "Riya",
       "college": "Sample College",

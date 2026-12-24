@@ -31,6 +31,7 @@ node_modules/
 Claude outputs/
 playwright-report/
 test-results/
+# PR and issue bodies for gh --body-file (see .claude/hooks/bash-guard.mjs)
 .pr/
 .tempmediaStorage/
 

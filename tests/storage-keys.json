@@ -11,7 +11,7 @@
     "cos_semester_pick": { "why": "A desk choice in progress on this device: its old values, removed when the choice is done (crash recovery)" },
     "cos_semester_revision": { "why": "Last local semester snapshot used to detect conflicting changes" },
     "cos_attendance_v2": {
-      "why": "reserved: attendance v2 store, nothing reads or writes it yet; add to backups before it goes live"
+      "why": "reserved: attendance v2 store, only read or cleared, never given a value; it needs a DESK_DATASETS row before it goes live (tests/verify_attendance_key_in_backups.mjs)"
     },
     "cos_att_v2_state": {
       "why": "device setting: which attendance math this device shows"
@@ -68,7 +68,7 @@
       "why": "per-device push state"
     },
     "cos_push_device": {
-      "why": "per-device push id and secret"
+      "why": "per-device push id and secret, and whether and when to offer reminders"
     },
     "cos_install_prompt": {
       "why": "per-device card dismissal"
@@ -105,6 +105,10 @@
     },
     "cos_vault_view_full": {
       "why": "per-device view preference"
+    },
+    "cos_first_deadline_draft_v1": {
+      "store": "sessionStorage",
+      "why": "unsaved first deadline handed to the next reload in this tab only"
     },
     "cos_auth_redirect": {
       "store": "sessionStorage",

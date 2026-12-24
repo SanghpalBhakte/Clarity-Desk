@@ -28,6 +28,14 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - If you change structure or data flow, update `docs/ARCHITECTURE.md` in the same task.
 - Read `docs/ARCHITECTURE.md` for structure and data flow instead of exploring from scratch; `docs/AUDIT.md` lists known issues.
 - Screens students see follow `docs/POLISH.md`: anything new on Today replaces or folds something, or changes the spec first.
+- `app.js` and `style.css` have a line ceiling (`tests/size-ceiling.json`). New features go in their own lazy file. Raising it needs a written reason.
+
+## Daily loop
+- Start with `git status -sb`, the intended outcome and one way to prove it. Check existing tests and prior decisions. Carry approvals forward within scope. Ask again only if a new decision is needed.
+- Keep one writer per change. When switching agents, pass the branch/worktree, current diff, decisions, exact checks and results, and the next open question. Verify what changed since the handoff before repeating work.
+- While iterating, reproduce the issue first. Run the closest check after each small fix, e.g. `node tests/verify_ci_scope.mjs` for CI scope or `npx playwright test tests/toasts.spec.ts --project=chromium-mobile -g "celebrations during class"` for that phone flow. Confirm the intended case ran. If the same failure repeats, isolate the cause before trying another fix.
+- Before review, inspect the whole diff (including new files) against `CODING_STANDARDS.md`, check the most likely adjacent regression and run **all** applicable Verification commands below on the final changes. After fixes, rerun affected checks. Reuse results only while their inputs and environment are unchanged. Report skips and unverified cases. Run touched specs with `--project=chromium-desktop` as well as phone size: CI's `test:sync-flows` and `test:screens` run only at laptop size.
+- Follow the draft, review and latest-commit CI rules below. `merge-pr` only accepts `claude/*`. For other branches, report the PR state and any pending merge step. Keep shipping separate.
 
 ## Protected systems — inspect carefully, explain risk before touching
 - `cos_*` storage schemas
@@ -64,8 +72,9 @@ Vanilla JS, no build step. `localStorage` is the source of truth; Firebase is op
 - Before pull/merge/rebase, report `git status`, branch, and remotes first.
 
 ## Shipping (batched: only when the user says "ship")
+- Push a branch once per round: before each push run lint, `npm test` and the specs for the area touched; gather review/codex fixes into one push. Each push cancels and restarts CI and can leave the next run queued for many minutes.
 - Open PRs with `gh pr create --draft`; run `gh pr ready <n>` only once the review is done and its fixes are pushed. merge-pr waits while a PR is a draft.
-- Run `codex review --base origin/main` before `gh pr ready` on changes to app logic, and fix or answer what it finds. Codex's GitHub app reviews again once the PR is ready (it skips drafts); merge-pr waits on its unresolved threads. If `codex review` cannot run, use the `code-review` skill on the branch instead and say so in the PR.
+- Run `codex review --base origin/main` before `gh pr ready` only when the owner asks or the work is major, and fix or answer what it finds. Codex's GitHub app reviews again once the PR is ready (it skips drafts); merge-pr waits on its unresolved threads. If `codex review` was called for but cannot run, use the `code-review` skill on the branch instead and say so in the PR.
 - After every change, merge the `claude/*` PR with `npm run merge-pr -- <n> [<n> ...]` (rules and behaviour in its header), and confirm the folder matches `origin/main` (same `HEAD`, clean `git status`). Do not run `npm run ship` then: merged PRs wait on `main` (nothing goes live until ship).
 - Run `npm run ship` only when the user says to ship, so several PRs go out as one version: follow the `ship` skill. Exception: an urgent fix for something broken for students ships right away.
 - Commit messages and PR commit subjects: plain words for students, because they become Dev Notes. Start with `chore:` for tooling/test-only changes. Never add a version label like `(vN)`: Dev Notes show the date, and the cache number stays internal.
@@ -83,3 +92,7 @@ GitHub Issues on SanghpalBhakte/Clarity-Desk (via `gh`). See `docs/agents/issue-
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Product & UX research
+
+Reddit + GitHub research workflow grounded in current code. See `docs/agents/research.md`.

@@ -1,8 +1,8 @@
-// First-run tours. Loaded only when a student taps Show me around or Look
-// around first (import() in app.js; precached by sw.js so it works offline).
+// First-run tours. Loaded only when a student taps Tour the full app or Tour
+// Today (import() in app.js; precached by sw.js so it works offline).
 // They dim the real page and light up one real thing at a time, with a short
-// bubble: Show me around walks the tabs (phone) or sidebar (laptop); Look
-// around first walks Today itself, with two small display-only demos. Nothing
+// bubble: Tour the full app walks the tabs (phone) or sidebar (laptop); Tour
+// Today walks Today itself, with two small display-only demos. Nothing
 // here reads or writes stored data; the name comes in from app.js and is set
 // with textContent.
 
@@ -26,9 +26,9 @@ const APP_STOPS = [
       : 'Calendar, study vault, settings and backups live in here.') },
   { targets: ['.c2-empty'], last: true,
     title: (n) => (n ? `That's the tour, ${n}!` : "That's the tour!"),
-    text: 'Last thing. Add your timetable and Today fills up with your real classes.' }
+    text: 'Add your timetable now, or choose Later to start with a deadline.' }
 ];
-// Look around first: Today on a new desk. A target "a+b" lights both at once.
+// Tour Today: Today on a new desk. A target "a+b" lights both at once.
 const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const TODAY_STOPS = [
   { targets: ['.c2-empty-strip'],
@@ -46,8 +46,8 @@ const TODAY_STOPS = [
       return () => g.remove();
     } },
   { targets: ['.c2-empty .c2-rows'],
-    title: () => 'Three ways to start',
-    text: 'A photo of your timetable, your attendance so far, or one deadline. Each takes about a minute.' },
+    title: () => 'Two ways to start',
+    text: 'Add your timetable or type one deadline. You can add attendance later.' },
   { targets: ['.today-qa'],
     title: () => 'Just type what\'s due',
     text: "Write it the way you'd say it. Clarity Desk finds the day before you save.",
@@ -78,7 +78,7 @@ const TODAY_STOPS = [
       : 'Timetable, Subjects and Tasks. Calendar, Vault and Settings are in More.') },
   { targets: ['.c2-empty .c2-face'], last: true,
     title: () => "That's Today",
-    text: 'Start with your timetable and Today fills up with your real classes.' }
+    text: 'Add your timetable now, or choose Later to start with a deadline.' }
 ];
 const PAD = 6;
 const EDGE = 12;

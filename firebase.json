@@ -81,7 +81,7 @@
           ]
         },
         {
-          "source": "/@(index.html|404.html|sw.js|manifest.json)",
+          "source": "/@(index.html|class.html|404.html|sw.js|manifest.json)",
           "headers": [
             {
               "key": "Cache-Control",
@@ -181,7 +181,7 @@
           ]
         },
         {
-          "source": "/@(index.html|404.html|sw.js|manifest.json)",
+          "source": "/@(index.html|class.html|404.html|sw.js|manifest.json)",
           "headers": [
             {
               "key": "Cache-Control",

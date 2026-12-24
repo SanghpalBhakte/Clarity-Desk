@@ -55,6 +55,9 @@ export function decide(snap) {
   if (pr.baseRefName !== 'main') return stop(`it targets ${pr.baseRefName}, not main`);
   // A push during the wait would be untested: green checks then belong to another commit.
   if (pr.headRefOid !== snap.pinnedOid) return stop('the branch got a new commit while CI ran: run merge-pr again for its checks');
+  // Before updating or waiting: the fix is a new commit, so CI on this one is wasted (#709 and #715
+  // each waited out all of CI first).
+  if (snap.unresolvedThreads) return stop(`${snap.unresolvedThreads} review thread(s) unresolved`);
   // Tests runs on PRs only, so main gets exactly what CI tested only if the branch already has
   // main's latest commit.
   if (typeof snap.behind !== 'number') return stop('could not tell whether the branch has main\'s latest commit');
@@ -88,7 +91,6 @@ export function decide(snap) {
     return wait('waiting for GitHub to work out mergeability', MERGEABLE_POLL_MS);
   }
   if (snap.mergeable !== 'MERGEABLE') return stop(`mergeable is ${snap.mergeable} (${snap.mergeStateStatus})`);
-  if (snap.unresolvedThreads) return stop(`${snap.unresolvedThreads} review thread(s) unresolved`);
   return { action: 'merge', reason: `CI green on ${snap.pinnedOid.slice(0, 7)}, no conflict, no unresolved threads, has main's latest commit` };
 }
 

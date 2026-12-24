@@ -22,6 +22,9 @@ const blocked = [
   'echo hi; npx playwright test',
   'gh pr create --title t --body "line one\nline two"',
   `cd "${ROOT}" && gh pr view 1`,
+  'gh run view 1 --log-failed > "$TMPDIR/ci.log"',
+  'npm run test:visual >> out.log 2>&1',
+  'npm run ui:shots -- --screen today | tail -4',
   'npm --prefix ".claude/worktrees/x" run test:pwa-smoke',
   'npm -C .claude/worktrees/x run test',
 ];
@@ -30,6 +33,9 @@ const allowed = [
   'gh pr create --title "a | b" --body-file .pr/pr-body.md',
   'npx playwright test tests/x.spec.ts --reporter=line',
   'npm run test:pwa-smoke',
+  'npm run ui:shots -- --screen today --desk messy --scale 1',
+  'gh pr create --title "a > b" --body-file .pr/pr-body.md',
+  'npm run test:visual 2>&1',
   'npm run test:pwa-smoke --prefix .claude/worktrees/x',
   'npm --prefix .claude/worktrees/x run lint',
   'git log --oneline | head -3',
@@ -40,7 +46,7 @@ for (const c of blocked) { const r = run(c); check(`blocks: ${c.split('\n')[0]}`
 for (const c of allowed) { const r = run(c); check(`allows: ${c}`, r.status === 0, `exit ${r.status}: ${r.stderr.trim()}`); }
 
 const msg = run('gh pr view 1 | head').stderr;
-check('message points at a body file both sides can read', msg.includes(".pr/") && !msg.includes('$TMPDIR'), msg.trim());
+check('message points at a body file both sides can read', msg.includes('.pr/pr-body.md') && !msg.includes('test-results/') && !msg.includes('$TMPDIR'), msg.trim());
 
 if (fails) process.exit(1);
 console.log('Bash guard checks passed.');

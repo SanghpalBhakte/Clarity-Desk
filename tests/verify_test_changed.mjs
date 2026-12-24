@@ -15,6 +15,13 @@ for (const s of ['lint', 'test', 'test:pwa-smoke', 'test:onboarding', 'test:scre
 check('lint and npm test run on every PR', steps.filter((s) => !s.full).map((s) => s.script).join() === 'lint,test', JSON.stringify(steps));
 check('each npm script exists in package.json', names.every((n) => n === 'test' || JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts[n]), names.join());
 
+// A step written in a form ciSteps cannot read would be skipped silently, so count them all.
+const npmLines = yaml.split('\n').filter((l) => /\bnpm (?:run\s|test\b)/.test(l) && !/^\s*#/.test(l));
+const unread = npmLines.filter((l) => !ciSteps(l).length);
+check('every npm step in test.yml is understood', npmLines.length > 0 && !unread.length, unread.join(' | '));
+const split = `      - run: npm run test:b -- --shard=1/2\n        if: steps.scope.outputs.full != 'false'\n      - run: npm run test:b -- --shard=2/2\n        if: steps.scope.outputs.full != 'false'\n`;
+check('a suite CI splits into parts runs once, whole', JSON.stringify(ciSteps(split)) === JSON.stringify([{ script: 'test:b', full: true }]), JSON.stringify(ciSteps(split)));
+
 const unitTests = JSON.parse(fs.readFileSync('tests/unit-tests.json', 'utf8'));
 const app = plan({ yaml, files: ['whatsapp-import.js'], unitTests });
 check('an app file runs the browser suites (the #659 miss)', app.scope.full && app.steps.some((s) => s.script === 'test:pwa-smoke'), JSON.stringify(app.steps));

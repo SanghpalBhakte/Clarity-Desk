@@ -13,7 +13,11 @@ import './_toast-dom-shim.mjs';
 //  - "came back on a later day" is sent once; a student who already had a
 //    desk when counting began is not counted as new;
 //  - cos_usage is the only key written, is left out of backups and sync,
-//    and never stops the old-address redirect.
+//    and never stops the old-address redirect;
+//  - a week of use (second day, with a timetable or own task) is counted once
+//    per Monday-to-Sunday week, and a saved Timetable link once per device;
+//  - those and "link opened" end in a random part, so classmates on one
+//    phone model and Wi-Fi are not merged into one visit.
 // ==================================================================
 process.env.TZ = 'Asia/Kolkata';
 import fs from 'fs';
@@ -63,7 +67,7 @@ const stubImports = (src) => src.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, flushUsageQueue, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
+const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, trackWeekActive, commitExtractedTimetable, setLink: (v) => { pendingTimetableLink = v; }, flushUsageQueue, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
 const CODE_RE = /const GOATCOUNTER_CODE = '[^']*';/;
 if (!CODE_RE.test(appSrc)) throw new Error('GOATCOUNTER_CODE line not found in app.js');
 const shipped = new Function(`${stubImports(appSrc)}\n${EXPORTS}`)();
@@ -311,10 +315,138 @@ check('Every event is wired to the screen it measures', () => {
     attendance_two_weeks: "trackUsageOnce('attTwoWeeks', 'attendance_two_weeks')",
     look_button: 'onclick="onboardingLookAround()"',
     settings_toggle: 'onchange="onUsageToggle(this)"',
-    online_flush: 'flushUsageQueue();\n  });'
+    online_flush: 'flushUsageQueue();\n  });',
+    week_on_return: "try { if (!document.hidden) trackWeekActive(); }"
   };
   const missing = Object.entries(need).flatMap(([k, v]) => [].concat(v).filter(s => !appSrc.includes(s)).map(s => `${k}: ${s}`));
   return missing.length === 0 ? true : missing.join('; ');
+});
+
+// ── Weekly active students ───────────────────────────────────
+const TASKS = { cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2027-01-08' }]) };
+const TT = { 1: [{ time: '10:00', end: '11:00', subject: 'Maths', type: 'lecture', batches: [] }], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
+const openOn = (day) => { NOW = new RealDate(`${day}T10:00:00+05:30`).getTime(); app.trackAppOpen(); };
+const weeks = () => paths().filter(p => p.startsWith('week_active/'));
+const shape = (p) => p.replace(/\/[a-z0-9]{4}$/, '');
+
+check('One open day in a week counts nothing; the second counts once; a third adds nothing', () => {
+  seed(TASKS);
+  openOn('2026-10-27'); openOn('2026-10-27');
+  const one = weeks().length;
+  openOn('2026-10-29');
+  const two = weeks().length;
+  openOn('2026-10-30'); openOn('2026-10-30');
+  return one === 0 && two === 1 && weeks().length === 1 ? true : `after day1=${one} day2=${two} day3=${weeks().length}`;
+});
+
+check('A second day with no timetable and no task counts nothing until there is one', () => {
+  seed();
+  openOn('2026-10-27'); openOn('2026-10-28');
+  const empty = weeks().length;
+  Object.assign(store, TASKS);
+  app.trackWeekActive(); app.trackWeekActive();
+  return empty === 0 && weeks().length === 1 ? true : `empty=${empty} after=${weeks()}`;
+});
+
+check('A saved timetable alone (no tasks) is enough', () => {
+  seed({ cos_custom_timetable: JSON.stringify(TT) });
+  openOn('2026-10-27'); openOn('2026-10-28');
+  return weeks().length === 1 ? true : `sent: ${paths()}`;
+});
+
+check('Wed 30 Dec 2026 and Fri 1 Jan 2027 are the same week', () => {
+  seed(TASKS);
+  openOn('2026-12-30'); openOn('2027-01-01');
+  const w = app.loadUsage().week;
+  return weeks().length === 1 && w.start === '2026-12-28' ? true : `sent=${weeks()} start=${w && w.start}`;
+});
+
+check('Sunday then Monday are different weeks: nothing sent', () => {
+  seed(TASKS);
+  openOn('2026-11-01'); openOn('2026-11-02');
+  return weeks().length === 0 ? true : `sent: ${weeks()}`;
+});
+
+check('Age is calendar weeks since the first open: w1, w2, then w5plus', () => {
+  seed(TASKS);
+  openOn('2026-10-27'); openOn('2026-10-28');
+  openOn('2026-11-02'); openOn('2026-11-03');
+  openOn('2026-11-16'); openOn('2026-11-17');
+  openOn('2026-11-23'); openOn('2026-11-24');
+  openOn('2027-02-01'); openOn('2027-02-02');
+  const got = weeks().map(p => shape(p).split('/')[2]).join(',');
+  return got === 'w1,w2,w4,w5plus,w5plus' ? true : `got ${got}`;
+});
+
+check('No link saved counts as other', () => {
+  seed(TASKS);
+  openOn('2026-10-27'); openOn('2026-10-28');
+  return /^week_active\/other\/w1\/[a-z0-9]{4}$/.test(weeks()[0] || '') ? true : `sent: ${weeks()}`;
+});
+
+for (const [how, started] of [['A normal save', false], ['A new-semester save', true]]) {
+  check(`${how} from a Timetable link is counted once, and weeks then count as link/w1`, () => {
+    seed(TASKS);
+    openOn('2026-10-12');
+    NOW = new RealDate('2026-10-27T10:00:00+05:30').getTime();
+    for (let i = 0; i < 2; i++) {
+      app.setLink({ date: '2026-10-20', groups: [] });
+      try { app.commitExtractedTimetable(JSON.parse(JSON.stringify(TT)), [], false, started); } catch (e) { /* screen drawing needs a real page */ }
+    }
+    const saved = paths().filter(p => p.startsWith('timetable_link_saved'));
+    openOn('2026-10-28');
+    openOn('2026-10-29');
+    return saved.length === 1 && app.loadUsage().linkSaved === '2026-10-27' && shape(weeks()[0] || '') === 'week_active/link/w1'
+      ? true : `saved=${saved} linkSaved=${app.loadUsage().linkSaved} week=${weeks()}`;
+  });
+}
+
+check('A save that did not come from a link is not counted', () => {
+  seed(TASKS);
+  app.setLink(null);
+  try { app.commitExtractedTimetable(JSON.parse(JSON.stringify(TT)), [], false); } catch (e) { /* screen drawing needs a real page */ }
+  return !paths().some(p => p.startsWith('timetable_link_saved')) && !app.loadUsage().linkSaved ? true : `sent: ${paths()}`;
+});
+
+check('Two identical phones send different paths for the same event', () => {
+  const out = [];
+  for (const name of ['timetable_link_opened', 'timetable_link_saved', 'week_active']) {
+    seed(); app.trackUsage(name); app.trackUsage(name);
+    const [a, b] = paths();
+    if (!new RegExp(`^${name}/[a-z0-9]{4}$`).test(a || '') || a === b) out.push(`${name}: ${a} ${b}`);
+  }
+  seed(); app.trackUsage('welcome_shown');
+  if (paths()[0] !== 'welcome_shown') out.push(`other events changed: ${paths()}`);
+  return out.length === 0 ? true : out.join('; ');
+});
+
+check('A waiting event keeps the same path when it goes out later', () => {
+  seed();
+  nav.onLine = false; app.trackUsage('timetable_link_opened');
+  const waiting = app.loadUsage().queue[0];
+  nav.onLine = true; app.flushUsageQueue();
+  return /^timetable_link_opened\/[a-z0-9]{4}$/.test(waiting || '') && paths()[0] === waiting ? true : `waiting=${waiting} sent=${paths()}`;
+});
+
+check('Opted out: nothing sent, and no week data kept', () => {
+  seed(TASKS);
+  openOn('2026-10-27');
+  app.onUsageToggle({ checked: false });
+  const cleared = !app.loadUsage().week;
+  sent.length = 0;
+  openOn('2026-10-28');
+  app.setLink({ date: '2026-10-20', groups: [] });
+  try { app.commitExtractedTimetable(JSON.parse(JSON.stringify(TT)), [], false); } catch (e) { /* screen drawing needs a real page */ }
+  const u = app.loadUsage();
+  return cleared && sent.length === 0 && !u.week && !u.linkSaved ? true : `cleared=${cleared} sent=${paths()} week=${JSON.stringify(u.week)} linkSaved=${u.linkSaved}`;
+});
+
+check('An older cos_usage without the new fields loads and keeps what it had', () => {
+  seed({ ...TASKS, cos_usage: JSON.stringify({ firstOpen: '2026-10-05', day2: true, once: { firstClass: true }, queue: [] }) });
+  const u = app.loadUsage();
+  openOn('2026-10-27'); openOn('2026-10-28');
+  return u.linkSaved === '' && u.week === null && u.firstOpen === '2026-10-05' && u.once.firstClass && shape(weeks()[0] || '') === 'week_active/other/w4'
+    ? true : `loaded=${JSON.stringify(u)} week=${weeks()}`;
 });
 
 console.log('\n========================================');

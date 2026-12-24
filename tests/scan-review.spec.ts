@@ -389,3 +389,34 @@ for (const width of [360, 1280]) {
     expect(await page.evaluate(() => (window as any).__ran)).toBeUndefined();
   });
 }
+
+// Release review (17 Dec 2026): a break the scan itself was unsure of, outside
+// any class, was shown as "Nothing flagged". The scan's doubt must stay visible.
+for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 900 }]) {
+  test(`At ${viewport.width} px a break the scan was unsure of asks for a check`, async ({ page }) => {
+    const rows = [...DEMO_SCAN.slice(0, 6), { ...DEMO_SCAN[6], isUncertain: true }];
+    const review = await openReview(page, viewport, rows);
+    await expect(review).not.toContainText('Nothing flagged');
+    await expect(review).toContainText('1 row needs a check');
+    await expect(review.locator('#preview-row-6')).toContainText('Check');
+
+    // Editing the break's name settles it, as for a class; saving is unchanged.
+    const name = review.locator('#preview-subject-6');
+    await name.fill('Lunch');
+    await name.press('Tab');
+    await expect(review).toContainText('Nothing flagged');
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await confirmReplace(page);
+    await expect(review).toBeHidden();
+    expect((await savedTimetable(page))[1].filter((c: any) => c.type === 'off').map((c: any) => c.time)).toEqual(['10:00']);
+  });
+}
+
+// Spec review (PR #661): the break doubt never leaks into class rows.
+test('A doubtful class switched to Off and back still asks for a check', async ({ page }) => {
+  const review = await openReview(page, { width: 1280, height: 900 }, SCAN);
+  await expect(review).toContainText('1 row needs a check');
+  await page.evaluate(() => (window as any).updatePreviewEntry(2, 'type', 'off'));
+  await page.evaluate(() => (window as any).updatePreviewEntry(2, 'type', 'lecture'));
+  await expect(review).toContainText('1 row needs a check');
+});

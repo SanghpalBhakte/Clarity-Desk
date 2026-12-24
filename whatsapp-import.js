@@ -216,9 +216,9 @@ export function createWhatsAppImport(deps) {
       const previous = c.title;
       if (c.kind === 'sub') c.title = waSubmissionTitle(c);
       if (waIsDuplicate(P, c, existing, previous)) dup.add(c.id);
-      // Moved (or maybe moved) by a later message, called off, or a day that
-      // can mean two dates: shown, but starts unticked.
-      else if (waMidnight(c.date) >= today && !c.unsure && !c.movedTo && !c.mayHaveMoved && !c.cancelled && !c.dayCheck) sel.add(c.id);
+      // Moved (or maybe moved) by a later message, called off, a day that can
+      // mean two dates, or a change not yet linked to its row: shown, but starts unticked.
+      else if (waMidnight(c.date) >= today && !c.unsure && !c.movedTo && !c.mayHaveMoved && !c.cancelled && !c.dayCheck && !c.changeCheck) sel.add(c.id);
     }
     const links = Array.isArray(result.links) ? result.links : [];
     const saved = waSavedLinkUrls();
@@ -288,6 +288,13 @@ export function createWhatsAppImport(deps) {
     return `${WA_DAY[d.getDay()]} ${d.getDate()} ${WA_MON[d.getMonth()]}`;
   }
 
+  // A new time the same day says the time ("Moved to 3:00 PM"), not just the day.
+  function waMovedLabel(c) {
+    const P = _wa.P;
+    return waMidnight(c.movedTo).getTime() === waMidnight(c.date).getTime() && c.hasTime
+      ? formatDisplayTime(P.hhmm(c.movedTo)) : waDayLabel(c.movedTo, _wa.now);
+  }
+
   function waTimeLabel(c) {
     if (!c.hasTime) return 'All day';
     const P = _wa.P;
@@ -302,7 +309,7 @@ export function createWhatsAppImport(deps) {
       <span class="wa-what">
         <span class="wa-chip wa-chip-${c.kind}">${WA_KIND_LABEL[c.kind] || 'Notice'}</span>
         ${_wa.dup.has(c.id) ? '<span class="wa-dup">Already in tasks</span>' : ''}
-        ${c.movedTo ? `<span class="wa-dup">Moved to ${waEsc(waDayLabel(c.movedTo, _wa.now))}</span>` : ''}
+        ${c.movedTo ? `<span class="wa-dup">Moved to ${waEsc(waMovedLabel(c))}</span>` : ''}
         ${c.cancelled ? '<span class="wa-dup">Cancelled</span>' : ''}
         ${c.mayHaveMoved ? `<span class="wa-dup">May have moved to ${waEsc(waDayLabel(c.mayHaveMoved, _wa.now))}</span>` : ''}
         ${c.dayCheck ? '<span class="wa-dup">Check the day</span>' : ''}

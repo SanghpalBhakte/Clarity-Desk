@@ -88,7 +88,7 @@ const KEY_MOVED_PROMPT        = 'cos_moved_prompt';
 const KEY_LAST_BACKUP         = 'cos_last_backup';   // day a Backup file was last made on this phone (device-only)
 const KEY_BACKUP_NUDGE        = 'cos_backup_nudge';  // day the "Back up now" reminder was last shown (device-only)
 const KEY_FIRST_SEEN          = 'cos_first_seen';    // day this phone first opened the app (device-only)
-// Anonymous usage counts: { optOut, firstOpen, day2, once: {}, queue: [] }.
+// Anonymous usage counts: { optOut, firstOpen, day2, once: {}, linkSaved, week, queue: [] }.
 // Device-only, left out of backups and sync.
 const KEY_USAGE               = 'cos_usage';
 
@@ -180,6 +180,7 @@ function safeSetStorage(key, val) {
     return true;
   } catch (err) {
     if (restoringTerm) throw err;
+    if (applyingCloudData) mergeWriteFailed = true;
     console.warn(`localStorage write error for key [${key}]:`, err);
     return false;
   }
@@ -248,10 +249,14 @@ const KEY_TERM_PICK = 'cos_semester_pick';
 const KEY_TERM_REV = 'cos_semester_revision';
 const termMaps = [KEY_ATTENDANCE, KEY_ATTENDANCE_BASELINE, KEY_ATTENDANCE_LIVE, KEY_MARK_SUBJECTS];
 let restoringTerm = false;
-const termKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
-  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH, KEY_PROFILE, KEY_HIDDEN_SUBJECTS,
-  KEY_STRIP_LABELS, KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED,
-  KEY_AIMS, KEY_TOMBSTONES, KEY_HOLIDAY];
+// A semester's records (with the Lab group and the sync copies made from them): "Restore entire
+// desk" clears these and takes the backup's, the old set is kept in Past semesters (#679).
+const termSetKeys = [KEY_TERM, KEY_TERM_REV, KEY_CUSTOM_TIMETABLE, KEY_TIMETABLE_CHOICE,
+  ...termMaps, KEY_ATTENDANCE_V2, KEY_ATT_REASSIGN_LOG, KEY_USER_BATCH,
+  KEY_CLEANUP_BACKUP, KEY_SIGNIN_BACKUP, KEY_SYNC_BASE, KEY_SYNC_LAST_PUSHED, KEY_TOMBSTONES]; // tombstones: ERP scan ones only (restoreDeskFromBackup)
+// Desk settings: a backup that omits one leaves this phone's value, as in the live app (#679).
+const termSettingKeys = [KEY_PROFILE, KEY_HIDDEN_SUBJECTS, KEY_STRIP_LABELS, KEY_AIMS, KEY_HOLIDAY];
+const termKeys = [...termSetKeys, ...termSettingKeys];
 let termChoice = '';
 let termLocked = false;
 const termId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
@@ -746,7 +751,15 @@ function prepareSemesterImport(data, rollback) {
     if (old) for (const h of data.semester.history) addTermHistory(m,h);
     return {...data,semester:m};
   }
-  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) throw Error('Missing semester fields');
+  if (!data.customTimetable && !data.attendance && !data.attendanceBaseline && !data.attendanceLive) {
+    // Before 22 Sep a Backup held no timetable or attendance: nothing to keep apart by semester,
+    // so it restores as in the live app (#675). A file naming a semester with no records is no Backup the app wrote.
+    if (data.semester || !Array.isArray(data.customTasks) || !termMap(data.profile)) throw Error('Missing semester fields');
+    // The profile is restored whole: a Lab group this phone has stays, whether or not the old
+    // profile names one, and even before any class or Mark. With none here, the file's comes in.
+    const group = String(loadProfile().batch || safeGetStorage(KEY_USER_BATCH, '') || '');
+    return group ? {...data, profile: {...data.profile, batch: group}} : data;
+  }
   const incoming = termRecords(data);
   if (data.semester) {
     for (const k of ['attendance','attendanceLive','attendanceBaseline','markSubjects']) if (!termMap(data[k])) throw Error('Incomplete attendance backup');
@@ -864,7 +877,7 @@ function migrationCheck(client, uid) {
 }
 // Same account everywhere, and no semester write in progress on this phone.
 function accountCheck(client, uid) {
-  if (!uid || uid !== currentUser?.uid ||
+  if (!ownsSync(uid, client.syncGen) ||
       (client.app.auth && client.app.auth().currentUser?.uid !== uid) ||
       termLocked || termRead(KEY_TERM_JOURNAL)) throw Error('Sync paused. Your local changes are safe.');
   const syncOwner = JSON.parse(termRead(KEY_SYNC_BASE) || 'null')?.uid;
@@ -1125,6 +1138,7 @@ async function reactivateSemester(client,uid,refs,root,active) {
     tx.set(refs.active,entry);
     tx.set(refs.bridge,{version:1,base:sharedFields(root),blocked:[],marks:legacyMarks(root)});
   });
+  migrationCheck(client,uid);
   termPut(migrationOwner,uid);
   const now=migrationLocal();
   migrationSave(uid,{uid,phase:'complete',again:true,before:now,after:now,root,entry});
@@ -1173,6 +1187,7 @@ async function semesterOff(client,uid) {
       return 'written';
     });
   }
+  accountCheck(client,uid);
   // Leave the new sync on this phone. Its records stay; the old sync takes over.
   if(onMove) migrationSave(uid,{...(m?.uid===uid ? m : {uid}),phase:'off'});
   if(deliveryState()?.uid===uid) termPut(KEY_TERM_DELIVERY,null);
@@ -1349,6 +1364,7 @@ async function startMigrationSession(client,uid,notify,ask) {
     return result;
   }
   const ch=await connectSemesterEmulator(client,uid,notify);
+  if (ch !== semesterChannel) return;
   const stop=ch.stop;
   let running=false,again=false;
   const refresh=async()=>{
@@ -1420,7 +1436,7 @@ function migrationTotals(d) {
 }
 function deliveryState() { return safeGetStorage(KEY_TERM_DELIVERY, null); }
 function validDelivery(ch) {
-  return ch && ch === semesterChannel && currentUser?.uid === ch.uid && termRead(migrationOwner)===ch.uid && currentSemesterView();
+  return ch && ch === semesterChannel && ownsSync(ch.uid, ch.client?.syncGen) && termRead(migrationOwner)===ch.uid && currentSemesterView();
 }
 function setDelivery(value) {
   if (!safeSetStorage(KEY_TERM_DELIVERY, value)) throw Error('Cannot save pending semester. Free up storage.');
@@ -1681,7 +1697,7 @@ function retrySemester(ch, delay) {
   ch.timer = setTimeout(() => sendSemester(ch),delay);
 }
 async function sendSemester(ch = semesterChannel) {
-  if (!validDelivery(ch) || ch.offline) return;
+  if (!validDelivery(ch) || ch.offline || signinUndoPending || signinHeld(ch.uid)) return;
   if (ch.busy) return ch.busy;
   const op = deliveryState();
   if (!op?.pending || op.id !== viewedTerm || op.uid !== ch.uid) return;
@@ -1760,7 +1776,13 @@ async function sendSemester(ch = semesterChannel) {
       ch.refresh?.();
     } catch (err) {
       if (active()) {
-        ch.notify('Saved locally · retry pending');
+        if (isTransientOfflineError(err)) {
+          clearTimeout(ch.timer);
+          ch.offline = true;
+          ch.notify('Saved locally · waiting to sync');
+          return;
+        }
+        ch.notify(err?.code === 'permission-denied' ? 'Sync blocked · saved here' : 'Saved locally · retry pending');
         retrySemester(ch, ch.delay);
         ch.delay = Math.min(60000, ch.delay * 2);
       }
@@ -1804,6 +1826,8 @@ function receiveSemester(ch, snap) {
   if (!mergeWriteFailed && termMeta()?.id === term && stableStringify(termRecords()) === stableStringify(termRecords(copy))) {
     setDelivery({uid:ch.uid,id:term,base:token});
     rememberShared(token, copy);
+    recoveringSync = false;
+    flushPreferences();
     finishRestoredWelcome();
     ch.notify('Semester received');
   }
@@ -2068,7 +2092,7 @@ function semesterRetired(ch) {
   ch.retiring = true;
   semesterOff(ch.client, ch.uid).then(result => {
     ch.notify(result === 'review' ? 'Sync settings changed · choose which copy to keep' : 'Sync settings changed · your marks are kept');
-    if (currentUser?.uid === ch.uid && db === ch.client) subscribeUserCloudData(ch.uid);
+    if (ownsSync(ch.uid, ch.client.syncGen)) subscribeUserCloudData(ch.uid);
   }).catch(() => ch.notify('Sync paused. Your local changes are safe.'));
 }
 async function connectSemesterEmulator(client, uid, notify, offline = navigator.onLine === false) {
@@ -2093,12 +2117,20 @@ function setSemesterOffline(offline) {
   if (!ch) return;
   ch.offline = offline;
   if (offline) clearTimeout(ch.timer);
-  else {retrySemester(ch,0);ch.refresh?.();}
+  else {ch.delay=1000;retrySemester(ch,0);ch.refresh?.();}
 }
-window.addEventListener?.('offline',()=>setSemesterOffline(true));
+window.addEventListener?.('offline',()=>{
+  if (currentUser && !semesterLocal()) {
+    recoveringSync = true;
+    clearTimeout(pushRetryTimer);
+    if (pushRetryWaiters.length) interruptSyncRetry();
+  }
+  setSemesterOffline(true);
+});
 window.addEventListener?.('online',()=>{
   if (window.cdLocalApp && currentUser && !semesterChannel?.refresh) subscribeUserCloudData(currentUser.uid);
-  else setSemesterOffline(false);
+  else if (recoveringSync && !semesterChannel && currentUser && !document.hidden) subscribeUserCloudData(currentUser.uid);
+  else { setSemesterOffline(false); flushPreferences(); }
 });
 
 let liveProfile = loadProfile();
@@ -2187,6 +2219,77 @@ function getFirebaseConfig() {
 let db = null;
 let auth = null;
 let currentUser = null;
+let syncAuthGen = 0, localPushOwner = null, accountPaused = false;
+let recoveringSync = false, signinUndoPending = false;
+let startingSync = null;
+let deferredSigninSnapshot = null;
+let signinUndoTimer = null, signinUndoSync = null;
+
+function ownershipConflict(uid) {
+  try {
+    const owners = [termRead(migrationOwner), ...[KEY_SYNC_BASE, KEY_SYNC_WAITING, KEY_TERM_DELIVERY]
+      .map(key => JSON.parse(termRead(key) || 'null')?.uid)];
+    return owners.some(owner => owner && owner !== uid);
+  } catch { return true; } // Cannot verify ownership.
+}
+function ownsSync(uid, gen = syncAuthGen) {
+  if (!uid || gen !== syncAuthGen || uid !== currentUser?.uid || accountPaused ||
+      (auth && auth.currentUser?.uid !== uid)) return false;
+  if (!ownershipConflict(uid)) return true;
+  accountPaused = true;
+  updateSyncUI();
+  showAccountConflict();
+  return false;
+}
+// An accepted download can run out of space midway. Persist the owner
+// first, without claiming that any of the account fields have landed.
+function establishDeskOwner(uid) {
+  if (!ownsSync(uid)) return false;
+  if (safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid ||
+      safeSetStorage(KEY_SYNC_BASE, {uid, f:{}})) {
+    if (!mergeWriteFailed) phoneStorageFull = false;
+    return true;
+  }
+  phoneStorageFull = recoveringSync = true;
+  updateSyncUI();
+  return false;
+}
+function changeSyncUser(user) {
+  ++syncAuthGen;
+  signinUndoSync = null;
+  pendingPreferences = null;
+  clearTimeout(signinUndoTimer);
+  deferredSigninSnapshot = null;
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  stopSemesterSession();
+  clearTimeout(syncDebounceTimer);
+  resetPushBackoff();
+  settlePushRetry(false);
+  dismissToast('fail:sync:push');
+  dismissToast('fail:sync:full');
+  dismissToast('done:signin');
+  closeSigninReviewModal();
+  startingSync = semesterCatchUp = semesterCatchUpSent = semesterConflict = null;
+  semesterSwitchRead.clear();
+  semesterMovedRead.clear();
+  semesterCatchUpDone.clear();
+  localPushOwner = lastPushed = ackedPush = lastCloudPayloadHash = syncBase = null;
+  signinHold = signinLastCloud = cloudReadFailed = cloudPushFailed = lastCloudBytes = null;
+  localPushPendingAt = localChangeSeq = lastSyncedAt = 0;
+  cloudPushFailToastShown = cloudFullToastShown = cloudFullWarned = false;
+  signinPushWaiting = signinUndoPending = unconfirmedChange = bootCloudSettled = false;
+  mergeWriteFailed = mergeWriteFailedTold = phoneStorageFull = attendanceEmptiedByUndo = false;
+  vaultCloudSweeping = accountPaused = false;
+  applyPushTimes = [];
+  applyPushWarned = false;
+  currentUser = user;
+  recoveringSync = !!user;
+  bumpToastAuthGen();
+  safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
+  if (user) subscribeUserCloudData(user.uid);
+  updateSyncUI();
+  if (state.currentPage === 'settings') renderPage('settings');
+}
 let cloudUnsubscribe = null;
 let firebaseInitError = null;
 
@@ -2243,7 +2346,6 @@ function initFirebase() {
         try { sessionStorage.removeItem('cos_auth_redirect'); } catch (_) {}
         if (result && result.user) {
           trackUsage('signin_done', 'google');
-          currentUser = result.user;
           updateSyncUI();
           if (state.currentPage === 'settings') renderPage('settings');
         }
@@ -2256,26 +2358,7 @@ function initFirebase() {
       // Opened from an email sign-in link: finish it, or ask first.
       if (!window.CD_SEMESTER_LOCAL) handleEmailLinkOnStartup();
 
-      auth.onAuthStateChanged(user => {
-        stopSemesterSession();
-        currentUser = user;
-        bumpToastAuthGen();
-        safeSetStorage(KEY_CLOUD_SIGNED_IN, !!user);
-        updateSyncUI();
-        if (user) {
-          // Like a fresh start: a change saved as waiting (also one made while
-          // signed out) keeps its fields when the account's copy first arrives.
-          bootCloudSettled = false;
-          subscribeUserCloudData(user.uid);
-        } else {
-          if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
-          semesterSwitchRead.clear(); // read the switch again at the next sign-in
-          // Signed out: a first sign-in question for the old account no longer applies.
-          signinHold = null; signinPushWaiting = false; lastSyncedAt = 0;
-          closeSigninReviewModal();
-        }
-        if (state.currentPage === 'settings') renderPage('settings');
-      });
+      auth.onAuthStateChanged(changeSyncUser);
     } catch (e) {
       console.warn("Firebase initialization error:", e);
       firebaseInitError = e.message || "Failed to initialize Firebase SDK.";
@@ -2563,6 +2646,8 @@ function toastSwipeAway(t, dir) {
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
+  // The Undo button closes its toast just before running the action.
+  if (t.afterClose) Promise.resolve().then(t.afterClose);
   clearTimeout(t.timer);
   const el = t.el;
   const hadFocus = el && el.contains(document.activeElement);
@@ -2571,7 +2656,7 @@ function closeToast(t, now = false) {
     el.classList.remove('toast-show');
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (now || reduce || !el.animate) el.remove();
-    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }).onfinish = () => el.remove();
+    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }).onfinish = () => { el.remove(); releaseWaitingCelebration(); };   // a card waiting on this room
   }
   if (hadFocus && t.prevFocus && document.contains(t.prevFocus)) t.prevFocus.focus();
   showNextToast();
@@ -2589,12 +2674,7 @@ function showNextToast() {
     const next = toastState.failQueue.shift() || toastState.ordinaryQueue.shift();
     if (next) presentToast(next);
   }
-  // A celebration that waited behind a failure shows once none is left.
-  if (celebrationWaiting && !failureShowing()) {
-    const run = celebrationWaiting;
-    celebrationWaiting = null;
-    run();
-  }
+  releaseWaitingCelebration();
 }
 
 // Puts a toast on screen. A toast coming back after stepping aside keeps
@@ -2643,7 +2723,22 @@ function placeToasts() {
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
   c.classList.toggle('toast-at-top', !top);
-  if (covers()) c.classList.toggle('toast-at-top', top);
+  if (!covers()) return;
+  c.classList.toggle('toast-at-top', top);
+  if (sheet) holdCardsOffSheet(cards);
+}
+
+// Neither edge is clear: a message and a card together are too tall. The card
+// arrived unasked, so it leaves and comes back once a message closes. One
+// with no "still true?" check does not come back: it could be stale by then.
+function holdCardsOffSheet(cards) {
+  const held = cards.filter((t) => t.celebration);
+  if (!held.length) return;
+  held.forEach((t) => t.remove());
+  const { icon, title, subtitle, still } = held[held.length - 1].celebration;
+  // Checked again when it returns: what it says may have stopped being true.
+  if (still) celebrationWaiting = celebrationWaiting || (() => { if (still()) drawCelebration(icon, title, subtitle, still, true); });
+  placeToasts();
 }
 
 function presentToast(t) {
@@ -2723,6 +2818,7 @@ function dismissToast(key) {
 // Retry on a failure toast: the same toast says "Trying again…", then
 // closes when run() resolves true, or turns back into the same failure.
 async function retryToast(key, run) {
+  const gen = syncAuthGen;
   const t = toastState.visible && toastState.visible.key === key ? toastState.visible : null;
   const saved = t && { kind: t.kind, msg: t.msg, item: t.item, detail: t.detail, action: t.action };
   if (t) {
@@ -2736,6 +2832,7 @@ async function retryToast(key, run) {
   try { ok = !!(await run()); } catch (_) { ok = false; }
   if (!t) return;
   t.retrying = false;
+  if (key === 'fail:sync:push' && (gen !== syncAuthGen || !cloudPushFailed)) return;
   if (ok) {
     if (toastState.visible === t) closeToast(t);
     else dismissToast(key);
@@ -2795,7 +2892,8 @@ function showToast(msg, type = 'note', opts = {}) {
     // At most two wait; the oldest waiting one without an Undo goes first.
     while (toastState.ordinaryQueue.length > 2) {
       const i = toastState.ordinaryQueue.findIndex((x) => !x.action);
-      toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      const [dropped] = toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
+      if (dropped.afterClose) Promise.resolve().then(dropped.afterClose);
     }
     return null;
   }
@@ -2935,18 +3033,44 @@ window.reportFormErrors = reportFormErrors;
 // back on target, countdown days). Shares the toast container so screen
 // readers announce it; tap to close, otherwise it fades after ~4.5s.
 // The card is drawn with a ring, never an emoji: `icon` is kept for the
-// callers but not shown. It sits outside the queue and never covers a
-// failure: while one is up, it waits.
+// callers but not shown. Only the latest waiting card is kept.
 let celebrationWaiting = null;
-function showCelebration(icon, title, subtitle = '') {
-  if (failureShowing()) {
-    celebrationWaiting = () => showCelebration(icon, title, subtitle);
-    return;
-  }
+
+function celebrationBlocked() {
+  if (failureShowing()) return true;
+  const live = c2Day?.all.find(x => x.state === 'live' && (x.status === 'unset' || x.status === 'two'));
+  if (!live) return false;
+  if (state.currentPage === 'dashboard') return true;
+  // Today stops redrawing on other screens. A waiting card still needs
+  // the class to end or a mark (for example, from the timetable).
+  if (!celebrationWaiting || c2Day.dateStr !== todayStr() || currentTimeMinutes() >= (live.to ?? 1439)) return false;
+  const review = semesterReviewItem(c2Day.dateStr, live.key);
+  return review ? !review.pick : !safeGetStorage(KEY_ATTENDANCE, {})?.[c2Day.dateStr]?.[live.key];
+}
+
+function releaseWaitingCelebration() {
+  if (!celebrationWaiting || document.hidden || celebrationBlocked()) return;
+  const run = celebrationWaiting;
+  celebrationWaiting = null;
+  run();
+}
+
+// Recheck the reason for a card at display time. A class can last hours.
+function whenCelebrationReady(run) {
+  if (celebrationBlocked()) celebrationWaiting = run;
+  else run();
+}
+
+function showCelebration(icon, title, subtitle = '', still = null) {
+  whenCelebrationReady(() => drawCelebration(icon, title, subtitle, still));
+}
+
+function drawCelebration(icon, title, subtitle, still = null, heard = false) {
   const container = getToastContainer();
 
   const card = document.createElement('div');
   card.className = 'toast celebrate-card';
+  card.celebration = { icon, title, subtitle, still };
   const iconEl = document.createElement('span');
   iconEl.className = 'celebrate-ring';
   iconEl.setAttribute('aria-hidden', 'true');
@@ -2965,13 +3089,15 @@ function showCelebration(icon, title, subtitle = '') {
   card.appendChild(body);
 
   const close = () => {
+    card.celebration = null;   // closed: never brought back
     card.classList.remove('toast-show');
     setTimeout(() => card.remove(), 250);
   };
   card.addEventListener('click', close);
   container.appendChild(card);
   requestAnimationFrame(() => { card.classList.add('toast-show'); placeToasts(); });
-  announceToast(subtitle ? `${title}. ${subtitle}` : title, false, true);
+  if (!heard) announceToast(subtitle ? `${title}. ${subtitle}` : title, false, true);
+  placeToasts();   // at once: no frame with the stack on a sheet's title
   setTimeout(close, 4500);
 }
 
@@ -2987,9 +3113,13 @@ function isOverallAttendanceOnTarget() {
 function maybeCelebrateAttendanceTarget(wasOnTarget) {
   if (wasOnTarget !== false) return;
   if (isOverallAttendanceOnTarget() !== true) return;
-  const o = getOverallAttendance();
-  const pct = o.pctLabel ?? o.pct;
-  showCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`);
+  whenCelebrationReady(() => {
+    if (isOverallAttendanceOnTarget() !== true) return;
+    const o = getOverallAttendance();
+    const pct = o.pctLabel ?? o.pct;
+    drawCelebration('🎯', 'Back on track', `You're at ${pct}%, at or above your ${getAttendanceTarget()}% target.`,
+      () => isOverallAttendanceOnTarget() === true && (getOverallAttendance().pctLabel ?? getOverallAttendance().pct) === pct);
+  });
 }
 
 // One-tap "a new version is ready" banner, shown when the service worker
@@ -3047,6 +3177,7 @@ window.applyUpdateAndReload = applyUpdateAndReload;
 // Last cloud push failed (not offline: Firestore just queues those). Shown
 // on the badge until a push works again; data is always safe on the phone.
 let cloudPushFailed = null;
+let cloudReadFailed = null;
 let cloudPushFailToastShown = false;
 let cloudFullToastShown = false;
 let pushFailCount = 0;
@@ -3092,9 +3223,11 @@ const THIS_PHONE_CAP = ON_COMPUTER ? 'This computer' : 'This phone';
 
 // Line 2 of a toast made with { where: true }: where this change is kept now.
 function whereSavedLine(status = null) {
+  if (accountPaused || signinHold?.later) return `Sync paused · saved here`;
   if (!currentUser) return `On ${THIS_PHONE} only`;
-  if (cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
-  if (syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
+  if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
+  if (cloudReadFailed || cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
+  if (recoveringSync || syncLooksPending()) return navigator.onLine === false ? 'Saved here · waiting to sync' : 'Saved here · syncing to your account';
   return 'Saved here · synced to your account';
 }
 
@@ -3126,7 +3259,7 @@ function bumpToastAuthGen() {
 
 // Back online: send waiting changes now instead of at the next edit.
 function flushPendingSync() {
-  if (!hasPendingSync() || !db) return;
+  if (!hasPendingSync() || !db || recoveringSync || mergeWriteFailed || signinUndoPending) return;
   lastPushed = null;   // a held write may not have landed: do not skip it as "already sent"
   clearTimeout(syncDebounceTimer);
   pushLocalDataToCloud(currentUser.uid);
@@ -3161,12 +3294,13 @@ function settlePushRetry(ok, seq = Infinity) {
   settled.forEach(w => w.fn(ok));
 }
 function retryCloudPush() {
-  if (!currentUser || !db) return Promise.resolve(false);
+  if (!db || !ownsSync(currentUser?.uid) || recoveringSync || mergeWriteFailed || signinUndoPending) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (ok) => { clearTimeout(timer); resolve(ok); };
     const waiter = { fn: done, seq: localChangeSeq };
-    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); resolve(false); }, 20000);
+    const timer = setTimeout(() => { pushRetryWaiters = pushRetryWaiters.filter(w => w !== waiter); updateSyncUI(); resolve(false); }, 20000);
     pushRetryWaiters.push(waiter);
+    updateSyncUI();
     lastPushed = null;   // send it even if it looks already sent
     pushLocalDataToCloud(currentUser.uid);
   });
@@ -3174,11 +3308,27 @@ function retryCloudPush() {
 
 // `sent` is the push this answer belongs to. With two pushes on their way,
 // the older one's answer must not make the newer change look synced.
+function latestPush(sent) {
+  if (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq) return false;
+  if (sent.seq === localChangeSeq && !mergeWriteFailed && !recoveringSync && !signinUndoPending && !signinHeld(sent.uid)) return true;
+  if (lastPushed === sent) lastPushed = null;
+  return false;
+}
 function onCloudPushOk(sent = lastPushed) {
+  if (sent && !latestPush(sent)) return;
+  localPushOwner = null;
+  cloudPushFailToastShown = cloudFullToastShown = false;
   localPushPendingAt = 0;
   if (sent && (!ackedPush || ackedPush.uid !== sent.uid || sent.seq >= ackedPush.seq)) ackedPush = sent;
   // The account now has what the newest confirmed push carried.
-  if (sent && sent.payload) { if (ackedPush === sent) rememberSyncBase(sent.uid, sent.payload); sent.payload = null; }
+  if (sent?.payload) {
+    if (sent.deleting) {
+      rememberSyncedAttendance(sent.payload);
+      attendanceEmptiedByUndo = false;
+    }
+    rememberSyncBase(sent.uid, sent.payload);
+    sent.payload = null;
+  }
   unconfirmedChange = !!sent && localChangeSeq > ackedPush.seq;
   if (sent && !unconfirmedChange && currentUser && sent.uid === currentUser.uid) setSyncWaiting(false);
   settlePushRetry(true, sent ? ackedPush.seq : Infinity);
@@ -3187,20 +3337,42 @@ function onCloudPushOk(sent = lastPushed) {
   resetPushBackoff();
   markSynced();
   vaultCloudSweep();
-  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, lastCloudPayloadHash);
-  if (!cloudPushFailed) return;
   cloudPushFailed = null;
+  if (sent && semesterCatchUp === sent.uid) finishSemesterCatchUp(sent.uid, sent.hash);
   updateSyncUI();
 }
 
-function onCloudPushError(err) {
+function isTransientOfflineError(err) {
+  return typeof navigator !== 'undefined' && navigator.onLine === false &&
+    (err?.code === 'unavailable' || err?.code === 'deadline-exceeded');
+}
+function interruptSyncRetry() {
+  clearTimeout(pushRetryTimer);
+  pushRetryTimer = null;
+  recoveringSync = true;
+  if (['unavailable', 'deadline-exceeded'].includes(cloudPushFailed)) {
+    cloudPushFailed = null;
+    dismissToast('fail:sync:push');
+  }
+  settlePushRetry(false);
+  updateSyncUI();
+}
+function onCloudPushError(err, sent) {
+  if (sent && (!ownsSync(sent.uid, sent.gen) || sent.attempt !== syncPushSeq)) return;
+  if (sent && sent.seq !== localChangeSeq) {
+    if (sent === lastPushed) lastPushed = null;
+    return;
+  }
   const code = (err && err.code) || 'unknown';
   console.warn('Cloud push error:', err);
   lastPushed = null;   // the next push must not be skipped as "already sent"
   if (currentUser) setSyncWaiting(true);   // not confirmed: keep the saved mark
+  if (isTransientOfflineError(err)) { interruptSyncRetry(); return; }
+  clearTimeout(pushRetryTimer);
   settlePushRetry(false);
-  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
+  const previousFailure = cloudPushFailed;
   cloudPushFailed = code;
+  if (code === 'permission-denied') { updateSyncUI('denied'); return; }
   updateSyncUI('failed');
   if (code === 'cloud-full') {
     // Size guard: nothing was sent. Retrying can't help until the desk shrinks.
@@ -3213,20 +3385,22 @@ function onCloudPushError(err) {
   if (code !== 'invalid-argument') {
     pushFailCount++;
     const delay = nextPushDelay(pushFailCount);
+    const uid = currentUser?.uid, gen = syncAuthGen, attempt = syncPushSeq;
     clearTimeout(pushRetryTimer);
     pushRetryTimer = delay == null ? null : setTimeout(() => {
       pushRetryTimer = null;
-      if (currentUser) pushLocalDataToCloud(currentUser.uid);
+      if (ownsSync(uid, gen) && attempt === syncPushSeq) pushLocalDataToCloud(uid);
     }, delay);
   }
-  if (!cloudPushFailToastShown) {
+  // An interrupted Retry dismissed its toast. Offer Retry again if recovery fails.
+  if (!cloudPushFailToastShown || !previousFailure) {
     cloudPushFailToastShown = true;
     if (code === 'invalid-argument') {
       showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: `Everything is still saved on ${THIS_PHONE}. Remove large vault files to fix it.` });
     } else {
       showToast('Couldn’t sync to your account', 'fail', {
         key: 'fail:sync:push',
-        detail: `Everything is still saved on ${THIS_PHONE}. It tries again on your next change.`,
+        detail: `Everything is still saved on ${THIS_PHONE}. Sync will retry automatically.`,
         action: { label: 'Retry', fn: () => retryToast('fail:sync:push', retryCloudPush) },
       });
     }
@@ -3251,13 +3425,17 @@ function updateSyncUI(status = null) {
     if (sMe) { sMe.title = `Your profile and settings. ${title}`; sMe.setAttribute('aria-label', `Your profile and settings. ${aria}`); }
   };
 
-  if (status === 'denied') {
+  if (accountPaused || signinHold?.later) {
+    set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
+  } else if (status === 'denied' || cloudReadFailed === 'permission-denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
-  } else if (isOnline && currentUser && (status === 'failed' || (cloudPushFailed && !status))) {
+  } else if (isOnline && pushRetryWaiters.length) {
+    set('Syncing…', 'var(--yellow)', 'Retrying sync', 'Retrying sync');
+  } else if (currentUser && (cloudReadFailed || status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
     set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
-  } else if (syncLooksPending()) {
+  } else if (currentUser && (recoveringSync || syncLooksPending())) {
     if (isOnline) set('Syncing…', 'var(--yellow)', 'Saved here · syncing to your account', `Syncing to your account, saved on ${THIS_PHONE}`);
     else set('Waiting to sync', 'var(--yellow)', 'Offline · saved here, and it syncs when you are back online', `Waiting to sync, saved on ${THIS_PHONE}`);
   } else if (status === 'offline' || !isOnline) {
@@ -4551,22 +4729,6 @@ function formatTeacherName(teacher) {
   return `Prof. ${t}`;
 }
 
-// A class like an Open Elective ("OE-1", "OE-2") often has no separate
-// catalogued full name -- the raw code IS the subject name, so
-// normalizeSubjectIdentity ends up setting both `subject` and `code` to the
-// identical string. Any "{subject} · {code}" display then shows the exact
-// same text twice ("OE-2 · OE-2"), which reads as a glitch even though both
-// fields are individually correct. This only suppresses the code suffix
-// when it adds no new information; a genuinely different code (e.g. "Data
-// Structures · DS") still displays normally.
-function subjectCodeSuffix(subject, code) {
-  const c = (code || '').trim();
-  if (!c) return '';
-  const s = (subject || '').trim();
-  if (c.toLowerCase() === s.toLowerCase()) return '';
-  return '· ' + c;
-}
-
 // ── Bounded Fuzzy Matching for Existing-Subject Reconciliation ──
 // Conservative, name-only (never applied to codes -- codes are short
 // structured tokens where ratio-based fuzzing is dangerous). Used solely to
@@ -5091,11 +5253,18 @@ function normalizeSubjectIdentity(rawText, existingSubjects = [], forceType = nu
   };
 }
 
+// A class's Lab group tags in capitals, one per item: the online reader keeps a label as it
+// comes back ("b2"), and an older row may hold them as one string ("B2, C2").
+function groupTags(tags) {
+  if (!tags) return [];
+  return (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/)).map(b => String(b).toUpperCase().trim()).filter(Boolean);
+}
+
 function shouldKeepClassForUserBatch(classItem, userBatch = 'all') {
   if (!userBatch || userBatch.toLowerCase() === 'all') return true;
 
-  const itemBatches = classItem.batches || extractBatchTags(classItem.subject || '');
-  if (!itemBatches || itemBatches.length === 0) return true;
+  const itemBatches = groupTags(classItem.batches || extractBatchTags(classItem.subject || ''));
+  if (itemBatches.length === 0) return true;
 
   const cleanUserBatch = userBatch.toUpperCase().trim();
   if (itemBatches.includes(cleanUserBatch)) return true;
@@ -5536,7 +5705,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
   pendingTimetableLink = opts.link || null;
   pendingTimetableFromScan = !!opts.fromScan;
   if (_scanStartedAt) { trackUsage('scan_review_shown', usageScanBucket()); _scanStartedAt = 0; }
-  const currentProfileBatch = (liveProfile?.batch || '').trim().toUpperCase();
+  // A link's review also reads the older saved lab group, as Today does (calendarUserBatch).
+  const currentProfileBatch = (liveProfile?.batch || (opts.link && safeGetStorage(KEY_USER_BATCH, '')) || '').trim().toUpperCase();
 
   // Real existing-subject list (not []) so re-normalization here can
   // actually reconcile against subjects the user already has -- previously
@@ -5558,6 +5728,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
       type: norm.classType || item.type || 'lecture',
       batches,
       isUncertain: !norm.canonicalName || !!item.isUncertain,
+      // The scan's own doubt, kept for breaks (previewBreakDoubt); dropped below.
+      scanDoubt: !!item.isUncertain,
       // Carries forward (not recomputed here -- this re-normalization pass
       // has no legend context) whether the OCR extraction step resolved
       // this subject via the scan's own legend table or an OCR digit/letter
@@ -5576,7 +5748,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     // normalizeSubjectIdentity answers "General Subject" when it found no
     // subject text at all, so that placeholder counts too, and the row then
     // shows what was actually read ("Room 304") instead of the placeholder.
-    const { rawSubject, scanText, ...rest } = row;
+    const { rawSubject, scanText, scanDoubt, ...rest } = row;
     const subj = (rest.subject || '').trim();
     const placeholder = subj === 'General Subject';
     if (subj && rest.type !== 'off' && (placeholder || isNonSubjectSlotName(subj) || isLikelyGarbledSubjectName(subj) || isNonSubjectSlotName(rawSubject))) {
@@ -5592,6 +5764,7 @@ function showTimetablePreviewModal(schedule, opts = {}) {
         previewMixedNames.add(rest);
       }
     }
+    if (scanDoubt && rest.type === 'off') previewBreakDoubt.add(rest);
     return rest;
   });
 
@@ -5607,12 +5780,16 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     selectedTimetablePreviewBatch = 'all';
   }
 
+  linkReviewStep = !pendingTimetableLink ? ''
+    : detectDevice().inApp ? 'inapp' : linkReviewFirstStep();
+
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.id = 'tt-preview-backdrop';
 
   renderTimetablePreviewModalContent(backdrop);
   document.body.appendChild(backdrop);
+  if (linkReviewStep) c2FitNames();   // names are measured, so only once on the page
   keepSheetAboveKeyboard(backdrop);
 }
 
@@ -5626,6 +5803,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
 // unless another issue already requires the row to open.
 const previewRowOpen = new WeakMap();
 const previewMixedNames = new WeakSet();
+// Breaks the scan itself was unsure of. Settled by editing the name or the type.
+const previewBreakDoubt = new WeakSet();
 const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
 const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
@@ -5635,7 +5814,8 @@ function previewUsesListLayout() {
 }
 
 function previewNeedsCheck(item) {
-  if (item.type === 'off') return previewOverlapRows.has(item);
+  // A break needs a check when it sits inside a class or the scan was unsure of it.
+  if (item.type === 'off') return previewOverlapRows.has(item) || previewBreakDoubt.has(item);
   return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item);
 }
 
@@ -5672,7 +5852,7 @@ window.acceptPreviewName = function(idx) {
 function previewRowSummaryHtml(item) {
   const isRowUncertain = previewNeedsCheck(item);
   const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
-  const status = item.type === 'off' && item.subject ? '<span>Not a subject</span>'
+  const status = item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span>Not a subject</span>'
     : isRowUncertain ? '<span class="ttp-warn">Check</span>'
     : '<span class="ttp-ok">Ready</span>';
   const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
@@ -5695,7 +5875,7 @@ function previewBreakOverlaps(rows) {
     return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
   };
   const sameGroup = (a, b) => {
-    const x = a.batches || [], y = b.batches || [];
+    const x = groupTags(a.batches), y = groupTags(b.batches);
     return !x.length || !y.length || x.some(g => y.includes(g));
   };
   const out = new Set();
@@ -5769,7 +5949,7 @@ function revealPreviewField(el) {
 
 function previewTableStatus(item) {
   const overlaps = previewOverlapRows.has(item);
-  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">⚠️ Inside a class</span>' : item.type === 'off' && item.subject ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
+  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">Inside a class</span>' : item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
 }
 
 function previewCheckLabel(count) {
@@ -5778,7 +5958,190 @@ function previewCheckLabel(count) {
   return pendingTimetableLink ? 'Check the times and breaks against your timetable.' : 'Nothing flagged. Check the times and breaks against your photo.';
 }
 
+// ── A link's short review ─────────────────────────────────────
+// A Timetable link asks one question (which lab group), shows that group's next
+// college day in Today's own rows, then saves through the same path as a scan.
+// Steps: 'inapp' (the way out of Instagram and the like, before anything is
+// saved) → 'ask' → 'day'; '' is the full editable list, which a scan always gets.
+let linkReviewStep = '';
+let inAppCardDeclined = false;   // "Stay" in the 'inapp' step: the card doesn't ask again this visit
+
+function linkReviewGroups() {
+  return [...new Set(pendingExtractedSchedule.flatMap(r => r.batches || []))].sort();
+}
+
+function linkReviewFirstStep() {
+  return linkReviewGroups().length && selectedTimetablePreviewBatch === 'all' ? 'ask' : 'day';
+}
+
+// The next day (from today) with a kept class still to come: { days, date, rows } or null.
+// A holiday is skipped. When it hides the next two weeks, a usual day is shown as a
+// sample: no date, no "Today", no countdown.
+function linkReviewNextDay(keep) {
+  const now = currentTimeMinutes();
+  const find = (skipHoliday) => {
+    for (let days = 0; days < 14; days++) {
+      const date = new Date();
+      date.setHours(12, 0, 0, 0);
+      date.setDate(date.getDate() + days);
+      if (skipHoliday && isHolidayActive(localDateKey(date))) continue;
+      const rows = pendingExtractedSchedule
+        .filter(r => PREVIEW_DAYS.indexOf(r.day) + 1 === date.getDay() && isTeachingClass(r) && keep(r))
+        .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+      if (rows.length && (days || rows.some(r => timeToMinutes(r.end) > now))) return { days, date, rows };
+    }
+    return null;
+  };
+  const next = find(true);
+  if (next) return next;
+  const usual = find(false);
+  return usual && { ...usual, sample: true };
+}
+
+function linkReviewDayName({ days, date, sample }) {
+  if (sample) return `A usual ${date.toLocaleDateString('en-IN', { weekday: 'long' })}`;
+  if (days < 2) return days ? 'Tomorrow' : 'Today';
+  const name = date.toLocaleDateString('en-IN', { weekday: 'long' });
+  return days < 7 ? name : `${name}, ${ttLinkDateLabel(localDateKey(date))}`;
+}
+
+function linkReviewDayRowsHtml({ days, rows, sample }) {
+  const now = currentTimeMinutes(), ahead = days || sample;
+  const next = ahead ? null : rows.find(r => timeToMinutes(r.time) > now);
+  return rows.map(r => {
+    const from = timeToMinutes(r.time), live = !ahead && from <= now && now < timeToMinutes(r.end);
+    const type = (PREVIEW_TYPES.find(([v]) => v === r.type) || PREVIEW_TYPES[0])[1];
+    const group = selectedTimetablePreviewBatch === 'all' ? (r.batches || []).join(', ') : '';
+    const sub = [r.room || (r.type === 'lecture' ? '' : type), group].filter(Boolean).join(' · ');
+    const status = live ? 'In class' : r === next ? `In ${formatCountdown(from - now)}` : '';
+    return `<li class="c2-row${status ? ' next' : ''}"><div class="c2-face-static"><time>${formatDisplayTime(r.time)}</time><span class="c2-nm">${c2NameHTML(r)}${sub ? `<small>${escHtml_cd(sub)}</small>` : ''}</span>${status ? `<span class="c2-st">${status}</span>` : ''}</div></li>`;
+  }).join('');
+}
+
+function linkReviewAskHtml() {
+  const groups = linkReviewGroups();
+  const rows = groups.map(g => {
+    const next = linkReviewNextDay(r => (r.batches || []).length > 0 && shouldKeepClassForUserBatch(r, g));
+    // After its last class today, "today" must not name a lab that has ended.
+    const c = next && (next.rows.find(r => next.days || next.sample || timeToMinutes(r.end) > currentTimeMinutes()));
+    const day = next ? linkReviewDayName(next) : '';
+    const when = c ? `${c.type === 'lab' ? 'Lab' : 'Class'} ${next.sample ? day.replace('A usual', 'on a usual') : next.days < 2 ? day.toLowerCase() : day}, ${formatDisplayTime(c.time)}` : '';
+    return `<li class="c2-row"><button type="button" class="c2-face" data-group="${escAttr_cd(g)}" onclick="pickLinkGroup(this.dataset.group)"><span class="ttp-link-g">${escHtml_cd(g)}</span><span class="c2-nm">${c ? c2NameHTML(c) : ''}${when ? `<small>${when}</small>` : ''}</span></button></li>`;
+  }).join('');
+  const plain = (label, sub, call) => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" onclick="${call}"><span class="c2-nm"><b>${label}</b><small>${sub}</small></span></button></li>`;
+  return `<h3 tabindex="-1">Which lab group are you in?</h3><ul class="c2-rows">${rows}${
+    // A link made from a saved timetable often holds only the sender's group.
+    groups.length === 1 ? plain('Another group', `This link has labs for ${escHtml_cd(groups[0])} only`, 'openFullLinkReview(true)') : ''}${
+    // Saving every group keeps a lab group this phone already has, so Today would still show only that one.
+    linkSaveKeepsGroup() ? '' : plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
+}
+
+// Classes the review itself turned into "Not a subject" (NCC, Sports): the short
+// review never shows their rows, so it names them.
+function linkReviewOffNote(kept, count) {
+  const names = [...new Set(kept.filter(r => r.autoOff && r.type === 'off').map(r => r.subject))];
+  if (!names.length) return '';
+  const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
+  return `<p class="ttp-note tt-link-off"><strong>Not counted as a class: ${escHtml_cd(shown)}.</strong> If you get attendance for ${names.length > 1 ? 'any of them' : 'it'}, change it under ${linkReviewCheckLabel(count)}.</p>`;
+}
+
+function linkReviewCheckLabel(count) {
+  return count === 1 ? 'Check the class' : `Check all ${count} classes`;
+}
+
+function linkSaveKeepsGroup() {
+  return !semesterLocal() && !!(liveProfile?.batch || safeGetStorage(KEY_USER_BATCH, '') || '').trim();
+}
+
+// The same rule Today uses for its lab group question, as it will be after "Not sure" is saved.
+function todayWillAskGroup() {
+  return !isSelfStudyMode() && !onbGet('onb_group_skip') && !linkSaveKeepsGroup();
+}
+
+function linkReviewDayHtml() {
+  const kept = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
+  previewOverlapRows = previewBreakOverlaps(kept);
+  const all = selectedTimetablePreviewBatch === 'all';
+  const next = linkReviewNextDay(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
+  const count = kept.filter(isTeachingClass).length;
+  const checks = kept.filter(previewNeedsCheck).length;
+  const grouped = linkReviewGroups().length > 0;
+  return `${grouped ? `<div class="ttp-link-pick"><span>Lab group <b>${all ? 'not picked' : escHtml_cd(selectedTimetablePreviewBatch)}</b></span><button type="button" class="ttp-link-quiet" onclick="setLinkReviewStep('ask')">${all ? 'Pick' : 'Change'}</button></div>` : ''}
+    ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
+    ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
+    ${linkReviewOffNote(kept, count)}
+    ${count ? '' : `<p class="ttp-note">This link has no classes for ${all ? 'you to add' : `lab group ${escHtml_cd(selectedTimetablePreviewBatch)}`}. You can add yours in the full list.</p>
+    <div class="ttp-link-acts"><button type="button" class="btn-primary" onclick="openFullLinkReview()">Open the full list</button></div>`}
+    ${!count ? '' : `${termNeedsChoice() ? semesterQuestion() : ''}
+    <div class="ttp-link-acts">
+      <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
+      <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
+    </div>`}`;
+}
+
+function linkReviewInAppHtml() {
+  const app = inAppName();
+  const forgets = `${app || 'This app'} can forget your desk when it closes.`;
+  const android = detectDevice().os === 'android';
+  return `<h3 tabindex="-1">Open this in ${android ? 'Chrome' : 'your browser'}</h3>
+    <p class="ttp-link-lead">${forgets} ${android ? 'Your timetable comes with you.' : 'Copy the link and paste it in Safari. Your timetable comes with it.'}</p>
+    <div class="ttp-link-acts">
+      ${android ? `<a class="btn-primary" href="${escHtml_cd(chromeIntentUrl())}">Open in Chrome</a>` : '<button type="button" class="btn-primary" onclick="copyInAppLink()">Copy link</button>'}
+      <button type="button" class="ttp-link-quiet" onclick="stayInApp()">Stay ${app ? `in ${app}` : 'here'}</button>
+    </div>`;
+}
+
+function linkMissNoteHtml() {
+  // The link's own list stops at eight groups; its classes may have more.
+  const groups = [...new Set([...(pendingTimetableLink.groups || []), ...linkReviewGroups()])].sort();
+  return timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch)
+    ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : '';
+}
+
+function renderLinkReview(backdrop) {
+  const when = ttLinkDateLabel(pendingTimetableLink.date);
+  const miss = linkReviewStep === 'day' ? linkMissNoteHtml() : '';
+  const body = { inapp: linkReviewInAppHtml, ask: linkReviewAskHtml, day: linkReviewDayHtml }[linkReviewStep]();
+  backdrop.innerHTML = `
+    <div class="modal ttp-link" onclick="event.stopPropagation()">
+      <button type="button" class="c2-x" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
+      <h2>Your class timetable</h2>
+      <p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}${miss ? `.${miss}` : ''}</p>
+      ${body}
+    </div>`;
+  if (backdrop.isConnected) c2FitNames();
+}
+
+window.setLinkReviewStep = function(step) {
+  linkReviewStep = step;
+  const backdrop = document.getElementById('tt-preview-backdrop');
+  if (!backdrop) return;
+  renderTimetablePreviewModalContent(backdrop);
+  backdrop.querySelector('.ttp-link h3')?.focus({ preventScroll: true });
+};
+window.pickLinkGroup = function(group) {
+  selectedTimetablePreviewBatch = group;
+  window.setLinkReviewStep('day');
+};
+window.stayInApp = function() {
+  inAppCardDeclined = true;
+  document.getElementById('inapp-banner')?.remove();
+  window.setLinkReviewStep(linkReviewFirstStep());
+};
+window.openFullLinkReview = function(pickGroup = false) {
+  window.setLinkReviewStep('');
+  if (pickGroup) document.getElementById('tt-preview-batch-select')?.focus();
+};
+
+// A field of the full list, for the save check. A link's short review has no
+// fields, so the list opens first.
+function previewField(id) {
+  if (linkReviewStep) window.openFullLinkReview();
+  return document.getElementById(id);
+}
+
 function renderTimetablePreviewModalContent(backdrop) {
+  if (linkReviewStep) { renderLinkReview(backdrop); return; }
   const discoveredBatches = new Set();
   pendingExtractedSchedule.forEach(item => {
     (item.batches || []).forEach(b => discoveredBatches.add(b));
@@ -5870,9 +6233,7 @@ function renderTimetablePreviewModalContent(backdrop) {
 
       ${pendingTimetableLink ? (() => {
         const when = ttLinkDateLabel(pendingTimetableLink.date);
-        const groups = pendingTimetableLink.groups || [];
-        const misses = timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch);
-        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${misses ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : ''}</p>`;
+        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${linkMissNoteHtml()}</p>`;
       })() : ''}
 
       ${pendingExtractionNeedsReview ? `
@@ -5883,7 +6244,7 @@ function renderTimetablePreviewModalContent(backdrop) {
            every configured one failed or returned nothing usable. Read as
            "this is a raw, unverified OCR guess", not "some fields are fuzzy". -->
       <div style="display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb, var(--yellow) 12%, var(--surface-2));border:1px solid var(--yellow);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px">
-        <span style="font-size:var(--text-md);line-height:1">⚠️</span>
+        <span style="font-size:var(--text-md);line-height:1">${icons.alert()}</span>
         <div style="font-size:var(--text-sm);line-height:1.4">
           ${pendingExtractionNeedsReview === 'device'
             ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed here, and reading here makes more mistakes. Check every row before saving.`
@@ -5998,9 +6359,14 @@ window.updatePreviewEntry = function(idx, key, val, opts = {}) {
     if (key === 'subject' && val.trim().length > 0) {
       previewMixedNames.delete(pendingExtractedSchedule[idx]);
       // "Name looks right" confirms the name only; a typed name clears the row as before.
-      if (!opts.nameOnly) pendingExtractedSchedule[idx].isUncertain = false;
+      if (!opts.nameOnly) {
+        pendingExtractedSchedule[idx].isUncertain = false;
+        previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
+      }
       pendingExtractedSchedule[idx].subjectInferred = false;
     }
+    // Choosing a type is the student's own call on a doubtful break.
+    if (key === 'type') previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
     const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
     const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
     if (overlapsMoved && key !== 'type' && key !== 'day') {
@@ -6076,7 +6442,7 @@ window.confirmSaveExtractedTimetable = function() {
 
   if (!toSave.length) {
     const msg = 'Add at least one class, or pick "All batches".';
-    const batchEl = document.getElementById('tt-preview-batch-select');
+    const batchEl = previewField('tt-preview-batch-select');
     const saveRow = document.querySelector('#tt-preview-backdrop .btn-primary[onclick^="confirmSaveExtractedTimetable"]')?.parentElement;
     if (batchEl && saveRow) reportFormErrors([{ input: batchEl, msg, isValid: () => pendingExtractedSchedule.some(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)), anchor: saveRow.previousElementSibling || saveRow }]);
     else showToast(msg, 'note');
@@ -6090,9 +6456,9 @@ window.confirmSaveExtractedTimetable = function() {
     const idx = pendingExtractedSchedule.indexOf(item);
     const day = dayFull[item.day] || item.day;
     const subj = (item.subject || '').trim();
-    const subjEl = document.getElementById(`preview-subject-${idx}`);
     if (!subj && item.type !== 'off') {
       const msg = `${day}, ${formatDisplayTime(item.time)}: add the subject name.`;
+      const subjEl = previewField(`preview-subject-${idx}`);
       revealPreviewField(subjEl);
       if (subjEl) reportFormErrors([{ input: subjEl, msg }]); else showToast(msg, 'fail');
       return;
@@ -6102,7 +6468,8 @@ window.confirmSaveExtractedTimetable = function() {
     const timeNorm = normalizeTimetableTime(`${item.time || '10:00'} - ${item.end || '11:00'}`);
     if (!timeNorm.isValid) {
       const msg = `${day} row, start time: write it like 9:30 AM.`;
-      const timeEl = document.getElementById(`preview-time-${idx}`);
+      const timeEl = previewField(`preview-time-${idx}`);
+      const subjEl = previewField(`preview-subject-${idx}`);
       // The note sits under the row's wide subject cell; the time cell is narrow.
       revealPreviewField(timeEl);
       if (timeEl) reportFormErrors([{ input: timeEl, msg, isValid: (v) => normalizeTimetableTime(`${v} - ${item.end || '11:00'}`).isValid, anchor: subjEl || timeEl }]);
@@ -6111,7 +6478,8 @@ window.confirmSaveExtractedTimetable = function() {
     }
     if (classTimesBackwards(item.time || '10:00', item.end || '11:00')) {
       const msg = `${day}, ${formatDisplayTime(item.time)}: the end time must be after the start time.`;
-      const endEl = document.getElementById(`preview-end-${idx}`);
+      const endEl = previewField(`preview-end-${idx}`);
+      const subjEl = previewField(`preview-subject-${idx}`);
       revealPreviewField(endEl);
       if (endEl) reportFormErrors([{ input: endEl, msg, isValid: (v) => !classTimesBackwards(item.time || '10:00', v), anchor: subjEl || endEl }]);
       else showToast(msg, 'fail');
@@ -6124,7 +6492,7 @@ window.confirmSaveExtractedTimetable = function() {
   if (clash) {
     const idx = pendingExtractedSchedule.indexOf(clash);
     const msg = `${dayFull[clash.day] || clash.day}, ${formatDisplayTime(clash.time)}: this ${clash.subject || 'break'} is inside a class. Remove it or change its time.`;
-    const timeEl = document.getElementById(`preview-time-${idx}`);
+    const timeEl = previewField(`preview-time-${idx}`);
     revealPreviewField(timeEl);
     if (timeEl) reportFormErrors([{ input: timeEl, msg, anchor: document.getElementById(`preview-subject-${idx}`) || timeEl }]);
     else showToast(msg, 'fail');
@@ -6260,6 +6628,8 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   // this student's labs. Memory only.
   lastScanLinkRows = pendingTimetableFromScan ? pendingExtractedSchedule.map(r => ({ ...r })) : null;
   pendingTimetableFromScan = false;
+  const fromLink = !!pendingTimetableLink;
+  if (fromLink) trackTimetableLinkSaved();
   pendingTimetableLink = null;
 
   document.getElementById('tt-preview-backdrop')?.remove();
@@ -6273,7 +6643,9 @@ function commitExtractedTimetable(newTT, toSave, hadClasses, started = false, te
   });
   renderPage(state.currentPage);
   if (!started && subjectSync.stale.length) showStaleSubjectsModal(subjectSync.stale);
-  if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
+  // From a link, Today comes first: the offer waits for a later day.
+  if (fromLink) { if (!hadClasses) saveReminderOfferForLater(); }
+  else if (!hadClasses && hasAnyTimetable()) maybeOfferClosedAppReminders();
 }
 
 // ── Timetable link (docs/superpowers/specs/2026-12-10-timetable-link.md, ADR 0002) ──
@@ -6372,7 +6744,8 @@ async function encodeTimetableLinkPayload(payload) {
 // server opens there. The old address forwards a #tt= link to the new one.
 async function buildTimetableLink(rows, date) {
   const code = await encodeTimetableLinkPayload(timetableLinkPayload(rows, date));
-  return `${location.origin}${location.pathname}#tt=${code}`;
+  // class.html carries the preview card for chats and sends the visitor on to the app.
+  return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}class.html#tt=${code}`;
 }
 
 // Reads a link's code back into checked review rows. Returns
@@ -6449,6 +6822,10 @@ let pendingTimetableFromScan = false;
 // The last photo scan's full reviewed read (every lab group), kept in memory
 // only, for the "Send to your class" action on its saved toast.
 let lastScanLinkRows = null;
+// The last good Timetable link opened on this visit (memory only). The address
+// loses it on opening, so inAppOpenUrl and chromeIntentUrl put it back. Kept
+// after Save too: a desk saved inside Instagram doesn't exist in Chrome.
+let visitTimetableCode = '';
 
 async function openTimetableLink(code) {
   const link = await decodeTimetableLink(code);
@@ -6457,6 +6834,9 @@ async function openTimetableLink(code) {
     return false;
   }
   trackUsage('timetable_link_opened');
+  visitTimetableCode = code;
+  const inAppCard = document.getElementById('inapp-banner');
+  if (inAppCard) inAppCard.innerHTML = inAppBannerHtml();
   document.getElementById('tt-preview-backdrop')?.remove();
   pendingExtractionNeedsReview = false;
   showTimetablePreviewModal(link.rows, { link: { date: link.date, groups: link.groups } });
@@ -6768,7 +7148,6 @@ function loginWithGoogle(sdkTried = false) {
   auth.signInWithPopup(provider).then(result => {
     if (result && result.user) {
       trackUsage('signin_done', 'google');
-      currentUser = result.user;
       updateSyncUI();
       if (state.currentPage === 'settings') renderSettings();
     }
@@ -6792,8 +7171,7 @@ function loginWithGoogleRedirect() {
 function logoutUser() {
   if (auth) {
     auth.signOut().then(() => {
-      currentUser = null;
-      bumpToastAuthGen();
+      if (auth.currentUser) return;
       updateSyncUI();
       showToast('Signed out of Clarity Desk', 'info');
       renderPage(state.currentPage);
@@ -6998,12 +7376,11 @@ function completeEmailSignIn(email, link) {
     clearEmailLinkFromUrl();
     document.getElementById('email-signin-modal-backdrop')?.remove();
     if (result && result.user) {
-      currentUser = result.user;
       updateSyncUI();
       if (state.currentPage === 'settings') renderSettings();
     }
     dismissToast('fail:auth');
-  showToast('Signed in', 'done', { detail: 'Your desk syncs across your devices' });
+  showToast('Signed in', 'done', { detail: accountPaused ? 'Sync is paused on this device' : '' });
     return result;
   }).catch(err => {
     handleEmailAuthError(err);
@@ -7015,12 +7392,11 @@ function finishPasswordSignIn(result) {
   trackUsage('signin_done', 'password');
   document.getElementById('email-signin-modal-backdrop')?.remove();
   if (result && result.user) {
-    currentUser = result.user;
     updateSyncUI();
     if (state.currentPage === 'settings') renderSettings();
   }
   dismissToast('fail:auth');
-  showToast('Signed in', 'done', { detail: 'Your desk syncs across your devices' });
+  showToast('Signed in', 'done', { detail: accountPaused ? 'Sync is paused on this device' : '' });
 }
 window.finishPasswordSignIn = finishPasswordSignIn;   // test hook
 
@@ -7512,7 +7888,7 @@ function pruneDoneTasks(list) {
 let mergeWriteFailed = false;
 let mergeWriteFailedTold = false;
 function mergeCloudIntoLocal(data) {
-  mergeWriteFailed = false;
+  if (!applyingCloudData) mergeWriteFailed = false;
   const hasTasks = Array.isArray(data.customTasks), hasLinks = Array.isArray(data.customLinks);
   const cloudStones = Array.isArray(data.tombstones) ? data.tombstones : [];
   const cloudTasks = hasTasks ? data.customTasks.map(sanitizeTask).filter(Boolean) : [];
@@ -7856,7 +8232,7 @@ function markSigninSeen(uid) {
   if (signinPushWaiting) { signinPushWaiting = false; syncToCloud(); }
   // Vault files already on this phone reach the account without waiting
   // for an edit (cheap when nothing changed: the sweep then reads nothing).
-  setTimeout(vaultCloudSweep, 3000);
+  setTimeout(vaultCloudSweep, 3000, uid, syncAuthGen);
 }
 function unmarkSigninSeen(uid) {
   signinSeenNow.delete(uid);
@@ -7874,8 +8250,17 @@ function saveSigninBackup(uid) {
   return safeSetStorage(KEY_SIGNIN_BACKUP, { at: Date.now(), uid, keys, semesterId: termMeta()?.id });
 }
 
+// Quota can leave only the owner and waiting marker after reload.
+// Neither copy proves which whole fields changed. Recheck after Undo too.
+function waitingWithoutComparison(uid) {
+  // Older clients can leave an unsent attendance mark with no base at all.
+  // Preserve their existing catch-up path before semester migration.
+  return syncWaitingSaved() && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid &&
+    !Object.keys(loadSyncBase(uid).f).length;
+}
+
 // true = hold this cloud copy (review open or decided later); false = apply it.
-function signinGate(uid, data, guarded = false) {
+function signinGate(uid, data, guarded = false, reviewPending = false) {
   if (!guarded && guardTermCopy(data)) return true;
   signinLastCloud = data;
   if (signinHold && signinHold.uid === uid) {
@@ -7883,9 +8268,15 @@ function signinGate(uid, data, guarded = false) {
     if (!signinHold.later && !document.getElementById('signin-review-backdrop')) showSigninReviewModal();
     return true;
   }
-  // Same tasks, vault, timetable and marks on both sides: nothing to mix, no question.
-  if (!needsSigninReview(uid, localHasData(), cloudHasData(data)) || signinSameContent(data)) { markSigninSeen(uid); return false; }
-  signinHold = { uid, data, backupOk: saveSigninBackup(uid), later: false };
+  // The usual sign-in comparison omits profile changes, so it cannot clear a pending review.
+  if (!reviewPending && (!needsSigninReview(uid, localHasData(), cloudHasData(data)) || signinSameContent(data))) { markSigninSeen(uid); return false; }
+  const backupOk = saveSigninBackup(uid);
+  if (reviewPending && !backupOk) {
+    phoneStorageFull = recoveringSync = true;
+    updateSyncUI();
+    return true;
+  }
+  signinHold = { uid, data, backupOk, later: false };
   showSigninReviewModal();
   return true;
 }
@@ -7916,6 +8307,23 @@ function signinCounts(src) {
   return `${tasks} task${tasks === 1 ? '' : 's'}, ${links} vault item${links === 1 ? '' : 's'}`;
 }
 
+function showAccountConflict() {
+  closeSigninReviewModal();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'signin-review-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" style="max-width:480px;padding:22px 18px">
+      <h2 class="modal-title" id="signin-review-title">This desk belongs to another account</h2>
+      <p style="margin:8px 0 18px;line-height:1.45">Sync is paused to keep your study data separate. Your saved work is still on this device.</p>
+      <button type="button" class="btn-primary" style="width:100%;margin-bottom:8px" onclick="logoutUser()">Sign out</button>
+      <button type="button" class="btn-secondary" style="width:100%" onclick="closeSigninReviewModal()">Continue on this device</button>
+    </div>`;
+  document.body.appendChild(backdrop);
+  backdrop.querySelector('button')?.focus();
+}
+window.closeSigninReviewModal = closeSigninReviewModal;
+
 function showSigninReviewModal() {
   if (!signinHold) return;
   const old = document.getElementById('signin-review-backdrop');
@@ -7923,6 +8331,7 @@ function showSigninReviewModal() {
   const here = signinCounts({ customTasks: safeGetStorage(KEY_CUSTOM_TASKS, []), customLinks: safeGetStorage(KEY_CUSTOM_LINKS, []) });
   const there = signinCounts(signinHold.data || {});
   const ok = signinHold.backupOk;
+  const uncertain = waitingWithoutComparison(signinHold.uid);
   const opt = (choice, cls, title, sub) => `
     <button type="button" class="${cls}" onclick="chooseSigninOption('${choice}')" style="display:block;width:100%;text-align:left;padding:10px 14px;margin-bottom:8px;white-space:normal">
       <span style="display:block;font-weight:600;font-size:var(--text-base)">${title}</span>
@@ -7935,7 +8344,7 @@ function showSigninReviewModal() {
     <div class="modal signin-review-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-review-title" onclick="event.stopPropagation()" style="max-width:480px;padding:22px 18px">
       <h2 class="modal-title" id="signin-review-title" style="margin:0 0 6px;font-size:var(--text-xl);font-weight:700">Your account has saved data too</h2>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:12px;line-height:1.45">
-        ${THIS_PHONE_CAP}: ${here}. Your account: ${there}. Timetable and attendance count too. How should we put them together?
+        ${THIS_PHONE_CAP}: ${here}. Your account: ${there}. ${uncertain ? 'We can’t tell what changed offline. Keep both uses your account’s profile, timetable, attendance and settings. Choose this device to keep its profile, timetable and attendance.' : 'Timetable and attendance count too. How should we put them together?'}
       </div>
       <div style="background:var(--surface-2);border-left:3px solid var(--accent);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:var(--text-sm);color:var(--text-secondary);line-height:1.4">
         ${ok ? `We saved a copy of ${THIS_PHONE} first, so you can undo your choice.`
@@ -7961,9 +8370,22 @@ function closeSigninReviewModal() {
 function applySigninChoice(choice, cloudData) {
   const uid = (signinHold && signinHold.uid) || (currentUser && currentUser.uid) || null;
   const data = cloudData && typeof cloudData === 'object' ? cloudData : ((signinHold && signinHold.data) || {});
+  if (currentUser && !ownsSync(uid)) return 'held';
   if (guardTermCopy(data)) { closeSigninReviewModal(); return 'held'; }
   if (!['both', 'cloud', 'device'].includes(choice)) choice = 'both';
   const backupOk = saveSigninBackup(uid);
+  // Keep both replaces whole fields too. Never fall back to it without a
+  // safety copy when those fields could contain unsent work.
+  const reviewPending = waitingWithoutComparison(uid);
+  if (!backupOk && reviewPending) {
+    showToast('Free some storage and try again. Syncing is paused.', 'fail');
+    return 'held';
+  }
+  // Undo is session-only. Keep sync metadata out of the saved backup format.
+  signinUndoSync = backupOk && uid ? {
+    uid, base:syncBase, records:[KEY_SYNC_LAST_PUSHED, KEY_SYNC_WAITING, KEY_SYNC_BASE].map(key=>[key,termRead(key)])
+  } : null;
+  if (currentUser && !establishDeskOwner(uid)) return 'held';
   if (!backupOk) choice = 'both';
   signinHold = null;
   closeSigninReviewModal();
@@ -7987,7 +8409,7 @@ function applySigninChoice(choice, cloudData) {
     // is stamped now so it wins here and on other devices. Timetable, marks
     // and profile stay as they are here and are pushed.
     const d = { ...data };
-    ['profile', 'customTimetable', 'timetableChoice', 'attendance', 'attendanceBaseline', 'attendanceLive', 'assignmentStatuses'].forEach(k => { delete d[k]; });
+    if (!reviewPending) ['profile', 'customTimetable', 'timetableChoice', 'attendance', 'attendanceBaseline', 'attendanceLive', 'assignmentStatuses'].forEach(k => { delete d[k]; });
     if (Array.isArray(data.customTasks)) {
       data.customTasks.forEach(t => { if (t) observeStamp(t.updatedAt); });
       const mine = new Map(loadCustomTasks().map(t => [taskKey(t), t]));
@@ -8005,7 +8427,8 @@ function applySigninChoice(choice, cloudData) {
         return l && stableStringify(vaultPlaceholderOrSelf(l)) !== stableStringify(r) ? { ...l, updatedAt: nextStamp() } : r;
       }) } : s);
     }
-    applyCloudDataToLocalState(d);
+    // With an empty comparison the pending path keeps every whole field.
+    applyCloudDataToLocalState(d, null, {pending: reviewPending});
     syncToCloud();
   } else {
     applyCloudDataToLocalState(data);
@@ -8013,13 +8436,38 @@ function applySigninChoice(choice, cloudData) {
   } finally { syncUndoQuiet = false; }
   if (uid) markSigninSeen(uid);
   // Undo stays exact on the account too: it is written only after the toast.
-  if (backupOk && uid && localPushPendingAt) {
+  const gen = syncAuthGen;
+  if (backupOk && uid) {
     clearTimeout(syncDebounceTimer);
-    syncDebounceTimer = setTimeout(() => pushLocalDataToCloud(uid), SIGNIN_UNDO_MS);
+    signinUndoPending = true;
+    const finishUndo = () => {
+      if (!ownsSync(uid, gen) || !signinUndoPending) return;
+      signinUndoPending = false;
+      signinUndoSync = null;
+      const deferred = deferredSigninSnapshot;
+      deferredSigninSnapshot = null;
+      if (deferred) deferred();
+      flushPreferences();
+      if (semesterChannel) sendSemester(semesterChannel);
+      else if (localPushPendingAt) pushLocalDataToCloud(uid);
+      else {
+        if (reviewPending && !deferred) {
+          settleSavedWaiting(uid, lastCloudPayloadHash);
+          finishSemesterCatchUp(uid, lastCloudPayloadHash);
+        }
+        vaultCloudSweep();
+      }
+    };
+    signinUndoTimer = setTimeout(() => {
+      if (!ownsSync(uid, gen) || !signinUndoPending) return;
+      const undo = [toastState.visible, ...toastState.ordinaryQueue].find(t => t?.key === 'done:signin');
+      if (undo) undo.afterClose = finishUndo;
+      else finishUndo();
+    }, SIGNIN_UNDO_MS);
   }
   const msg = choice === 'cloud' ? `Using your account's copy on ${THIS_PHONE}`
     : choice === 'device' ? `Using ${THIS_PHONE}'s copy for your account` : `Kept everything from ${THIS_PHONE} and your account`;
-  if (backupOk) showUndoToast(msg, () => { if (!undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); });
+  if (backupOk) showUndoToast(msg, () => { if (ownsSync(uid, gen) && !undoSignin()) showToast(`Couldn't undo. Your data is still on ${THIS_PHONE}.`, 'error'); }, 'done', {key:'done:signin'});
   else showToast(`We couldn't save a safety copy on ${THIS_PHONE}, so we kept everything from both. Nothing was removed.`, 'info');
   return choice;
 }
@@ -8036,6 +8484,7 @@ window.chooseSigninOption = (choice) => {
 // uid until the next sign-in or app start asks again.
 function signinDecideLater() {
   if (signinHold) signinHold.later = true;
+  updateSyncUI();
   closeSigninReviewModal();
   showToast(`Syncing is paused until you choose. Everything on ${THIS_PHONE} stays as it is.`, 'info');
 }
@@ -8048,8 +8497,12 @@ function undoSignin() {
   if (termLocked) return false;
   const b = safeGetStorage(KEY_SIGNIN_BACKUP, null);
   if (b?.semesterId !== safeGetStorage(KEY_TERM,null)?.id) return false;
+  if (signinUndoSync && (signinUndoSync.uid !== b?.uid || !ownsSync(b.uid))) return false;
   if (!b || typeof b !== 'object' || !b.keys || typeof b.keys !== 'object') return false;
   clearTimeout(syncDebounceTimer);
+  clearTimeout(signinUndoTimer);
+  signinUndoPending = false;
+  deferredSigninSnapshot = null;
   if (b.uid) {
     unmarkSigninSeen(b.uid);
     signinHold = { uid: b.uid, data: signinLastCloud || {}, backupOk: true, later: false };
@@ -8069,7 +8522,18 @@ function undoSignin() {
   state.assignments = loadAssignments();
   try { initTheme(); initAccent(); } catch (e) { /* theme stays as shown until next start */ }
   lastCloudPayloadHash = null;
-  syncToCloud();   // held: schedules reminders only, no cloud write
+  // Release ownership last, only after the whole original desk is back.
+  if (ok && signinUndoSync) {
+    try {
+      for (const [key,value] of signinUndoSync.records) termPut(key,value);
+      syncBase = signinUndoSync.base;
+      localPushOwner = null;
+      localPushPendingAt = 0;
+    } catch { ok = false; }
+  }
+  signinUndoSync = null;
+  schedulePushSync();
+  updateSyncUI();
   if (state.currentPage && state.currentPage !== 'none') renderPage(state.currentPage);
   if (signinHold) showSigninReviewModal();
   return ok;
@@ -8085,9 +8549,19 @@ function localDeskHash() {
 // mark (KEY_SYNC_WAITING) is settled by the account's own copy: the same as
 // this phone means synced; otherwise this phone sends its copy (after any
 // merge) and the mark clears when that push is confirmed.
-function settleSavedWaiting(uid, cloudHash) {
-  if (!syncWaitingSaved() || hasPendingSync() || unconfirmedChange) return;
-  if (cloudHash && cloudHash === localDeskHash()) { setSyncWaiting(false); updateSyncUI(); return; }
+function settleSavedWaiting(uid, cloudHash, recovery = false) {
+  if (!ownsSync(uid) || recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
+  if (!syncLooksPending() || (!recovery && (hasPendingSync() || unconfirmedChange))) return;
+  if (lastPushed && lastPushed !== ackedPush) return;
+  clearTimeout(syncDebounceTimer);
+  if (cloudHash && cloudHash === localDeskHash() && !cloudPushFailed) {
+    localPushPendingAt = 0;
+    localPushOwner = null;
+    unconfirmedChange = false;
+    setSyncWaiting(false);
+    updateSyncUI();
+    return;
+  }
   lastPushed = null;
   pushLocalDataToCloud(uid);
 }
@@ -8105,6 +8579,7 @@ function semesterNeedsCatchUp(uid) {
 // Called by the old sync after a server copy: when this phone and the account
 // match and nothing is waiting to send, stop the old sync and move.
 function finishSemesterCatchUp(uid, cloudHash) {
+  if (recoveringSync || mergeWriteFailed || signinUndoPending || cloudPushFailed || !ownsSync(uid)) return;
   if (semesterCatchUp !== uid || currentUser?.uid !== uid || semesterCatchUpDone.has(uid)) return;
   if (!cloudHash || hasPendingSync() || unconfirmedChange || syncWaitingSaved() || signinHeld(uid)) return;
   if (cloudHash !== localDeskHash()) {
@@ -8119,9 +8594,21 @@ function finishSemesterCatchUp(uid, cloudHash) {
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   startSemesterSync(uid, true);
 }
+// Carry the auth generation through migrationCheck/accountCheck across awaits.
+function sessionClient(client) {
+  return { syncGen: syncAuthGen, app: client.app, collection: name => client.collection(name),
+    runTransaction: fn => client.runTransaction(fn) };
+}
 function startSemesterSync(uid, caughtUp = false) {
-  const notify=message=>showToast(message,'note');
-  startMigrationSession(db,uid,notify,migrationQuestion).then(result=>{
+  if (startingSync || !ownsSync(uid)) return;
+  startingSync = uid;
+  const client = sessionClient(db);
+  const current = () => ownsSync(uid, client.syncGen);
+  const notify=message=>current() && showToast(message,'note');
+  startMigrationSession(client,uid,notify,migrationQuestion).then(result=>{
+    if (!current()) return;
+    startingSync = null;
+    if (semesterChannel && !mergeWriteFailed) { recoveringSync = false; flushPreferences(); }
     // "review" (nothing was combined): stay on the old sync for this visit
     // where it can run, and try again at the next start. No question without
     // a next step; two different desks on the new sync get the banner instead.
@@ -8131,7 +8618,7 @@ function startSemesterSync(uid, caughtUp = false) {
       renderPage(state.currentPage);
       showUndoToast('Semester restored. Attendance unchanged.',async()=>{
         try {
-          if(await rollbackMigration(db,uid)==='paused') {
+          if(current() && await rollbackMigration(client,uid)==='paused' && current()) {
             renderPage(state.currentPage);notify('Previous local desk restored. Sync paused.');
             if(!semesterLocal() && currentUser?.uid===uid) subscribeUserCloudData(uid); // G5: back on the old sync
           }
@@ -8139,7 +8626,7 @@ function startSemesterSync(uid, caughtUp = false) {
         } catch {notify('Could not verify the backup. Your desk is unchanged.');}
       });
     }
-  }).catch(err=>{ if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
+  }).catch(err=>{ if (!current()) return; startingSync = null; if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
 }
 // After a catch-up the move could not go ahead and nothing was staged: keep
 // this phone on the old sync for the rest of the visit (next start tries again).
@@ -8151,20 +8638,37 @@ function backToOldSync(uid) {
   return true;
 }
 function subscribeUserCloudData(uid) {
+  const gen = syncAuthGen;
+  const current = () => ownsSync(uid, gen);
+  if (!current() || startingSync) return;
+  // With no agreed copy or pending work, compare edits during the first
+  // download (including quota retries) to this visit's starting desk only.
+  // Only a local edit needs this comparison to survive a reload.
+  if (!syncLooksPending() && !syncBase && !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length) {
+    syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
+  }
+
+  if (syncLooksPending()) recoveringSync = true;
+  const resume = () => {
+    if (!current()) return;
+    startingSync = null;
+    subscribeUserCloudData(uid);
+  };
   if (window.CD_SEMESTER_LOCAL===true && location.origin==='http://127.0.0.1:4199') { startSemesterSync(uid); return; }
   // Live app: read the account's switch once per start, before choosing a sync.
   if (window.CD_SEMESTER_LOCAL!==true && db && uid && !semesterSwitchRead.has(uid)) {
     semesterSwitchRead.add(uid);
-    const done=()=>{ if (currentUser?.uid===uid) subscribeUserCloudData(uid); };
-    readSemesterSwitch(db,uid).then(on=>applySemesterSwitch(db,uid,on)).then(done,done);
+    startingSync = uid;
+    readSemesterSwitch(db,uid).then(on=>current() && applySemesterSwitch(sessionClient(db),uid,on)).then(resume,resume);
     return;
   }
   if (semesterSwitchOn(uid)) {
     if (semesterNeedsCatchUp(uid)) {
       if (db && !semesterMovedRead.has(uid)) {
         semesterMovedRead.add(uid);
-        serverValue(migrationRefs(db, uid).active).then(a => { if (validActive(a) && !a.retired) semesterCatchUpDone.add(uid); }, () => {})
-          .then(() => { if (currentUser?.uid === uid) subscribeUserCloudData(uid); });
+        startingSync = uid;
+        serverValue(migrationRefs(db, uid).active).then(a => { if (current() && validActive(a) && !a.retired) semesterCatchUpDone.add(uid); }, () => {})
+          .then(resume);
         return;
       }
       semesterCatchUp = uid;   // the old sync first, below
@@ -8174,6 +8678,7 @@ function subscribeUserCloudData(uid) {
   if (semesterChannel) return;
   if (!db || !uid) return;
   if (cloudUnsubscribe) cloudUnsubscribe();
+  if (signinUndoPending) recoveringSync = true;
 
   // Seed the dedup hash with the CURRENT local state (already rendered by
   // the synchronous boot render) instead of leaving it null. Previously,
@@ -8183,68 +8688,75 @@ function subscribeUserCloudData(uid) {
   // cloud exactly -- a second, needless rebuild right after the first
   // paint, visible as the masthead/stat tiles flickering in and out.
   lastCloudPayloadHash = localDeskHash();
-
+  let listening = true;
   const userRef = db.collection('users').doc(uid);
 
-  // Cache-First Read: Immediate IndexedDB cache hit (0ms UI latency, 0 server reads)
-  userRef.get({ source: 'cache' }).then(doc => {
-    if (doc && doc.exists) {
-      const data = doc.data() || {};
-      const currentHash = calculatePayloadHash(data);
-      // Same dedup as the server listener below -- without this, every
-      // resubscribe (e.g. the app regaining visibility after being
-      // backgrounded) unconditionally re-applied the cached doc and
-      // rebuilt the current page's DOM even when nothing had changed,
-      // which is what made the dashboard cards look like they were
-      // popping in and out.
-      if (currentHash && currentHash === lastCloudPayloadHash) { if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); } return; }
-      if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-      lastCloudPayloadHash = currentHash;
-      // A newer local change still on its way up keeps its fields (see syncBase).
-      applyCloudDataToLocalState(data, 'cache', { pending: cloudApplyPending(uid) });
+  // localStorage already rendered the desk. A cache-only apply could turn
+  // stale fields into apparent student edits before the server responds.
+  const receive = doc => {
+    if (!listening || !current() || !doc) return;
+    if (doc.metadata?.fromCache || navigator.onLine === false) {
+      recoveringSync = true;
+      deferredSigninSnapshot = null;
+      updateSyncUI();
+      return;
     }
-  }).catch(() => {});
-
-  // Server Listener with metadata echo filter
-  cloudUnsubscribe = userRef.onSnapshot({ includeMetadataChanges: false }, doc => {
-    if (!doc || !doc.exists) {
-      // Offline, an empty local cache also says "no doc": the account may
-      // still have data, so wait for the server's answer.
-      if (doc && doc.metadata && doc.metadata.fromCache) return;
-      lastPushed = null;   // the doc is gone: write it again even if nothing changed here
-      if (!signinHeld(uid)) markSigninSeen(uid);   // the account now gets this phone's copy
+    if (doc.metadata?.hasPendingWrites) return;
+    if (signinUndoPending) {
+      if (doc.exists) signinLastCloud = doc.data();
+      deferredSigninSnapshot = () => receive(doc);
+      return;
+    }
+    cloudReadFailed = null;
+    if (!doc.exists) {
+      if (signinHeld(uid) || mergeWriteFailed || !establishDeskOwner(uid)) return;
+      recoveringSync = false;
+      lastPushed = null;
+      setSyncWaiting(true);
+      markSigninSeen(uid);
+      flushPreferences();
       pushLocalDataToCloud(uid);
       return;
     }
-
-    // Skip parsing and UI re-renders on local pending write echo events
-    if (doc.metadata && doc.metadata.hasPendingWrites) return;
-    const fromServer = !(doc.metadata && doc.metadata.fromCache);
-    if (fromServer && !signinHeld(uid)) markSynced();
-
     const data = doc.data() || {};
     const currentHash = calculatePayloadHash(data);
-    // Same as this phone already: nothing to mix, so no first sign-in question later.
-    if (currentHash && currentHash === lastCloudPayloadHash) {
-      if (!signinHeld(uid)) { markSigninSeen(uid); rememberSyncBase(uid, data); if (fromServer) settleSavedWaiting(uid, currentHash); }
-      finishSemesterCatchUp(uid, currentHash);   // the move itself reads the server
-      return;
+    const recovery = recoveringSync || mergeWriteFailed;
+    if (!currentHash || currentHash !== lastCloudPayloadHash || mergeWriteFailed ||
+        (recovery && currentHash !== localDeskHash()) || signinHeld(uid)) {
+      const reviewPending = waitingWithoutComparison(uid) && (!currentHash || currentHash !== localDeskHash());
+      if (signinGate(uid, data, false, reviewPending)) {
+        if (signinHeld(uid)) recoveringSync = false;
+        return;
+      }
+      if (!establishDeskOwner(uid)) return;
+      lastCloudPayloadHash = currentHash;
+      applyCloudDataToLocalState(data, 'server', { pending: cloudApplyPending(uid) });
+      if (mergeWriteFailed) return;
+    } else if (!lastPushed || lastPushed === ackedPush) {
+      // Matching copies may clear the only waiting marker below.
+      if (!establishDeskOwner(uid)) return;
+      markSigninSeen(uid);
+      rememberSyncBase(uid, data);
     }
-    if (signinGate(uid, data)) return;   // first sign-in: ask before applying
-    lastCloudPayloadHash = currentHash;
-
-    // A newer local change still on its way up keeps its fields (see syncBase).
-    applyCloudDataToLocalState(data, fromServer ? 'server' : 'cache', { pending: cloudApplyPending(uid) });
-    if (fromServer && !signinHeld(uid)) settleSavedWaiting(uid, currentHash);
+    recoveringSync = false;
+    bootCloudSettled = true;
+    settleSavedWaiting(uid, currentHash, recovery);
+    flushPreferences();
+    if (!syncLooksPending() && !cloudPushFailed) markSynced();
     finishSemesterCatchUp(uid, currentHash);
-  }, err => {
-    if (err.code === 'permission-denied') {
-      updateSyncUI('denied');
-      console.warn("Firestore access denied by Security Rules.");
-    } else {
-      console.warn("Cloud snapshot error:", err);
-    }
+  };
+  const stop = userRef.onSnapshot({ includeMetadataChanges: true }, receive, err => {
+    if (!listening || !current()) return;
+    // A listener error ends the subscription. Only a fresh server read
+    // can make it safe to send edits again, even if an old write succeeds.
+    listening = false;
+    recoveringSync = true;
+    if (!isTransientOfflineError(err)) cloudReadFailed = err?.code || 'unknown';
+    settlePushRetry(false);
+    updateSyncUI();
+    console.warn("Cloud snapshot error:", err);
   });
+  cloudUnsubscribe = () => { listening = false; stop(); };
 }
 
 // ── Whole fields: what the account last had (syncBase) ──
@@ -8278,9 +8790,13 @@ function loadSyncBase(uid) {
 // `src` is a cloud-shaped copy the account now has.
 function rememberSyncBase(uid, src) {
   if (!uid || !src || typeof src !== 'object') return;
-  const b = loadSyncBase(uid);
-  deskRowsIn('apply').forEach(d => { if (d.whole) b.f[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
-  safeSetStorage(KEY_SYNC_BASE, b);
+  syncBase = {uid, f: wholeFieldPrints(src)};
+  safeSetStorage(KEY_SYNC_BASE, syncBase);
+}
+function wholeFieldPrints(src) {
+  const fields = {};
+  deskRowsIn('apply').forEach(d => { if (d.whole) fields[d.cloud] = wholeFieldPrint(d, src[d.cloud]); });
+  return fields;
 }
 // The whole fields this phone changed since it was last in step with the
 // account. The three attendance maps go together: the synced base for
@@ -8304,6 +8820,7 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   if (data && guardTermCopy(data)) return;
   if (!data || typeof data !== 'object') return;
   applyingCloudData = true;
+  mergeWriteFailed = false;
   syncUndoNew = 0;
   const uid = currentUser && currentUser.uid;
   // A waiting change keeps its fields only against this account's own base: a
@@ -8314,12 +8831,25 @@ function applyCloudDataToLocalState(data, source, { pending = false, verified = 
   // nothing waiting to send on the new sync): the old sync's waiting mark is not
   // this device's unsent work there, so it must not keep last term's fields.
   if (verified) keepLocalWhole = null;
+  const kept = keepLocalWhole;
   try { applyCloudDataInner(data); } finally { applyingCloudData = false; keepLocalWhole = null; }
-  if (uid && !mergeWriteFailed) rememberSyncBase(uid, data);
-  if (source === 'server') bootCloudSettled = true;
+  if (uid && source !== 'cache' && !mergeWriteFailed) rememberSyncBase(uid, data);
+  if (source === 'server' && !mergeWriteFailed) bootCloudSettled = true;
   if (syncUndoNew) { const n = syncUndoNew; syncUndoNew = 0; showSyncUndoToast(n); }
   if (phoneStorageFull !== mergeWriteFailed) { phoneStorageFull = mergeWriteFailed; updateSyncUI(); }
   if (mergeWriteFailed) {
+    // Some fields may already have landed. Compare future edits against
+    // what is now on the device, except where an edit was already pending.
+    // If edits already wait, reload also needs that comparison. Keep the
+    // old fingerprints for every pending field and leave the marker set.
+    if (uid && source === 'server' && !verified) {
+      const previous = loadSyncBase(uid), f = wholeFieldPrints(deskCloudCopy());
+      kept?.forEach(field => { f[field] = previous.f[field]; });
+      syncBase = {uid, f};
+      if (syncWaitingSaved() && ownsSync(uid)) safeSetStorage(KEY_SYNC_BASE, syncBase);
+    }
+    // Retain existing waiting work. A failed download alone is not an edit.
+    recoveringSync = true;
     // Apply this same cloud copy again on the next read, once there is room.
     lastCloudPayloadHash = null;
     if (!mergeWriteFailedTold) {
@@ -8353,6 +8883,9 @@ let lastPushed = null;
 let cloudFullWarned = false;
 
 function pushLocalDataToCloud(uid) {
+  if (!ownsSync(uid) || (localPushOwner && !ownsSync(localPushOwner.uid, localPushOwner.gen))) return;
+  if (navigator.onLine === false) recoveringSync = true;
+  if (recoveringSync || mergeWriteFailed || signinUndoPending || startingSync) return;
   if (semesterLocal() || termLocked) return; // No writes to the legacy cloud document.
   if (!db || !uid) return;
   // Waiting for the first sign-in choice, or for the first look at this
@@ -8362,7 +8895,7 @@ function pushLocalDataToCloud(uid) {
   const payload = deskCloudCopy();
   const guard = pushGuard(payload);
   lastCloudBytes = guard.bytes;
-  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }); return; }
+  if (!guard.ok) { onCloudPushError({ code: 'cloud-full' }, {uid, gen:syncAuthGen, seq:localChangeSeq, attempt:++syncPushSeq}); return; }
   if (guard.level === 'warn' && !cloudFullWarned) {
     cloudFullWarned = true;
     showToast('Your cloud copy is getting full', 'note', { detail: `Everything is still saved on ${THIS_PHONE}.` });
@@ -8371,13 +8904,16 @@ function pushLocalDataToCloud(uid) {
   if (hash && lastPushed && lastPushed.uid === uid && lastPushed.hash === hash) {
     // Same content as the last push: it stands for this change too.
     lastPushed.seq = localChangeSeq;
-    if (ackedPush === lastPushed) { unconfirmedChange = false; setSyncWaiting(false); }
+    if (ackedPush !== lastPushed) return;
+    unconfirmedChange = false;
+    setSyncWaiting(false);
+    localPushOwner = null;
     localPushPendingAt = 0;
-    if (ackedPush === lastPushed) updateSyncUI();
+    updateSyncUI();
     if (semesterCatchUp === uid) finishSemesterCatchUp(uid, lastCloudPayloadHash);
     return;
   }
-  const sent = lastPushed = { uid, hash, seq: localChangeSeq, payload };
+  const sent = lastPushed = { uid, gen: syncAuthGen, attempt: ++syncPushSeq, hash, seq: localChangeSeq, payload };
   payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
   // Mark this write's hash as already-seen so its own ack echo (which
   // comes back through onSnapshot once the server confirms it) isn't
@@ -8387,8 +8923,10 @@ function pushLocalDataToCloud(uid) {
   const ref = db.collection('users').doc(uid);
   const prevPushed = safeGetStorage(KEY_SYNC_LAST_PUSHED, null);
   const deletes = computeSyncDeletePaths(prevPushed, payload, attendanceEmptiedByUndo);
-  const pushSeq = ++syncPushSeq;
-  attendanceEmptiedByUndo = false;
+  // A newer send must include still-unconfirmed deletes. Keep the previous
+  // baseline until the winning attempt confirms all writes, even across reload.
+  sent.deleting = deletes.length > 0;
+  if (!sent.deleting) attendanceEmptiedByUndo = false;
   // The push counts as confirmed only once every write in it has landed
   // (the main write and any deletes); the first error reports it once.
   const writes = [ref.set(payload, { merge: true })];
@@ -8400,16 +8938,24 @@ function pushLocalDataToCloud(uid) {
     for (let i = 0; i < deletes.length; i += 400) {
       const args = [];
       deletes.slice(i, i + 400).forEach(p => args.push(new FP(...p), FV.delete()));
-      writes.push(ref.update(...args).catch(err => {
-        // Put the old "last synced" copy back so the next push works out the
-        // same deletes again, then report it like any other failed push.
-        if (pushSeq === syncPushSeq && prevPushed) safeSetStorage(KEY_SYNC_LAST_PUSHED, prevPushed);
-        throw err;
-      }));
+      writes.push(ref.update(...args));
     }
   }
-  Promise.all(writes).then(() => onCloudPushOk(sent)).catch(onCloudPushError);
-  rememberSyncedAttendance(payload);
+  Promise.all(writes).then(() => onCloudPushOk(sent), err => onCloudPushError(err, sent));
+  if (!sent.deleting) rememberSyncedAttendance(payload);
+  else {
+    // Include additions too. A second push might remove a mark just added
+    // by this attempt before Firestore has confirmed its deletes.
+    const attendance = { ...prevPushed.attendance };
+    for (const [day, marks] of Object.entries(payload.attendance || {})) {
+      attendance[day] = { ...attendance[day], ...marks };
+    }
+    rememberSyncedAttendance({
+      attendance,
+      attendanceBaseline: { ...prevPushed.attendanceBaseline, ...payload.attendanceBaseline },
+      attendanceLive: { ...prevPushed.attendanceLive, ...payload.attendanceLive }
+    });
+  }
 }
 
 // ── Sync deletions (step 5) ─────────────────────────────────────
@@ -8476,7 +9022,7 @@ let vaultCloudFullToastShown = false;
 
 function vaultCloudReady() {
   if (window.CD_SEMESTER_LOCAL===true) return false;
-  return !!(currentUser && db && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
+  return !!(db && ownsSync(currentUser?.uid) && !signinHeld(currentUser.uid) && !signinUndoPending && !recoveringSync && !mergeWriteFailed && typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.Blob);
 }
 
 function vaultCloudFilesRef(uid) {
@@ -8508,33 +9054,36 @@ function vaultCloudTombstoned(fileId) {
   return (Array.isArray(tombs) ? tombs : []).some(t => t && String(t.id).includes(`|${fileId}|`));
 }
 
-async function vaultCloudUpload(uid, fileId, r) {
+async function vaultCloudUpload(uid, fileId, r, gen = syncAuthGen) {
   const got = await vaultFileBytes(r);
-  if (!got) return false;
+  if (!got || !ownsSync(uid, gen)) return false;
   const ref = vaultCloudFilesRef(uid).doc(fileId);
   const P = VAULT_CLOUD_PART_BYTES;
   const parts = Math.max(1, Math.ceil(got.bytes.length / P));
   for (let i = 0; i < parts; i++) {
+    if (!ownsSync(uid, gen)) return false;
     await ref.collection('parts').doc(String(i)).set({ d: firebase.firestore.Blob.fromUint8Array(got.bytes.subarray(i * P, (i + 1) * P)) });
   }
+  if (!ownsSync(uid, gen)) return false;
   await ref.set({ name: String(r.label || 'file'), mime: got.mime || '', bytes: got.bytes.length, parts, at: Date.now() });
   return true;
 }
 
-async function vaultCloudDelete(uid, fileId, parts) {
+async function vaultCloudDelete(uid, fileId, parts, gen = syncAuthGen) {
+  if (!ownsSync(uid, gen)) return;
   const ref = vaultCloudFilesRef(uid).doc(fileId);
   await ref.delete();   // details first: a half-deleted file never looks complete
-  for (let i = 0; i < (parts || 0); i++) await ref.collection('parts').doc(String(i)).delete();
+  for (let i = 0; i < (parts || 0) && ownsSync(uid, gen); i++) await ref.collection('parts').doc(String(i)).delete();
 }
 
 // Runs after a good push: uploads this device's files the account lacks and
 // removes copies of deleted ones. Reads only the details list; skipped when
 // nothing changed in the last 6 hours. Never blocks or changes a local save.
 // Waits while data saver is on (a tapped Download still works).
-async function vaultCloudSweep() {
+async function vaultCloudSweep(uid = currentUser?.uid, gen = syncAuthGen) {
+  if (!ownsSync(uid, gen)) return;
   if (!vaultCloudReady() || vaultCloudSweeping || !navigator.onLine) return;
   if (navigator.connection && navigator.connection.saveData) return;
-  const uid = currentUser.uid;
   const local = vaultLocalFiles();
   const used = vaultReferencedIds();
   const sig = `${[...local.keys()].sort().join()}|${[...used].sort().join()}`;
@@ -8547,7 +9096,8 @@ async function vaultCloudSweep() {
     snap.forEach(d => cloud.set(d.id, d.data() || {}));
     for (const [id, meta] of [...cloud]) {
       if (used.has(id) || !vaultCloudTombstoned(id)) continue;
-      await vaultCloudDelete(uid, id, meta.parts);
+      if (!ownsSync(uid, gen)) return;
+      await vaultCloudDelete(uid, id, meta.parts, gen);
       cloud.delete(id);
     }
     let total = 0;
@@ -8555,11 +9105,12 @@ async function vaultCloudSweep() {
     let full = false;
     for (const [id, r] of local) {
       if (cloud.has(id)) continue;
-      if (!currentUser || currentUser.uid !== uid) return;
+      if (!ownsSync(uid, gen)) return;
       const size = vaultLocalFileSize(r);
       if (total + size > VAULT_CLOUD_MAX_BYTES) { full = true; continue; }
       if (await vaultCloudUpload(uid, id, r)) total += size;
     }
+    if (!ownsSync(uid, gen)) return;
     if (full && !vaultCloudFullToastShown) {
       vaultCloudFullToastShown = true;
       showToast(`Your account holds up to ${VAULT_CLOUD_MAX_BYTES / 1048576} MB of vault files. Newer files stay on this device only; add big notes as Drive links to open them anywhere.`, 'info');
@@ -8568,7 +9119,7 @@ async function vaultCloudSweep() {
   } catch (err) {
     console.warn('Vault file sync error:', err);
   } finally {
-    vaultCloudSweeping = false;
+    if (gen === syncAuthGen) vaultCloudSweeping = false;
   }
 }
 
@@ -8585,14 +9136,17 @@ window.vaultGetCloudFile = async function(fileId) {
   if (!vaultCloudReady()) { fail('Sign in to download files added on your other devices.'); return; }
   if (!navigator.onLine) { fail('You’re offline. Connect to the internet to download this file.'); return; }
   showToast('Downloading…', 'info');
+  const uid = currentUser.uid, gen = syncAuthGen;
   try {
-    const ref = vaultCloudFilesRef(currentUser.uid).doc(fileId);
+    const ref = vaultCloudFilesRef(uid).doc(fileId);
     const meta = await ref.get({ source: 'server' });
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     if (!meta.exists) { fail('This file isn’t in your account yet. Open Clarity Desk while online on the device that has it, then try again.'); return; }
     const m = meta.data() || {};
     const chunks = [];
     for (let i = 0; i < (m.parts || 0); i++) {
       const p = await ref.collection('parts').doc(String(i)).get({ source: 'server' });
+      if (!ownsSync(uid, gen)) { w?.close(); return; }
       const d = p.exists && p.data() && p.data().d;
       if (!d || typeof d.toUint8Array !== 'function') { fail('This file couldn’t be downloaded completely. Try again later.'); return; }
       chunks.push(d.toUint8Array());
@@ -8600,8 +9154,10 @@ window.vaultGetCloudFile = async function(fileId) {
     const blob = new Blob(chunks, { type: m.mime || '' });
     if (blob.size !== m.bytes) { fail('This file couldn’t be downloaded completely. Try again later.'); return; }
     await vaultPutBlob(fileId, blob);   // a full phone just skips the copy
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     vaultOpenBlob(blob, label, w);
   } catch (err) {
+    if (!ownsSync(uid, gen)) { w?.close(); return; }
     console.warn('Vault file download error:', err);
     fail('Couldn’t download this file. Check your connection and try again.');
   }
@@ -9293,6 +9849,7 @@ const cloudApplyDeferred = () => localPushPendingAt && Date.now() - localPushPen
 // record no waiting flag). Only with that record (cos_sync_base for this account):
 // without it every field would look changed, so the account's copy applies as before.
 const cloudApplyPending = (uid) => cloudApplyDeferred() ||
+  (recoveringSync && syncLooksPending()) ||
   (semesterCatchUp === uid && safeGetStorage(KEY_SYNC_BASE, null)?.uid === uid);
 let applyPushTimes = [];
 let applyPushWarned = false;   // tripped: no apply pushes until a local edit
@@ -9324,23 +9881,47 @@ function syncToCloud() {
   else { applyPushTimes = []; applyPushWarned = false; }
   schedulePushSync();
   if (!currentUser) { noteSignedOutChange(); return; }
+  if (!ownsSync(currentUser.uid)) { noteSignedOutChange(); return; }
+  if (navigator.onLine === false) recoveringSync = true;
   localPushPendingAt = Date.now();
+  const owner = localPushOwner = { uid: currentUser.uid, gen: syncAuthGen };
   localChangeSeq++;
+  // A new edit may be the first save after space was freed. Carry the
+  // partial comparison across reload without acknowledging the failed pull.
+  if (!applyingCloudData && !signinHeld(owner.uid) && syncBase?.uid === owner.uid &&
+      (mergeWriteFailed || !Object.keys(safeGetStorage(KEY_SYNC_BASE, null)?.f || {}).length)) {
+    safeSetStorage(KEY_SYNC_BASE, syncBase);
+  }
   setSyncWaiting(true);
   updateSyncUI();
   clearTimeout(syncDebounceTimer);
   syncDebounceTimer = setTimeout(() => {
-    pushLocalDataToCloud(currentUser.uid);
+    if (ownsSync(owner.uid, owner.gen)) pushLocalDataToCloud(owner.uid);
   }, 2500);
 }
+
+function flushSyncOnBackground() {
+  if (!currentUser || !db || !ownsSync(currentUser.uid) || signinUndoPending || signinHeld(currentUser.uid)) return;
+  if (semesterChannel) {
+    // sendSemester checks delivery ownership, term, busy/offline and clears its timer.
+    sendSemester(semesterChannel);
+    return;
+  }
+  if (!localPushOwner || !ownsSync(localPushOwner.uid, localPushOwner.gen) ||
+      !localPushPendingAt || recoveringSync || mergeWriteFailed) return;
+  clearTimeout(syncDebounceTimer);
+  pushLocalDataToCloud(localPushOwner.uid);
+}
+window.addEventListener?.('pagehide', flushSyncOnBackground);
 
 // Pause active cloud listener when tab is hidden to save Firestore read quota
 document.addEventListener('visibilitychange', () => {
   if (!currentUser || !db) return;
   if (document.hidden) {
     // The 2.5 s push timer stalls once the app is backgrounded: send the change now.
-    if (localPushPendingAt && cloudUnsubscribe) { clearTimeout(syncDebounceTimer); pushLocalDataToCloud(currentUser.uid); }
+    flushSyncOnBackground();
     if (cloudUnsubscribe) {
+      if (signinUndoPending) recoveringSync = true;
       cloudUnsubscribe();
       cloudUnsubscribe = null;
     }
@@ -9384,7 +9965,7 @@ function loadNotifPrefs() {
 // The evening mark reminder is not one of the five, so turning it on never
 // makes a preset read as Custom; only Off also switches it off.
 const NOTIF_PRESETS = {
-  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: 'Tasks the day before, one overdue reminder a day, classes an hour ahead, attendance weekly, no nudges.' },
+  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'off',      classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: 'Tasks the day before, no overdue reminders, classes an hour ahead, attendance weekly, no nudges.' },
   balanced: { label: 'Balanced', taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '15_min', attendanceAlerts: 'instant', ongoingNudges: 'off', note: 'Tasks the day before, one overdue reminder a day, classes 15 minutes ahead, attendance as it drops.' },
   off:      { label: 'Off',      taskUpcoming: 'off',        taskOverdue: 'off',      classReminders: 'off',    attendanceAlerts: 'off',     ongoingNudges: 'off', markReminder: 'off', note: 'No reminders. You can still switch single ones back on below.' }
 };
@@ -9724,6 +10305,20 @@ function detectDevice(nav = (typeof navigator !== 'undefined' ? navigator : {}),
   return { os, browser, standalone, inApp };
 }
 
+// Browser storage is shared by the desk and Vault. Never wait for a
+// permission decision to render the app or finish saving a file.
+let persistenceAsked = false;
+async function requestDeskPersistence() {
+  if (persistenceAsked) return;
+  persistenceAsked = true;
+  try {
+    const storage = navigator.storage;
+    if (typeof storage?.persist !== 'function') return;
+    if (await storage.persisted?.()) return;
+    await storage.persist();
+  } catch { /* Restricted storage leaves the usual local saves in place. */ }
+}
+
 // ── "Install Clarity Desk" card (on open) ─────────────────────
 // A small card, never a blocking pop-up. Shows only where installing
 // actually works: a one-tap install where the browser offers it
@@ -9731,6 +10326,7 @@ function detectDevice(nav = (typeof navigator !== 'undefined' ? navigator : {}),
 // Mac Safari. "Not now" hides it for 14 days.
 const INSTALL_SNOOZE_MS = 14 * 86400000;
 let _installBannerTimer = null;
+let installBannerRests = false;   // the reminder offer was shown this visit (offerRemindersAfterLink)
 
 function installBannerKind(dev = detectDevice()) {
   if (dev.standalone || dev.inApp) return null;
@@ -9821,7 +10417,10 @@ function showMoveDeskModal() {
   const close = `document.getElementById('move-desk-modal-backdrop')?.remove()`;
   const note = 'font-size:var(--text-sm);color:var(--text-muted);line-height:1.45';
   const url = escHtml_cd(newAddressUrl());
-  const body = currentUser
+  const body = accountCopyPending()
+    ? `<div>Your desk may have changes saved only here. Download a backup before moving.</div>
+       <button class="btn-secondary" onclick="exportData()">Download backup</button>`
+    : currentUser
     ? `<div style="font-size:var(--text-base);line-height:1.45">You are signed in, so your desk is already saved to your account. Open the new address and sign in with the same ${escHtml_cd(signInMethodLabel(currentUser))} account.</div>`
     : `<div style="font-size:var(--text-base);line-height:1.45"><strong>Easiest:</strong> sign in here first. Then open the new address and sign in with the same account. Your desk comes with you.</div>
        <button class="btn-secondary" onclick="${close};navigateTo('settings')">Sign in here</button>
@@ -9854,17 +10453,26 @@ function showMoveDeskModal() {
 // Google sign-in is blocked there. A card (above any dialog) offers the
 // way out: one tap into Chrome on Android, short steps on iPhone, and a
 // copy-link fallback. Hidden for this visit by "Not now".
-function inAppOpenUrl(loc = location) {
-  return `${loc.protocol}//${loc.host}${loc.pathname}${loc.hash || ''}`;
+function inAppHash(loc) {
+  return visitTimetableCode ? `#tt=${visitTimetableCode}` : (loc.hash || '');
 }
 
-// Android: an intent link opens the same page in Chrome.
+function inAppOpenUrl(loc = location) {
+  return `${loc.protocol}//${loc.host}${loc.pathname}${inAppHash(loc)}`;
+}
+
+// Android: an intent link opens the same page in Chrome. Android reads the
+// options after the last '#', so the page's own '#…' before it survives.
 function chromeIntentUrl(loc = location) {
-  return `intent://${loc.host}${loc.pathname}${loc.hash || ''}#Intent;scheme=https;package=com.android.chrome;end`;
+  return `intent://${loc.host}${loc.pathname}${inAppHash(loc)}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+
+function inAppName(ua = navigator.userAgent || '') {
+  return /Instagram/i.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(ua) ? 'Facebook' : '';
 }
 
 function inAppBannerHtml(dev = detectDevice()) {
-  const where = /Instagram/i.test(navigator.userAgent || '') ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(navigator.userAgent || '') ? 'Facebook' : 'another app';
+  const where = inAppName() || 'another app';
   const steps = dev.os === 'ios'
     ? `Tap <strong>•••</strong> or the share icon, then <strong>Open in browser</strong>.`
     : `Open it in Chrome so your desk is saved and Google sign-in works.`;
@@ -9909,6 +10517,10 @@ async function copyInAppLink() {
 // A few fixed events, to see where new students stop: welcome → scan →
 // first class → back the next day. No ID, no cookie, no names or typed
 // text: every event is a fixed path built only from the lists below.
+// The events in USAGE_SPLIT end in 4 random characters, made fresh for every
+// send and never stored: GoatCounter tells visitors apart by IP and browser,
+// so classmates on one Wi-Fi with the same phone would count as one. It is
+// not an ID, because the same phone gets a new one each time.
 // Off until GOATCOUNTER_CODE is set, live sites only, never in automated
 // browsers, and students can turn it off in Settings.
 const GOATCOUNTER_CODE = 'sanghpal';
@@ -9918,7 +10530,8 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
   'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
-  'old_marks_removed', 'old_marks_hidden'];
+  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active'];
+const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active'];
 const USAGE_REFS = ['reel', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -9932,6 +10545,8 @@ function loadUsage() {
     firstOpen: typeof o.firstOpen === 'string' ? o.firstOpen : '',
     day2: !!o.day2,
     once: (o.once && typeof o.once === 'object') ? o.once : {},
+    linkSaved: typeof o.linkSaved === 'string' ? o.linkSaved : '',
+    week: (o.week && typeof o.week.start === 'string' && Array.isArray(o.week.days)) ? o.week : null,
     queue: Array.isArray(o.queue) ? o.queue.filter(p => typeof p === 'string').slice(-USAGE_QUEUE_MAX) : []
   };
 }
@@ -9959,8 +10574,9 @@ function sendUsagePath(path) {
 
 function trackUsage(name, ...parts) {
   if (!usageActive()) return false;
-  const path = usageEventPath(name, parts);
+  let path = usageEventPath(name, parts);
   if (!path) return false;
+  if (USAGE_SPLIT.includes(name)) path += `/${Array.from({ length: 4 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
   if (sendUsagePath(path)) return true;
   // Offline: keep it for later, at most the latest 30.
   const u = loadUsage();
@@ -9985,6 +10601,44 @@ function trackUsageOnce(flag, name, ...parts) {
   u.once[flag] = true;
   safeSetStorage(KEY_USAGE, u);
   trackUsage(name, ...parts);
+}
+
+// Once per device: a timetable that came from a Timetable link was saved.
+function trackTimetableLinkSaved() {
+  if (!usageActive()) return;
+  const u = loadUsage();
+  if (u.linkSaved) return;
+  u.linkSaved = todayStr();
+  safeSetStorage(KEY_USAGE, u);
+  trackUsage('timetable_link_saved');
+}
+
+// The Monday of a YYYY-MM-DD date's week. A date, not a week number, so a week
+// that crosses New Year stays one week.
+function usageMonday(day) {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return localDateKey(d);
+}
+
+// Weekly active: once per Monday-to-Sunday week, on the second different day the
+// app is open, if there is a timetable or the student's own task. The path says
+// whether the timetable came from a link, and how many weeks ago that started.
+function trackWeekActive() {
+  if (!usageActive()) return;
+  const u = loadUsage();
+  const today = todayStr();
+  const start = usageMonday(today);
+  const week = u.week && u.week.start === start ? u.week : { start, days: [], sent: false };
+  if (week.sent) return;
+  if (!week.days.includes(today)) week.days.push(today);
+  week.sent = week.days.length >= 2 && (hasAnyTimetable() || loadCustomTasks().length > 0);
+  u.week = week;
+  safeSetStorage(KEY_USAGE, u);
+  if (!week.sent) return;
+  const since = u.linkSaved || u.firstOpen || today;
+  const age = Math.max(1, usageDaysBetween(usageMonday(since), start) / 7 + 1);
+  trackUsage('week_active', u.linkSaved ? 'link' : 'other', age >= 5 ? 'w5plus' : `w${age}`);
 }
 
 function usageScanBucket() {
@@ -10046,6 +10700,7 @@ function trackAppOpen() {
   // trackUsageOnce re-reads cos_usage, so it is safe after the saves above.
   if (u.firstOpen && usageDaysBetween(u.firstOpen, today) >= 28) trackUsageOnce('week4', 'week4_return');
   if (!u.once.attTwoWeeks && attendanceWeeksMarked(2) >= 2) trackUsageOnce('attTwoWeeks', 'attendance_two_weeks');
+  trackWeekActive();
   flushUsageQueue();
   // Delayed: FEEDBACK_URL is defined further down this file.
   setTimeout(() => { if (navigator.onLine !== false) flushFeedbackQueue(); }, 4000);
@@ -10054,12 +10709,20 @@ function trackAppOpen() {
 function onUsageToggle(box) {
   const u = loadUsage();
   u.optOut = !box.checked;
-  if (u.optOut) u.queue = [];
+  if (u.optOut) { u.queue = []; u.week = null; }
   safeSetStorage(KEY_USAGE, u);
   showToast(u.optOut ? 'Usage counts turned off.' : 'Thanks. Anonymous usage counts are on.', 'success');
 }
 
-// Offer install only from the 3rd open, once the app has proven useful.
+// Check saved work only. Tours, examples and unconfirmed imports don't count.
+function hasSavedInstallWork() {
+  const tasks = safeGetStorage(KEY_CUSTOM_TASKS, []);
+  if (Array.isArray(tasks) && tasks.some(t => t && !t.noDeadline && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate))) return true;
+  const timetable = safeGetStorage(KEY_CUSTOM_TIMETABLE, null);
+  return !!timetable && Object.values(timetable).some(day => Array.isArray(day) &&
+    day.some(row => typeof row?.subject === 'string' && row.subject.trim() && isTeachingClass(row)));
+}
+
 const INSTALL_MIN_OPENS = 3;
 function bumpInstallOpens() {
   const p = safeGetStorage(KEY_INSTALL_PROMPT, null) || {};
@@ -10068,6 +10731,7 @@ function bumpInstallOpens() {
 
 function scheduleInstallBanner(delay = 4000, tries = 6) {
   clearTimeout(_installBannerTimer);
+  if (installBannerRests) return;
   _installBannerTimer = setTimeout(() => {
     const p = safeGetStorage(KEY_INSTALL_PROMPT, null) || {};
     if (p.dismissedAt && Date.now() - p.dismissedAt < INSTALL_SNOOZE_MS) return;
@@ -10075,8 +10739,9 @@ function scheduleInstallBanner(delay = 4000, tries = 6) {
     if (document.getElementById('install-banner')) return;
     const kind = installBannerKind();
     if (!kind) return;
-    // Wait until the welcome screen, any other dialog or the update strip is gone.
-    if (document.querySelector('.modal-backdrop') || document.getElementById('update-available-banner')) {
+    if (!hasSavedInstallWork()) return;
+    // A guided tour has its own overlay, separate from the modal backdrops.
+    if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('update-available-banner')) {
       if (tries > 0) scheduleInstallBanner(10000, tries - 1);
       return;
     }
@@ -10193,6 +10858,30 @@ function maybeOfferClosedAppReminders(icsItems = null) {
   if (!mode) return;
   savePushDevice({ prompted: true });
   setTimeout(() => showReminderSheet(mode, icsItems), 900);
+}
+
+// A timetable from a Timetable link: the student has just met the app, so the
+// offer waits for the first open on a later day with a class still to come.
+// `offerAfter` = the day the link was saved. `prompted` still means asked once, ever.
+function saveReminderOfferForLater() {
+  if (hasAnyTimetable() && !loadPushDevice().prompted) savePushDevice({ offerAfter: todayStr() });
+}
+
+function offerRemindersAfterLink() {
+  const d = loadPushDevice();
+  if (!d.offerAfter || d.prompted || todayStr() <= d.offerAfter) return;
+  // Never on top of another sheet; inside Instagram its own card already asks.
+  if (document.querySelector('.modal-backdrop, body.c2-sheeted') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
+  const now = currentTimeMinutes();
+  if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
+  const mode = isClosedAppPushActive() ? null : reminderSheetMode();
+  if (!mode) return;
+  // Shown at once, so nothing can open between the checks above and the sheet.
+  savePushDevice({ prompted: true });
+  // One ask per visit: the install card waits for the next open.
+  installBannerRests = true;
+  clearTimeout(_installBannerTimer);
+  showReminderSheet(mode);
 }
 
 let _reminderSheetIcs = null;
@@ -10364,7 +11053,7 @@ function buildTaskReminder(kind, t, dateKey, overdueDays = 1) {
   if (kind === 'same_day') {
     return { tag: `upcoming_sameday_${t.id}_${dateKey}`, title: `Task Due Today: ${t.title}`, body: `${subject} · Due today!`, url };
   }
-  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} is ${overdueDays} day${overdueDays > 1 ? 's' : ''} overdue.`, url };
+  return { tag: `overdue_${t.id}_${dateKey}`, title: `Still open: ${t.title}`, body: `${subject} · ${t.isCustom ? 'move it or ' : ''}mark it done when ready.`, url };
 }
 
 // Gentle nudge for ongoing (no-deadline) tasks. Warm wording, never
@@ -10764,9 +11453,9 @@ const ACCENT_LABELS = {
 // Settings preview colours: page, ink, now-card colour; acc is the Theme's accent dot. Order as on the #458 board.
 const PALETTE_SWATCHES = [
   { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
-  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#683238'], acc: '#8A9645' },
-  { accent: 'lavender',   note: 'Navy · persimmon',     colors: ['#EAEEF2', '#1D3346', '#223F5D'], acc: '#D0794F' },
-  { accent: 'apricot',    note: 'Iron teal · lilac',    colors: ['#E7EDEB', '#1D3433', '#1C4A4E'], acc: '#B3A5EE' }
+  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#802626'], acc: '#A6A159' },
+  { accent: 'lavender',   note: 'Blue · pink',          colors: ['#EAEEF2', '#1D3346', '#1C4286'], acc: '#F37F94' },
+  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#EEEBF1', '#2B1F30', '#501345'], acc: '#B5B1D8' }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)
@@ -10850,7 +11539,7 @@ function applyThemeColorMeta(theme) {
   // A browser tab follows the active palette's bar colour (--c2-bar), so the browser's own bar continues it.
   const rootStyle = getComputedStyle(document.documentElement);
   const barColor = rootStyle.getPropertyValue('--c2-bar').trim();
-  meta.setAttribute('content', isStandalone ? '#101613' : (barColor || (theme === 'midnight-ink' ? '#0e0f0c' : '#eef0e4')));
+  meta.setAttribute('content', isStandalone ? '#101613' : (barColor || (theme === 'midnight-ink' ? '#140c0c' : '#eef0e4')));
 }
 
 function initTheme() {
@@ -10906,6 +11595,30 @@ function initAccent() {
   applyThemeColorMeta(document.documentElement.getAttribute('data-theme'));
 }
 
+// Appearance is a partial write. Never mark unrelated desk fields as edited.
+let pendingPreferences = null;
+function syncPreference(field, value) {
+  if (!db || !ownsSync(currentUser?.uid)) return;
+  pendingPreferences = { ...pendingPreferences, [field]: value };
+  flushPreferences();
+}
+function flushPreferences() {
+  const uid = currentUser?.uid, gen = syncAuthGen;
+  if (!pendingPreferences || !ownsSync(uid, gen) || !db || navigator.onLine === false ||
+      recoveringSync || mergeWriteFailed || signinUndoPending || signinHeld(uid)) return;
+  const changes = pendingPreferences;
+  pendingPreferences = null;
+  db.collection('users').doc(uid).set({
+    ...changes, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true }).catch(err => {
+    if (!ownsSync(uid, gen)) return;
+    if (isTransientOfflineError(err)) {
+      if (!semesterChannel) recoveringSync = true;
+      pendingPreferences = { ...changes, ...pendingPreferences };
+    } else console.warn('Appearance sync failed', err);
+  });
+}
+
 function setAccent(accent, originEvent) {
   if (!ALL_ACCENTS.includes(accent)) return;
   document.documentElement.setAttribute('data-accent', accent);
@@ -10921,12 +11634,7 @@ function setAccent(accent, originEvent) {
     sw.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   });
 
-  if (currentUser && db) {
-    db.collection('users').doc(currentUser.uid).set({
-      accent: accent,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('accent', accent);
 }
 
 function toggleTheme(originEvent) {
@@ -11038,24 +11746,7 @@ function setTheme(setting, originEvent) {
     applyTheme();
   }
 
-  // Instant cloud persistence (no 2.5s delay)
-  if (currentUser && db) {
-    // Mark this write's resulting hash as already-seen so the server's ack
-    // echo (arriving via onSnapshot a moment later) isn't mistaken for an
-    // incoming remote change -- that mistake was causing an unconditional,
-    // unrelated full dashboard re-render shortly after every theme toggle.
-    lastCloudPayloadHash = calculatePayloadHash({
-      profile: loadProfile(),
-      customTasks: state.customTasks,
-      customTimetable: safeGetStorage(KEY_CUSTOM_TIMETABLE, null),
-      assignmentStatuses: safeGetStorage(KEY_ASSIGNMENTS, {}),
-      theme: setting
-    });
-    db.collection('users').doc(currentUser.uid).set({
-      theme: setting,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).catch(() => {});
-  }
+  syncPreference('theme', setting);
 }
 
 function updateThemeSelector(setting) {
@@ -11095,6 +11786,7 @@ const PAGES = ['dashboard', 'timetable', 'subjects', 'assignments', 'calendar', 
 const sectionHistory = [];
 
 
+let ttDayHeld = false;   // a day was picked for the Timetable from another page (Calendar, Today, a Back step)
 function navigate(page, isBack = false, keepActiveSubject = false) {
   if (page !== 'assignments' && (taskSelectMode || taskSelection.size)) { taskSelectMode = false; taskSelection.clear(); }
   if (!PAGES.includes(page)) page = 'dashboard';
@@ -11118,6 +11810,11 @@ function navigate(page, isBack = false, keepActiveSubject = false) {
     if (!state.resourcesTab) state.resourcesTab = 'links';
   }
 
+  // The Timetable opens on today, not on the day last looked at, unless a day was picked for it.
+  if (page === 'timetable') {
+    if (current !== page && !isBack && !ttDayHeld) state.ttDay = new Date().getDay();
+    ttDayHeld = false;
+  }
   state.currentPage = page;
   window.location.hash = (page === 'resources') ? (state.resourcesTab || 'resources') : page;
 
@@ -11254,7 +11951,7 @@ function restoreTypedDrafts(d) {
   try {
     d.values.forEach(([id, value]) => {
       const el = document.getElementById(id);
-      if (el && !el.value) el.value = value;
+      if (el && !el.value) { el.value = value; if (el.form?.matches('.tk-add')) tkAddTyping(el); }
     });
     (d.edited || []).forEach(([id, value]) => {
       const el = document.getElementById(id);
@@ -11387,6 +12084,7 @@ function renderPage(page) {
       case 'settings':    renderSettings();    break;
     }
     restoreTypedDrafts(drafts);
+    if (page !== 'dashboard') releaseWaitingCelebration();
   } catch (err) {
     console.error(`Error rendering page [${page}]:`, err);
     const targetEl = document.getElementById(`page-${page}`) || document.getElementById('page-resources');
@@ -11482,6 +12180,7 @@ function findNextClassDay(tt, fromDayIdx) {
 // card, the schedule ledger and the "classes left" count all really do change,
 // so Today is rebuilt once, not on a timer.
 function tickBeacon() {
+  if (typeof state !== 'undefined' && state.currentPage === 'timetable') { if (!refreshIfDayChanged()) ttTick(); return; }
   if (typeof state === 'undefined' || state.currentPage !== 'dashboard') return;
   if (refreshIfDayChanged()) return;
   // Never rebuild Today underneath someone who is typing (e.g. Ask Desk).
@@ -11527,6 +12226,7 @@ function scheduleBeaconTick() {
   beaconTickTimer = setTimeout(() => {
     updateLiveClockDisplay();
     tickBeacon();
+    if (state.currentPage !== 'dashboard') releaseWaitingCelebration();
     scheduleBeaconTick();
   }, 60000 - (Date.now() % 60000) + 200);
 }
@@ -11995,20 +12695,26 @@ function countdownCheer(days) {
 // On Today, the countdown milestone days (30, 14, 7, 3, 1 and the day
 // itself) get one in-app card each. Seen-markers share the reminder
 // history map, with their own "card_" prefix.
+let scheduledCountdownKey = null;
 function maybeShowCountdownCelebration() {
   if (!liveProfile || !liveProfile.examDate) return;
   const today = todayStr();
   const days = Math.round((new Date(liveProfile.examDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
   if (![30, 14, 7, 3, 1, 0].includes(days)) return;
   if (holidayHidesCountdown(days)) return;
-  const seen = safeGetStorage('cos_notified_history', {}) || {};
-  const key = `card_countdown_${days}_${liveProfile.examDate}`;
-  if (seen[key]) return;
-  seen[key] = true;
-  safeSetStorage('cos_notified_history', seen);
-  const label = getCountdownLabel();
-  const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
-  setTimeout(() => showCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days)), 600);
+  const examDate = liveProfile.examDate;
+  const key = `card_countdown_${days}_${examDate}`;
+  // Deduplicate redraws in this session. A reload can retry an unseen card.
+  if (scheduledCountdownKey === key || onbGet(key)) return;
+  scheduledCountdownKey = key;
+  setTimeout(() => whenCelebrationReady(() => {
+    if (todayStr() !== today || liveProfile?.examDate !== examDate || holidayHidesCountdown(days) || onbGet(key)) return;
+    const label = getCountdownLabel();
+    const title = days === 0 ? `${label} is today` : `${days} day${days === 1 ? '' : 's'} to ${label}`;
+    drawCelebration(days === 0 ? '🌟' : '📅', title, countdownCheer(days),
+      () => todayStr() === today && liveProfile?.examDate === examDate && !holidayHidesCountdown(days));
+    onbSet(key, true);
+  }), 600);
 }
 
 function buildDashboardContextLine(opts = {}) {
@@ -12314,7 +13020,10 @@ const STRIP_SHORT_FORMS = Object.assign({}, SUBJECT_CODE_MAP, {
   'Computer Organisation and Architecture': 'COA'
 });
 const STRIP_STOP_WORDS = new Set(['and', 'of', 'the', '&', 'for', 'in', 'to', 'with', 'on']);
-const STRIP_SUFFIX = { lab: 'Lab', labs: 'Lab', practical: 'Lab', practicals: 'Lab', tutorial: 'Tut' };
+const STRIP_SUFFIX = { lab: 'Lab', labs: 'Lab', laboratory: 'Lab', laboratories: 'Lab', practical: 'Lab', practicals: 'Lab', tutorial: 'Tut' };
+// A class is a lab by its type or its name, never by how long it is.
+const stripIsLab = (e) => (e && e.type === 'lab') || /\b(labs?|laborator(y|ies)|practicals?)\b/i.test(String((e && e.subject) || ''));
+const stripClassKey = (e) => `${stripSubjectKey(e)}|${stripIsLab(e)}`;
 const STRIP_ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
 const STRIP_COURSE_NO = /^[A-Z]{2,4}\s?-?\d{3}/i;
 
@@ -12395,15 +13104,18 @@ function stripLabelCandidates(entry, own) {
   const raw = String((entry && entry.subject) || '').trim();
   const uniq = (list) => list.filter((x, i) => x && list.indexOf(x) === i);
   // A combined lab row ("DS Lab A1 + OS Lab A2"): the whole text, each part's shortest name, then "2 labs".
-  if (raw.includes('+')) {
-    const parts = raw.split('+').map(p => p.trim()).filter(Boolean);
+  // The same lab for two groups is that one lab.
+  // The "++" of C++ joins nothing.
+  const parts = raw.replace(/\+{2,}/g, m => '＋'.repeat(m.length)).split('+').map(p => p.replace(/＋/g, '+').trim()).filter(Boolean);
+  if (parts.length > 1 && new Set(parts.map(p => stripClassKey({ subject: p }))).size === 1) return stripLabelCandidates({ ...entry, subject: parts[0] });
+  if (parts.length > 1) {
     const shortest = (p) => stripLabelCandidates({ subject: p }).slice(1).sort((a, b) => a.length - b.length)[0] || '';
     const joined = parts.map(shortest);
-    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', parts.length > 1 ? `${parts.length} labs` : '']);
+    return uniq([raw, joined.every(Boolean) ? joined.join(' + ') : '', `${parts.length} ${stripIsLab(entry) ? 'labs' : 'classes'}`]);
   }
-  const isLab = (entry && entry.type === 'lab') || /\b(lab|labs|practicals?)\b/i.test(raw);
+  const isLab = stripIsLab(entry);
   const name = stripSubjectKey(entry);
-  const full = isLab && !/\b(lab|labs|practicals?)$/i.test(name) ? name + ' Lab' : name;
+  const full = isLab && !/\b(labs?|laborator(y|ies)|practicals?)$/i.test(name) ? name + ' Lab' : name;
   const rawCode = String((entry && entry.code) || '').trim();
   const course = STRIP_COURSE_NO.test(rawCode) ? rawCode : '';
   // Only a real short form counts as a code: not a batch tag ("A2"), "Lab"/"Theory", or a course number.
@@ -12446,7 +13158,9 @@ function layoutStrip(entries, opts) {
     const left = x(g.from) + 1;
     const w = Math.max(0, x(g.to) - x(g.from) - 2);
     let label = '';
-    if (g.items.length === 1) {
+    // The same class saved twice (two groups, or a whole lab and one of its hours) is one class.
+    const count = new Set(g.items.map(stripClassKey)).size;
+    if (count === 1) {
       const e = g.items[0];
       const key = stripSubjectKey(e);
       for (const c of stripLabelCandidates(e, ownName(key))) {
@@ -12454,10 +13168,10 @@ function layoutStrip(entries, opts) {
         if (fits(c, w)) { used.set(c, key); label = c; break; }
       }
     } else {
-      const c = `${g.items.length} labs`;
+      const c = `${count} ${g.items.every(stripIsLab) ? 'labs' : 'classes'}`;
       if (fits(c, w)) label = c;
     }
-    return { left, width: w, label, ids: g.items.map(e => e.id), kind: g.items.length === 1 ? 'one' : 'group' };
+    return { left, width: w, label, ids: g.items.map(e => e.id), kind: count === 1 ? 'one' : 'group' };
   });
 
   let gap = null;
@@ -12503,7 +13217,7 @@ function c2StatusHTML(x, currentMin, sameTime) {
   if (x.state === 'ended') return '<span class="c2-st">Not marked</span>';
   if (x.state === 'live') return `<span class="c2-st">${sameTime ? 'Same time' : 'In class'}</span>`;
   if (x.state === 'next') return x.tomorrow ? '' : `<span class="c2-st">In <span data-beacon-count>${formatCountdown(x.from - currentMin)}</span></span>`;
-  return sameTime ? '<span class="c2-st">Same time</span>' : '';
+  return sameTime || x.after ? `<span class="c2-st">${sameTime ? 'Same time' : x.after}</span>` : '';
 }
 
 // A subject's standing as numbers for the ring and the skip check; null when there are no counts.
@@ -12526,28 +13240,142 @@ function c2RingHTML(st) {
   return `<div class="c2-ring${st.low ? ' low' : ''}" aria-hidden="true"><svg viewBox="0 0 52 52"><circle class="bgc" cx="26" cy="26" r="21.5"/><circle class="fg" cx="26" cy="26" r="21.5" style="stroke-dasharray:${dash} ${C2_RING_LEN}"/></svg><b>${st.pct}%</b></div>`;
 }
 
-function c2NowHTML(x, currentMin) {
-  const c = x.c;
-  const name = escHtml_cd(c.subject);
-  const st = c2Standing(c);
-  const pct = x.to !== null ? beaconProgressPct(x.from, x.to, currentMin) : 0;
-  const mk = c2MarkKind(x.status);
-  const done = x.status === 'unset' ? '' : `<span class="c2-done">${mk === 'p' ? `<span class="ok">${icons.check()}</span>` : mk === 'a' ? `<span class="no">${icons.x()}</span>` : ''}${x.status === 'attended' ? 'Present' : x.status === 'skipped' ? 'Absent' : C2_STATUS_WORDS[x.status] || ''}</span>`;
-  const key = c2Attr(x.key);
-  return `
-    <section class="c2-now${todaySettling(x.key) ? ' is-settling' : ''}" data-row="${key}" aria-label="In class now: ${c2Attr(c.subject)}" aria-current="time">
-      <div class="c2-now-ul" aria-hidden="true"><span class="y">Present</span><span class="n">Absent</span></div>
-      <div class="c2-face"${x.status === 'unset' ? ' data-swipe="now"' : ''} data-key="${key}">
-        <p class="c2-now-k">In class now${x.to !== null ? ` · <span data-beacon-count>${formatCountdown(x.to - currentMin)}</span> left` : ''}</p>
-        <h2>${name}</h2>
-        <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? ` · ${escHtml_cd(c.room)}` : ''}</p>
-        ${x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}
-        ${st ? c2WayBackNowHTML(x, st) : ''}
-        <div class="c2-acts">${x.status === 'unset'
-          ? `<span class="c2-hint">Swipe right to mark</span><button type="button" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${c2Attr(c.subject)} as attended">Present</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${c2Attr(c.subject)}">More</button>`
-          : `${done}<button type="button" data-c2-open data-key="${key}" aria-label="Change the mark for ${c2Attr(c.subject)}">Change</button>`}</div>
-      </div>
-    </section>`;
+// Today's one card (docs/POLISH.md): the front is for doing, the back is for knowing. A swipe or its button
+// turns it over; only one side is ever on screen, so nothing can show through backwards.
+let c2CardBack = '';   // the card lying on its back; another class starts on the front
+const c2Phone = () => !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+let c2DrawnPhone = null, c2ListOpen = false;
+function c2CardHTML(cls, key, label, front, back) {
+  if (c2CardBack && c2CardBack !== key) c2CardBack = '';
+  const over = c2CardBack === key, k = c2Attr(key);
+  const side = (name, off, html, word) => `<div class="c2-side ${name}"${off ? ' inert' : ''}>${html}<button type="button" class="c2-turn" data-c2-turn>${word}</button></div>`;
+  return `<section class="c2-card ${cls}${todaySettling(key) ? ' is-settling' : ''}" data-row="${k}" aria-label="${c2Attr(label)}"${cls === 'c2-now' ? ' aria-current="time"' : ''}><div class="c2-turner">${side('front', over, front, 'Turn over')}${side('back', !over, back, 'Turn back')}<i class="c2-shade"></i></div></section>`;
+}
+const c2Short = (c) => { const n = subjectShortName(c.subject, c.code); return attV2IsLab(c.subject, c.type) && !/\blab\b/i.test(n) ? `${n} Lab` : n; };
+const c2CardDueHTML = (t, when) => t ? `<button type="button" class="c2-card-due" onclick="openTaskFromToday(${jsArg_cd(t.id)})"><span>${escHtml_cd(t.title)}</span><span>${when}</span></button>` : '';
+
+// The class that is on, or the next one.
+function c2ClassCardHTML(x, currentMin) {
+  const c = x.c, key = c2Attr(x.key), live = x.state === 'live', name = c2Attr(c.subject), mk = c2MarkKind(x.status);
+  const pct = live && x.to !== null ? beaconProgressPct(x.from, x.to, currentMin) : 0;
+  const kick = live ? `In class${x.to !== null ? `, <span data-beacon-count>${formatCountdown(x.to - currentMin)}</span> left` : ''}` : x.tomorrow ? 'First class' : `Next, in <span data-beacon-count>${formatCountdown(x.from - currentMin)}</span>`;
+  const top = live ? null : c2ClassResources(c)[0];
+  const acts = x.status !== 'unset'
+    ? `<span class="c2-done">${mk === 'p' ? `<span class="ok">${icons.check()}</span>` : mk === 'a' ? `<span class="no">${icons.x()}</span>` : ''}${x.status === 'attended' ? 'Present' : x.status === 'skipped' ? 'Absent' : C2_STATUS_WORDS[x.status] || 'Two answers'}</span><button type="button" data-c2-open data-key="${key}" aria-label="Change the mark for ${name}">Change</button>`
+    : live ? `<button type="button" class="c2-pill" data-c2-mark="attended" data-key="${key}" aria-label="Present, mark ${name} as attended">Present</button><button type="button" class="c2-pill" data-c2-mark="skipped" data-key="${key}" aria-label="Absent, mark ${name} as missed">Absent</button><button type="button" data-c2-open data-key="${key}" aria-label="More choices for ${name}">More</button>`
+    : `<button type="button" class="c2-skipq" data-c2-turn>Can I skip this?</button>${top ? `<button type="button" class="c2-skipq c2-reslink" ${c2ResAttr(top)}>${icons.book()}<span>${escHtml_cd(top.r.label || 'Untitled')}</span></button>` : ''}`;
+  const front = `${live && x.to !== null ? `<div class="c2-prog" role="progressbar" aria-label="Class progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" data-beacon-bar><i style="width:${pct}%"></i></div>` : ''}<p class="c2-now-k">${kick}</p>
+        <h2>${live || x.status !== 'unset' ? escHtml_cd(c.subject) : `<button type="button" class="c2-card-name" data-c2-open data-key="${key}">${escHtml_cd(c.subject)}</button>`}</h2>
+        <p class="c2-now-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>
+        <div class="c2-acts">${acts}</div>`;
+  return c2CardHTML(live ? 'c2-now' : 'c2-next', x.key, `${live ? 'In class now' : x.tomorrow ? 'First class' : 'Next class'}: ${c.subject}`, front, c2ClassBackHTML(x));
+}
+
+// The back: where this subject stands, one line on what to do, and the task due for it.
+function c2ClassBackHTML(x) {
+  const c = x.c, st = c2Standing(c);
+  let big = '', line = 'Add your attendance counts to see where you stand.';
+  if (st) {
+    const t = st.target, g = computeNowGuidance(st.attended, st.held, t), at = (n) => Math.floor((n / (st.held + 1)) * 100);
+    big = `<p class="c2-big"><b>${st.pct}%</b> <span>${st.attended} of ${st.held} classes</span></p>`;
+    if (x.state !== 'live' && x.status === 'unset') {
+      const under = (st.next ? st.next.skip : computeNowGuidance(st.attended, st.held + 1, t)).isSafe === false;
+      line = `If you go, ${at(st.attended + 1)}%. If you skip, ${at(st.attended)}%${under ? `, under the ${t}% rule` : ''}.`;
+    } else if (attV2IsLab(c.subject, c.type)) line = '';
+    else if (st.low) line = !g.reachable ? `Under ${t}%.` : `Go to the next ${g.classesToAttend === 1 ? 'one' : g.classesToAttend} to reach ${t}%.`;
+    else line = g.safeSkips > 0 ? `You can miss ${g.safeSkips} and keep ${t}%.` : st.pct > t ? `Above ${t}%, none to spare.` : `Right on ${t}%.`;
+    if (line && !attV2IsLab(c.subject, c.type) && c2UpcomingFor(c).length) line = `<button type="button" class="c2-card-plan" data-c2-open data-key="${c2Attr('wayback:' + x.key)}">${line}</button>`;
+  }
+  const task = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject || '' })
+    .filter(t => t.subject && t.status === 'pending' && t.dueDate && !isTaskStale(t)).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+  return `<p class="c2-now-k">${escHtml_cd(c2Short(c))}</p>${big}${line ? `<p class="c2-card-line">${line}</p>` : ''}${task ? c2CardDueHTML(task, formatRelativeDueDate(task.dueDate).label.replace(' overdue', ' late')) : ''}`;
+}
+
+// Classes are over: finish marking on the front, the next class day on the back.
+function c2OverCardHTML(all, dateStr, dayIdx, ahead) {
+  const left = all.filter(x => x.status === 'unset' || x.status === 'two'), unset = new Set(left.filter(x => x.status === 'unset').map(x => x.key)).size;
+  const names = [...new Set(left.map(x => c2Short(x.c)))], some = names.slice(0, names.length > 3 ? 2 : 3), more = names.length - some.length;
+  const said = more ? `${some.join(', ')} and ${more} more` : some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some[some.length - 1]}` : some[0];
+  const front = `<p class="c2-now-k">Classes are over</p><h2>${left.length ? `${all.length - left.length} of ${all.length} marked` : all.length === 1 ? 'Day marked' : `All ${all.length} marked`}</h2>
+        <p class="c2-now-m">${left.length ? `${escHtml_cd(said)} ${names.length > 1 ? 'are' : 'is'} left.` : 'Books down, feet up.'}</p>
+        ${left.length ? `<div class="c2-acts">${unset ? `<button type="button" class="c2-pill rail-all" onclick="markEndedPresent('${dateStr}')">${unset === 1 ? 'Present' : unset === 2 ? 'Both present' : `All ${unset} present`}</button>` : ''}<button type="button" class="c2-pill" data-c2-list>${left.length === 1 ? 'Show it' : 'One by one'}</button></div>` : ''}`;
+  let back = '<p class="c2-now-k">Coming up</p><h2>No more classes</h2>';
+  if (ahead) {
+    const list = (loadTimetable()[(dayIdx + ahead.offset) % 7] || []).filter(isTeachingClass), day = new Date();
+    day.setDate(day.getDate() + ahead.offset);
+    const end = Math.max(...list.map(c => c.end ? timeToMinutes(c.end) : timeToMinutes(c.time || '00:00') + 60)), key = localDateKey(day);
+    back = `<p class="c2-now-k">${ahead.label}</p><h2>${formatDisplayTime(ahead.cls.time)}, ${escHtml_cd(c2Short(ahead.cls))}</h2><p class="c2-now-m">${list.length} class${list.length === 1 ? '' : 'es'}, done by ${formatDisplayTime(c2Hhmm(end / 60))}</p>${c2CardDueHTML(allTasks().find(t => t.status === 'pending' && t.dueDate === key), `due ${ahead.offset === 1 ? 'tomorrow' : 'that day'}`)}`;
+  }
+  return c2CardHTML(left.length ? 'c2-eve' : 'c2-next', 'day:' + dateStr, 'Classes are over', front, back);
+}
+
+// The one question at the top: the first class that ended without a mark.
+function c2AskHTML(dayClasses, keys) {
+  const c = dayClasses.find(e => attendanceKeyFor(e) === keys[0]);
+  if (!c) return '';
+  const st = c2Standing(c), key = c2Attr(keys[0]), name = c2Attr(c.subject), n = keys.length - 1;
+  const sub = [st ? `It's at ${st.pct}%` : '', n ? `${n} more to mark` : ''].filter(Boolean).join(', ');
+  const b = (v, word, say) => `<button type="button" data-c2-mark="${v}" data-key="${key}" aria-label="${word}, ${say} ${name}">${word}</button>`;
+  return `<span class="c2-went"><span class="c2-went-t">Went to ${escHtml_cd(c2Short(c))}?${sub ? `<small>${sub}</small>` : ''}</span>${b('attended', 'Yes', 'present in')}${b('skipped', 'No', 'absent from')}</span>`;
+}
+
+// The turn. One angle: 0 is the front, 180 the back. It is flat: the width is the cosine, and the side swaps at the edge.
+let c2Turn = null;   // a finger turning the card; Today is not rebuilt underneath it
+function c2TurnShow(card, a) {
+  const q = a * Math.PI / 180, co = Math.cos(q), t = card.firstElementChild, back = co < 0;
+  t.style.transform = Math.abs(co) > 0.9995 ? '' : `scale(${Math.max(0.015, Math.abs(co))},${1 - 0.035 * Math.abs(Math.sin(q))}) skewY(${(Math.sin(2 * q) * -3).toFixed(2)}deg)`;
+  t.style.willChange = t.style.transform && 'transform';
+  t.lastElementChild.style.opacity = (Math.abs(Math.sin(q)) * 0.28).toFixed(3);
+  if (t.children[0].inert !== back) { t.children[0].inert = back; t.children[1].inert = !back; }   // only on a change: this runs every frame
+  card.__a = a;
+}
+// Settles on a side like something with a little weight. `v` is the speed it was let go at, in degrees a second.
+function c2TurnTo(card, to, v = 0, focus = false) {
+  cancelAnimationFrame(card.__r);
+  const back = Math.abs(Math.round(to / 180)) % 2 === 1;
+  c2CardBack = back ? card.dataset.row : '';
+  let a = card.__a ?? (back ? 0 : 180), last = performance.now();
+  const end = () => { c2TurnShow(card, back ? 180 : 0); if (focus) card.querySelector(back ? '.back .c2-turn' : '.front .c2-turn')?.focus({ preventScroll: true }); };
+  if (c2Reduced()) { end(); return; }
+  const step = (now) => {
+    if (!card.isConnected) return;
+    const dt = Math.min(0.032, (now - last) / 1000) / 4; last = now;
+    for (let i = 0; i < 4; i++) { v += (150 * (to - a) - 19 * v) * dt; a += v * dt; }
+    if (Math.abs(to - a) < 0.4 && Math.abs(v) < 6) { end(); return; }
+    c2TurnShow(card, a);
+    card.__r = requestAnimationFrame(step);
+  };
+  card.__r = requestAnimationFrame(step);
+}
+function c2TurnMove(e) {
+  const d = c2Turn;
+  if (!d || e.pointerId !== d.pid) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.moved) {
+    if (Math.abs(dy) > C2_FEEL.lock && Math.abs(dy) >= Math.abs(dx)) { c2Turn = null; return; }
+    if (Math.abs(dx) <= C2_FEEL.lock) return;
+    d.moved = true; d.x += Math.sign(dx) * C2_FEEL.lock; d.w = d.card.offsetWidth * 0.8;
+    d.a0 = Math.round((d.card.__a ?? (c2CardBack === d.card.dataset.row ? 180 : 0)) / 180) * 180;
+    d.pts = [[d.t, d.a0]];
+    cancelAnimationFrame(d.card.__r);
+    try { d.card.setPointerCapture(d.pid); } catch (_) {}
+  }
+  const a = d.a0 + Math.max(-180, Math.min(180, (e.clientX - d.x) / d.w * 180));
+  d.pts.push([e.timeStamp, a]);
+  if (d.pts.length > 5) d.pts.shift();
+  if (!c2Reduced()) c2TurnShow(d.card, a);
+}
+function c2TurnUp(e, cancelled = false) {
+  const d = c2Turn;
+  c2Turn = null;
+  if (!d || !d.moved) return;
+  c2SuppressClick = true;
+  setTimeout(() => { c2SuppressClick = false; }, 60);
+  const [t0, a0] = d.pts[0], [t1, a1] = d.pts[d.pts.length - 1];
+  const v = !cancelled && t1 > t0 && e.timeStamp - t1 < 80 ? Math.max(-1400, Math.min(1400, (a1 - a0) / (t1 - t0) * 1000)) : 0;
+  d.card.__a = c2Reduced() ? d.a0 : a1;
+  c2TurnTo(d.card, cancelled ? d.a0 : Math.max(d.a0 - 180, Math.min(d.a0 + 180, Math.round((a1 + v * 0.18) / 180) * 180)), v);
+  c2EndDrag();
 }
 
 // ── The way back ─────────────────────────────────────────────
@@ -12622,49 +13450,7 @@ function wayBackPlan(attended, held, target, n, skips = new Set()) {
   return { rows, goal, need: step, below: !ok0, lost: !!last && !last.ok, skipped: rows.filter(r => r.skip).length };
 }
 
-function c2WbDay(date, today = new Date()) {
-  const d0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const diff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - d0) / 86400000);
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'tomorrow';
-  if (diff < 7) return DAY_NAMES[date.getDay()];
-  return `${DAY_SHORT[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
-}
 const c2WbDate = (date) => `${DAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
-
-// Today's now card: in place of the ring, the classes that get the subject back
-// to the rule (or what it can spare). Tapping it opens the way back sheet.
-function c2WayBackNowHTML(x, st) {
-  const c = x.c, short = escHtml_cd(classShortName(c)), t = st.target;
-  const open = `data-c2-open data-key="${c2Attr('wayback:' + x.key)}"`;
-  const plain = (line) => `<p class="c2-wb-h">${line}</p>`;
-  if (attV2IsLab(c.subject, c.type)) return plain(`${st.pct}% in ${short} · ${st.attended} of ${st.held} classes so far`);
-  const up = c2UpcomingFor(c);
-  const g = computeNowGuidance(st.attended, st.held, t);
-  if (!st.low) {
-    const line = `${st.pct}% in ${short} · ${g.safeSkips > 0 ? `can miss ${g.safeSkips}` : `right on ${t}%`}`;
-    return up.length ? `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${st.pct}% in ${classShortName(c)}. See your next classes`)}">${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
-  }
-  const plan = wayBackPlan(st.attended, st.held, t, up.length);
-  if (plan.goal < 0) {
-    const line = `${st.pct}% in ${short} · ${g.reachable ? `back above ${t}% takes ${g.classesToAttend} in a row` : `under ${t}%`}`;
-    return up.length ? `<button type="button" class="c2-wb" ${open}>${plain(line)}<span class="c2-wb-more">See your next classes</span></button>` : plain(line);
-  }
-  const goal = up[plan.goal];
-  const first = up[0].dateStr === todayStr() && up[0].key === x.key;
-  const head = first ? (plan.need === 1 ? `This class gets you back to ${t}%` : `This class is 1 of ${plan.need} on your way back to ${t}%`)
-    : `${plan.need} more ${short} ${plan.need === 1 ? 'class' : 'classes'} to get back to ${t}%`;
-  const idx = plan.goal < 4 ? up.slice(0, plan.goal + 1).map((_, i) => i) : [0, 1, 2, plan.goal];
-  const tiles = idx.map(i => {
-    const u = up[i], isGoal = i === plan.goal;
-    const day = u.dateStr === todayStr() ? 'Today' : DAY_SHORT[u.date.getDay()];
-    return `<span class="c2-wb-tile${i === 0 && first ? ' now' : ''}${isGoal ? ' back' : ''}"><small>${day}</small><b>${isGoal ? 'Back' : escHtml_cd(formatDisplayTime(u.c.time))}</b></span>`;
-  }).join('');
-  const when = `${c2WbDay(goal.date)}'s ${formatDisplayTime(goal.c.time)}`;
-  const line = `Now ${st.pct}%. Back above ${t}% after ${when}.`;
-  return `<button type="button" class="c2-wb" ${open} aria-label="${c2Attr(`${head}. ${line} See all`)}">
-    ${plain(head)}<span class="c2-wb-tiles" aria-hidden="true">${tiles}</span><span class="c2-wb-line">${line}</span></button>`;
-}
 
 // The way back sheet for one subject: the next classes as dated rows, the %
 // after each, and Skip / Undo to see what a miss moves.
@@ -12676,7 +13462,7 @@ function c2WayBackOptHTML(x, st) {
 function c2WayBackItem(key) {
   if (!String(key).startsWith('wayback:')) return null;
   const k = String(key).slice(8);
-  return (c2Day && c2Day.all.find(e => e.key === k)) || null;
+  return c2SheetRow(k);
 }
 function c2WayBackSheetHTML(x) {
   const c = x.c, st = c2Standing(c), short = escHtml_cd(classShortName(c));
@@ -12791,7 +13577,7 @@ function c2NameHTML(c) {
 }
 // Swaps a class name that would be cut for the longest shorter name that fits, at the width it has now. Display only.
 function c2FitNames() {
-  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short]').forEach(b => {
+  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
     let names;
     try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
     for (const n of names) {
@@ -12815,9 +13601,6 @@ function c2RowHTML(x, { currentMin, sameTime }) {
   // The next class says how long it is until it starts, so "same time" moves to its sub-line.
   const subLine = [sub, x.state === 'next' && sameTime ? 'Same time' : ''].filter(Boolean).join(' · ');
   const next = x.state === 'next';
-  // One quiet link to the subject's first saved resource (only the next class, only when there is one).
-  const top = next ? c2ClassResources(c)[0] : null;
-  const studyLink = top ? `<button type="button" class="c2-skipq c2-reslink" ${c2ResAttr(top)}>${icons.book()}<span>${escHtml_cd(top.r.label || 'Untitled')}</span></button>` : '';
   return `
     <li class="c2-row${next ? ' next' : ''}${x.state === 'ended' && x.status === 'unset' ? ' needs-mark' : ''}${todaySettling(x.key) ? ' is-settling' : ''}" data-row="${key}"${x.state === 'live' ? ' aria-current="time"' : ''}>
       ${swipe ? `<div class="c2-ul" aria-hidden="true"><span class="c2-ul-l">${icons.check()}Present</span><span class="c2-ul-r"><button type="button" class="ab" tabindex="-1" data-c2-mark="skipped" data-key="${key}">Absent</button><button type="button" class="mo" tabindex="-1" data-c2-open data-key="${key}">More</button></span></div>` : ''}
@@ -12826,7 +13609,6 @@ function c2RowHTML(x, { currentMin, sameTime }) {
         <span class="c2-nm">${c2NameHTML(c)}${subLine ? `<small>${subLine}</small>` : ''}</span>
         ${status}
       </button>
-      ${next ? `<div class="c2-rowlinks"><button type="button" class="c2-skipq" data-c2-open data-key="${key}">Can I skip this?</button>${studyLink}</div>` : ''}
     </li>
 `;
 }
@@ -12847,48 +13629,6 @@ function c2IsNight() {
 // so tickBeacon redraws when this changes (6 PM evening, 9 PM tomorrow).
 const c2Mode = () => c2IsNight() ? 'night' : currentTimeMinutes() >= C2_EVENING_MIN ? 'evening' : 'day';
 let c2RenderedMode = null;
-
-// The one line under the title (display only): a fact plus a suggestion from today's classes.
-// Returns plain text, or '' when the day has nothing class-based to say (holiday, no classes, no timetable):
-// the older context line covers those.
-function c2SmartLine({ mode = 'day', dayClasses = [], tomorrowClasses = [], activeClass = null, nextClass = null, currentMin = 0, unmarkedCount = 0, dueTomorrowTitle = '' } = {}) {
-  const from = (c) => timeToMinutes(c.time || '00:00');
-  const to = (c) => (c.end ? timeToMinutes(c.end) : from(c) + 60);
-  const label = (c) => classShortName(c) || 'Class';
-  const byTime = (list) => list.slice().sort((x, y) => from(x) - from(y));
-  if (mode === 'night') {
-    const first = byTime(tomorrowClasses)[0];
-    if (!first) return '';
-    return `Tomorrow starts at ${formatDisplayTime(first.time)} with ${label(first)}.${dueTomorrowTitle ? ` ${dueTomorrowTitle} is due.` : ''}`;
-  }
-  if (!dayClasses.length) return '';
-  if (mode === 'evening') {
-    if (unmarkedCount <= 0) return "Today's classes are marked. The evening is yours.";
-    const n = dayClasses.length;
-    return unmarkedCount === n ? `${n} class${n !== 1 ? 'es' : ''} today. Mark them in one tap.` : `${unmarkedCount} class${unmarkedCount !== 1 ? 'es' : ''} left to mark.`;
-  }
-  const sorted = byTime(dayClasses);
-  if (activeClass) {
-    const left = Math.max(1, Math.round(to(activeClass) - currentMin));
-    const head = `${left} minute${left !== 1 ? 's' : ''} left.`;
-    // While a class runs, nextClass is empty: the one after it is the first that starts when this one ends.
-    const after = sorted.find(c => c !== activeClass && from(c) >= to(activeClass));
-    if (!after) return `${head} Then you are done for today.`;
-    const gap = from(after) - to(activeClass);
-    return `${head} Then ${gap >= 30 ? 'free until ' : ''}${label(after)} at ${formatDisplayTime(after.time)}.`;
-  }
-  if (!nextClass) return "That's all your classes for today.";
-  if (currentMin < from(sorted[0])) {
-    let best = null;
-    for (let i = 0; i + 1 < sorted.length; i++) {
-      const gap = from(sorted[i + 1]) - to(sorted[i]);
-      if (gap >= 90 && (!best || gap > best.gap)) best = { gap, a: to(sorted[i]), b: from(sorted[i + 1]) };
-    }
-    const at = (m) => formatDisplayTime(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-    return `${label(sorted[0])} at ${formatDisplayTime(sorted[0].time)}.${best ? ` Free from ${at(best.a)} to ${at(best.b)}.` : ''}`;
-  }
-  return `Next: ${label(nextClass)} at ${formatDisplayTime(nextClass.time)}.`;
-}
 
 // Keep all earlier days' catch-up tasks. Today's timed deadlines must still be ahead when work can start.
 function c2GapSuggestion(startMin, currentMin) {
@@ -12915,7 +13655,7 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       const state = c === activeClass ? 'live' : c === nextClass ? 'next' : ended ? 'ended' : 'later';
       return { c, i, from, to, key, status, state, tomorrow };
     });
-    c2Day = { dateStr, all, currentMin, strip: null, tomorrow };
+    c2Day = { dateStr, all, currentMin, tomorrow };
     if (!all.length) return '';
     if (c2OpenRowKey && !c2TaskId(c2OpenRowKey) && !all.some(x => x.key === c2OpenRowKey && x.status === 'unset' && x.state !== 'later' && x.state !== 'next')) c2OpenRowKey = null;
     // Up to six rows, most urgent first (ended but unmarked, now, next, later, then ended and marked), shown in
@@ -12929,24 +13669,22 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       .sort((a, b) => a.from - b.from || a.i - b.i);
     const more = rest.length - shown.length;
     const sameTime = (x) => shown.some(y => y !== x && y.from === x.from);
-    const live = shown.find(x => x.state === 'live');
+    const on = all.find(x => x.state === 'live') || all.find(x => x.state === 'next');   // the card, not a row
     const rowOpts = (x) => ({ currentMin, sameTime: sameTime(x) });
     if (!earlier.length) railEarlierOpen = false;
 
-    // The strip keeps its data here; c2PaintStrip lays it out once the width is known.
     const stripEntries = all.map(x => ({ id: x.key, subject: x.c.subject, code: x.c.code, type: x.c.type, from: x.from / 60, to: (x.to !== null ? x.to : x.from + 60) / 60 }));
-    c2Day.strip = stripEntries;
 
     // The longest free gap still ahead shows as a row, where it falls between classes.
     const gapInfo = layoutStrip(stripEntries, { width: 300 }).gap;
     const showGap = !tomorrow && gapInfo && gapInfo.to * 60 > currentMin;
     const gapStart = showGap ? Math.round(gapInfo.from * 60) : 0;
     const hint = showGap ? c2GapSuggestion(gapStart, currentMin) : '';
-    const gapRow = showGap   // tomorrow's list has no "free until" row: the strip shows the gap
+    const gapRow = showGap   // tomorrow's list has no "free until" row
       ? `<li class="c2-gaprow"><div class="c2-face-static"><time>${formatDisplayTime(c2Hhmm(gapInfo.from))}</time><span class="c2-nm"><b>Free until ${formatDisplayTime(c2Hhmm(gapInfo.to))}</b>${hint ? `<small data-gap-start="${gapStart}">${escHtml_cd(hint)}</small>` : ''}</span><span></span></div></li>`
       : '';
     let gapDone = !gapRow;
-    const rowsHTML = shown.filter(x => x !== live).map(x => {
+    const listRows = (list) => list.map(x => {
       let out = '';
       if (!gapDone && x.from >= gapInfo.to * 60) { out += gapRow; gapDone = true; }
       return out + c2RowHTML(x, rowOpts(x));
@@ -12960,20 +13698,25 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
       ? ` data-beacon="live" data-start="${timeToMinutes(activeClass.time || '00:00')}" data-end="${timeToMinutes(activeClass.end)}"`
       : nextClass ? ` data-beacon="next" data-start="${timeToMinutes(nextClass.time || '00:00')}" data-end="${timeToMinutes(nextClass.end || '23:59')}"` : '';
     const unmarked = [...new Set(all.filter(x => x.state === 'ended' && x.status === 'unset').map(x => x.key))].length;
-    const over = !activeClass && !nextClass;
-    const allMarked = over && all.every(x => x.state !== 'ended' || x.status !== 'unset');
+    // On a phone the list is one more class and one line; the rest opens under it. A laptop has the room for all of it.
+    const phone = c2Phone(), rows = (phone ? rest.slice().sort((a, b) => a.from - b.from || a.i - b.i) : shown).filter(x => x !== on);
+    const after = phone && on ? rows.find(x => x.state !== 'ended' && x.from >= on.from) : null;
+    if (after) after.after = on.state === 'live' ? 'Next' : 'Then';
+    const folded = rows.filter(x => x !== after), later = folded.filter(x => x.state !== 'ended'), n = later.length || folded.length + earlier.length;
+    const open = !phone || c2ListOpen, last = Math.max(...all.map(x => x.to ?? x.from + 60));
+    const foldLine = !on ? `All ${n} class${n === 1 ? '' : 'es'}` : later.length ? `${n} more class${n === 1 ? '' : 'es'}, until ${formatDisplayTime(c2Hhmm(last / 60))}` : `${n} earlier class${n === 1 ? '' : 'es'}`;
+    const fold = phone && n ? `<li class="c2-fold"><button type="button" class="c2-fold-btn c2-list-toggle" data-c2-list aria-expanded="${c2ListOpen}"><span>${foldLine}</span><span>${c2ListOpen ? 'Hide' : 'Show'}</span></button></li>` : '';
+    // Free time straight after the card's class stays in sight: it is when a student can get something done.
+    const lead = after && showGap && gapStart >= on.from && after.from >= gapInfo.to * 60 ? gapRow : '';
+    if (lead) gapDone = true;
+    const listHTML = phone ? `${lead}${after ? c2RowHTML(after, rowOpts(after)) : ''}${fold}${open ? earlierHTML + listRows(folded) : ''}` : earlierHTML + listRows(rows);
     return `
       <div class="c2-day" data-date="${dateStr}"${beaconAttrs}>
-        <div class="c2-strip" aria-hidden="true"><div class="c2-track"></div></div>
-        ${live ? c2NowHTML(live, currentMin) : ''}
+        ${on ? c2ClassCardHTML(on, currentMin) : c2OverCardHTML(all, dateStr, dayIdx, lookAhead)}
         ${attLine ? `<p class="c2-att"><span>${attLine}</span></p>` : ''}
-        ${evening && unmarked >= 1 ? `<button type="button" class="c2-markall rail-all" onclick="markEndedPresent('${dateStr}')">${icons.check()}Mark all present</button>` : ''}
-        <ol class="c2-rows" aria-label="${tomorrow ? 'Your classes tomorrow' : 'Your classes today'}">${earlierHTML}${rowsHTML}</ol>
-        ${evening && unmarked >= 1 ? `<p class="c2-tip">Missed one? Swipe its row left, then mark the rest.</p>` : ''}
-        ${!evening && unmarked >= 2 ? `<button type="button" class="c2-all rail-all" onclick="markEndedPresent('${dateStr}')">I was at all ${unmarked}, mark them present</button>` : ''}
-        ${more > 0 ? `<button type="button" class="dash-more-link c2-more" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">+${more} more class${more !== 1 ? 'es' : ''} →</button>` : ''}
-        ${over && allMarked ? `<p class="rail-then">${icons.check()} Day marked. Books down, feet up.</p>` : ''}
-        ${over && lookAhead ? `<p class="rail-then"><span>Next class: <strong>${lookAhead.label}</strong> at ${formatDisplayTime(lookAhead.cls.time)} · ${escHtml_cd(lookAhead.cls.subject)}</span></p>` : ''}
+        ${listHTML ? `<ol class="c2-rows" aria-label="${tomorrow ? 'Your classes tomorrow' : 'Your classes today'}">${listHTML}</ol>` : ''}
+        ${open && on && unmarked >= 2 ? `<button type="button" class="c2-all rail-all" onclick="markEndedPresent('${dateStr}')">I was at all ${unmarked}, mark them present</button>` : ''}
+        ${!phone && more > 0 ? `<button type="button" class="dash-more-link c2-more" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">+${more} more class${more !== 1 ? 'es' : ''} →</button>` : ''}
       </div>`;
   } catch (e) {
     return '';
@@ -12981,54 +13724,14 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
 }
 const c2Hhmm = (h) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
-// Lays the strip out at its real width. Blocks are to scale; a label shows only if the whole word fits.
-let c2MeasureCtx = null;
-function c2PaintStrip() {
-  c2FitNames();
-  const strip = document.querySelector('#page-dashboard .c2-strip');
-  if (!strip || !c2Day || !c2Day.strip) return;
-  const width = strip.clientWidth;
-  if (!width) return;
-  if (!c2MeasureCtx) { const cv = document.createElement('canvas'); c2MeasureCtx = cv.getContext('2d'); }
-  c2MeasureCtx.font = `600 12px ${getComputedStyle(strip).fontFamily}`;
-  const lay = layoutStrip(c2Day.strip, { width, measure: (t) => c2MeasureCtx.measureText(t).width, own: loadStripLabels() });
-  if (!lay.blocks.length) return;
-  const byKey = new Map(c2Day.all.map(x => [x.key, x]));
-  const x = (h) => ((h - lay.start) / (lay.end - lay.start)) * width;
-  const blocks = lay.blocks.map(b => {
-    const e = byKey.get(b.ids[0]);
-    const kind = c2MarkKind(e.status);
-    const cls = ['c2-blk', e.state === 'ended' ? 'ended' : '', e.state === 'live' ? 'live' : '', e.state === 'next' ? 'next' : '', kind, b.kind === 'group' ? 'two' : ''].filter(Boolean).join(' ');
-    return `<div class="${cls}" style="left:${b.left}px;width:${b.width}px" data-go="${c2Attr(b.ids[0])}">${escHtml_cd(b.label)}</div>`;
-  }).join('');
-  let gap = '';
-  if (lay.gap && lay.gap.to * 60 > c2Day.currentMin) {
-    const left = x(lay.gap.from) + 1, w = x(lay.gap.to) - x(lay.gap.from) - 2;
-    const fits = c2MeasureCtx.measureText('Free').width + 14 <= w;
-    gap = `<div class="c2-blk gap" style="left:${left}px;width:${w}px">${fits ? 'Free' : ''}</div>`;
-  }
-  const nowH = c2Day.currentMin / 60;
-  const mark = !c2Day.tomorrow && nowH <= lay.end ? `<span class="c2-nowmark" style="left:${Math.max(1, Math.min(width - 1, x(nowH)))}px"></span>` : '';
-  const first = Math.min(...c2Day.strip.map(e => e.from)), last = Math.max(...c2Day.strip.map(e => e.to));
-  strip.innerHTML = `<div class="c2-track"></div>${gap}${blocks}${mark}<div class="c2-ends"><span>${formatDisplayTime(c2Hhmm(first))}</span><span>${formatDisplayTime(c2Hhmm(last))}</span></div>`;
-}
-
-// Everything on Today that depends on the width it has: the strip, class names, the large title.
+// Everything on Today that depends on the width it has: class names, the large title, and which lines fold.
 function c2Refit() {
-  c2PaintStrip();
+  if (c2DrawnPhone !== null && c2DrawnPhone !== c2Phone() && state.currentPage === 'dashboard') { renderDashboard(); return; }
+  c2FitNames();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
 }
 
 // Tapping a block takes you to its row and flashes it once; a class with no row (the live one) opens its sheet.
-function c2GoTo(key) {
-  const row = document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"]`);
-  if (!row) { openClassSheet(key); return; }
-  row.scrollIntoView({ block: 'center', behavior: c2Reduced() ? 'auto' : 'smooth' });
-  row.classList.remove('c2-flash');
-  void row.offsetWidth;
-  row.classList.add('c2-flash');
-}
-
 // ── Class sheet ──
 function c2SheetEls() {
   let sheet = document.getElementById('c2-sheet');
@@ -13113,8 +13816,13 @@ function c2SheetHTML(x) {
   const later = (x.state === 'later' || x.state === 'next') && x.status === 'unset';
   let h = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>
     <h3 id="c2-sheet-title">${escHtml_cd(c.subject)}</h3>
-    <p class="c2-sheet-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}</p>`;
+    <p class="c2-sheet-m">${formatDisplayTime(c.time)}${c.end ? ` to ${formatDisplayTime(c.end)}` : ''}${c.room ? `, ${escHtml_cd(c.room)}` : ''}${x.tt && c.teacher && c.teacher !== '—' ? `, ${escHtml_cd(formatTeacherName(c.teacher))}` : ''}</p>${x.tt && c.notes ? `<p class="c2-sheet-m">${escHtml_cd(c.notes)}</p>` : ''}`;
   if (st) h += `<div class="c2-fx c2-sheet-fx">${c2RingHTML(st)}<div class="c2-fx-t"><b>${st.pct}% in ${escHtml_cd(classShortName(c))}</b><span>${st.attended} of ${st.held} classes so far</span></div></div>`;
+  // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
+  const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
+  const marks = () => `<p class="c2-sl">Mark this class</p>
+      ${opt('attended', 'Present')}${opt('skipped', 'Absent')}${opt('cancelled', "Didn't happen", 'Not counted, as if it was never held')}${opt('od_pending', 'On duty (OD)', 'Excused by college; counts as present once approved')}`;
+  const inSubjects = `<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
   if (later) {
     if (st) {
       // The verdict comes from the exact counts (getSubjectAttendance's next.skip), never from a rounded
@@ -13124,6 +13832,7 @@ function c2SheetHTML(x) {
       const under = g.isSafe === false;
       const verdict = under ? `Skipping puts you under the ${st.target}% rule. Go to this one.`
         : g.safeSkips > 0 ? `Both keep you above ${st.target}%. After skipping you could still miss ${g.safeSkips} more.`
+        : skip > st.target ? `Skipping keeps you above ${st.target}%, with none left to miss.`
         : `Skipping leaves you right on ${st.target}%, with none left to miss.`;
       h += `<p class="c2-sl">Can I skip this?</p>
         <div class="c2-cmp"><div><small>If you go</small><b>${go}%</b></div><div${under ? ' class="low"' : ''}><small>If you skip</small><b>${skip}%</b></div></div>
@@ -13131,17 +13840,16 @@ function c2SheetHTML(x) {
     } else {
       h += `<p class="c2-sl">Can I skip this?</p><p class="c2-verdict">Add your attendance counts and this tells you what skipping would do.</p>`;
     }
-    h += `${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}<button type="button" class="c2-opt" data-c2-subject="${c2Attr(c.subject)}">Open in Subjects</button>`;
-  } else if (semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) {
-    h += c2ReviewOptsHTML(semesterReviewItem(c2Day?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
+    h += `${x.tt ? marks() : ''}${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}${x.tt ? '' : inSubjects}`;
+  } else if (semesterReviewItem(c2SheetDay()?.dateStr || todayStr(), x.key)) {
+    h += c2ReviewOptsHTML(semesterReviewItem(c2SheetDay()?.dateStr || todayStr(), x.key)) + c2OpenSectionHTML(c);
   } else {
-    // The ticked choice keeps its mark and just closes the sheet; only "Clear mark" clears.
-    const opt = (v, label, note) => `<button type="button" class="c2-opt" ${x.status === v ? 'data-c2-keep aria-current="true"' : `data-c2-mark="${v}"`} data-key="${key}"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${x.status === v ? `<span class="chk">${icons.check()}</span>` : ''}</button>`;
-    h += `<p class="c2-sl">Mark this class</p>
-      ${opt('attended', 'Present')}${opt('skipped', 'Absent')}${opt('cancelled', "Didn't happen", 'Not counted, as if it was never held')}${opt('od_pending', 'On duty (OD)', 'Excused by college; counts as present once approved')}
+    h += `${marks()}
       ${x.status !== 'unset' ? `<button type="button" class="c2-opt" data-c2-mark="${x.status}" data-key="${key}">${icons.x()}Clear mark</button>` : ''}
       ${c2OpenSectionHTML(c)}${c2WayBackOptHTML(x, st)}`;
   }
+  // From the Timetable the sheet also leads to the subject and to editing the class.
+  if (x.tt) h += `<p class="c2-sl">This class</p>${inSubjects}<button type="button" class="c2-opt" onclick="closeSheet(true); showTimetableEntryModal(${state.ttDay}, ${x.i})">Edit class</button>`;
   return h + c2NameRowHTML(x);
 }
 
@@ -13264,12 +13972,14 @@ function c2NameRowHTML(x) {
 }
 
 function c2SaveName(key) {
-  const x = c2Day && c2Day.all.find(e => e.key === key);
+  const x = c2SheetRow(key);
   const inp = document.querySelector('#c2-sheet .c2-namefield input');
   if (!x || !inp) return;
   saveStripLabel(stripSubjectKey(x.c), inp.value);
   c2NameEdit = null;
-  c2PaintStrip();
+  if (state.currentPage === 'timetable') renderTimetable();
+  else if (state.currentPage === 'dashboard') renderDashboard();
+  c2FitNames();
   c2PaintSheet();
   const row = document.querySelector('#c2-sheet [data-c2-name]');
   if (row) row.focus();
@@ -13351,7 +14061,7 @@ function c2PaintSheet() {
     sheet.innerHTML = c2ReviewSheetHTML(it);
     return;
   }
-  const x = c2Day && c2Day.all.find(e => e.key === c2SheetKey);
+  const x = c2SheetRow(c2SheetKey);
   if (!x) { closeSheet(true); return; }
   const had = sheet.contains(document.activeElement) ? (document.activeElement.getAttribute('data-c2-mark') || '') : '';
   // Typing a strip name survives the minute re-render: same text, focus and caret.
@@ -13362,11 +14072,12 @@ function c2PaintSheet() {
   if (typing) { const inp = sheet.querySelector('.c2-namefield input'); if (inp) { inp.focus(); try { inp.setSelectionRange(caret, caret); } catch (_) {} } }
 }
 
-window.openClassSheet = function(key) {
+window.openClassSheet = function(key, slot = c2SheetSlot) {
   const tid = c2TaskId(key);
-  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : (!c2Day || !c2Day.all.some(e => e.key === key))) return;
+  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
+  c2SheetSlot = slot;
   c2WbSkips = new Set();
   c2PaintSheet();
   sheet.setAttribute('aria-hidden', 'false');
@@ -13384,8 +14095,8 @@ window.openClassSheet = function(key) {
 // quiet === true: closing because the student acted, so focus is not sent back (the row is rebuilt anyway).
 window.closeSheet = function(quiet) {
   const sheet = document.getElementById('c2-sheet');
-  const key = c2SheetKey;
-  c2SheetKey = null;
+  const key = c2SheetKey, slot = c2SheetSlot;
+  c2SheetKey = c2SheetSlot = null;
   c2NameEdit = null;
   document.body.classList.remove('c2-sheeted');
   placeToasts();
@@ -13393,13 +14104,13 @@ window.closeSheet = function(quiet) {
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
   const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
-    || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector(`#page-dashboard .c2-now [data-c2-open]`);
+    || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector('#page-dashboard .c2-card .c2-side:not([inert]) [data-c2-open]');
   if (back) back.focus({ preventScroll: true });
 };
 
 // One mark = one call to the old setAttendance (it saves, toasts with Undo and redraws Today).
 function c2Mark(key, status) {
-  const date = (c2Day && c2Day.dateStr) || todayStr();
+  const date = c2SheetDay()?.dateStr || todayStr();
   c2OpenRowKey = null;
   closeSheet(true);
   todaySettle(key);
@@ -13476,10 +14187,12 @@ function c2EndDrag() {
 function c2PointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   c2SuppressClick = false;
+  const card = e.target.closest('.c2-card');
+  if (card && e.clientX >= C2_FEEL.edge) c2Turn = { card, x: e.clientX, y: e.clientY, t: e.timeStamp, pid: e.pointerId, moved: false, pts: [] };
   const face = e.target.closest('.c2-face');
-  const li = face && face.closest('.c2-row, .c2-now');
+  const li = face && face.closest('.c2-row');
   if (c2OpenRowKey && !e.target.closest('.c2-ul') && !(li && li.dataset.row === c2OpenRowKey)) c2CloseOpenRow();
-  if (!face || !li || e.target.closest('.c2-acts button')) return;
+  if (!face || !li) return;
   // A right swipe that starts at the screen edge is the browser's back gesture: leave it alone.
   if (e.clientX < C2_FEEL.edge) return;
   if (e.target.closest('.task-checkbox')) return;
@@ -13500,6 +14213,7 @@ function c2PointerDown(e) {
 }
 
 function c2PointerMove(e) {
+  if (c2Turn) { c2TurnMove(e); return; }
   if (c2Hold && !c2Hold.fired && Math.hypot(e.clientX - c2Hold.x, e.clientY - c2Hold.y) > C2_FEEL.lock) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d || e.pointerId !== d.pid) return;
@@ -13514,7 +14228,7 @@ function c2PointerMove(e) {
   const now = performance.now();
   d.v = (e.clientX - d.lx) / Math.max(1, now - d.lt);
   d.lx = e.clientX; d.lt = now; d.moved = true;
-  const maxL = d.kind === 'now' ? -180 : d.kind === 'taskro' ? 0 : c2OpenAt(d.key);
+  const maxL = d.kind === 'taskro' ? 0 : c2OpenAt(d.key);
   let x = d.base + dx;
   if (x < maxL) x = maxL + (x - maxL) * 0.25;
   if (x > 160) x = 160 + (x - 160) * 0.25;
@@ -13526,7 +14240,8 @@ function c2PointerMove(e) {
 }
 
 // The system took the touch (notification shade, app switch): the row goes back, nothing is marked.
-function c2PointerCancel() {
+function c2PointerCancel(e) {
+  if (c2Turn) { c2TurnUp(e, true); return; }
   if (c2Hold && !c2Hold.fired) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d) return;
@@ -13539,7 +14254,8 @@ function c2PointerCancel() {
   c2EndDrag();
 }
 
-function c2PointerUp() {
+function c2PointerUp(e) {
+  if (c2Turn) { c2TurnUp(e); return; }
   if (c2Hold && !c2Hold.fired) { clearTimeout(c2Hold.t); c2Hold = null; }
   const d = c2Drag;
   if (!d) { if (c2SuppressClick) setTimeout(() => { c2SuppressClick = false; }, 60); return; }
@@ -13554,10 +14270,7 @@ function c2PointerUp() {
     face.style.transform = 'translateX(110%)';
     c2OpenRowKey = null;
     setTimeout(() => (c2TaskId(key) ? c2TaskDone(key) : c2Mark(key, 'attended')), c2Reduced() ? 0 : 180);
-  } else if (kind === 'now' && (dx < -C2_FEEL.commit || flickL)) {
-    face.style.transform = 'translateX(-110%)';
-    setTimeout(() => c2Mark(key, 'skipped'), c2Reduced() ? 0 : 180);
-  } else if (kind !== 'now' && kind !== 'taskro' && (dx < -60 || flickL)) {
+  } else if (kind !== 'taskro' && (dx < -60 || flickL)) {
     face.style.transform = `translateX(${c2OpenAt(key)}px)`;
     c2OpenRowKey = key;
   } else reset();
@@ -13567,8 +14280,9 @@ function c2PointerUp() {
 function c2Click(e) {
   if (c2SuppressClick) { c2SuppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
   const t = e.target;
-  const go = t.closest('.c2-blk[data-go]');
-  if (go) { c2GoTo(go.dataset.go); return; }
+  const tn = t.closest('[data-c2-turn]');
+  if (tn) { const card = tn.closest('.c2-card'); c2TurnTo(card, c2CardBack === card.dataset.row ? 0 : 180, 0, true); return; }
+  if (t.closest('[data-c2-list]')) { c2ListOpen = t.closest('.c2-card') ? true : !c2ListOpen; renderDashboard(); document.querySelector('#page-dashboard .c2-list-toggle')?.focus({ preventScroll: true }); return; }
   const mk = t.closest('[data-c2-mark]');
   if (mk) { c2Mark(mk.dataset.key, mk.dataset.c2Mark); return; }
   const rs = t.closest('[data-c2-res]');
@@ -13579,7 +14293,9 @@ function c2Click(e) {
   const mv = t.closest('[data-c2-move]');
   if (mv) { c2CloseOpenRow(); openMoveSheet(mv.dataset.id); return; }
   const face = t.closest('.c2-face');
-  if (face) openClassSheet(face.dataset.key);
+  if (face) { openClassSheet(face.dataset.key); return; }
+  const card = t.closest('.c2-now, .c2-next[data-row]');
+  if (card && !t.closest('button') && !card.dataset.row.startsWith('day:')) openClassSheet(card.dataset.row);
 }
 
 // One set of listeners on Today's root; the rows inside are rebuilt freely.
@@ -14121,7 +14837,7 @@ const icons = {
   check:       () => svg('<polyline points="20 6 9 17 4 12"/>'),
   clock:       () => svg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
   book:        () => svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'),
-  alert:       () => svg('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+  alert:       () => svg('<circle cx="12" cy="12" r="9"/><line x1="12" y1="7.8" x2="12" y2="12.6"/><line x1="12" y1="16.2" x2="12.01" y2="16.2"/>'),
   search:      () => svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>'),
   sun:         () => svg('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
   moon:        () => svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
@@ -14283,7 +14999,7 @@ window.handleQuickAdd = function() {
     const box = document.getElementById('quick-add-container'); if (box) box.remove();
     __renderDeferred = null;
     inputEl.value = '';
-    const liveInput = document.getElementById('quick-add-input'); if (liveInput) liveInput.value = '';
+    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { liveInput.value = ''; tkAddTyping(liveInput); }
     showToast(t.dueDate ? `added, due ${formatDate(t.dueDate)}` : 'added · no due date', 'done', { item: t.title, where: true, key: `done:task:${t.id}` });
     renderPage(state.currentPage);
     if (t.dueDate) maybeOfferClosedAppReminders();
@@ -14294,21 +15010,27 @@ window.handleQuickAdd = function() {
     if (container) {
       container.innerHTML = `
         <div class="card card-sm" style="display:flex;flex-direction:column;gap:10px;padding:12px;margin-top:8px">
-          <div style="font-size:var(--text-base);color:var(--text-secondary)">When is <strong>"${escHtml_cd(text)}"</strong> due? Pick a date, or save it without one.</div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="font-size:var(--text-sm);color:var(--text-muted)">Due:</span>
-            <input type="date" id="quick-add-date" min="${localDateKey(new Date())}" style="flex:1;min-width:0;min-height:40px;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary)">
-            <button class="btn btn-sm btn-primary" onclick="window._qaFinalize()">Save</button>
-            <button class="btn btn-sm" onclick="cancelQuickAdd()">Cancel</button>
+          <div style="font-size:var(--text-base);color:var(--text-secondary)">When is <strong>"${escHtml_cd(text)}"</strong> due?</div>
+          <div class="qa-choices">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('today')">Today</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window._qaFinalize('tomorrow')">Tomorrow</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="qa-no-date" onclick="window._qaFinalize('none')">No date</button>
+          </div>
+          <div class="qa-custom">
+            <label for="quick-add-date">Due</label>
+            <input type="date" id="quick-add-date" min="${todayStr()}" class="form-input">
+            <button type="button" class="btn btn-sm btn-primary" onclick="window._qaFinalize()">Save</button>
+            <button type="button" class="btn btn-sm" onclick="cancelQuickAdd()">Cancel</button>
           </div>
         </div>
       `;
-      window._qaFinalize = function() {
-        const val = (document.getElementById('quick-add-date') || {}).value || '';
-        finalizeQuickAdd(val);   // empty = no due date (shown as Ongoing)
+      window._qaFinalize = function(choice) {
+        if (choice === 'none') return finalizeQuickAdd('');
+        if (choice === 'today') return finalizeQuickAdd(todayStr());
+        if (choice === 'tomorrow') return finalizeQuickAdd(tomorrowDateKey());
+        finalizeQuickAdd(document.getElementById('quick-add-date')?.value || '');
       };
-      const dateEl = document.getElementById('quick-add-date');
-      if (dateEl) dateEl.focus();
+      document.getElementById('qa-no-date').focus();
     }
   } else {
     finalizeQuickAdd(localDateKey(dueDate));
@@ -14342,8 +15064,9 @@ function resolveTask(taskId, change = {}) {
   const label = change.done ? 'is done' : `moved to ${localDateKey(d) === localDateKey(tmr) ? 'tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   showUndoToast(label, () => {
     const x = state.customTasks.find(y => y.id === taskId);
-    if (x) { setTaskDone(x, before.status === 'submitted'); x.dueDate = before.dueDate; }
-    else state.customTasks.push({ ...copy, ...before });
+    if (!x && change.done) state.customTasks.push(copy);
+    else if (x && change.done) setTaskDone(x, before.status === 'submitted');
+    else if (x && x.dueDate === change.dueDate) x.dueDate = before.dueDate;
     saveCustomTasks();
     renderPage(state.currentPage);
     updateNavBadges();
@@ -14384,31 +15107,49 @@ window.toggleStaleTasks = function() {
   renderPage(state.currentPage);
   setTimeout(() => document.querySelector('.stale-toggle')?.focus(), 0);
 };
-// "Mark all done": closes the student's own older tasks (Tasks), or the late ones Today lists ('today'), one Undo for all.
+// Today can also move the listed late tasks together, with one Undo.
 let todayLateIds = [];
-window.resolveStaleTasks = function(scope) {
+window.resolveStaleTasks = function(scope, action = 'done') {
+  const move = action === 'tomorrow';
+  if (move && scope !== 'today') return;
   const today = scope === 'today';
-  const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && t.status === 'pending') : isTaskStale);
+  const list = state.customTasks.filter(today ? (t => todayLateIds.includes(t.id) && isTaskOverdue(t)) : isTaskStale);
   if (!list.length) return;
   const before = list.map(t => ({ ...t }));
-  list.forEach(t => setTaskDone(t, true));
+  const date = move ? tomorrowDateKey() : '';
+  list.forEach(t => {
+    if (move) t.dueDate = date;
+    else setTaskDone(t, true);
+  });
   staleTasksOpen = false;
   saveCustomTasks();
   haptic();
   renderPage(state.currentPage);
   updateNavBadges();
-  showUndoToast(`${list.length} ${today ? 'late' : 'older'} task${list.length !== 1 ? 's' : ''} marked done`, () => {
+  showUndoToast(`${list.length} ${today ? 'late' : 'older'} task${list.length !== 1 ? 's' : ''} ${move ? 'moved to tomorrow' : 'marked done'}`, () => {
     // Closing a task long past its date can clear it: put the copies back.
-    before.forEach(c => { const x = state.customTasks.find(y => y.id === c.id); if (x) setTaskDone(x, c.status === 'submitted'); else state.customTasks.push(c); });
+    before.forEach(c => {
+      const x = state.customTasks.find(y => y.id === c.id);
+      if (move) {
+        // A later edit or deletion takes precedence over this Undo.
+        if (x?.dueDate === date) x.dueDate = c.dueDate;
+      } else if (x) setTaskDone(x, c.status === 'submitted');
+      else state.customTasks.push(c);
+    });
     saveCustomTasks();
     renderPage(state.currentPage);
     updateNavBadges();
   }, 'done', { where: true, key: 'done:stale' });
 };
 
-window.moveTaskTomorrow = function(taskId) {
+function tomorrowDateKey() {
   const d = new Date(); d.setDate(d.getDate() + 1);
-  resolveTask(taskId, { dueDate: localDateKey(d) });
+  return localDateKey(d);
+}
+
+window.moveTaskTomorrow = function(taskId, lateOnly = false) {
+  if (lateOnly && !isTaskOverdue(state.customTasks.find(t => t.id === taskId))) return;
+  resolveTask(taskId, { dueDate: tomorrowDateKey() });
 };
 // "Pick a day": opens the phone's own date picker; where that can't open
 // on its own, the field is shown instead.
@@ -15164,6 +15905,92 @@ function noteTimetableDay() {
   onbSet('onb_tt_day', todayStr());
 }
 
+// A reload handoff, never a task. Only an open welcome or its own review
+// contributes a draft. Save, Cancel, Escape and Close all remove that form.
+const FIRST_DEADLINE_DRAFT = 'cos_first_deadline_draft_v1';
+let pendingFirstDeadline = '';
+function keepFirstDeadline(event) {
+  if (event.persisted || signedInUid()) return;
+  const input = document.getElementById('ob-due');
+  const review = document.querySelector('#add-task-backdrop[data-first-deadline]');
+  const text = input?.value || pendingFirstDeadline;
+  if (!review && !text.trim()) return;
+  const draft = { text, reviewing: !!pendingFirstDeadline };
+  if (review) {
+    // Store values, never the modal HTML. Keep the actual reviewed date
+    // rather than interpreting relative words again after midnight.
+    draft.fields = {};
+    for (const el of review.querySelectorAll('input[id], select[id], textarea[id]')) {
+      draft.fields[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    draft.priority = review.querySelector('[name="task-priority"]:checked')?.value;
+    draft.more = review.querySelector('.task-more').open;
+    draft.note = review.querySelector('#task-due-guess')?.textContent;
+  }
+  try { sessionStorage.setItem(FIRST_DEADLINE_DRAFT, JSON.stringify(draft)); } catch { /* optional */ }
+}
+
+function takeFirstDeadline() {
+  try {
+    const raw = sessionStorage.getItem(FIRST_DEADLINE_DRAFT);
+    if (!raw) return null;
+    sessionStorage.removeItem(FIRST_DEADLINE_DRAFT);
+    const params = new URLSearchParams(location.search);
+    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload' ||
+        state.currentPage !== 'dashboard' || signedInUid() ||
+        params.has('share') || params.has('task') || params.has('mode') || params.has('oobCode') ||
+        loadProfile().name || hasExistingUserData() || (window.cdLocalApp && termMeta())) return null;
+    const draft = JSON.parse(raw);
+    if (typeof draft?.text !== 'string' || draft.text.length > 120) return null;
+    if (draft.fields && typeof draft.fields['task-title'] !== 'string') return null;
+    return draft;
+  } catch { return null; }
+}
+
+// Welcome and reload use the same editable controls and save handler as Tasks.
+function prepareFirstDeadlineReview() {
+  const review = document.getElementById('add-task-backdrop');
+  review.dataset.firstDeadline = '1';
+  review.querySelector('.modal-title').textContent = 'Review deadline';
+  review.querySelector('.form-actions .btn-primary').textContent = 'Add to Today';
+  const subject = review.querySelector('#task-subject');
+  if (!subject.value) subject.value = 'General|||GEN';
+  const summary = review.querySelector('.task-more-summary');
+  summary.textContent = 'Subject, first step and more';
+  summary.after(
+    subject.closest('.form-group'),
+    review.querySelector('#task-step').closest('.form-group'),
+    review.querySelector('.wa-modal-link')
+  );
+  return review;
+}
+
+function resumeFirstDeadline(draft) {
+  if (!draft.fields) {
+    showOnboardingModal();
+    const input = document.getElementById('ob-due');
+    if (!input) return;
+    input.value = draft.text;
+    if (draft.reviewing && draft.text.trim()) window.onboardingAddDue();
+    else window.onboardingReadDue(input);
+    return;
+  }
+  showAddTaskModal();
+  const review = prepareFirstDeadlineReview();
+  for (const el of review.querySelectorAll('input[id], select[id], textarea[id]')) {
+    const value = draft.fields[el.id];
+    if (el.type === 'checkbox') el.checked = value === true;
+    else if (typeof value === 'string') el.value = el.maxLength > 0 ? value.slice(0, el.maxLength) : value;
+  }
+  for (const radio of review.querySelectorAll('input[type="radio"]')) {
+    const value = radio.name === 'task-priority' ? draft.priority : draft.fields['task-type'];
+    if (radio.value === value) radio.checked = true;
+  }
+  review.querySelector('.task-more').open = draft.more === true;
+  if (typeof draft.note === 'string') showQuickTaskDateNote(draft.note);
+  window.handleTaskNoDeadlineToggle(review.querySelector('#task-no-deadline').checked);
+}
+
 function checkOnboarding() {
   const p = loadProfile();
   if (!p.name && !safeGetStorage('cos_onboarding_dismissed', '') && !hasExistingUserData()) {
@@ -15191,9 +16018,7 @@ function hasExistingUserData() {
 }
 
 // Welcome: full screen, value first. Type or paste something due right away.
-// Log in sits in the header; Add my timetable is its own row; self-study, a
-// sample day and Show me around (name, then the tour) sit behind "More setup
-// options"; "Look around first" (or Escape) goes to Today.
+// Example day is beside More options, which holds self-study and both tours.
 // The logo inline (same drawing as favicon.svg), so it can draw its C and drop its dot.
 const OB_MARK = `<svg class="ob-mark-svg" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false"><defs><linearGradient id="ob-cd-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#342D27"/><stop offset="1" stop-color="#16120F"/></linearGradient><linearGradient id="ob-cd-fg" x1="0" y1="5.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EDAD8A"/><stop offset="1" stop-color="#D2825A"/></linearGradient></defs><rect width="32" height="32" rx="7.5" fill="url(#ob-cd-bg)"/><path class="ob-arc" pathLength="1" d="M 23.36 11.75 A 8.5 8.5 0 1 0 23.36 20.25" fill="none" stroke="url(#ob-cd-fg)" stroke-width="4.8" stroke-linecap="round"/><circle class="ob-dot" cx="16" cy="16" r="3" fill="url(#ob-cd-fg)"/></svg>`;
 
@@ -15257,13 +16082,17 @@ function onboardingDateLine(d = new Date(), tail = ' \u00b7 Today') {
 
 // Primary action: the typed text goes through the same Add Task review as the
 // Tasks bar (tkQuickAdd), so nothing is saved unchecked.
-window.onboardingAddDue = function() {
+window.onboardingAddDue = async function() {
   const text = (document.getElementById('ob-due')?.value || '').trim();
   // Nothing typed: stay on the welcome and say so under the field.
   if (!text) { const box = document.getElementById('ob-due'); fieldError(box, 'Type what is due first, like "Assignment due Friday".', null, box?.closest('form')); box?.focus(); return; }
   trackUsage('welcome_choice', 'task');
   window.dismissOnboarding();
-  tkQuickAdd({ value: text });
+  pendingFirstDeadline = text;
+  try {
+    await tkQuickAdd({ value: text });
+    prepareFirstDeadlineReview();
+  } finally { pendingFirstDeadline = ''; }
 };
 
 window.onboardingPasteMessage = function() {
@@ -15433,10 +16262,10 @@ window.showOnboardingModal = function() {
       <div id="onboarding-step-1" class="ob-step ob-value">
         <p class="ob-when">${onboardingWhenLine()}</p>
         <h1 class="ob-hero">What’s due next?</h1>
-        <p class="ob-lede">Save a deadline so it’s easy to find on Today.</p>
-        <label class="ob-label" for="ob-due">Deadline</label>
+        <p class="ob-lede">Start with one task. Add a date if you know it.</p>
+        <label class="ob-label" for="ob-due">Task or deadline</label>
         <form class="ob-add" onsubmit="event.preventDefault(); onboardingAddDue()">
-          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Assignment due Friday" oninput="onboardingReadDue(this)">
+          <input type="text" id="ob-due" class="ob-add-input" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="e.g. Lab report Friday at 5 PM" oninput="onboardingReadDue(this)">
           <button type="submit" class="btn-primary ob-add-btn">Review deadline<span class="ob-arrow" aria-hidden="true">→</span></button>
         </form>
         <p class="ob-read" id="ob-read" role="status" aria-live="polite"></p>
@@ -15448,14 +16277,14 @@ window.showOnboardingModal = function() {
         <button type="button" class="ob-tt" onclick="dismissOnboarding(); showAddTimetableChoice()">Add my timetable<span class="ob-tt-go" aria-hidden="true">→</span></button>
         <div class="ob-setup">
           <details class="ob-later" ontoggle="if (this.open) this.scrollIntoView({ block: 'end' })">
-            <summary class="ob-later-sum">More setup options</summary>
+            <summary class="ob-later-sum">More options</summary>
             <div class="ob-later-list">
               <button type="button" class="ob-later-btn" onclick="setupSelfStudy(); dismissOnboarding()">Study without a timetable</button>
-              <button type="button" class="ob-later-btn ob-sample-btn" onclick="onboardingSampleDay(this)">See an example day</button>
-              <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Show me around</button>
+              <button type="button" class="ob-later-btn" onclick="onboardingExplore(true)">Tour Today</button>
+              <button type="button" class="ob-later-btn" onclick="onboardingShowName()">Tour the full app</button>
             </div>
           </details>
-          <button type="button" class="ob-explore" onclick="onboardingExplore(true)">Look around first</button>
+          <button type="button" class="ob-explore ob-sample-btn" onclick="onboardingSampleDay(this)">Example day</button>
         </div>
         <p class="ob-foot">Made by a student, for students. No account needed. Your desk stays in this browser.${usageActive() ? '<br>Turn off anonymous usage counts in Settings.' : ''}</p>
       </div>
@@ -15510,17 +16339,43 @@ function onboardingDrawMark(backdrop) {
 // While the student types, the same reader the review uses says
 // which day it found, so they see it understood before they press Review.
 // Display only: nothing is saved here.
+function readQuickTaskDate(P, masked) {
+  const now = new Date();
+  const hit = P.findDateMatch(masked, now);
+  if (!hit) return { hit, choice: '' };
+  let alt = hit.alt;
+  // Only compare day/month order for a numeric date, not an ISO date or
+  // a weekday that already corroborates a particular reading.
+  if (hit.spans.length === 1) {
+    const [a, b] = hit.spans[0];
+    if (/^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?$/.test(masked.slice(a, b))) {
+      const other = P.findDateMatch(masked, now, false);
+      if (other && other.spans.some(([x, y]) => x === a && y === b)) alt = other.date;
+    }
+  }
+  if (!alt || +alt === +hit.date) return { hit, choice: '' };
+  const sameYear = alt.getFullYear() === hit.date.getFullYear();
+  const label = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+  return { hit, choice: `${label(hit.date)} or ${label(alt)}${sameYear ? ' ' + alt.getFullYear() : ''}?` };
+}
+
 let obReadTimer = null;
 window.onboardingReadDue = function(input) {
   clearTimeout(obReadTimer);
   obReadTimer = setTimeout(async () => {
     if (!input.isConnected) return; // added or closed before the pause ended
     const text = (input.value || '').trim();
-    let date = null;
+    let date = null, question = '';
     if (text) {
-      try { const P = await loadWaParser(); const hit = P.findDateMatch(P.findTimes(text).masked, new Date()); date = hit ? hit.date : null; } catch (e) { date = null; }
+      try {
+        const P = await loadWaParser();
+        const { hit, choice } = readQuickTaskDate(P, P.findTimes(text).masked);
+        question = choice;
+        if (hit && !choice) date = hit.date;
+      } catch (e) { date = null; }
     }
-    renderDueRead(document.getElementById('ob-read'), text, date, 'No day in it yet. You can pick one in the review.');
+    if (!input.isConnected || input.value.trim() !== text) return;
+    renderDueRead(document.getElementById('ob-read'), text, date, question ? question + ' Choose in review.' : 'No day in it yet. You can pick one in the review.');
   }, 140);
 };
 
@@ -15529,7 +16384,7 @@ window.onboardingReadDue = function(input) {
 function renderDueRead(out, text, date, noneText) {
   if (!out) return;
   if (!text) { out.innerHTML = ''; out.dataset.key = ''; out.classList.remove('is-on'); return; }
-  const key = date ? localDateKey(date) : 'none';
+  const key = date ? localDateKey(date) : noneText;
   if (out.dataset.key === key) return;
   out.dataset.key = key;
   if (!date) {
@@ -15554,11 +16409,11 @@ window.todayReadDue = function(input) {
   todayReadTimer = setTimeout(() => {
     if (!input.isConnected) return; // added (Today redrawn) before the pause ended
     const text = (input.value || '').trim();
-    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found. Add will ask when it’s due.');
+    renderDueRead(document.getElementById('today-read'), text, text ? quickAddDueDate(text.toLowerCase()) : null, 'No day found · press Add for Today, Tomorrow, or No date.');
   }, 140);
 };
 
-// Asked only after Show me around, so it never stands between a student and
+// Asked only after Tour the full app, so it never stands between a student and
 // seeing what the app does. One box, Enter goes on, Skip is always there.
 window.onboardingShowName = function() {
   const step = document.getElementById('onboarding-step-1');
@@ -15628,7 +16483,7 @@ window.replayTour = async function() {
   }
 };
 
-// Look around first passes tour: closes the welcome, then a short tour of
+// Tour Today passes tour: closes the welcome, then a short tour of
 // Today. Escape calls this without it: a plain close, no tour.
 window.onboardingExplore = function(tour) {
   trackUsage('welcome_choice', 'explore_own');
@@ -15797,7 +16652,8 @@ function renderDashboard(opts) {
   // Evening and night: a still, warm corner behind Today (no layer, no motion).
   el.classList.toggle('c2-lamp', c2Mode() !== 'day');
   // Never rebuild Today under a swipe in progress; it redraws when the finger lifts.
-  if (c2Drag && c2Drag.moved) { c2RerenderPending = true; return; }
+  if ((c2Drag && c2Drag.moved) || (c2Turn && c2Turn.moved)) { c2RerenderPending = true; return; }
+  c2DrawnPhone = c2Phone();
   liveProfile    = loadProfile();
   // quiet: drawn only for the Settings picture (#479), so no usage count and no countdown card.
   const quiet = !!(opts && opts.quiet === true);
@@ -16048,7 +16904,7 @@ function renderDashboard(opts) {
   })();
   // One line, in words: the overall number and what it allows (every figure is already computed above).
   const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
-    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : 'right on the line'}`;
+    : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : Math.floor(Number(overallAtt.exactPct ?? overallAtt.pct)) > attTarget ? `above ${attTarget}%, none to spare` : 'right on the line'}`;
   const railHTML = onHoliday ? '' : night
     ? c2DayHTML({ dayClasses: tomorrowClasses, attendanceData, dateStr: tomorrowKey, currentMin: -1, activeClass: null, nextClass: tomorrowClasses[0] || null, lookAhead: null, dayIdx: tomorrowDate.getDay(), attLine: c2AttLine, tomorrow: true })
     : c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClass, nextClass, lookAhead, dayIdx, attLine: c2AttLine, evening });
@@ -16065,7 +16921,7 @@ function renderDashboard(opts) {
       <div class="setup-ask-sub">${s.desc}</div>
       ${body}
     </div>`;
-  // No timetable yet. A completely blank desk (no tasks, no attendance) starts with three add rows at
+  // No timetable yet. A completely blank desk (no tasks, no attendance) starts with two add rows at
   // the top; once there is any work, the timetable is one quiet line under it, not a block above it.
   const setupLast = !!firstStep && firstStep.id === 'tt';
   const blankDesk = setupLast && !allTasks().length && !hasAttendanceData;
@@ -16089,10 +16945,12 @@ function renderDashboard(opts) {
       <div class="c2-empty-strip" aria-hidden="true"></div>
       <ol class="c2-rows">
         <li class="c2-row"><button type="button" class="c2-face" onclick="${firstStep.action}"><span class="c2-nm"><b>Add timetable</b><small>A photo or typing. Takes about a minute.</small></span><span class="c2-st">→</span></button></li>
-        <li class="c2-row"><button type="button" class="c2-face" onclick="showBaselineModal(null, 'manual')"><span class="c2-nm"><b>Add attendance so far</b><small>Copy your counts from the college portal.</small></span><span class="c2-st">→</span></button></li>
         <li class="c2-row"><button type="button" class="c2-face" onclick="const i=document.getElementById('quick-add-input');if(i){i.focus();i.scrollIntoView({block:'center'})}"><span class="c2-nm"><b>Add a deadline</b><small>Whatever is due next.</small></span><span class="c2-st">→</span></button></li>
       </ol>
-      <p class="c2-empty-alts"><button type="button" class="c2-all" onclick="onboardingSampleDay(this)">See an example day</button></p>
+      <p class="c2-empty-alts">
+        <button type="button" class="c2-all" onclick="showBaselineModal(null, 'manual')">Add attendance</button>
+        <button type="button" class="c2-all" onclick="onboardingSampleDay(this)">See an example day</button>
+      </p>
     </div>` : `
     <div class="desk-setup-guide" role="complementary" aria-label="Next setup step">
       <div class="setup-guide-steps">
@@ -16128,10 +16986,11 @@ function renderDashboard(opts) {
   const lateTasks = staleTasks.concat(urgentTasks.filter(isTaskOverdue)).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)));
   todayLateIds = lateTasks.map(t => t.id);
   const dueRows = pickDueRows(urgentTasks.filter(a => !isTaskOverdue(a)));
-  const dueShown = night ? dueRows.rows.slice(0, 2) : dueRows.rows;
+  // A phone shows the one that is due first (two once classes are over); the rest is one line.
+  const dueShown = dueRows.rows.slice(0, night || (evening && c2Phone()) ? 2 : c2Phone() ? 1 : undefined);
   const moreTasks = Math.max(0, pending - dueShown.length - lateTasks.length);
 
-  // "Look through" opens the late tasks here, each with Done or Move (the same resolveTask as the next-step row).
+  // "Look through" opens the late tasks here, each with Done, Tomorrow or Move (the same resolveTask as the next-step row).
   const staleOwn = lateTasks.filter(t => state.customTasks.some(x => x.id === t.id));
   const staleRowHTML = (t) => {
     const own = staleOwn.includes(t);
@@ -16139,26 +16998,29 @@ function renderDashboard(opts) {
       <li class="stale-row">
         <button type="button" class="stale-open" data-task="${escAttr_cd(t.id)}" onclick="openTaskFromToday(this.dataset.task)" title="Open in Tasks &amp; Deadlines">
           <span class="stale-title">${escHtml_cd(t.title)}</span>
-          <span class="stale-meta">${t.subject && t.subject !== 'General' ? `${escHtml_cd(t.subject)} · ` : ''}was due ${formatDate(t.dueDate)}</span>
+          <span class="stale-meta">${t.subject && t.subject !== 'General' ? `<span class="stale-subject">${escHtml_cd(t.subject)}</span> · ` : ''}was due ${formatDate(t.dueDate)}</span>
         </button>
         <span class="stale-row-acts" role="group" aria-label="Sort out ${escAttr_cd(t.title)}">
           <button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="${own ? 'resolveTask(this.dataset.id, { done: true })' : 'toggleAssignment(this.dataset.id)'}">Done</button>
-          ${own ? `<button type="button" class="btn btn-secondary btn-xs" onclick="pickTaskDay(this)">Move</button>
+          ${own ? `<button type="button" class="btn btn-secondary btn-xs" data-id="${escAttr_cd(t.id)}" onclick="moveTaskTomorrow(this.dataset.id, true)">Tomorrow</button>
+          <button type="button" class="btn btn-secondary btn-xs" onclick="pickTaskDay(this)">Move</button>
           <input type="date" class="today-focus-date" tabindex="-1" data-id="${escAttr_cd(t.id)}" min="${todayStr()}" aria-label="New due date for ${escAttr_cd(t.title)}" onchange="if (this.value) resolveTask(this.dataset.id, { dueDate: this.value })">` : ''}
         </span>
       </li>`;
   };
-  // Quiet on purpose: the count and one tap. How old and the red live on Tasks, not here too.
+  // Quiet on purpose: the count, the names on one line and one tap. How old and the red live on Tasks, not here too.
   const staleHTML = lateTasks.length ? `
     <div class="stale-tasks${staleTasksOpen ? ' is-open' : ''}${dueShown.length ? '' : ' is-alone'}">
       <div class="stale-line">
         <span class="stale-what"><strong>${lateTasks.length} Late</strong></span>
         <span class="stale-acts">
+          ${moreTasks > 0 ? `<button type="button" class="stale-more" onclick="navigateTo('assignments')">${moreTasks} more to do</button>` : ''}
           <button type="button" class="stale-toggle" aria-expanded="${staleTasksOpen}" aria-controls="stale-list" onclick="toggleStaleTasks()">${staleTasksOpen ? 'Hide' : 'Look through'}</button>
         </span>
       </div>
+      ${staleTasksOpen ? '' : `<p class="stale-names">${lateTasks.map(t => escHtml_cd(t.title)).join(', ')}</p>`}
       <ul id="stale-list" class="stale-list"${staleTasksOpen ? '' : ' hidden'}>${staleTasksOpen ? lateTasks.map(staleRowHTML).join('') : ''}</ul>
-      ${staleTasksOpen && staleOwn.length > 1 ? `<p class="stale-bulk">Finished these already? <button type="button" class="stale-all" onclick="resolveStaleTasks('today')">Mark these ${staleOwn.length} done</button></p>` : ''}
+      ${staleTasksOpen && staleOwn.length > 1 ? `<p class="stale-bulk"><button type="button" class="stale-all" onclick="resolveStaleTasks('today', 'tomorrow')">Move these ${staleOwn.length} to tomorrow</button> <button type="button" class="stale-all" onclick="resolveStaleTasks('today')">Mark these ${staleOwn.length} done</button></p>` : ''}
     </div>` : '';
 
   // Attendance panel: the big number plus ONE sentence (it replaces the
@@ -16181,7 +17043,9 @@ function renderDashboard(opts) {
       const k = dashGuidance.safeSkips;
       attSentence = k > 0
         ? (monthCheck ? `On track for ${monthCheck.month}'s check: you can miss <strong>${plural(k)}</strong>.` : `You can miss <strong>${plural(k)}</strong> and stay at ${attTarget}%+.`)
-        : `Right at target. Attend your next class to build a buffer.`;
+        : Math.floor(Number(overallAtt.exactPct ?? overallAtt.pct)) > attTarget   // the figure Today shows
+          ? `Above ${attTarget}%, with none to spare yet. Attend your next class to build a buffer.`
+          : `Right at target. Attend your next class to build a buffer.`;
     }
   }
 
@@ -16224,20 +17088,22 @@ function renderDashboard(opts) {
   const ctxFirst = onHoliday || selfStudy || isEmptyDesk || !hasCustomTT
     || (!(night || evening) && (recentOverdue > 0 || examSoon || (isAttendanceAtRisk && banner !== 'risk') || !!ctxOpts.rhythm || !!finishAimLine(ctxOpts.finish)));
   const unmarkedNow = (dayClasses.length && !night) ? endedUnmarkedClassKeys(dateStr).length : 0;
-  const dueTom = night ? dueShown.find(a => dueDaysLeft(a.dueDate) === 1) : null;
-  const smartText = c2SmartLine({ mode: night ? 'night' : evening ? 'evening' : 'day', dayClasses, tomorrowClasses, activeClass, nextClass, currentMin, unmarkedCount: unmarkedNow, dueTomorrowTitle: dueTom ? dueTom.title : '' });
+  // A day with classes has its card, which says what is on or next, so this line only speaks when something needs an answer.
+  const hasCard = !onHoliday && (night ? tomorrowClasses : dayClasses).length > 0 && !hideSchedulePanel;
+  const askSmart = unmarkedNow && (activeClass || nextClass) ? c2AskHTML(dayClasses, endedUnmarkedClassKeys(dateStr)) : '';
   // The greeting is the large title by day and in the evening; at night the title stays "Tomorrow" and the greeting takes the date's place.
   const headGreeting = askName ? '' : getDynamicGreeting(firstName, { overdue: recentOverdue, holiday: onHoliday, parts: true, plain: true }).title;
   // Short form for a narrow phone: "Morning, Asha." (the large title never wraps).
   const greetHour = now.getHours();
   const headShort = firstName ? `${greetHour >= 5 && greetHour < 12 ? 'Morning' : greetHour >= 12 && greetHour < 17 ? 'Afternoon' : greetHour >= 17 && greetHour < 21 ? 'Evening' : 'Hi'}, ${firstName}.` : '';
+  const cardSays = hasCard && !askName;
   if (typeof window !== 'undefined') window.c2Head = headGreeting ? { greeting: headGreeting, short: headShort, night } : null;
-  const blankSmart = blankDesk ? 'Add your timetable and Today plans the day for you.' : '';
+  const blankSmart = blankDesk ? 'Start with a deadline or your timetable.' : '';
   const holidaySmart = onHoliday && recentOverdue === 0 && !examSoon ? 'Holiday: classes and attendance are paused.' : '';
   // One smart line (docs/POLISH.md): a subject under the aim first, then the rest as before.
   const riskSmart = banner === 'risk' && focusOut.risk ? focusOut.risk : '';
   const reviewSmart = deskConflictLineHTML() || c2ReviewElsewhereHTML();
-  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : (smartText ? escHtml_cd(smartText) : (greetingSub || blankSmart));
+  const smartHTML = askName ? '' : reviewSmart ? reviewSmart : askSmart ? askSmart : riskSmart ? riskSmart : holidaySmart ? holidaySmart : ctxFirst ? (greetingSub || blankSmart) : hasCard ? '' : (greetingSub || blankSmart);
 
   el.innerHTML = `
     <!-- 1. ARCHITECTURAL MASTHEAD & GREETING -->
@@ -16246,8 +17112,8 @@ function renderDashboard(opts) {
         <div>
           <div class="desk-date">${headGreeting && night ? `<span class="desk-dday">${escHtml_cd(headGreeting)}</span>` : `<span class="desk-dnum" aria-hidden="true">${now.getDate()}</span><span class="desk-dday"><span class="sr-only">${now.getDate()} </span>${now.toLocaleDateString('en-GB', { weekday: 'long' })} · ${now.toLocaleDateString('en-GB', { month: 'long' })}</span>`}</div>
           <div class="c2-dtitle" aria-hidden="true">${night ? 'Tomorrow' : headGreeting ? escHtml_cd(headGreeting) : 'Today'}</div>
-          <div class="desk-greeting${smartHTML ? ' c2-smart' : ''}">${askName ? `Hey there.` : smartHTML || greetingParts.title}</div>
-          ${greetingParts.quip && !askName && smartHTML ? `<p class="c2-quip">${escHtml_cd(greetingParts.quip)}</p>` : ''}
+          <div class="desk-greeting${smartHTML || cardSays ? ' c2-smart' : ''}">${askName ? `Hey there.` : smartHTML || (cardSays ? '' : greetingParts.title)}</div>
+          ${greetingParts.quip && !askName && (smartHTML || cardSays) ? `<p class="c2-quip">${escHtml_cd(greetingParts.quip)}</p>` : ''}
           ${askName ? `
           <div class="greet-ask">
             <label class="greet-ask-line" for="greet-name">Your week's all set. What should we call you?</label>
@@ -16258,7 +17124,7 @@ function renderDashboard(opts) {
             </div>
             <button type="button" class="setup-first-alt greet-ask-skip" onclick="onbSaveGreetingName(true)">Not now</button>
           </div>` : ''}
-          ${subHTML && !smartHTML ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
+          ${subHTML && !smartHTML && !cardSays ? `<div class="desk-greeting-sub">${subHTML}</div>` : ''}
           ${deskNoteLinksHTML}
           ${holidaySoonHTML}
         </div>
@@ -16313,9 +17179,8 @@ function renderDashboard(opts) {
             <span class="c2-hlinks">${hideSchedulePanel ? `<button class="panel-action" onclick="navigateTo('summary')">This week →</button>` : ''}<button class="panel-action" onclick="navigateTo('assignments')">All tasks →</button></span>
           </div>
 
-          <!-- Late first, as one line; then the open task rows -->
+          <!-- The open task rows; then late work and the rest, as one line -->
           <div style="position:relative">
-            ${staleHTML}
             ${dueShown.length > 0 ? `<ol class="c2-rows c2-trows" aria-label="Due soon">` + dueShown.map(a => {
               const isOngoing = !!a.noDeadline || (a.taskType === 'mission' && !a.dueDate);
               const rel = isOngoing ? { label: 'Ongoing', cls: 'ongoing' } : formatRelativeDueDate(a.dueDate);
@@ -16334,7 +17199,7 @@ function renderDashboard(opts) {
               const tid = escAttr_cd(a.id);
               const time = c2DueTime(a);
               const when = daysLeft !== null && daysLeft < 0
-                ? `<span class="c2-st bad due-badge ${rel.cls}">${icons.alert()}${rel.label.replace(' overdue', ' late')}</span>`
+                ? `<span class="c2-st bad due-badge ${rel.cls}">${rel.label.replace(' overdue', ' late')}</span>`
                 : `<span class="c2-st due-badge ${rel.cls}">${rel.label}${time ? `<time>${time}</time>` : ''}</span>`;
               return `
                 <li class="c2-row t task-ledger-item ${pCls}${todaySettling(a.id) ? ' is-settling' : ''}" data-row="task:${tid}" data-task="${tid}">
@@ -16349,7 +17214,8 @@ function renderDashboard(opts) {
                 </li>`;
             }).join('') + `</ol>` : lateTasks.length || blankDesk ? '' : `<div style="padding:12px 0;color:var(--text-muted);font-size:var(--text-base)">${iconText(icons.check(), onHoliday ? 'Nothing due. Go enjoy your break.' : allTasks().length ? 'All caught up. No urgent tasks.' : 'No tasks yet.')}</div>
               ${onHoliday || isEmptyDesk ? '' : `<p class="dash-quiet-next">Know what's coming? <button type="button" class="holiday-note-action" onclick="const i=document.getElementById('quick-add-input');if(i){i.focus();i.scrollIntoView({block:'center'})}">Add the next thing that's due</button>${sylTodayPct !== null ? ` or <button type="button" class="holiday-note-action" onclick="navigateTo('subjects')">pick up a syllabus topic</button>` : ''}.</p>`}`}
-            ${moreTasks > 0 ? `<div class="due-foot">
+            ${staleHTML}
+            ${moreTasks > 0 ? `<div class="due-foot${lateTasks.length ? ' with-late' : ''}">
               <button type="button" class="dash-more-link" onclick="navigateTo('assignments')">+${moreTasks} more in Tasks</button>
             </div>` : ''}
             ${restingCount > 0 ? `<div class="holiday-rest-note">${icons.sun()} ${restingCount} ongoing task${restingCount !== 1 ? 's are' : ' is'} resting until you're back.</div>` : ''}
@@ -16357,10 +17223,11 @@ function renderDashboard(opts) {
 
           <!-- Inline Task Quick Add -->
           <div class="today-qa">
-          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
-            <input type="text" id="quick-add-input" class="form-input" aria-label="Add a task" enterkeyhint="done" placeholder="+ e.g. Assignment due Friday" oninput="todayReadDue(this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleQuickAdd()}" style="font-size:var(--text-base);padding:7px 12px;height:36px;flex:1">
-            <button class="btn btn-sm ${setupLast && !blankDesk ? 'btn-primary' : 'btn-secondary'}" onclick="handleQuickAdd()" style="padding:6px 12px;flex-shrink:0">${setupLast && !blankDesk ? 'Add deadline' : 'Add'}</button>
-          </div>
+          <form class="tk-add" onsubmit="event.preventDefault(); handleQuickAdd()">
+            <textarea name="q" id="quick-add-input" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Add a task" placeholder="e.g. Assignment due Friday" oninput="tkAddTyping(this, event); todayReadDue(this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
+            <button type="submit" class="tk-add-go">${setupLast && !blankDesk ? 'Add deadline' : 'Add'}</button>
+          </form>
+          <p class="tk-add-left" role="status"></p>
           <p class="ob-read" id="today-read" role="status" aria-live="polite"></p>
           </div>
         </div>
@@ -16413,8 +17280,9 @@ function renderDashboard(opts) {
   `;
   dashboardSettled = true;
   wireRowGestures(el);
-  c2PaintStrip();
+  c2FitNames();
   c2RestoreUi();
+  releaseWaitingCelebration();
   if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
 }
 
@@ -16682,7 +17550,7 @@ window.calQuickAdd = (key) => {
 window.calOpenItem = (type, id) => {
   document.getElementById('cal-day-backdrop')?.remove();
   if (type === 'class') {
-    state.ttDay = Number(id);
+    setTTDay(Number(id));
     navigateTo('timetable');
   } else if (state.customTasks.some(t => t.id === id)) {
     showAddTaskModal(id);
@@ -16692,6 +17560,141 @@ window.calOpenItem = (type, id) => {
 };
 
 // ── Timetable ─────────────────────────────────────────────────
+// The pending tasks due on dateStr, on one line under their class. `shown` keeps a task to one class a day.
+function ttDueHTML(c, dateStr, shown) {
+  const due = subjectTasks({ name: getCanonicalSubjectName(c.subject), code: c.code || c.subject || '' })
+    .filter(t => t.subject && t.status === 'pending' && t.dueDate === dateStr && !shown.has(t.id));
+  if (!due.length) return '';
+  due.forEach(t => shown.add(t.id));
+  return `<button type="button" class="tt-due" onclick="openTaskFromToday(${jsArg_cd(due[0].id)})"><span class="tt-due-t">${escHtml_cd(due[0].title)}</span> <span>${dateStr < todayStr() ? 'was due' : 'due'}${due.length > 1 ? ` · +${due.length - 1} more` : ''}</span></button>`;
+}
+
+// The Timetable's day, stood upright and drawn to time: a class is as tall as it is long.
+// Times are printed only where something starts or stops, and "now" is the only accent.
+let ttSheetDay = null;   // what the Timetable drew, for its class sheet: { dateStr, all, currentMin }
+const c2SheetDay = () => (state.currentPage === 'timetable' ? ttSheetDay : c2Day);
+// Two classes saved without a cid can share one mark key (code@time), so the sheet also remembers which block was tapped.
+let c2SheetSlot = null;
+const c2SheetRow = (key) => { const same = (c2SheetDay()?.all || []).filter(e => e.key === key); return same.find(e => e.i === c2SheetSlot) || same[0] || null; };
+const TT_GAP_MIN = 20;   // a shorter pause is just space
+const TT_ATT_H = 44;     // the least height that holds the 44px buttons
+const ttFrom = (c) => timeToMinutes(c.time || '10:00');
+const ttTo = (c) => { const from = ttFrom(c), to = c.end ? timeToMinutes(c.end) : 0; return to > from ? to : from + 60; };
+
+// Each slot with its state right now. A day before today is over; a day after it is all still to come.
+function ttDayModel(classes, dateStr) {
+  const marks = (safeGetStorage(KEY_ATTENDANCE, {}) || {})[dateStr] || {};
+  const today = todayStr(), currentMin = dateStr < today ? 1e4 : dateStr > today ? -1 : currentTimeMinutes();
+  const all = classes.map((c, i) => {
+    const from = ttFrom(c), to = ttTo(c), teaching = isTeachingClass(c), key = teaching ? attendanceKeyFor(c) : `break:${i}`;
+    const rv = teaching ? semesterReviewItem(dateStr, key) : null;
+    return { c, i, from, to, key, teaching, tt: true, status: rv ? (rv.pick || 'two') : (teaching && marks[key]) || 'unset',
+      state: currentMin >= to ? 'ended' : currentMin >= from ? 'live' : 'later' };
+  }).sort((a, b) => a.from - b.from || a.i - b.i);
+  const next = dateStr === today && all.find(x => x.teaching && x.state === 'later');
+  if (next) all.forEach(x => { if (x.teaching && x.from === next.from) x.state = 'next'; });
+  return { dateStr, all, currentMin };
+}
+
+// Where everything goes, in px. Classes at the same time share the width; `n` is how many share it.
+function ttLayout(all) {
+  const start = all[0].from, end = Math.max(...all.map(x => x.to));
+  const shortest = Math.min(...all.map(x => (x.teaching ? x.to - x.from : 60)));
+  // 66px an hour, more when a short class needs room for its buttons, but never an endless page.
+  const unit = Math.max(66, Math.min((TT_ATT_H + 4) / shortest * 60, 1000 / ((end - start) / 60))) / 60;
+  const y = (min) => Math.round((min - start) * unit);
+  const runs = [];
+  all.forEach(x => {
+    let run = runs[runs.length - 1];
+    if (!run || x.from >= run.to) runs.push(run = { from: x.from, to: x.to, lanes: [], items: [] });
+    let lane = run.lanes.findIndex(to => to <= x.from);
+    if (lane < 0) lane = run.lanes.length;
+    run.lanes[lane] = x.to;
+    run.to = Math.max(run.to, x.to);
+    run.items.push({ x, lane });
+  });
+  const blocks = runs.flatMap(r => r.items.map(({ x, lane }) => ({ x, lane, n: r.lanes.length, top: y(x.from) + 2, h: y(x.to) - y(x.from) - 4 })));
+  const gaps = runs.slice(1).map((r, i) => ({ from: runs[i].to, to: r.from })).filter(g => g.to - g.from >= TT_GAP_MIN);
+  // Class starts win, then the end of the day, breaks and other ends; a label that would touch one is left out.
+  const times = [];
+  const print = (min) => { if (!times.some(t => Math.abs(y(t) - y(min)) < 15)) times.push(min); };
+  all.filter(x => x.teaching).forEach(x => print(x.from));
+  print(end);
+  all.filter(x => !x.teaching).forEach(x => print(x.from));
+  runs.forEach(r => print(r.to));
+  return { start, end, y, blocks, gaps, times };
+}
+
+function ttMarkHTML(x, dateStr) {
+  const name = escAttr_cd(x.c.subject);
+  const btn = (v, word, label, title) => `<button type="button" class="tt-mk is-${v}" onclick="setAttendance('${dateStr}', '${x.key}', '${v}')" title="${title}" aria-label="${label}" aria-pressed="${x.status === v}">${v === 'attended' ? icons.check() : icons.x()}<span class="tt-mk-t">${word}</span></button>`;
+  return `<div class="tt-att">${btn('attended', 'Present', `Present, mark ${name} as attended`, `Mark ${name} Attended`)}${btn('skipped', 'Absent', `Absent, mark ${name} as skipped`, `Mark ${name} as skipped`)}</div>`;
+}
+
+const ttLeft = (x, now) => x.state === 'live' ? `${formatCountdown(x.to - now)} left` : x.state === 'next' ? `in ${formatCountdown(x.from - now)}` : '';
+
+function ttBlockHTML({ x, lane, n, top, h }, day, model, dueShown) {
+  const c = x.c, place = `--t:${top}px;--h:${h}px;--l:${lane};--n:${n}`;
+  if (!x.teaching) {
+    const words = `${escHtml_cd(c.subject || 'Break')}, ${formatCountdown(x.to - x.from)}`;
+    return `<button type="button" class="tt-break is-${x.state}" style="${place}" onclick="showTimetableEntryModal(${day}, ${x.i})" title="Edit break" aria-label="${words.replace(/"/g, '&quot;')}, from ${formatDisplayTime(c.time)}. Edit break"><span>${words}</span></button>`;
+  }
+  const kind = c2MarkKind(x.status), word = x.status === 'two' ? 'Two answers' : C2_STATUS_WORDS[x.status] || '';
+  const tall = h >= 104, canMark = !word && (x.status !== 'unset' || x.state === 'ended' || x.state === 'live');
+  const buttons = canMark && h >= TT_ATT_H && (n === 1 || (n === 2 && tall));
+  const due = h >= 58 ? ttDueHTML(c, model.dateStr, dueShown) : '';
+  const room = c.room && !/^[-—\s]*$/.test(c.room) ? `${/^[a-z]/i.test(String(c.room).trim()) ? '' : 'Room '}${escHtml_cd(c.room)}` : '';
+  const left = ttLeft(x, model.currentMin);
+  const type = c.type && c.type !== 'lecture' && !new RegExp(c.type, 'i').test(c.subject || '') ? escHtml_cd(c.type[0].toUpperCase() + c.type.slice(1)) : '';
+  // With a task under the name there is one line for the rest: the mark's word, else the room.
+  const tight = due && !tall;
+  const bits = (tight && word ? [] : [room, left ? `<span data-tt-left="${x.i}">${left}</span>` : '', !left || tall ? type : ''].filter(Boolean).slice(0, tight ? 1 : 3)).map(b => `<span>${b}</span>`).join('');
+  const teacher = tall && c.teacher && !/^[-—\s]*$/.test(c.teacher) ? `<small>${escHtml_cd(formatTeacherName(c.teacher))}</small>` : '';
+  const note = word || (canMark && !buttons && kind ? (kind === 'p' ? 'Present' : 'Absent') : '');
+  return `
+    <div class="tt-blk is-${x.state}${kind ? ` m-${kind}` : ''}${n > 1 ? ' is-shared' : ''}${h < 44 ? ' is-short' : h >= 140 ? ' is-tall' : ''}${h < 54 ? ' is-low' : ''}${due ? ' has-due' : ''}${tight ? ' is-tight' : ''}${buttons ? ' has-att' : ''}" style="${place}"${x.state === 'live' ? ' aria-current="time"' : ''}>
+      <button type="button" class="tt-face" data-key="${c2Attr(x.key)}" data-slot="${x.i}" aria-haspopup="dialog" onclick="openClassSheet(${jsArg_cd(x.key)}, ${x.i})">
+        <span class="tt-nm">${c2NameHTML(c)}<span class="sr-only">, ${formatDisplayTimeRange(c.time, c.end)}</span>${bits ? `<small>${bits}</small>` : ''}${teacher}${note ? `<em>${note}</em>` : ''}</span>
+      </button>
+      ${due}${buttons ? ttMarkHTML(x, model.dateStr) : ''}
+    </div>`;
+}
+
+function ttDayHTML(model, day) {
+  const { all, currentMin: now, dateStr } = model, lay = ttLayout(all), dueShown = new Set();
+  const gap = (g) => {
+    const live = now >= g.from && now < g.to;
+    return `<div class="tt-gap${live ? ' is-live' : ''}" style="--t:${lay.y(g.from) + 2}px;--h:${lay.y(g.to) - lay.y(g.from) - 4}px"><span>${live ? `Free until ${formatDisplayTime(c2Hhmm(g.to / 60))}` : `${formatCountdown(g.to - g.from)} free`}</span></div>`;
+  };
+  const on = dateStr === todayStr() && now >= lay.start && now <= lay.end;
+  return `<div class="tt-day" data-sig="${ttSig(model)}" style="height:${lay.y(lay.end) + 20}px;--now:${on ? lay.y(now) : -99}px">
+    <div aria-hidden="true">${lay.times.map(t => `<span class="tt-time" style="--t:${lay.y(t)}px">${formatDisplayTime(c2Hhmm(t / 60))}</span>`).join('')}${on ? '<i class="tt-needle"></i>' : ''}</div>
+    ${lay.gaps.map(gap).join('')}${lay.blocks.map(b => ttBlockHTML(b, day, model, dueShown)).join('')}
+  </div>`;
+}
+
+// Once a minute: move "now" and the minutes left. The day is redrawn only when a class or a free gap starts or ends.
+const ttSig = (m) => m.all.map(x => x.state[0]).join('') + m.all.filter(x => m.currentMin >= x.to).length + m.all.filter(x => m.currentMin >= x.from).length;
+function ttTick() {
+  const el = document.querySelector('#page-timetable .tt-day');
+  if (!el || c2SheetKey || !ttSheetDay || ttSheetDay.dateStr !== todayStr()) return;
+  const model = ttDayModel(loadTimetable()[state.ttDay] || [], ttSheetDay.dateStr);
+  if (!model.all.length || ttSig(model) !== el.dataset.sig) { renderTimetable(); return; }
+  ttSheetDay = model;
+  if (el.querySelector('.tt-needle')) el.style.setProperty('--now', `${ttLayout(model.all).y(model.currentMin)}px`);
+  model.all.forEach(x => { const s = el.querySelector(`[data-tt-left="${x.i}"]`); if (s) s.textContent = ttLeft(x, model.currentMin); });
+}
+
+// Each tab carries its own day in miniature, all seven on one scale: a late start or an early finish shows before you tap.
+function ttWeekBars(week) {
+  const days = [0, 1, 2, 3, 4, 5, 6].map(d => (week[d] || []).filter(isTeachingClass).map(c => ({ from: ttFrom(c), to: ttTo(c) })));
+  const flat = days.flat();
+  if (!flat.length) return days.map(() => '');
+  const lo = Math.min(...flat.map(s => s.from)), span = Math.max(360, Math.max(...flat.map(s => s.to)) - lo);
+  const pct = (m) => Math.round(m / span * 1000) / 10;
+  return days.map(d => `<span class="tt-mini" aria-hidden="true">${d.map(s => `<i style="top:${pct(s.from - lo)}%;height:${pct(s.to - s.from)}%"></i>`).join('')}</span>`);
+}
+
 function renderTimetable() {
   const el         = document.getElementById('page-timetable');
   const today      = new Date().getDay();
@@ -16703,18 +17706,21 @@ function renderTimetable() {
   // rendered list below still includes them so the student can see where
   // recess falls in the day; only the summary count is corrected.
   const teachingClassCount = classes.filter(c => !isBreakEntry(c)).length;
-  const currentMin = currentTimeMinutes();
   const isCustom   = isCustomTimetableActive();
-  const attendanceData = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   const weekDays   = getWeekDays(0);
   const targetDayObj = weekDays.find(d => d.getDay() === day) || new Date();
   const dateStr    = localDateKey(targetDayObj);
+  const bars       = ttWeekBars(liveTT);
+  const model      = ttDayModel(classes, dateStr);
+  ttSheetDay = model;
+  // Kept on this step of the browser history, for Back.
+  if (state.currentPage === 'timetable') try { if (history.state?.ttDay !== day) history.replaceState({ ttDay: day }, ''); } catch { /* opens on today */ }
 
   const tabs = [1,2,3,4,5,6,0].map(d => {
     const dt = weekDays.find(w => w.getDay() === d);
     const dn = dt ? dt.getDate() : '';
     return `
-    <button class="tt-tab ${d===day?'active':''} ${d===today?'today':''}" onclick="setTTDay(${d})" aria-pressed="${d===day}" ><span class="tt-tab-d">${DAY_SHORT[d]}</span> <span class="tt-tab-n">${dn}</span><span class="sr-only">, ${DAY_NAMES[d]}${d===today?', today':''}</span></button>
+    <button class="tt-tab ${d===day?'active':''} ${d===today?'today':''}" onclick="setTTDay(${d})" aria-pressed="${d===day}" ><span class="tt-tab-d">${DAY_SHORT[d]}</span> <span class="tt-tab-n">${dn}</span>${bars[d]}<span class="sr-only">, ${DAY_NAMES[d]}${d===today?', today':''}, ${classCountLabel((liveTT[d] || []).filter(isTeachingClass))}</span></button>
   `;
   }).join('');
 
@@ -16734,77 +17740,7 @@ function renderTimetable() {
         ${weekEmpty && !isSelfStudyMode() ? '<button type="button" class="tt-open-link" onclick="setupSelfStudy()">I study without a timetable</button>' : ''}
       </div>`;
   } else {
-    content = classes.map((c, idx) => {
-      const startMin  = timeToMinutes(c.time || '10:00');
-      const endMin    = timeToMinutes(c.end || '11:00');
-      const isCurrent = day === today && currentMin >= startMin && currentMin < endMin;
-      const isPast    = day === today && currentMin >= endMin;
-      const isTeaching = isTeachingClass(c);
-      if (!isTeaching) {
-        const mins = c.end ? endMin - startMin : 0;
-        return `
-        <div class="tt-break ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}">
-          <span class="tt-break-time">${formatDisplayTime(c.time)}</span>
-          <span class="tt-break-label">${escHtml_cd(c.subject || 'Break')}${mins > 0 ? ` · ${mins} min` : ''}${isCurrent ? ' · Now' : ''}</span>
-          <span class="tt-break-rule" aria-hidden="true"></span>
-          <button class="icon-btn-sm" onclick="showTimetableEntryModal(${day}, ${idx})" title="Edit break" aria-label="Edit break">${icons.edit()}</button>
-        </div>`;
-      }
-      const classKey  = isTeaching ? attendanceKeyFor(c) : null;
-      const status    = isTeaching ? (attendanceData[dateStr]?.[classKey] || 'unset') : 'unset';
-
-      const isAttended = status === 'attended';
-      const isSkipped  = status === 'skipped';
-
-      const attendanceControlsHTML = isTeaching ? `
-        <div class="tt-att" style="display:flex;align-items:center;gap:4px;margin-right:2px">
-          <button class="btn btn-sm ${isAttended ? 'btn-primary' : 'btn-secondary'}"
-                  onclick="event.stopPropagation(); setAttendance('${dateStr}', '${classKey}', 'attended')"
-                  title="Mark ${escAttr_cd(c.subject)} Attended" aria-label="Present, mark ${escAttr_cd(c.subject)} as attended" aria-pressed="${isAttended}"
-                  style="padding:4px 10px;font-size:var(--text-sm);font-weight:700;border-radius:6px;min-width:44px;height:40px;
-                         ${isAttended ? 'background:color-mix(in srgb, var(--status-success) 12%, transparent);border-color:var(--status-success);color:var(--status-success);' : ''}">
-            ${icons.check()}<span class="tt-att-label">Present</span>
-          </button>
-          <button class="btn btn-sm ${isSkipped ? 'btn-primary' : 'btn-secondary'}"
-                  onclick="event.stopPropagation(); setAttendance('${dateStr}', '${classKey}', 'skipped')"
-                  title="Mark ${escAttr_cd(c.subject)} as skipped" aria-label="Absent, mark ${escAttr_cd(c.subject)} as skipped" aria-pressed="${isSkipped}"
-                  style="padding:4px 10px;font-size:var(--text-sm);font-weight:700;border-radius:6px;min-width:44px;height:40px;
-                         ${isSkipped ? 'background:color-mix(in srgb, var(--status-error) 10%, transparent);border-color:var(--status-error);color:var(--status-error);' : ''}">
-            ${icons.x()}<span class="tt-att-label">Absent</span>
-          </button>
-          ${attStatusChipHTML(status)}
-        </div>` : '';
-
-      // Some saved subjects already carry the code, e.g. "Statistics (PBST)":
-      // don't print it a second time after the name.
-      const codeInName = c.code && new RegExp('\\b' + String(c.code).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(c.subject || '');
-      const codeSuffix = codeInName ? '' : subjectCodeSuffix(c.subject, c.code);
-      const metaBits = [
-        c.type && c.type !== 'lecture' ? `<span class="type-badge type-${c.type}">${c.type}</span>` : '',
-        c.room ? `<span>${/^[a-z]/i.test(String(c.room).trim()) ? '' : 'Room '}<strong>${escHtml_cd(c.room)}</strong></span>` : '',
-        c.teacher ? `<span><strong>${escHtml_cd(formatTeacherName(c.teacher))}</strong></span>` : '',
-        c.notes ? `<span class="tt-note">${escHtml_cd(c.notes)}</span>` : ''
-      ].filter(Boolean);
-
-      return `
-        <div class="tt-entry ${isCurrent ? 'current' : ''} ${isPast ? 'past' : ''}${isPast && isTeaching && status === 'unset' ? ' needs-mark' : ''}"${isCurrent ? ' aria-current="time"' : ''}>
-          <div class="tt-time-col">
-            <div class="tt-time-start">${formatDisplayTime(c.time)}</div>
-            <div class="tt-time-end">${c.end ? formatDisplayTime(c.end) : ''}</div>
-            ${isCurrent ? '<div class="tt-now">Now</div>' : ''}
-          </div>
-          <div class="tt-divider"></div>
-          <div class="tt-info">
-            <div class="tt-subject" role="button" tabindex="0" onclick="openSubjectHub(${jsArg_cd(c.subject)})" title="Open ${escAttr_cd(c.subject)} Hub">${escHtml_cd(c.subject)} ${escHtml_cd(codeSuffix)}<span class="tt-chev">${svg('<path d="M9 6l6 6-6 6"/>', 14)}</span></div>
-            ${metaBits.length ? `<div class="tt-meta">${metaBits.join('')}</div>` : ''}
-          </div>
-          <div class="tt-actions ${isTeaching ? 'has-att' : ''}" style="display:flex;align-items:center;gap:6px">
-            ${attendanceControlsHTML}
-            <button class="icon-btn-sm" onclick="showTimetableEntryModal(${day}, ${idx})" title="Edit class" aria-label="Edit class">${icons.edit()}</button>
-          </div>
-        </div>
-      `;
-    }).join('');
+    content = ttDayHTML(model, day);
   }
 
   const hasPollution = detectDeskPollution();
@@ -16812,11 +17748,11 @@ function renderTimetable() {
   el.innerHTML = `
     <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap">
       <div style="flex:1;min-width:0">
-        <div class="page-title">Timetable</div>
-        <div class="page-subtitle">${teachingClassCount} class${teachingClassCount!==1?'es':''} on ${DAY_NAMES[day]} ${isCustom ? '· Custom Schedule' : '· Regular Schedule'}</div>
+        <div class="page-title">${DAY_NAMES[day]}</div>
+        ${classes.length ? `<div class="page-subtitle">${teachingClassCount} class${teachingClassCount!==1?'es':''}, ${formatDisplayTime(c2Hhmm(model.all[0].from / 60))} to ${formatDisplayTime(c2Hhmm(Math.max(...model.all.map(x => x.to)) / 60))}</div>` : ''}
       </div>
       <details class="tk-more sj-manage">
-        <summary aria-label="Manage timetable">${svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', 18)} Manage${hasPollution ? '<span class="sj-dot" title="Duplicate or other-batch sessions found"></span>' : ''}</summary>
+        <summary aria-label="Manage timetable">${svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', 22)}${hasPollution ? '<span class="sj-dot" title="Duplicate or other-batch sessions found"></span>' : ''}</summary>
         <div class="tk-more-menu">
           <button type="button" onclick="showTimetableEntryModal(${day}, null)">${icons.plus()} Add class</button>
           ${classes.length ? `<button type="button" onclick="triggerTimetableImport()">${icons.camera()} Scan timetable</button>` : ''}
@@ -16830,8 +17766,8 @@ function renderTimetable() {
     <div class="tt-day-tabs">${tabs}</div>
     ${(() => { const n = endedUnmarkedClassKeys(dateStr).length; return n >= 2 ? `<button type="button" class="tt-markall" onclick="markEndedPresent('${dateStr}')">${icons.check()} Mark all ${n} ended classes Present</button>` : ''; })()}
     ${content}
-
   `;
+  c2FitNames();
 }
 
 // ── Subject Hub System ─────────────────────────────────────────
@@ -19788,7 +20724,7 @@ function renderDeclutterPreviewModal(plan, userBatch) {
   const archivedHTML = plan.archivedSlots.length > 0 ? plan.archivedSlots.map(a => `
     <div style="font-size:var(--text-sm);color:var(--text-muted);padding:4px 8px;background:var(--surface-2);border-radius:4px;margin-bottom:4px;display:flex;justify-content:space-between">
       <span>${escHtml_cd(a.subject)}</span>
-      <span style="color:var(--yellow)">${a.reason === 'garbled-ocr' ? '⚠️ Jumbled scan text' : `Group ${(a.batches || []).join(', ') || 'Other'}`}</span>
+      <span style="color:var(--yellow)">${a.reason === 'garbled-ocr' ? 'Jumbled scan text' : `Group ${(a.batches || []).join(', ') || 'Other'}`}</span>
     </div>
   `).join('') : '<div style="font-size:var(--text-sm);color:var(--text-muted)">Nothing to remove. Every class here is yours.</div>';
 
@@ -19882,7 +20818,7 @@ function renderDeclutterPreviewModal(plan, userBatch) {
 
         ${(plan.removedGarbledLinks && plan.removedGarbledLinks.length > 0) || (plan.droppedGarbledBaselines && plan.droppedGarbledBaselines.length > 0) ? `
           <div style="font-weight:700;font-size:var(--text-base);margin:14px 0 6px 0;color:var(--text-secondary)">
-            ⚠️ Jumbled scan text removed
+            Jumbled scan text removed
           </div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);background:var(--surface-2);padding:8px 12px;border-radius:6px">
             ${plan.removedGarbledLinks.length > 0 ? `${plan.removedGarbledLinks.length} quick link${plan.removedGarbledLinks.length !== 1 ? 's' : ''} saved under jumbled scan text (like "${plan.removedGarbledLinks[0].subject}")` : ''}
@@ -20016,7 +20952,7 @@ function showRestoreDeskModal() {
       </div>
 
       <div style="background:color-mix(in srgb, var(--status-error) 8%, var(--bg-surface));border-left:3px solid var(--status-error);border-radius:var(--radius-xs,6px);padding:10px 12px;margin-bottom:18px;font-size:var(--text-sm);color:var(--text-secondary)">
-        ⚠️ <strong>Note:</strong> Restoring this backup will replace current timetable slots, attendance baselines, and daily logs with the state saved on ${formattedDate}.
+        <strong>Note:</strong> Restoring this backup will replace current timetable slots, attendance baselines, and daily logs with the state saved on ${formattedDate}.
       </div>
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--border)">
@@ -20509,7 +21445,7 @@ function renderSubjectsOverview(el, subjects) {
   // Laptops: the open subject (else the first At risk one) sits in a sheet beside the list.
   const paneSubject = !paneWide() || subjectManageMode ? null
     : ranked.find(r => r.s.name === subjectPaneName) || ranked.find(r => r.tier === 'risk' || r.tier === 'watch') || ranked[0] || null;
-  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
+  const statusOf = (a) => a.isSafe ? (a.safeSkips > 0 ? `Safe · can miss ${a.safeSkips}` : Math.floor(Number(a.exactPct ?? a.pct)) > a.targetPct ? 'Safe · none to spare' : 'Safe · on the line') : `At risk · need ${a.classesToAttend}`;
   const rowHTML = ({ s, att, tier }) => {
     const shown = labIsWorse(att) ? att.labPart : att;
     // Whole percent, rounded down, so a row never reads 75% while it is still under the line.
@@ -20789,7 +21725,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
 
   // One plain sentence about where the student stands.
   const storyFor = (a, who) => a.pct === null ? `No ${escHtml_cd(who)} classes marked yet. Your line is ${a.targetPct}%.`
-    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : `Right on the line. Attend the next one to build a buffer.`)
+    : a.isSafe ? (a.safeSkips > 0 ? `Safe. You can miss ${a.safeSkips} ${escHtml_cd(who)} class${a.safeSkips !== 1 ? 'es' : ''} and stay above the line.` : Number(a.pctLabel ?? a.exactPct ?? a.pct) > a.targetPct ? `Above the line, with none to spare yet. Attend the next one to build a buffer.` : `Right on the line. Attend the next one to build a buffer.`)
     : `Below the line. Attend the next ${a.classesToAttend} ${escHtml_cd(who)} class${a.classesToAttend !== 1 ? 'es' : ''} to get back to ${a.targetPct}%.`;
   const projection = [att.projection ? attV2ProjectionText(att, true) : '', att.labPart && att.labPart.projection ? `Lab: ${attV2ProjectionText(att.labPart, true)}` : ''].filter(Boolean).join('<br>');
   const liveTaps = att.liveAdj.present > 0 || att.liveAdj.missed > 0 || att.liveAdj.leave > 0;
@@ -21088,6 +22024,8 @@ window.pickTaskTypePill = function(type) {
 
 window.handleTaskNoDeadlineToggle = function(checked) {
   const dueInput = document.getElementById('task-due');
+  const note = document.getElementById('task-due-guess');
+  if (note) note.hidden = checked;
   const reqSpan = document.getElementById('task-due-req');
   const hint = document.getElementById('task-ongoing-hint');
   if (dueInput) {
@@ -21095,7 +22033,7 @@ window.handleTaskNoDeadlineToggle = function(checked) {
     dueInput.style.opacity = checked ? '0.45' : '1';
     dueInput.style.background = checked ? 'var(--surface-2)' : 'var(--surface)';
     if (checked) {
-      dueInput.classList.remove('error', 'shake');
+      clearFieldError(dueInput);
     }
   }
   if (reqSpan) reqSpan.style.display = checked ? 'none' : 'inline';
@@ -21388,7 +22326,7 @@ function renderAssignments() {
   // Numbers, not a sentence (#461): "12 to do · 3 Late". Older tasks count too; the list folds them.
   const todoN = live.length + staleN, allLateN = lateN + staleN;
   const headA = !all.length ? 'A clean slate.' : todoN ? `<b>${todoN} to do</b>` : 'All clear.';
-  const headB = todoN && allLateN ? `${icons.alert()}${allLateN} Late` : '';
+  const headB = todoN && allLateN ? `${allLateN} Late` : '';
 
   // Filters opened from elsewhere (Today's "late" line, the Calendar) still
   // apply. One plain line says so, with the way back.
@@ -21465,7 +22403,7 @@ function renderAssignments() {
     if (done) when = 'done';
     else if (isOngoing) { const wk = goalCheckinsThisWeek(a); when = isTaskPausedForHoliday(a) ? 'resting for the holiday' : wk ? `${wk} this week` : 'keeps going'; whenCls = 'ongoing'; }
     // The date shows once, here, in words (#461): Today, Tomorrow, a weekday this week, else "2 Dec".
-    else if (days !== null && days < 0) { const n = Math.abs(days); when = `${icons.alert()}${n} ${n === 1 ? 'day' : 'days'} late`; whenCls = 'overdue'; }
+    else if (days !== null && days < 0) { const n = Math.abs(days); when = `${n} ${n === 1 ? 'day' : 'days'} late`; whenCls = 'overdue'; }
     else if (days !== null) { when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? DAY_SHORT[new Date(a.dueDate + 'T00:00:00').getDay()] : shortDate(a.dueDate); whenCls = days === 0 ? 'today' : ''; }
     const isCategory = ['GEN', 'MIS', 'OTH'].includes(String(a.code || '').toUpperCase());
     // The old "Mission" category reads as General (missions are a Task Type now).
@@ -21671,32 +22609,63 @@ function renderAssignments() {
         ${cards}
       </div>
       ${paneHTML}
-      <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
-        <button type="submit" class="tk-add-plus" data-testid="add-task-button" aria-label="Add a task" title="Add a task">+</button>
-        <input name="q" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th">
-        ${all.length ? `<button type="button" class="tk-add-paste" data-testid="wa-import-button" onclick="showWhatsAppImport()" aria-label="Paste a message or circular" title="Paste a message or circular">Paste</button>` : ''}
-      </form>
+      <div class="tk-addbox">
+        <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
+          <textarea name="q" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th" oninput="tkAddTyping(this, event)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
+          <button type="submit" class="tk-add-go" data-testid="add-task-button">Add</button>
+        </form>
+        <p class="tk-add-left" role="status"></p>
+        ${all.length ? '<button type="button" class="tk-link tk-add-msg" data-testid="wa-import-button" onclick="showWhatsAppImport()">Get deadlines from a message</button>' : ''}
+      </div>
     </div>
   `;
 }
+
+// The add bar grows with the text and says when the limit is near. A title is one line of text, so
+// pasted line breaks become spaces, and a phone keyboard that types one instead of Enter adds the task.
+window.tkAddTyping = (el, e) => {
+  if (/\n/.test(el.value)) el.value = el.value.replace(/\s*\n\s*/g, ' ');
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+  const left = el.maxLength - el.value.length;
+  el.form.parentElement.querySelector('.tk-add-left').textContent = left > 20 ? '' : left > 0 ? `${left} characters left` : 'That’s the limit. You can add notes after you tap Add.';
+  if (e && e.inputType === 'insertLineBreak') el.form.requestSubmit();
+};
 
 // Tasks add bar: "WD assignment 2 by 13 Nov" + Enter opens the usual
 // Add Task form with the title, a date and a subject filled in from the
 // text (the WhatsApp import's date reader), so nothing saves unchecked.
 async function tkQuickAdd(input) {
   const text = String(input && input.value || '').trim();
-  // The + with nothing typed opens the full Add Task form.
+  // Add with nothing typed opens the full Add Task form.
   if (!text) { showAddTaskModal(); return; }
-  let dateKey = null, cleanTitle = '';
+  let dateKey = null, cleanTitle = '', dueTime = '', question = '';
   try {
     const P = await loadWaParser();
-    const hit = P.findDateMatch(P.findTimes(text).masked, new Date());
-    if (hit) { dateKey = localDateKey(hit.date); cleanTitle = P.titleWithoutDate(text, hit.spans); }
+    const { masked, times } = P.findTimes(text);
+    const { hit, choice } = readQuickTaskDate(P, masked);
+    if (hit) {
+      question = choice;
+      if (!choice) dateKey = localDateKey(hit.date);
+      cleanTitle = P.titleWithoutDate(text, hit.spans);
+      // Only move an explicit clock time directly after the date. Keep ranges,
+      // guessed hours and other instructions in the title for review.
+      if (times.length === 1 && !times[0].end && hit.spans.length === 1 && masked.length === text.length) {
+        const [from, to] = hit.spans[0];
+        const suffix = text.slice(to);
+        if (/^\s+(?:(?:at|by)\s+)?(?:(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]\.?\s?m\.?|(?:[01]\d|2[0-3]):[0-5]\d)$/i.test(suffix)) {
+          dueTime = times[0].start.map(n => String(n).padStart(2, '0')).join(':');
+          cleanTitle = P.titleWithoutDate(text, [[from, text.length]]);
+        }
+      }
+    }
   } catch (e) { /* offline before the parser was cached: the form still opens */ }
   const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const subj = getSubjectList().find(sj => (sj.code && words.includes(String(sj.code).toLowerCase()))
     || (sj.name && text.toLowerCase().includes(String(sj.name).toLowerCase())));
   showAddTaskModal(null, subj ? subj.name : null, null, dateKey);
+  const time = document.getElementById('task-due-time');
+  if (time && dueTime) time.value = dueTime;
   // A new student has no subjects yet, so the required Subject would block
   // their very first add: General is picked for them (still changeable).
   const sel = document.getElementById('task-subject');
@@ -21706,15 +22675,28 @@ async function tkQuickAdd(input) {
   // shows it before saving.
   const t = document.getElementById('task-title');
   if (t) t.value = cleanTitle || text;
-  // No date could be read: say the date is only a default, never pass it off as read.
+  // The general Add Task form defaults to tomorrow. Typed tasks need an
+  // explicit choice if no single date was read.
   if (!dateKey) {
     const due = document.getElementById('task-due');
-    due?.insertAdjacentHTML('afterend',
-      '<div id="task-due-guess" role="status" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;line-height:1.4">No date found in what you typed, so this is set to tomorrow. Change it if that is wrong.</div>');
-    due?.addEventListener('input', () => document.getElementById('task-due-guess')?.remove(), { once: true });
+    if (!due) return;
+    due.value = '';
+    showQuickTaskDateNote((question || 'No date found.') + ' Choose a date or select “Ongoing · No deadline” to save without one.');
   }
 }
 window.tkQuickAdd = tkQuickAdd;
+
+function showQuickTaskDateNote(message) {
+  const due = document.getElementById('task-due');
+  due.insertAdjacentHTML('afterend',
+    `<div id="task-due-guess" role="status" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;line-height:1.4">${escHtml_cd(message)}</div>`);
+  const note = document.getElementById('task-due-guess');
+  due.setAttribute('aria-describedby', note.id);
+  due.addEventListener('input', () => {
+    note.remove();
+    due.removeAttribute('aria-describedby');
+  }, { once: true });
+}
 
 // ── Add / Edit Task Modal ──────────────────────────────────────
 window.showAssignmentModal = function(id = null, prefilledSubject = null, defaultType = null) {
@@ -21909,7 +22891,11 @@ function submitAddTask(editTaskId = null) {
 
   const errors = [];
   if (!titleEl || !titleEl.value.trim()) errors.push({ input: titleEl, msg: 'Add a title, like "Lab record"' });
-  if (!subjectEl || !subjectEl.value) errors.push({ input: subjectEl, msg: 'Pick a subject or category' });
+  if (!subjectEl || !subjectEl.value) {
+    const details = subjectEl?.closest('.task-more');
+    if (details) details.open = true;
+    errors.push({ input: subjectEl, msg: 'Pick a subject or category' });
+  }
   if (!isNoDeadline && (!dueEl || !dueEl.value)) errors.push({ input: dueEl, msg: 'Enter a date, like tomorrow or 12 Nov' });
   if (errors.length) {
     if (!reportFormErrors(errors)) showToast('Add a title, a subject and a date', 'fail');
@@ -21987,9 +22973,12 @@ function submitAddTask(editTaskId = null) {
   }
 
   saveCustomTasks();
-  document.getElementById('add-task-backdrop')?.remove();
+  const backdrop = document.getElementById('add-task-backdrop');
+  backdrop?.remove();
   const savedTask = editTaskId ? state.customTasks.find(x => x.id === editTaskId) : state.customTasks[state.customTasks.length - 1];
-  const savedMsg = editTaskId ? 'saved' : (taskType === 'mission' || isNoDeadline) ? 'added · no deadline' : `added, due ${formatDate(savedTask?.dueDate)}`;
+  const time = backdrop?.dataset.firstDeadline && savedTask?.startTime
+    ? ` at ${formatDisplayTime(savedTask.startTime)}` : '';
+  const savedMsg = editTaskId ? 'saved' : (taskType === 'mission' || isNoDeadline) ? 'added · no deadline' : `added, due ${formatDate(savedTask?.dueDate)}${time}`;
   showToast(savedMsg, 'done', { item: savedTask?.title || 'Task', where: true, key: `done:task:${savedTask?.id || 'new'}` });
   renderPage(state.currentPage);
   updateNavBadges();
@@ -22248,6 +23237,7 @@ let _vaultUiLoad = null;
 
 function vaultDeps() {
   return {
+    requestDeskPersistence,
     THIS_PHONE, VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX,
     VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm, dismissToast, formatBytes,
     getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile,
@@ -22914,7 +23904,7 @@ function renderSettings() {
         <div>
           <div style="font-weight:600;font-size:var(--text-md)">${currentUser ? (currentUser.displayName || currentUser.email || 'Cloud User') : 'Local Desk Mode'}</div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
+            ${accountPaused ? `Sync paused · This desk belongs to another account` : currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
           </div>
           <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></div>
           <div id="settings-cloud-size" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</div>
@@ -23797,7 +24787,14 @@ async function restoreDeskFromBackup(data, rollback = false) {
   const original = Object.fromEntries(keys.map(k => [k,termRead(k)]));
   termPut(KEY_TERM_JOURNAL,JSON.stringify(original));
   try {
-    for (const key of termKeys) termPut(key,null);
+    // Delete markers as at a New semester: a task's or Vault file's is shared by every semester
+    // and stays; an ERP scan's belongs to the semester being replaced. The file's merge in after.
+    const stones = safeGetStorage(KEY_TOMBSTONES, []);
+    for (const key of termSetKeys) termPut(key,null);
+    termPut(KEY_TOMBSTONES, JSON.stringify((Array.isArray(stones) ? stones : []).filter(t => !String(t?.id).startsWith(ERP_STONE))));
+    // A desk setting the file holds is the file's, even empty (holiday: null is "no break"); one it omits stays.
+    const held = new Set(DESK_DATASETS.filter(d => d.backup && Object.hasOwn(prepared, d.backup)).map(d => d.key));
+    for (const key of termSettingKeys) if (held.has(key)) termPut(key,null);
     restoringTerm = true;
     const dropped = await restoreDeskRows(prepared);
     restoringTerm = false;
@@ -23822,8 +24819,12 @@ async function restoreDeskRows(data) {
   return done.customLinks || [];
 }
 
+// The Backup file's format (ADR 0004). A file with no number is format 0; restore takes
+// every format and never refuses one. Raise it only when a field's shape changes.
+const BACKUP_FORMAT = 1;
+
 function exportData() {
-  const data = { ...deskBackupSnapshot(), exportedAt: new Date().toISOString() };
+  const data = { backupFormat: BACKUP_FORMAT, ...deskBackupSnapshot(), exportedAt: new Date().toISOString() };
   // Files kept in IndexedDB go into the backup as data: URLs, up to a cap.
   const plan = vaultBackupPlan(data.customLinks);
   if (plan.any) {
@@ -23861,8 +24862,13 @@ function downloadBackupFile(data) {
 // Settings → Backup: when this phone last made a Backup file. Signed in and
 // syncing, the account already holds a copy, so that is what it says instead
 // (not while the last sync failed: then the Backup date is the honest line).
+function accountCopyPending() {
+  const delivery = deliveryState();
+  return accountPaused || signinHold || signinUndoPending || recoveringSync || cloudPushFailed ||
+    mergeWriteFailed || syncLooksPending() || (delivery?.pending && delivery.uid === currentUser?.uid);
+}
 function lastBackupLine() {
-  if (currentUser && !cloudPushFailed) return 'Saved to your account';
+  if (currentUser && !accountCopyPending()) return 'Saved to your account';
   const d = safeGetStorage(KEY_LAST_BACKUP, null);
   return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `Last backup: ${formatDate(d)}` : 'Last backup: never';
 }
@@ -23972,7 +24978,7 @@ function importData(event) {
       const vaultDropped = await restoreDeskFromBackup(data);
       if (vaultDropped.archived) {
         trackUsage('semester_restore_archived');
-        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with this backup?', 'Restore entire desk', async () => {
+        appConfirm('A copy is in Past semesters. Keep your current desk, or replace its tasks, preferences and attendance with what this backup holds?', 'Restore entire desk', async () => {
           try { await restoreDeskFromBackup(data,true); location.reload(); }
           catch { showToast('Could not restore the backup. Check storage and reload.', 'fail'); }
         });
@@ -24059,10 +25065,10 @@ function renderDevNotesEntriesHtml(filter) {
       <div class="empty-state-card" style="padding:28px 16px;margin:10px 0">
         <span class="empty-state-icon">${icons.clock()}</span>
         <div class="empty-state-title">No Updates for Selected Filter</div>
-        <div class="empty-state-desc">No release notes found for this time range. You can switch to <strong>This Week</strong> or <strong>All Updates</strong> to view recent improvements.</div>
+        <div class="empty-state-desc">No release notes found for this time range. You can switch to <strong>This Week</strong> or <strong>Recent</strong> to view recent improvements.</div>
         <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
           <button class="btn btn-sm btn-primary" onclick="setDevNotesFilter('week')">View This Week</button>
-          <button class="btn btn-sm btn-secondary" onclick="setDevNotesFilter('all')">View All Updates</button>
+          <button class="btn btn-sm btn-secondary" onclick="setDevNotesFilter('all')">View Recent</button>
         </div>
       </div>
     `;
@@ -24165,7 +25171,7 @@ function showDevNotesModal(filter = null) {
           This Month
         </button>
         <button class="dev-filter-pill ${_devNotesFilter === 'all' ? 'active' : ''}" data-filter="all" role="tab" aria-selected="${_devNotesFilter === 'all'}" onclick="setDevNotesFilter('all')">
-          All Updates
+          Recent
         </button>
       </div>
 
@@ -24174,7 +25180,10 @@ function showDevNotesModal(filter = null) {
       </div>
 
       <div class="dev-notes-footer">
-        <span style="font-size:var(--text-sm);color:var(--text-muted)">Clarity Desk Engine · Local-first</span>
+        <div style="font-size:var(--text-sm);color:var(--text-muted)">
+          <div>Clarity Desk Engine · Local-first</div>
+          <a class="dev-notes-older" href="https://github.com/SanghpalBhakte/Clarity-Desk/commits/main" target="_blank" rel="noopener">Older updates on GitHub</a>
+        </div>
         <button class="btn-primary" onclick="document.getElementById('dev-notes-modal-backdrop')?.remove()" style="padding:6px 18px;font-size:var(--text-base)">Done</button>
       </div>
     </div>
@@ -24468,7 +25477,7 @@ if (typeof MutationObserver !== 'undefined' && document.body) {
 // ── Global Handlers ───────────────────────────────────────────
 
 window.navigateTo       = navigate;
-window.setTTDay         = (d) => { state.ttDay = d; renderTimetable(); };
+window.setTTDay         = (d) => { ttDayHeld = state.currentPage !== 'timetable'; state.ttDay = d; renderTimetable(); };
 window.setAssignFilter  = (f) => { state.assignFilter = f; renderAssignments(); };
 window.toggleAssignFilters = () => { state.assignFiltersOpen = !state.assignFiltersOpen; renderAssignments(); };
 document.addEventListener('click', (e) => {
@@ -24567,8 +25576,11 @@ window.clearAssistantChat    = clearAssistantChat;
 function celebrateTaskDone(undo, task) {
   haptic();
   dismissToast(`done:task:${task.id}`);
-  if (pendingCount() === 0) showCelebration('🎉', 'All caught up', 'Every task is done. Nice work.');
-  else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
+  if (pendingCount() === 0) {
+    whenCelebrationReady(() => {
+      if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
+    });
+  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
 }
 
 // Undo for a tick or an untick: puts the task's status back to what it was.
@@ -24742,6 +25754,8 @@ function init() {
     if (linkCode) { openTimetableLink(linkCode); return; }
     const targetHash = window.location.hash.replace('#', '') || 'dashboard';
     if (targetHash && targetHash !== state.currentPage && targetHash !== state.resourcesTab) {
+      // Browser Back returns to the day that was open; a reminder's link has no saved day, so it opens today.
+      if (targetHash === 'timetable' && history.state?.ttDay !== undefined) setTTDay(history.state.ttDay);
       navigate(targetHash);
     }
   });
@@ -24749,7 +25763,10 @@ function init() {
   updateNavBadges();
   // A Timetable link opens its review instead of the welcome. Cancelling it
   // leaves nothing saved, so the welcome comes back on the next open.
+  window.addEventListener('pagehide', keepFirstDeadline);
+  const draft = takeFirstDeadline();
   if (ttLinkCode) openTimetableLink(ttLinkCode);
+  else if (draft) resumeFirstDeadline(draft);
   else checkOnboarding();
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
@@ -24773,8 +25790,10 @@ function init() {
   schedulePushSync(5000);
   bumpInstallOpens();
   scheduleInstallBanner();
+  // After whatever this open brings up itself (a link's review, a reminder's task).
+  setTimeout(offerRemindersAfterLink, 1000);
   if (moveAction === 'card') setTimeout(() => showMovedBanner(), 2500);
-  if (detectDevice().inApp) setTimeout(() => showInAppBanner(), 1200);
+  if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);
   setInterval(() => {
     checkScheduledNotifications();
       updateLiveClockDisplay();
@@ -24790,9 +25809,15 @@ function init() {
     if (document.hidden) return;
     updateLiveClockDisplay();
     tickBeacon();
+    releaseWaitingCelebration();
     scheduleBeaconTick();
   };
   document.addEventListener('visibilitychange', catchUpClock);
+  // An installed app can stay open for days: coming back to it counts that day too.
+  document.addEventListener('visibilitychange', () => {
+    try { if (!document.hidden) trackWeekActive(); } catch (e) { console.warn('[Usage] skipped:', e); }
+    if (!document.hidden) offerRemindersAfterLink();
+  });
   window.addEventListener('focus', catchUpClock);
   window.addEventListener('pageshow', catchUpClock);
   scheduleBeaconTick();
@@ -24836,7 +25861,6 @@ function init() {
 
   // Network connectivity status listeners
   window.addEventListener('online', () => {
-    resetPushBackoff();
     showToast('Back online', 'note', { key: 'note:online', where: true });
     flushPendingSync();
     updateSyncUI();
@@ -24849,6 +25873,7 @@ function init() {
   });
 
   try { performance.mark('cd-app-ready'); } catch (e) {}
+  if (detectDevice().standalone) setTimeout(requestDeskPersistence, 0);
   if (new URLSearchParams(location.search).has('timing')) {
     window.addEventListener('load', () => setTimeout(showTimingReport, 1500));
     if (document.readyState === 'complete') setTimeout(showTimingReport, 1500);

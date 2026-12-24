@@ -36,17 +36,17 @@ for (const w of [320, 360, 412]) {
       await expect(today.locator('.desk-greeting')).toBeVisible();
       const lines = await today.locator('.desk-greeting').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
       expect(lines).toBeLessThanOrEqual(2);
-      for (const sel of ['.c2-row:not(.t)', '.task-ledger-item']) {
+      for (const sel of ['.c2-card', '.c2-row:not(.t)', '.task-ledger-item']) {
         const box = await today.locator(sel).first().boundingBox();
         expect(box && box.y + box.height, sel + ' on the first screen').toBeLessThan(812);
       }
-      // Every late task is counted in one Late line (#460); three upcoming rows; the rest says exactly how many.
+      // Every late task is counted in one Late line (#716); the next task is a row; the rest says exactly how many.
       await expect(today.locator('.stale-what')).toHaveText('3 Late');
-      await expect(today.locator('.task-ledger-item')).toHaveCount(3);
-      await expect(today.locator('.dash-more-link', { hasText: 'more' })).toContainText('+2 more in Tasks');
-      // The long class title sits on one line: the full name if it fits, else a short one, never cut off.
-      const name = today.locator('.c2-row:not(.t) .c2-nm b').first();
-      await expect(name).toHaveAttribute('data-full', /Web Development Lab Section/);
+      await expect(today.locator('.task-ledger-item')).toHaveCount(1);
+      await expect(today.locator('.stale-more')).toHaveText('4 more to do');
+      // The card has room for the whole long title.
+      const name = today.locator('.c2-card .front h2');
+      await expect(name).toHaveText(/Web Development Lab Section/);
       expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'the name is not cut off').toBe(true);
       // Quick add stays in flow and reachable.
       await expect(today.locator('#quick-add-input')).toBeAttached();
@@ -64,13 +64,13 @@ for (const w of [320, 360, 412]) {
       expect((text.match(/below your|under your/g) || []).length).toBeLessThanOrEqual(1);
     });
 
-    test('a calm day says one line about the classes, with no name or quip above it', async ({ page }) => {
+    test('a calm day: the card has the next class, with no name or quip above it', async ({ page }) => {
       const calm = await open(page, w, UPCOMING);
       await expect(calm.locator('.desk-quip')).toHaveCount(0);
-      await expect(calm.locator('.desk-greeting.c2-smart')).toContainText(/ at \d{1,2}:\d{2} (AM|PM)/);
+      await expect(calm.locator('.c2-card .front')).toContainText(/Next, in 50 min/);
       await expect(calm.locator('.desk-greeting')).not.toContainText('Chai');
       // Plain task rows are two lines: a long subject is cut, never a third line.
-      await expect(calm.locator('.task-ledger-item')).toHaveCount(3);
+      await expect(calm.locator('.task-ledger-item')).toHaveCount(1);
       for (const h of await calm.locator('.task-ledger-item').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeLessThan(90);
     });
   });

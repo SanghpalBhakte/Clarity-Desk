@@ -8,8 +8,10 @@
 // about design, not about numbers it guessed.
 //
 //   npm run ui:shots -- --screen tasks --out <dir>
-//     Serves the LOCAL files (tests/serve.mjs) on its own port (4179, so
-//     a stale 4173 server can't answer instead) and drives Chromium.
+//     Serves the LOCAL files (tests/serve.mjs) and drives Chromium. Port: the
+//     worktree's own (tests/helpers/port.cjs), so sessions side by side never
+//     shoot each other's app; 4179 in the main folder, so a stale 4173 server
+//     can't answer instead. --mcp always uses 4179.
 //
 //   npm run ui:shots -- --screen tasks --out <dir> --mcp
 //     For when Chromium can't start here (the Claude Code Bash sandbox):
@@ -45,6 +47,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { folderPort } from '../../tests/helpers/port.cjs';
 import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from '../../tests/messy-desk.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -54,7 +57,7 @@ process.argv.slice(2).forEach((a, i, all) => {
 });
 const SCREEN = args.screen || 'tasks';
 const OUT = path.resolve(args.out || path.join(ROOT, 'test-results', 'ui-council', SCREEN));
-const PORT = args.port || '4179';
+const PORT = args.port || (args.mcp || folderPort() === '4173' ? '4179' : folderPort());
 const BASE = `http://127.0.0.1:${PORT}`;
 
 // Same instant and profile the visual tests use, so shots match them.
@@ -92,6 +95,7 @@ const SCAN_SCHEDULE = [
 const SCREENS = {
   tasks: { page: 'assignments', states: { busy: BUSY_TASKS, empty: [] } },
   today: { page: 'dashboard', states: { busy: BUSY_TASKS, empty: [] } },
+  timetable: { page: 'timetable', states: { busy: BUSY_TASKS } },
   calendar: { page: 'calendar', states: { busy: BUSY_TASKS } },
   subjects: { page: 'subjects', states: { busy: BUSY_TASKS } },
   settings: { page: 'settings', states: { busy: BUSY_TASKS } },
@@ -205,7 +209,10 @@ async function runShots(browser, cfg) {
       for (const [size, vp] of Object.entries(cfg.sizes)) {
         // The empty state is checked once; it rarely differs by theme/size.
         if (state === 'empty' && (theme !== 'paper-slate' || size !== Object.keys(cfg.sizes)[0])) continue;
-        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale, reducedMotion: 'reduce' });
+        // Phone sizes are a touch phone, not a narrow laptop window, so copy ("this phone") and
+        // touch-only placement (toasts while typing) match what students see.
+        const phone = size.startsWith('mobile');
+        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale, reducedMotion: 'reduce', isMobile: phone, hasTouch: phone });
         const page = await context.newPage();
         await page.clock.setFixedTime(new Date(cfg.now));
         await page.addInitScript(({ profile, tasks, theme, desk }) => {
@@ -229,7 +236,7 @@ async function runShots(browser, cfg) {
         }
         await page.waitForTimeout(600);
         const name = `${state}-${theme}-${size}`;
-        checks[name] = await page.evaluate(measure, { rootId: cfg.rootId || `page-${cfg.root || cfg.page}`, isMobile: size.startsWith('mobile') });
+        checks[name] = await page.evaluate(measure, { rootId: cfg.rootId || `page-${cfg.root || cfg.page}`, isMobile: phone });
         if (cfg.crop) {
           // Some elements only exist at one size (a laptop sheet, a phone bar): skip the sizes without it.
           const el = page.locator(cfg.crop).first();

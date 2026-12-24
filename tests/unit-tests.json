@@ -14,6 +14,7 @@
   "tests/verify_ruled_grid.mjs",
   "tests/verify_bodytext_retry.mjs",
   "tests/verify_scan_joined_names.mjs",
+  "tests/verify_lab_halves.mjs",
   "tests/verify_gemini_wait_retry.mjs",
   "tests/verify_timetable_link.mjs",
   "tests/verify_subject_code_and_faculty_legend.mjs",
@@ -65,6 +66,7 @@
   "tests/verify_timing_view.mjs",
   "tests/verify_inapp_browser.mjs",
   "tests/verify_sync_failure.mjs",
+  "tests/verify_sync_lifecycle.mjs",
   "tests/verify_sync_pending_guard.mjs",
   "tests/verify_app_confirm.mjs",
   "tests/verify_whatsapp_links.mjs",
@@ -87,7 +89,6 @@
   "tests/verify_today_calm.mjs",
   "tests/verify_theme_auto.mjs",
   "tests/verify_strip_labels.mjs",
-  "tests/verify_smart_line.mjs",
   "tests/verify_storage_guard.mjs",
   "tests/verify_storage_keys.mjs",
   "tests/verify_app_loader.mjs",
@@ -121,5 +122,12 @@
   "tests/semester-migration/device-pick.mjs",
   "tests/verify_signed_out_marks.mjs",
   "tests/verify_old_marks_remove.mjs",
-  "tests/semester-migration/merge-copies.mjs"
+  "tests/semester-migration/merge-copies.mjs",
+  "tests/verify_semester_local.mjs",
+  "tests/verify_twelve_hour_times.mjs",
+  "tests/verify_lab_group_classes.mjs",
+  "tests/verify_attendance_key_in_backups.mjs",
+  "tests/verify_old_backups_restore.mjs",
+  "tests/verify_backup_format.mjs",
+  "tests/verify_size_ceiling.mjs"
 ]

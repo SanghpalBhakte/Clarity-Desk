@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 
-// Today C2, classes part (plan Task 5): the strip, class rows, the class sheet, swipe / hold / right-click.
+// Today C2, classes part (plan Task 5): class rows, the class sheet, swipe / hold / right-click.
 // Marks only go through the existing setAttendance, so every check reads localStorage as well as the screen.
 
 const cls = (subject: string, code: string, time: string, end: string, type = 'lecture') => ({ subject, code, time, end, type, batches: [] });
@@ -21,9 +21,15 @@ async function open(page: Page, at: string, extra: Record<string, unknown> = {},
   }, { cos_profile: { name: 'Riya' }, cos_custom_timetable: every(DAY), cos_notified_history: { onb_tt_day: '2026-09-20' }, cos_custom_tasks: [], ...extra });
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).navigate === 'function');
+  await openList(page.locator('#page-dashboard'));
   return page.locator('#page-dashboard');
 }
 
+// A phone folds the day into one line; these checks are about the rows, so open it first.
+const openList = async (today: ReturnType<Page['locator']>) => {
+  const t = today.locator('.c2-list-toggle[aria-expanded="false"]');
+  if (await t.count()) await t.click();
+};
 const marks = (page: Page) => page.evaluate(() => localStorage.getItem('cos_attendance') || '');
 const sheetOpen = (page: Page) => page.evaluate(() => document.body.classList.contains('c2-sheeted'));
 
@@ -49,34 +55,21 @@ async function hold(page: Page, sel: string, ms = 600) {
 // A row by its class's full name: on a phone a long name shows its short form, and the full one stays in data-full.
 const rowNamed = (today: ReturnType<Page['locator']>, name: string) => today.locator(`.c2-row:has(.c2-nm b[data-full="${name}"])`).or(today.locator('.c2-row', { hasText: name }));
 const face = (today: ReturnType<Page['locator']>, name: string) => rowNamed(today, name).locator('.c2-face');
+// The class that is on or next is the card; tapping it opens the same sheet.
+const openCard = async (today: ReturnType<Page['locator']>, name: string) => { const h = today.locator('.c2-card .front h2'); await expect(h).toHaveText(name); await h.click(); };
 
-test.describe('strip and rows', () => {
-  test('the strip shows every class, never cuts or repeats a label, and is hidden from screen readers', async ({ page }) => {
-    const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: BASE });
-    const strip = today.locator('.c2-strip');
-    await expect(strip).toHaveAttribute('aria-hidden', 'true');
-    const blocks = strip.locator('.c2-blk:not(.gap)');
-    await expect(blocks).toHaveCount(3);
-    const labels = (await blocks.allInnerTexts()).filter(Boolean);
-    expect(labels.length).toBeGreaterThan(0);
-    for (const l of labels) expect(l).not.toContain('…');
-    expect(new Set(labels).size).toBe(labels.length);
-    await expect(strip.locator('.c2-nowmark')).toHaveCount(1);
-    // Free gap: 12 PM to 2 PM is 2 hours.
-    await expect(strip.locator('.c2-blk.gap')).toHaveCount(1);
-  });
-
-  test('every class is a row with its name (full if it fits one line), time and status in words; the next one counts down', async ({ page }) => {
+test.describe('rows', () => {
+  test('the next class is the card and counts down; every other class is a row with its name, time and status in words', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00');
     const rows = today.locator('.c2-row');
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(2);
     await expect(rows.nth(0).locator('.c2-nm b')).toHaveAttribute('data-full', 'Data Structures');
     await expect(rows.nth(0)).toContainText('9:00 AM');
     await expect(rows.nth(0)).toContainText('Not marked');
     await expect(rows.nth(1).locator('.c2-nm b')).toHaveAttribute('data-full', 'Database Management Systems');
-    await expect(rows.nth(2).locator('.c2-nm b')).toHaveAttribute('data-full', 'Operating Systems Lab');
+    await expect(today.locator('.c2-card .front h2')).toHaveText('Operating Systems Lab');
     for (const b of await today.locator('.c2-row .c2-nm b').all()) expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'a name is cut off').toBe(true);
-    await expect(rows.nth(2)).toContainText('In 1h 20m');
+    await expect(today.locator('.c2-card .front')).toContainText('Next, in 1h 20m');
     expect(((await rows.nth(0).boundingBox())!).height).toBeGreaterThanOrEqual(54);
     await expect(today.locator('.c2-row .c2-face[data-swipe]')).toHaveCount(2);
   });
@@ -86,14 +79,6 @@ test.describe('strip and rows', () => {
     await expect(today.locator('.c2-att')).toContainText(/Overall\s+\d+%/);
     // innerText is what is drawn: a flex parent used to swallow the space before the bold figure ("Overall84%").
     expect(await today.locator('.c2-att').evaluate((e) => (e as HTMLElement).innerText)).toMatch(/Overall \d+%/);
-  });
-
-  test('tapping a block on the strip scrolls to its row', async ({ page }) => {
-    const today = await open(page, '2026-09-24T12:40:00');
-    const first = today.locator('.c2-strip .c2-blk:not(.gap)').nth(1);
-    const key = await first.getAttribute('data-go');
-    await first.click();
-    await expect(today.locator(`.c2-row[data-row="${key}"]`)).toHaveClass(/c2-flash/);
   });
 });
 
@@ -122,7 +107,7 @@ test.describe('class sheet', () => {
     await page.locator('.c2-sheet').getByRole('button', { name: /^Absent/ }).click();
     expect(JSON.parse(await marks(page))['2026-09-24']).toMatchObject({ DS_0900: 'skipped' });
     // A marked, ended class folds into "1 earlier class, marked" (kept on purpose); open it to see the row.
-    await today.locator('.c2-fold-btn').click();
+    await today.locator('.rail-earlier-toggle').click();
     await expect(rowNamed(today, 'Data Structures')).toContainText('Absent');
     await face(today, 'Data Structures').click();
     await page.locator('.c2-sheet').getByRole('button', { name: /^Clear mark/ }).click();
@@ -135,20 +120,20 @@ test.describe('class sheet', () => {
     await page.locator('.c2-sheet').getByRole('button', { name: /^Present/ }).click();
     const before = await marks(page);
     expect(JSON.parse(before)['2026-09-24']).toMatchObject({ DS_0900: 'attended' });
-    await today.locator('.c2-fold-btn').click();
+    await today.locator('.rail-earlier-toggle').click();
     await face(today, 'Data Structures').click();
     await page.locator('.c2-sheet').getByRole('button', { name: /^Present/ }).click();
     expect(await marks(page)).toBe(before);
     expect(await sheetOpen(page)).toBe(false);
   });
 
-  test('the now card shows the way back from exact counts: 50 of 67 (74.6%) is 74% and under the rule', async ({ page }) => {
+  test('the back of the card shows the way back from exact counts: 50 of 67 (74.6%) is 74% and under the rule', async ({ page }) => {
     const today = await open(page, '2026-09-24T11:30:00', { cos_attendance_baseline: { DBMS: { ...BASE.DBMS, present: 50, absent: 17 } } });
-    await expect(today.locator('.c2-now .c2-ring')).toHaveCount(0);
-    const wb = today.locator('.c2-now .c2-wb');
-    await expect(wb).toContainText('This class gets you back to 75%');
-    await expect(wb).toContainText('Now 74%.');
-    await wb.click();
+    await today.locator('.c2-card .front .c2-turn').click();
+    const back = today.locator('.c2-card .back');
+    await expect(back).toContainText('74%');
+    await expect(back.locator('.c2-card-plan')).toHaveText('Go to the next one to reach 75%.');
+    await back.locator('.c2-card-plan').click();
     const sheet = page.locator('.c2-sheet');
     await expect(sheet).toContainText('Back above 75% on');
     const skips = sheet.getByRole('button', { name: /^What if I skip/ });
@@ -161,7 +146,7 @@ test.describe('class sheet', () => {
 
   test('a later class shows "Can I skip this?" instead of marks', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: { OS: { subjectName: 'Operating Systems', subjectCode: 'OS', present: 18, absent: 2, leave: 0, notEntered: 0 } } });
-    await face(today, 'Operating Systems Lab').click();
+    await openCard(today, 'Operating Systems Lab');
     const sheet = page.locator('.c2-sheet');
     await expect(sheet).toContainText('Can I skip this?');
     await expect(sheet).toContainText('If you go');
@@ -170,11 +155,11 @@ test.describe('class sheet', () => {
 
   test('a later class already marked shows its mark, not "Can I skip this?"; the ✕ closes the sheet', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: { OS: { subjectName: 'Operating Systems', subjectCode: 'OS', present: 18, absent: 2, leave: 0, notEntered: 0 } } });
-    const key = await today.locator('.c2-row', { hasText: 'Operating Systems Lab' }).first().getAttribute('data-row');
+    const key = await today.locator('.c2-card').getAttribute('data-row');
     await page.evaluate((k) => localStorage.setItem('cos_attendance', JSON.stringify({ '2026-09-24': { [k as string]: 'attended' } })), key);
     await page.reload();
     await page.waitForFunction(() => typeof (window as any).navigate === 'function');
-    await face(today, 'Operating Systems Lab').click();
+    await openCard(today, 'Operating Systems Lab');
     const sheet = page.locator('.c2-sheet');
     await expect(sheet.getByRole('button', { name: /^Present/ })).toHaveAttribute('aria-current', 'true');
     await expect(sheet).not.toContainText('Can I skip this?');
@@ -185,7 +170,7 @@ test.describe('class sheet', () => {
   test('skip check decides from exact counts: 56 of 75 is under 75%, never shown as 75%', async ({ page }) => {
     // 56 of 74 now; skipping makes it 56 of 75 = 74.67%, which used to round to 75% and read as "right on".
     const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: { OS: { subjectName: 'Operating Systems', subjectCode: 'OS', present: 56, absent: 18, leave: 0, notEntered: 0 } } });
-    await face(today, 'Operating Systems Lab').click();
+    await openCard(today, 'Operating Systems Lab');
     const sheet = page.locator('.c2-sheet');
     await expect(sheet).toContainText('Skipping puts you under the 75% rule');
     await expect(sheet.locator('.c2-cmp .low')).toContainText('74%');
@@ -248,7 +233,7 @@ test.describe('gestures', () => {
     const before = await marks(page);
     await drag(page, '.c2-row:has(.c2-nm b[data-full="Data Structures"]) .c2-face', 150);
     expect(JSON.parse(await marks(page))['2026-09-24']).toMatchObject({ DS_0900: 'attended' });
-    await expect(rowNamed(today, 'Data Structures').or(today.locator('.c2-fold'))).toBeVisible();
+    await expect(rowNamed(today, 'Data Structures').or(today.locator('.rail-earlier-toggle'))).toBeVisible();
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.waitForTimeout(300);
     expect(await marks(page)).toBe(before);
@@ -303,32 +288,15 @@ test.describe('gestures', () => {
   });
 });
 
-test.describe('now card', () => {
-  test('in class: the one card, and a real touch swipe right marks Present', async ({ page, browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    const p = await ctx.newPage();
-    const today = await open(p, '2026-09-24T14:30:00');
-    await expect(today.locator('.c2-now')).toHaveCount(1);
-    await expect(today.locator('.c2-now')).toContainText('Operating Systems Lab');
-    const cdp = await ctx.newCDPSession(p);
-    const r = (await today.locator('.c2-now .c2-face').boundingBox())!;
-    const x = r.x + r.width / 2, y = r.y + r.height / 2;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (170 * i) / 12, y }] }); await p.waitForTimeout(14); }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await p.waitForTimeout(500);
-    expect(JSON.parse((await p.evaluate(() => localStorage.getItem('cos_attendance') || ''))!)['2026-09-24']).toMatchObject({ OS_1400: 'attended' });
-    await ctx.close();
-  });
-});
-
 // Task tools on Today (plan Task 6): swipe to finish or move, the Move sheet, 3 rows plus "+N more", quick-add.
 const T = (id: string, title: string, dueDate: string, subject = 'DBMS', extra: Record<string, unknown> = {}) =>
   ({ id, subject, title, taskType: 'assignment', dueDate, priority: 'medium', status: 'pending', ...extra });
 const taskStore = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]'));
 const byId = async (page: Page, id: string) => (await taskStore(page)).find((t: any) => t.id === id);
 const trow = (today: ReturnType<Page['locator']>, id: string) => today.locator(`.c2-row.t[data-task="${id}"]`);
-const SEED = { cos_custom_tasks: [T('t1', 'DBMS record', '2026-09-26'), T('t2', 'OS quiz prep', '2026-09-25', 'OS')] };
+const SEED = { cos_custom_tasks: [T('t1', 'DBMS record', '2026-09-26'), T('t2', 'OS quiz prep', '2026-09-27', 'OS')] };
+// A phone shows the one due next; checks that need two rows use a width that has room for them.
+const twoRows = async (page: Page) => { if ((page.viewportSize()?.width || 0) < 768) await page.setViewportSize({ width: 800, height: 900 }); };
 
 test.describe('tasks', () => {
   test('swipe right finishes the task and Undo brings it back', async ({ page }) => {
@@ -353,6 +321,7 @@ test.describe('tasks', () => {
   });
 
   test('hold opens the Move sheet and changes nothing; This weekend and Mark done instead work', async ({ page }) => {
+    await twoRows(page);
     const today = await open(page, '2026-09-24T12:40:00', SEED);
     const before = await taskStore(page);
     await hold(page, '.c2-row.t[data-task="t1"] .c2-face');
@@ -380,6 +349,7 @@ test.describe('tasks', () => {
   });
 
   test('the open row and the sheet survive the minute re-render', async ({ page }) => {
+    await twoRows(page);
     const today = await open(page, '2026-09-24T12:40:00', SEED, { install: true });
     await drag(page, '.c2-row.t[data-task="t1"] .c2-face', -90);
     await page.clock.runFor(61000);
@@ -391,11 +361,12 @@ test.describe('tasks', () => {
     await expect(page.locator('#c2-sheet')).toContainText('OS quiz prep');
   });
 
-  test('5 pending tasks show 3 rows and "+2 more in Tasks"', async ({ page }) => {
+  test('5 pending tasks show 3 rows and "+2 more in Tasks" (one and "+4" on a phone)', async ({ page }) => {
     const many = ['a', 'b', 'c', 'd', 'e'].map((k, i) => T(k, `Task ${k}`, `2026-10-0${i + 1}`));
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: many });
-    await expect(today.locator('.c2-row.t')).toHaveCount(3);
-    await expect(today.locator('.dash-more-link', { hasText: 'more' })).toHaveText(/\+2 more in Tasks/);
+    const phone = (page.viewportSize()?.width || 0) < 768;
+    await expect(today.locator('.c2-row.t')).toHaveCount(phone ? 1 : 3);
+    await expect(today.locator('.dash-more-link', { hasText: 'more' })).toHaveText(phone ? /\+4 more in Tasks/ : /\+2 more in Tasks/);
   });
 
   test('typing in the quick-add line and pressing Enter adds a task', async ({ page }) => {
@@ -408,8 +379,8 @@ test.describe('tasks', () => {
   test('the tick has a 44 x 44 box', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', SEED);
     const b = (await trow(today, 't1').locator('.task-checkbox').boundingBox())!;
-    expect(b.width).toBeGreaterThanOrEqual(44);
-    expect(b.height).toBeGreaterThanOrEqual(44);
+    expect(b.width).toBeGreaterThanOrEqual(43.99);   // 44, less the browser's rounding
+    expect(b.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test('tapping the tick finishes the task', async ({ page }) => {
@@ -420,12 +391,12 @@ test.describe('tasks', () => {
 });
 
 test.describe('short name', () => {
-  const dbmsBlock = (today: ReturnType<Page['locator']>) => today.locator('.c2-strip .c2-blk:not(.gap)').nth(1);
+  const shown = (today: ReturnType<Page['locator']>) => today.locator('.c2-went-t');
 
-  test('tap a class, type a name, Save: the strip shows it; clearing goes back to the automatic name', async ({ page }) => {
-    const today = await open(page, '2026-09-24T12:40:00');
-    const auto = await dbmsBlock(today).innerText();
-    expect(auto).not.toBe('DB');
+  test('tap a class, type a name, Save: Today shows it; clearing goes back to the automatic name', async ({ page }) => {
+    // DBMS is the one class that ended without a mark, so the question at the top names it.
+    const today = await open(page, '2026-09-24T12:40:00', { cos_attendance: { '2026-09-24': { DS_0900: 'attended' } } });
+    await expect(shown(today)).toHaveText('Went to DBMS?');
     await face(today, 'Database Management Systems').click();
     const sheet = page.locator('#c2-sheet');
     const row = sheet.getByRole('button', { name: /^Short name/ });
@@ -435,14 +406,14 @@ test.describe('short name', () => {
     await expect(field).toBeFocused();
     await field.fill('DB');
     await sheet.getByRole('button', { name: 'Save' }).click();
-    await expect(dbmsBlock(today)).toHaveText('DB');
+    await expect(shown(today)).toHaveText('Went to DB?');
     await expect(row).toContainText('Your choice');
     expect(JSON.parse(await page.evaluate(() => localStorage.getItem('cos_strip_labels') || '{}'))).toEqual({ 'Database Management Systems': 'DB' });
 
     await row.click();
     await field.fill('');
     await page.keyboard.press('Enter');
-    await expect(dbmsBlock(today)).toHaveText(auto);
+    await expect(shown(today)).toHaveText('Went to DBMS?');
     expect(await page.evaluate(() => localStorage.getItem('cos_strip_labels'))).toBe('{}');
   });
 
@@ -472,14 +443,16 @@ test.describe('short name', () => {
 });
 
 test.describe('modes', () => {
-  test('evening: Mark all present sits above all the rows, and nothing folds away', async ({ page }) => {
+  test('evening: the card marks the rest in one tap, and the list holds every class', async ({ page }) => {
     const today = await open(page, '2026-09-24T18:40:00', { cos_attendance_baseline: BASE });
     const key = await page.locator('#page-dashboard .c2-row').first().getAttribute('data-row');
     await page.evaluate((k) => localStorage.setItem('cos_attendance', JSON.stringify({ '2026-09-24': { [k as string]: 'attended' } })), key);
     await page.reload();
     await page.waitForFunction(() => typeof (window as any).navigate === 'function');
-    await expect(today.getByRole('button', { name: 'Mark all present' })).toBeVisible();
-    await expect(today.locator('.c2-fold')).toHaveCount(0);
+    await expect(today.locator('.c2-card .front h2')).toHaveText('1 of 3 marked');
+    await expect(today.getByRole('button', { name: 'Both present' })).toBeVisible();
+    await expect(today.locator('.rail-earlier-toggle')).toHaveCount(0);
+    await openList(today);
     await expect(today.locator('.c2-rows .c2-row')).toHaveCount(3);
   });
 
@@ -488,7 +461,7 @@ test.describe('modes', () => {
     const today = await open(page, '2026-09-24T22:50:00', { cos_custom_tasks: many, cos_attendance_baseline: BASE });
     await expect(page.locator('#c2-lt-title')).toHaveText('Tomorrow');
     await expect(page.locator('#c2-lt-date')).toHaveText('Working late, Riya?');  // the greeting takes the date's place at night
-    await expect(today.locator('.c2-rows .c2-row').first().locator('.c2-skipq')).toHaveText('Can I skip this?');
+    await expect(today.locator('.c2-card .c2-skipq')).toHaveText('Can I skip this?');
     await expect(today.locator('.c2-row.t')).toHaveCount(2);
     await expect(today.getByRole('button', { name: 'Mark today' })).toBeVisible();
   });
@@ -511,9 +484,10 @@ test.describe('modes', () => {
 
   test('left open after the last class, Today turns to evening at 6 PM and to Tomorrow at 9 PM', async ({ page }) => {
     const today = await open(page, '2026-09-24T17:58:00', {}, { install: true });
-    await expect(today.getByRole('button', { name: 'Mark all present' })).toHaveCount(0);
+    await expect(today.locator('.c2-card .front')).toContainText('Classes are over');
     await page.clock.runFor(3 * 60000);
-    await expect(today.getByRole('button', { name: 'Mark all present' })).toBeVisible();
+    await expect(today.getByRole('button', { name: 'All 3 present' })).toBeVisible();
+    await expect(page.locator('#page-dashboard')).toHaveClass(/c2-lamp/);
     await page.clock.runFor(3 * 3600000);
     await expect(page.locator('#c2-lt-title')).toHaveText('Tomorrow');
     await expect(today.getByRole('button', { name: 'Mark today' })).toBeVisible();
@@ -568,15 +542,15 @@ test.describe('modes', () => {
     await expect(today.locator('.c2-quip')).toHaveCount(0);
   });
 
-  test('holiday: no strip, and End holiday early', async ({ page }) => {
+  test('holiday: no card, and End holiday early', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_holiday: { on: true, since: '2026-09-20', until: '2026-10-05' } });
-    await expect(today.locator('.c2-strip')).toHaveCount(0);
+    await expect(today.locator('.c2-card')).toHaveCount(0);
     await expect(today.getByRole('button', { name: 'End holiday early' })).toBeVisible();
   });
 
-  test('self-study: no strip', async ({ page }) => {
+  test('self-study: no card', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_profile: { name: 'Riya', studyMode: 'self' }, cos_custom_timetable: {} });
-    await expect(today.locator('.c2-strip')).toHaveCount(0);
+    await expect(today.locator('.c2-card')).toHaveCount(0);
   });
 
   test('a day with no classes says so', async ({ page }) => {
@@ -584,12 +558,25 @@ test.describe('modes', () => {
     await expect(today).toContainText('No classes today.');
   });
 
-  test('empty desk: three add rows and an example day, no setup cards', async ({ page }) => {
+  test('empty desk: two starting actions and optional attendance and example links', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_timetable: {} });
-    for (const n of ['Add timetable', 'Add attendance so far', 'Add a deadline', 'See an example day']) {
-      await expect(today.getByRole('button', { name: n })).toBeVisible();
-    }
+    const rows = today.locator('.c2-empty .c2-rows');
+    await expect(rows.getByRole('button')).toHaveCount(2);
+    const options = today.locator('.c2-empty-alts');
+    await expect(options.getByRole('button', { name: 'See an example day' })).toBeVisible();
     await expect(today.locator('.desk-setup-guide')).toHaveCount(0);
+    await rows.getByRole('button', { name: 'Add timetable' }).click();
+    const choice = page.locator('#add-tt-choice-backdrop');
+    await expect(choice).toBeVisible();
+    await choice.getByRole('button', { name: 'Not now' }).click();
+    await rows.getByRole('button', { name: 'Add a deadline' }).click();
+    await expect(today.locator('#quick-add-input')).toBeFocused();
+    await options.getByRole('button', { name: 'Add attendance', exact: true }).click();
+    const attendance = page.locator('#baseline-modal-backdrop');
+    await expect(attendance).toBeVisible();
+    await attendance.getByRole('button', { name: 'Close', exact: true }).click();
+    expect(await marks(page)).toBe('');
+    expect(await page.evaluate(() => localStorage.getItem('cos_attendance_baseline'))).toBeNull();
   });
 
   test('no timetable but a task already: no start rows, one quiet timetable line under the work', async ({ page }) => {
@@ -605,11 +592,11 @@ test.describe('modes', () => {
 test.describe('laptop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('two columns: the strip on the left, Due on the right, within 980 px of the sidebar', async ({ page }) => {
+  test('two columns: the card on the left, Due on the right, within 980 px of the sidebar', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'DBMS record', '2026-09-26')] });
-    const strip = (await today.locator('.c2-strip').boundingBox())!;
+    const card = (await today.locator('.c2-card').boundingBox())!;
     const due = (await today.locator('.panel-due').boundingBox())!;
-    expect(due.x).toBeGreaterThan(strip.x + strip.width);
+    expect(due.x).toBeGreaterThan(card.x + card.width);
     const day = (await today.locator('.panel-day').boundingBox())!;
     expect(Math.round(due.x - (day.x + day.width))).toBe(64);
     expect(day.width / due.width).toBeGreaterThan(1.1);
@@ -638,23 +625,14 @@ test.describe('laptop', () => {
 
 test.describe('smart line', () => {
   const line = (today: ReturnType<Page['locator']>) => today.locator('.desk-greeting');
-  test('morning: next class and the free stretch; the name is in the title, not in the line', async ({ page }) => {
-    const today = await open(page, '2026-09-24T08:10:00');
-    await expect(line(today)).toHaveText('DS at 9:00 AM. Free from 12:00 PM to 2:00 PM.');
-    await expect(line(today)).not.toContainText('Riya');
-    await expect(page.locator('#c2-lt-title')).toContainText('Riya');
-  });
-  test('in class: minutes left, then what is next', async ({ page }) => {
-    const today = await open(page, '2026-09-24T11:20:00');
-    await expect(line(today)).toHaveText('40 minutes left. Then free until OS at 2:00 PM.');
-  });
-  test('evening: Mark them in one tap', async ({ page }) => {
-    const today = await open(page, '2026-09-24T18:40:00');
-    await expect(line(today)).toHaveText('3 classes today. Mark them in one tap.');
-  });
-  test('night: tomorrow starts with the first class, and what is due tomorrow', async ({ page }) => {
-    const today = await open(page, '2026-09-24T22:50:00', { cos_custom_tasks: [T('t2', 'DBMS assignment 2', '2026-09-25')] });
-    await expect(line(today)).toHaveText('Tomorrow starts at 9:00 AM with DS. DBMS assignment 2 is due.');
+  test('the card says what is on or next, so the line above it stays out of the way', async ({ page }) => {
+    for (const at of ['08:10', '11:20', '18:40', '22:50']) {
+      await page.goto('about:blank');
+      const today = await open(page, `2026-09-24T${at}:00`);
+      await expect(today.locator('.c2-card')).toHaveCount(1);
+      // At 11:20 a class has ended unmarked, so the one question sits there instead.
+      await expect(line(today), at).toHaveText(at === '11:20' ? /^Went to DS\?/ : '');
+    }
   });
   test('slipped tasks keep their own wording over the class line', async ({ page }) => {
     const today = await open(page, '2026-09-24T08:10:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-22')] });
@@ -662,7 +640,7 @@ test.describe('smart line', () => {
   });
   test('a completely new desk says what to do first', async ({ page }) => {
     const today = await open(page, '2026-09-24T08:10:00', { cos_custom_timetable: {} });
-    await expect(line(today)).toHaveText('Add your timetable and Today plans the day for you.');
+    await expect(line(today)).toHaveText('Start with a deadline or your timetable.');
   });
   test('two lines at most at 390 px', async ({ page }) => {
     const today = await open(page, '2026-09-24T11:20:00');
@@ -672,21 +650,6 @@ test.describe('smart line', () => {
 });
 
 test.describe('evening and night details', () => {
-  test('evening: Mark all present is a full-width filled button, with the swipe tip under the rows', async ({ page }) => {
-    const today = await open(page, '2026-09-24T18:40:00');
-    const btn = today.getByRole('button', { name: 'Mark all present' });
-    await expect(btn).toBeVisible();
-    const box = (await btn.boundingBox())!, col = (await today.locator('.c2-rows').boundingBox())!;
-    expect(Math.round(box.width)).toBe(Math.round(col.width));
-    expect(await btn.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-    await expect(today.locator('.c2-tip')).toHaveText('Missed one? Swipe its row left, then mark the rest.');
-  });
-  test('evening: marking everything removes the button and the tip', async ({ page }) => {
-    const today = await open(page, '2026-09-24T18:40:00');
-    await today.getByRole('button', { name: 'Mark all present' }).click();
-    await expect(today.getByRole('button', { name: 'Mark all present' })).toHaveCount(0);
-    await expect(today.locator('.c2-tip')).toHaveCount(0);
-  });
   test('night: says how many of today are unmarked, titles the list "Due tomorrow", and has no free row', async ({ page }) => {
     const today = await open(page, '2026-09-24T22:50:00');
     await expect(today.locator('.c2-tip')).toHaveText("3 classes from today aren't marked.");
@@ -744,6 +707,7 @@ test.describe('free period deadlines', () => {
   });
 
   test('shows the time only for timed work and keeps it through Move and Undo', async ({ page }) => {
+    await twoRows(page);
     const today = await open(page, friday + 'T08:20:00+05:30', {
       cos_custom_tasks: [journal('09:30'), T('essay', 'Essay', friday)],
     });
@@ -781,7 +745,7 @@ test.describe('calm details', () => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_tasks: [T('t1', 'OS quiz', '2026-09-22')] });
     await expect(today.getByRole('heading', { name: /^Your day/ })).toBeVisible();
     expect(await today.getByRole('heading', { name: 'Due', exact: true }).evaluate((e) => getComputedStyle(e).textTransform)).toBe('none');
-    // Late work is one line above the Due rows (#460). Say it once: the count only, no age, no red or
+    // Late work is one line under the Due rows (#716). Say it once: the count only, no age, no red or
     // warning icon here (Tasks has the full Late group).
     await expect(today.locator('.stale-what')).toHaveText('1 Late');
     await expect(today.locator('.stale-line .c2-st.bad')).toHaveCount(0);
@@ -814,14 +778,17 @@ test.describe('calm details', () => {
 
 test.describe('smart line in the evening and at night with late work', () => {
   const late = [T('t1', 'OS quiz', '2026-09-22')];
-  test('evening: the class line wins over the slipped-task line', async ({ page }) => {
+  test('evening: the card wins over the slipped-task line', async ({ page }) => {
     const today = await open(page, '2026-09-24T18:40:00', { cos_custom_tasks: late });
-    await expect(today.locator('.desk-greeting')).toHaveText('3 classes today. Mark them in one tap.');
+    await expect(today.locator('.desk-greeting')).toHaveText('');
+    await expect(today.locator('.c2-card .front h2')).toHaveText('0 of 3 marked');
     await expect(today.locator('.stale-what')).toHaveText('1 Late');
   });
   test('night: tomorrow starts at the first class, even with a late task', async ({ page }) => {
     const today = await open(page, '2026-09-24T22:50:00', { cos_custom_tasks: late });
-    await expect(today.locator('.desk-greeting')).toHaveText('Tomorrow starts at 9:00 AM with DS.');
+    await expect(today.locator('.desk-greeting')).toHaveText('');
+    await expect(today.locator('.c2-card .front')).toContainText('Data Structures');
+    await expect(today.locator('.c2-card .front')).toContainText('9:00 AM');
   });
 });
 
@@ -864,7 +831,7 @@ test.describe('End-Sem at the foot', () => {
   test('at 390 px the line wraps and the page never scrolls sideways', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_profile: { name: 'Riya', examDate: '2026-10-12', examLabel: 'Semester examinations and practicals' } });
     await page.setViewportSize({ width: 320, height: 700 });
-    await today.locator('.c2-foot').scrollIntoViewIfNeeded();
+    await expect(async () => { await today.locator('.c2-foot').scrollIntoViewIfNeeded({ timeout: 1000 }); }).toPass();   // Today is drawn again at phone width
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 });
@@ -882,15 +849,15 @@ test.describe('study shortcuts on the class', () => {
   test('the next class gets one link beside "Can I skip this?", other classes get none', async ({ page }) => {
     const today = await open(page, AT, { cos_custom_links: links });
     await expect(today.locator('.c2-reslink')).toHaveCount(1);
-    await expect(today.locator('.c2-row.next .c2-rowlinks .c2-reslink')).toHaveText('DBMS syllabus');
-    await expect(today.locator('.c2-row.next .c2-skipq').first()).toHaveText('Can I skip this?');
+    await expect(today.locator('.c2-next .c2-acts .c2-reslink')).toHaveText('DBMS syllabus');
+    await expect(today.locator('.c2-next .c2-skipq').first()).toHaveText('Can I skip this?');
     expect(Math.round((await today.locator('.c2-reslink').boundingBox())!.height)).toBeGreaterThanOrEqual(44);
   });
 
   test('no saved links: no link, and "Can I skip this?" is unchanged', async ({ page }) => {
     const today = await open(page, AT, { cos_custom_links: [] });
     await expect(today.locator('.c2-reslink')).toHaveCount(0);
-    await expect(today.locator('.c2-row.next .c2-skipq')).toHaveText('Can I skip this?');
+    await expect(today.locator('.c2-next .c2-skipq')).toHaveText('Can I skip this?');
   });
 
   test('the link opens the saved address in a new tab, and it works from the keyboard', async ({ page }) => {
@@ -906,7 +873,7 @@ test.describe('study shortcuts on the class', () => {
 
   test('the sheet lists every resource in saved order, before "Open in Subjects", with where it lives', async ({ page }) => {
     const today = await open(page, AT, { cos_custom_links: links });
-    await today.locator('.c2-row.next .c2-skipq').first().click();
+    await openCard(today, 'Database Management Systems');
     const sheet = page.locator('#c2-sheet');
     const rows = sheet.locator('.c2-res');
     await expect(rows).toHaveCount(2);
@@ -924,7 +891,7 @@ test.describe('study shortcuts on the class', () => {
   test('a row in the sheet opens its address', async ({ page }) => {
     await offline(page);
     const today = await open(page, AT, { cos_custom_links: links });
-    await today.locator('.c2-row.next .c2-skipq').first().click();
+    await openCard(today, 'Database Management Systems');
     const [pop] = await Promise.all([page.waitForEvent('popup'), page.locator('#c2-sheet .c2-res').nth(1).click()]);
     await pop.waitForURL(/erp\.college\.edu\/n/);
     await expect(page.locator('#c2-sheet')).toHaveAttribute('aria-hidden', 'false');   // the sheet stays so you can come back
@@ -932,7 +899,7 @@ test.describe('study shortcuts on the class', () => {
 
   test('a class that is already marked shows the Open list too', async ({ page }) => {
     const today = await open(page, AT, { cos_custom_links: links });
-    await today.locator('.c2-row[data-row] .c2-face').first().click();
+    await face(today, 'Data Structures').click();
     await expect(page.locator('#c2-sheet')).toContainText('Mark this class');
     await expect(page.locator('#c2-sheet .c2-res')).toHaveCount(1);
     await expect(page.locator('#c2-sheet .c2-res')).toContainText('DS notebook');
@@ -955,7 +922,7 @@ test.describe('study shortcuts on the class', () => {
     ] }];
     const today = await open(page, AT, { cos_custom_links: mixed });
     await expect(today.locator('.c2-reslink')).toHaveText('Phone file.pdf');
-    await today.locator('.c2-row.next .c2-skipq').first().click();
+    await openCard(today, 'Database Management Systems');
     const rows = page.locator('#c2-sheet .c2-res');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText('On another device, tap to download');
@@ -967,9 +934,9 @@ test.describe('study shortcuts on the class', () => {
     const long = [{ subject: 'Database Management Systems', code: 'DBMS', color: '#000', resources: [{ label: 'Unit 3 normalisation worked examples and previous year questions with solutions', url: 'https://example.com/long' }] }];
     const today = await open(page, AT, { cos_custom_links: long });
     await page.setViewportSize({ width: 320, height: 700 });
-    await today.locator('.c2-reslink').scrollIntoViewIfNeeded();
+    await expect(async () => { await today.locator('.c2-reslink').scrollIntoViewIfNeeded({ timeout: 1000 }); }).toPass();   // Today is drawn again at phone width
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const r = await today.locator('.c2-rowlinks').boundingBox();
+    const r = await today.locator('.c2-card .c2-acts').boundingBox();
     expect(r!.x + r!.width).toBeLessThanOrEqual(320);
   });
 

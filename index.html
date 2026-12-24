@@ -30,7 +30,7 @@
         // Palette before first paint, so a chosen palette doesn't flash the default.
         var a = localStorage.getItem('cos_accent');
         // No saved or an unknown palette: Highlighter (terracotta), same as DEFAULT_ACCENT in app.js.
-        var bars = { terracotta: ['#f3f1ea', '#0d0e10'], rose: ['#eef0e4', '#0e0f0c'], lavender: ['#eaeef2', '#0b0e12'], apricot: ['#e7edeb', '#0a0f0f'] };
+        var bars = { terracotta: ['#f3f1ea', '#0d0e10'], rose: ['#eef0e4', '#140c0c'], lavender: ['#eaeef2', '#0a0f1c'], apricot: ['#eeebf1', '#120a11'] };
         if (!Object.prototype.hasOwnProperty.call(bars, a)) a = 'terracotta';
         document.documentElement.setAttribute('data-accent', a);
         var meta = document.querySelector('meta[name="theme-color"]');
@@ -83,23 +83,23 @@
   <link rel="manifest" href="manifest.json" />
 
   <!-- Favicon & App Icons -->
-  <link rel="icon" href="favicon.ico?v=353" sizes="any" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=353" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=353" />
-  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=353" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=353" />
+  <link rel="icon" href="favicon.ico?v=363" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=363" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=363" />
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=363" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=363" />
 
   <!-- Styles. style.css, app.js and data.js load from jsDelivr (Cloudflare),
        pinned to the exact git commit that was deployed: some Indian networks
        reach Firebase Hosting's CDN very slowly. If jsDelivr fails, the same
        file loads from this site instead. scripts/ship.mjs sets the commit. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@4ea47259c3ed65ae0fff76bada8ce9f343820a26/style.css" onerror="this.onerror=null;this.href='style.css?v=353'" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@cc9c68d5d51dc860d3982fb1133cbfd23ce3a66f/style.css" onerror="this.onerror=null;this.href='style.css?v=363'" />
 
   <!-- Start downloading the app and its data now, in parallel, instead of
        after the scripts at the end of <body> (data.js is only found once
        app.js has arrived). Same URLs as the module script below. -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@4ea47259c3ed65ae0fff76bada8ce9f343820a26/app.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@4ea47259c3ed65ae0fff76bada8ce9f343820a26/data.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@cc9c68d5d51dc860d3982fb1133cbfd23ce3a66f/app.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@cc9c68d5d51dc860d3982fb1133cbfd23ce3a66f/data.js" />
 </head>
 <body>
 
@@ -116,7 +116,7 @@
         </svg>
       </button>
       <div class="topbar-brand" onclick="navigateTo('dashboard')" style="cursor:pointer" title="Go to Today" role="button" tabindex="0" aria-label="Clarity Desk: go to Today">
-        <img class="logo-icon" src="favicon.svg?v=353" alt="" width="28" height="28" />
+        <img class="logo-icon" src="favicon.svg?v=363" alt="" width="28" height="28" />
         <span>Clarity <span class="brand-desk">Desk</span></span>
       </div>
     </div>
@@ -162,7 +162,7 @@
     <!-- Sidebar (desktop) -->
     <nav class="sidebar" role="navigation" aria-label="Main navigation">
       <div class="c2-side-brand" onclick="navigateTo('dashboard')" role="button" tabindex="0" aria-label="Clarity Desk: go to Today" title="Go to Today">
-        <img class="logo-icon" src="favicon.svg?v=353" alt="" width="26" height="26" />
+        <img class="logo-icon" src="favicon.svg?v=363" alt="" width="26" height="26" />
         <span class="nav-label">Clarity <span class="brand-desk">Desk</span></span>
       </div>
       <div class="nav-item active" data-nav="dashboard" onclick="navigateTo('dashboard')" id="sidebar-dashboard" role="button" tabindex="0" data-tip="Today" aria-label="Today">
@@ -505,8 +505,8 @@
     document.write('<script src="firebase-config.local.js" onerror="this.remove()"><\/script>');
   }
 </script>
-<script src="firebase-config.js?v=353"></script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@4ea47259c3ed65ae0fff76bada8ce9f343820a26/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=353';document.body.appendChild(s)"></script>
+<script src="firebase-config.js?v=363"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@cc9c68d5d51dc860d3982fb1133cbfd23ce3a66f/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=363';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship
      smoke test, Playwright), so local runs and tests aren't counted. -->

@@ -7,6 +7,7 @@
 // made-up commit bodies through the real helper and checks the result.
 // ==================================================================
 import fs from 'fs';
+import { pruneDevUpdates } from '../scripts/devnotes-prune.mjs';
 import { stripFooter, toSummaryAndPoints } from '../scripts/devnotes-text.mjs';
 
 let failed = 0;
@@ -115,6 +116,35 @@ Nothing changes for students.`;
   check('text without a label is unchanged', devNoteText('Holiday mode now has start and end dates') === 'Holiday mode now has start and end dates');
   check('"(v2)" in the middle is kept', devNoteText('Attendance (v2) math is faster.') === 'Attendance (v2) math is faster.');
   check('cards use it for title and summary', (app.match(/escHtml_cd\(devNoteText\(item\.(title|summary)\)\)/g) || []).length === 2);
+}
+
+// 8. Old notes are pruned: the last 31 days stay, and never fewer than 20.
+{
+  const entry = (id, date) => `\n  {\n    id: "u${id}",\n    date: "${date}",\n    points: [\n      "a"\n    ]\n  }`;
+  const file = (entries) => `export const OTHER = [\n  {\n    date: "2020-01-01"\n  }\n];\nexport const DEV_UPDATES = [${entries.join(',')}\n];\n`;
+  const ids = (s) => [...s.matchAll(/id: "u(\d+)"/g)].map((m) => Number(m[1]));
+  const today = '2026-03-05';
+  const many = (n, date, first) => Array.from({ length: n }, (_, i) => entry(first - i, date));
+
+  const edge = file([...many(20, today, 100), entry(3, '2026-02-02'), entry(2, '2026-02-01')]);
+  const pruned = pruneDevUpdates(edge, today);
+  check('31 days old stays, 32 goes', ids(pruned).includes(3) && !ids(pruned).includes(2), show(ids(pruned).slice(-3)));
+  check('other exports are untouched', pruned.startsWith(edge.slice(0, edge.indexOf('export const DEV'))));
+  check('a second run changes nothing', pruneDevUpdates(pruned, today) === pruned);
+
+  const quiet = pruneDevUpdates(file(many(30, '2025-01-01', 30)), today);
+  check('a quiet spell still keeps the newest 20', ids(quiet).length === 20 && ids(quiet)[0] === 30 && ids(quiet)[19] === 11, show(ids(quiet)));
+  check('the next id still rises', Math.max(...ids(quiet)) + 1 === 31);
+
+  const small = file(many(5, '2025-01-01', 5));
+  check('a short list is left as it was', pruneDevUpdates(small, today) === small);
+
+  const odd = file([...many(20, today, 100), '\n  // keep: written by hand', entry(2, '2025-01-01')]);
+  const inline = file([...many(20, today, 100), '\n  { id: "u2", date: "2025-01-01" }', entry(1, '2025-01-01')]);
+  check('text it cannot read is never deleted', pruneDevUpdates(odd, today) === odd && pruneDevUpdates(inline, today) === inline);
+
+  const gen = fs.readFileSync(new URL('../scripts/generate-devnotes.mjs', import.meta.url), 'utf8');
+  check('ids are chosen before pruning', gen.indexOf('let nextIdNum') < gen.indexOf('pruneDevUpdates(updatedSrc'));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

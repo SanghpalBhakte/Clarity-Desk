@@ -42,7 +42,7 @@ One column on phone. Two columns on laptop (section 7). From top to bottom:
 | Attendance line | "Overall 84%, you can miss 12 more". Below 75% it says "below the 75% rule", and the smart line explains the risk |
 | Now card | **In class only.** It is the only card on the screen: name, time, room, progress, the way back (below), and Present / More. Swipe right marks Present, swipe left marks Absent |
 | Your day / Rest of today | Class rows (section 5) |
-| Due | Task rows, "+N more in Tasks", quick-add line |
+| Due | Task rows, "+N more in Tasks", quick-add box (same bar as Tasks, grows with the text; 2026-12-23) |
 | Study links | Not a section: the next class row has one quiet link to its subject's top resource, and the class sheet lists all of them (#391) |
 | Foot | Exam countdown line |
 
@@ -58,8 +58,10 @@ Mode differences:
 
 ## 4. The strip
 
+_Removed from Today on 2026-12-23 (#716, last section). Short names below still apply._
+
 - The span runs from the first class start to the last class end. If the day is shorter than 6 h, it is padded to 6 h. Blocks are drawn to scale with a 2 px gap.
-- Overlapping classes (batches not chosen) merge into one striped block labelled "2 labs". The rows list each one.
+- Overlapping classes (batches not chosen) merge into one striped block labelled "2 labs", or "2 classes" if any of them is not a lab. The rows list each one. The same class saved twice (one lab for two groups) is one plain block with its own name. A class is a lab by its type or name, never by its length.
 - Block states:
   - later: filled
   - ended: lighter fill with a 1.5 px outline; never see-through text
@@ -286,7 +288,7 @@ Approved on the #458 board; checked by `tests/polish.spec.ts` with the messy des
 - **Large title on one line:** the greeting, else "Morning, Name.", else "Today" with the short greeting moved into the date line ("Morning, Asha · Tue 24 Nov"). Fitted by `c2SyncShell` on render, resize and font load.
 - **One smart line:** a subject under the aim leads it ("UHV is at 64%. Go to the next 11 to get back."); the separate risk banner and its "Not now" are gone. Otherwise unchanged.
 - **Class names never wrap:** the full name if it fits one line, else the longest of `stripLabelCandidates` that does (`c2FitNames`; the full name stays in `data-full`).
-- **Late is one line above Due:** "3 Late · oldest 104 days · Look through", covering every task past its date (Look through: Done / Move, "Mark these N done" with Undo). Due lists the rest; "Why this order?" is gone.
+- **Late is one line above Due:** "3 Late · Look through", with the names on one line under it (2026-12-23: without names, students thought a task had not reached Today), covering every task past its date (Look through: Done / Move, "Mark these N done" with Undo). Due lists the rest; "Why this order?" is gone.
 - **Now card:** "In class now · 40 min left" on top; time and room on one line.
 - **Overall line:** "Overall 76% · can miss 3". On a phone the large attendance panel is hidden (the line says it); laptops keep it.
 - **Type scale:** 12, 14, 16, 20, 22, 34 at every width.
@@ -300,3 +302,16 @@ JUNO's app now shows a ring and an "attend the next N" count, so the ring stoppe
 - **Labs** keep the plain line ("72% in DBMS · 26 of 36 classes so far"): their counts can be the lecture's.
 - Tapping it, or "Your next DBMS classes" in the class sheet, opens the **way back sheet**: the date you're back, the next 10 classes of that subject from the timetable as dated rows (break days and marked classes left out), the % after each, and Go / Spare / "This one gets you back". Skip / Undo on a row shows what a miss moves ("Skipping 1 class moves your date from Monday 21 Dec to Monday 28 Dec"). Nothing is saved; skips reset when the sheet closes.
 - Math: `wayBackPlan` in app.js, from the exact counts, rounded down like everything else. Checked by `tests/verify_way_back.mjs`.
+
+## The card with two sides (#716, 2026-12-23; replaces the strip, the now card and swipe-to-mark on it)
+
+Approved on the board https://claude.ai/artifact/KPZi3PDRzM2S9u8aTaNSpk. One card leads Today: the front is for doing, the back is for knowing.
+
+- **Which class:** the one you are in, else the next one, else (classes over) the day itself. At night, tomorrow's first class.
+- **Front:** in class: time left, name, time and room, Present / Absent / More. Before class: "Can I skip this?" and the first study link. Classes over: how many are marked, one button for the rest, "One by one".
+- **Back:** the percentage and counts, one line on what going or skipping does (tap for the dates), and the subject's nearest task. Classes over: the next class day.
+- **Nothing urgent is only on the back**, and another class always starts on the front.
+- **Turning:** a sideways swipe or the button. Under half way it falls back; past half way, or a flick, it goes over. A swipe on the card never marks anything (class rows still swipe to mark).
+- **One question:** when a class ended unmarked and there is a class on or next, the line under the title asks "Went to UHV?" with Yes and No. Otherwise the line stays only when the card does not already say it.
+- **On a phone** the day is the card, the class after it and one line that opens the rest; tasks are the next one due and one line. Free time straight after the card's class stays in sight. A laptop keeps full lists.
+- **Parked:** woven patterns on the back, and Lens. Maybe for an event; not basics.

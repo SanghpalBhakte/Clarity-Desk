@@ -84,6 +84,9 @@ function makeDevice(name, store = {}) {
     const fn = (n) => { try { return eval(n); } catch (e) { return undefined; } };
     return { state, saveCustomTasks, loadCustomTasks, subscribeUserCloudData, applyCloudDataToLocalState, syncToCloud,
       pushLocalDataToCloud, mergeRecords,
+      get undoTimer() { return signinUndoTimer; },
+      get debounceTimer() { return syncDebounceTimer; },
+      dismissUndo() { dismissToast('done:signin'); },
       needsSigninReview: fn('needsSigninReview'), applySigninChoice: fn('applySigninChoice'), undoSignin: fn('undoSignin'),
       localHasData: fn('localHasData'), cloudHasData: fn('cloudHasData'), signinDecideLater: fn('signinDecideLater'),
       get held() { try { return eval('signinHold'); } catch (e) { return undefined; } } };`)(db, ls, st, ct);
@@ -95,7 +98,8 @@ function makeDevice(name, store = {}) {
 const tick = () => new Promise(r => setImmediate(r));
 async function flushPush(dev) {
   for (const [id, t] of [...dev.timers]) {
-    if (!/pushLocalDataToCloud/.test(String(t.fn))) continue;
+    if (id !== dev.app.undoTimer && id !== dev.app.debounceTimer) continue;
+    if (id === dev.app.undoTimer) dev.app.dismissUndo();
     dev.timers.delete(id); t.fn();
   }
   await tick();
@@ -462,7 +466,7 @@ await check("G3: after a choice the account is written only once its Undo toast 
     const D = phoneWithData();
     await signIn(D);
     D.app.applySigninChoice(choice, clone(cloud));
-    const waits = [...D.timers.values()].filter(t => /pushLocalDataToCloud/.test(String(t.fn))).map(t => t.ms);
+    const waits = [...D.timers].filter(([id]) => id === D.app.undoTimer || id === D.app.debounceTimer).map(([,t]) => t.ms);
     D.app.undoSignin();
     await flushPush(D);
     res.push({ choice, waits, same: JSON.stringify(cloud) === before, sets: D.sets.length });

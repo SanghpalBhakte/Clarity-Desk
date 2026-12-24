@@ -114,11 +114,11 @@ check('A1. A day with 3 real classes + 1 Recess shows "3 classes", not "4 classe
   mod.renderTimetable();
   const html = domCache['page-timetable']?.innerHTML || '';
   if (!html) return 'renderTimetable did not write into #page-timetable';
-  if (!/3 classes on Monday/.test(html)) {
-    const m = html.match(/(\d+) classe?s? on Monday/);
-    return `expected "3 classes on Monday", got "${m ? m[0] : '(no match found in rendered HTML)'}"`;
+  if (!/page-title">Monday<[\s\S]*page-subtitle">3 classes,/.test(html)) {
+    const m = html.match(/page-subtitle">[^<]*/);
+    return `expected "3 classes" under Monday, got "${m ? m[0] : '(no match found in rendered HTML)'}"`;
   }
-  if (/4 classes on Monday/.test(html)) return 'still showing the inflated "4 classes" count that includes Recess';
+  if (/page-subtitle">4 classes/.test(html)) return 'still showing the inflated "4 classes" count that includes Recess';
   return true;
 });
 
@@ -151,9 +151,9 @@ check('A3. A lunch-break entry (different wording, same non-teaching meaning) is
   });
   mod.renderTimetable();
   const html = domCache['page-timetable']?.innerHTML || '';
-  if (!/2 classes on Tuesday/.test(html)) {
-    const m = html.match(/(\d+) classe?s? on Tuesday/);
-    return `expected "2 classes on Tuesday", got "${m ? m[0] : '(no match found)'}"`;
+  if (!/page-title">Tuesday<[\s\S]*page-subtitle">2 classes,/.test(html)) {
+    const m = html.match(/page-subtitle">[^<]*/);
+    return `expected "2 classes" under Tuesday, got "${m ? m[0] : '(no match found)'}"`;
   }
   return true;
 });
@@ -167,9 +167,9 @@ check('A4. A day with zero real classes (only a Recess slot) is unaffected in th
   });
   mod.renderTimetable();
   const html = domCache['page-timetable']?.innerHTML || '';
-  if (!/0 classes on Wednesday/.test(html)) {
-    const m = html.match(/(\d+) classe?s? on Wednesday/);
-    return `expected "0 classes on Wednesday", got "${m ? m[0] : '(no match found)'}"`;
+  if (!/page-title">Wednesday<[\s\S]*page-subtitle">0 classes,/.test(html)) {
+    const m = html.match(/page-subtitle">[^<]*/);
+    return `expected "0 classes" under Wednesday, got "${m ? m[0] : '(no match found)'}"`;
   }
   return true;
 });

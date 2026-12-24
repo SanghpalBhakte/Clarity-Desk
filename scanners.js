@@ -575,7 +575,7 @@ function reconstructAttendanceTableFromGrid(ocrData, existingSubjects = []) {
 
   const ANCHOR_TYPES = new Set(['present', 'absent', 'leave', 'notEntered', 'total', 'percentage']);
   const anchorIntervals = intervals.filter(iv => ANCHOR_TYPES.has(iv.type));
-  const looksNumericish = (text) => /\d/.test(text) || /^[OoQDlI|iZz?EeAhSs$§Gb\/Bb&gq.,%]+$/.test(text);
+  const looksNumericish = (text) => /\d/.test(text) || /^[OoQDlI|iZz?EeAhSs$§Gb/Bb&gq.,%]+$/.test(text);
 
   // Fallback for when the header's numeric-column labels ("Present
   // Count", "Absent Count", ...) OCR'd too poorly to identify even one of
@@ -828,7 +828,7 @@ function parseColumnNumberToken(arr) {
       .replace(/(?<=\d)[OoQD](?=\d|$)/g, '0')
       .replace(/(?<=\d)[lI|i](?=\d|$)/g, '1')
       .replace(/^[OoQD@C]$/, '0')
-      .replace(/^[lI|i!\]\[]$/, '1')
+      .replace(/^[lI|i!\][]$/, '1')
       .replace(/^[Zz?]$/, '2')
       .replace(/^[Ee]$/, '3')
       .replace(/^[Ah]$/, '4')

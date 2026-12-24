@@ -1,4 +1,4 @@
-// Tests workflow shape (.github/workflows/test.yml, #519): three jobs run in parallel and a gate
+// Tests workflow shape (.github/workflows/test.yml, #519): six jobs run in parallel and a gate
 // job named `test` is green only when all of them are. merge-pr and the PR page read `test`, so
 // a job that drops out of the gate, a suite that drops out of every job, or a browser step that
 // loses its tooling-only skip would go unnoticed without this check. No YAML library: the
@@ -23,8 +23,8 @@ const text = (job) => (jobs[job] || []).join('\n');
 // Each step of a job: its lines from one "      - " to the next.
 const steps = (job) => text(job).split(/\n(?= {6}- )/).filter((s) => /^ {6}- /m.test(s));
 
-const SUITES = ['quick', 'sync-flows', 'a11y-visual'];
-check('the three suite jobs exist', SUITES.every((j) => jobs[j]), `jobs: ${Object.keys(jobs).join(', ')}`);
+const SUITES = ['quick', 'screens', 'sync-flows-1', 'sync-flows-2', 'sync-flows-3', 'a11y-visual'];
+check('the six suite jobs exist', SUITES.every((j) => jobs[j]), `jobs: ${Object.keys(jobs).join(', ')}`);
 check('the gate job is called test', !!jobs.test, `jobs: ${Object.keys(jobs).join(', ')}`);
 
 const gate = text('test');
@@ -34,7 +34,20 @@ check('test runs even when a suite fails (so it can go red, not skipped)', /if:\
 check('test fails unless every suite succeeded', /needs\.\*\.result/.test(gate) && /\[ "\$r" = success \] \|\| exit 1/.test(gate), 'gate step must read needs.*.result and exit 1 on any non-success');
 
 // Every suite runs in exactly one job.
-const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:screens', 'npm run test:sync-flows', 'npm run test:a11y', 'npm run test:visual'];
+const RUNS = ['npm run lint', 'npm test', 'npm run test:photo-check', 'npm run test:pwa-smoke', 'npm run test:onboarding', 'npm run test:screens', 'npm run test:a11y', 'npm run test:visual'];
+// A suite split with Playwright's --shard runs as `npm run <suite> -- --shard=i/N`: every shard
+// 1..N must run exactly once, all with the same N, and the suite must never also run unsplit.
+const SHARDED = ['npm run test:sync-flows'];
+for (const r of SHARDED) {
+  const esc = r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = SUITES.flatMap((j) => [...text(j).matchAll(new RegExp(`run: ${esc} -- --shard=(\\d+)/(\\d+)\\s*$`, 'gm'))].map((m) => ({ j, i: +m[1], n: +m[2] })));
+  const ns = [...new Set(found.map((s) => s.n))];
+  const is = found.map((s) => s.i).sort((a, b) => a - b);
+  const want = ns.length === 1 ? Array.from({ length: ns[0] }, (_, k) => k + 1) : [];
+  check(`"${r}" runs every shard exactly once`, ns.length === 1 && ns[0] > 1 && JSON.stringify(is) === JSON.stringify(want), `found: ${found.map((s) => `${s.i}/${s.n} in ${s.j}`).join(', ') || 'none'}`);
+  const unsplit = SUITES.filter((j) => new RegExp(`run: ${esc}\\s*$`, 'm').test(text(j)));
+  check(`"${r}" never also runs unsplit`, !unsplit.length, `found in: ${unsplit.join(', ')}`);
+}
 for (const r of RUNS) {
   const where = SUITES.filter((j) => new RegExp(`run: ${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(text(j)));
   check(`"${r}" runs in exactly one job`, where.length === 1, `found in: ${where.join(', ') || 'none'}`);
@@ -63,13 +76,27 @@ check('report names are all different', new Set(names).size === names.length, `f
 // Only post-deploy-smoke checks the live sites, so it runs at ship time (test:smoke), not here.
 const NOT_IN_CI = { 'post-deploy-smoke.spec.ts': 'checks the live sites; ship runs it' };
 const scripts = JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts;
-const ciScripts = SUITES.flatMap((j) => [...text(j).matchAll(/run: npm run ([\w:-]+)\s*$/gm)].map((m) => m[1]));
+const ciScripts = SUITES.flatMap((j) => [...text(j).matchAll(/run: npm run ([\w:-]+)(?: -- --shard=\d+\/\d+)?\s*$/gm)].map((m) => m[1]));
 const ciText = ciScripts.map((s) => scripts[s] || '').join(' ');
 const specs = fs.readdirSync('tests').filter((f) => f.endsWith('.spec.ts'));
 const missing = specs.filter((f) => !NOT_IN_CI[f] && !ciText.includes(`tests/${f}`));
 check('every tests/*.spec.ts runs in a CI suite', !missing.length, `add to a suite in package.json: ${missing.join(', ')}`);
 const stale = Object.keys(NOT_IN_CI).filter((f) => !specs.includes(f));
 check('the not-in-CI list names only files that exist', !stale.length, `gone: ${stale.join(', ')}`);
+
+// Every tests/verify_*.mjs runs too: in npm test (tests/unit-tests.json) or a CI suite script.
+// verify_semester_local.mjs sat in neither and only ran by hand (found 2026-12-20, #668).
+// The photo kits read real photos and, with --proxy, the online reader, so they stay manual.
+const NODE_NOT_IN_CI = {
+  'verify_ocr_test_kit.mjs': 'photo kit, run by hand (npm run test:ocr-kit)',
+  'verify_attendance_test_kit.mjs': 'photo kit, run by hand (npm run test:attendance-kit)',
+};
+const unitList = JSON.parse(fs.readFileSync('tests/unit-tests.json', 'utf8'));
+const verifyFiles = fs.readdirSync('tests').filter((f) => /^verify_.*\.mjs$/.test(f));
+const unrun = verifyFiles.filter((f) => !NODE_NOT_IN_CI[f] && !unitList.includes(`tests/${f}`) && !ciText.includes(`tests/${f}`));
+check('every tests/verify_*.mjs runs in npm test or a CI suite', !unrun.length, `add to tests/unit-tests.json: ${unrun.join(', ')}`);
+const staleNode = Object.keys(NODE_NOT_IN_CI).filter((f) => !verifyFiles.includes(f));
+check('the node not-in-CI list names only files that exist', !staleNode.length, `gone: ${staleNode.join(', ')}`);
 
 if (fails) process.exit(1);
 console.log('CI job shape checks passed.');

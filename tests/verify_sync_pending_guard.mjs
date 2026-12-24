@@ -1,5 +1,5 @@
 // A cleared timetable must not come back: while a local change is still waiting to reach
-// the cloud, both the cached read and the live listener apply the cloud copy only to fields
+// the cloud, only a confirmed server copy can apply cloud fields
 // this phone has not changed (syncBase); the two-device behaviour is checked in
 // verify_sync_timetable_clear.mjs.
 import fs from 'fs';
@@ -10,14 +10,16 @@ let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? '✓' : '✗'} ${name}`); if (!ok) failed++; };
 const guards = src.split('{ pending: cloudApplyPending(uid) });').length - 1;
 const helper = /const cloudApplyPending = \(uid\) => cloudApplyDeferred\(\) \|\|/.test(src);
-check('both cloud read paths (cache + listener) apply field by field while a local push is pending', guards === 2 && helper);
+check('ignore cache and pending echoes, then apply confirmed fields with the pending guard',
+  guards === 1 && helper && /if \(doc.metadata\?\.fromCache [^}]*recoveringSync = true;[^}]*return;\s*\}\s*if \(doc.metadata\?\.hasPendingWrites\) return;/.test(src));
 check('a pending apply keeps the whole fields this phone changed',
   /keepLocalWhole = uid && \(pending \|\| [^\n]*\? locallyChangedWholeFields\(uid\) : null;/.test(src)
   && /if \(keepLocal && d\.whole && keepLocal\.has\(d\.cloud\)\) return;/.test(src));
-check('syncToCloud marks the pending change', /if \(!currentUser\) \{ noteSignedOutChange\(\); return; \}\n  localPushPendingAt = Date\.now\(\);/.test(src));
-check('a landed push (or nothing to push) clears the flag',
-  /function onCloudPushOk\([^)]*\) \{\n  localPushPendingAt = 0;/.test(src) && /lastPushed\.hash === hash\) \{\n(?:[^\n]*\n)*?    localPushPendingAt = 0;\n(?:[^\n]*\n)*?    return;\n  \}/.test(src));
-check('backgrounding the app flushes the push immediately', /document\.hidden\) \{[^]*?pushLocalDataToCloud\(currentUser\.uid\)/.test(src));
+check('syncToCloud records the owner and time', /function syncToCloud[^]*?localPushPendingAt = Date.now\(\);[^]*?localPushOwner = \{ uid: currentUser.uid, gen: syncAuthGen \}/.test(src));
+check('only a confirmed push clears the flag', /function onCloudPushOk[^]*?!latestPush\(sent\)\) return;[^]*?localPushPendingAt = 0;/.test(src)
+  && /if \(ackedPush !== lastPushed\) return;[^]*?localPushPendingAt = 0;/.test(src));
+check('both background paths flush before teardown', src.includes("window.addEventListener?.('pagehide', flushSyncOnBackground)") &&
+  /document\.hidden\) \{[^]*?flushSyncOnBackground\(\);\s*if \(cloudUnsubscribe\)/.test(src));
 check('the flag expires so a stuck push cannot block the cloud for good', src.includes('< 60000'));
 console.log(`FAILED: ${failed}`);
 process.exit(failed ? 1 : 0);

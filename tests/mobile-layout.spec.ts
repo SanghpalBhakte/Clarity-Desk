@@ -90,17 +90,85 @@ for (const width of WIDTHS) {
       expect(await inViewport(page, '#ab-present')).toBe(true);   // form scrolled, not clipped
     });
 
+    test('the × that closes a sheet is a 44 px tap and its icon stays inside the sheet', async ({ page }) => {
+      await openApp(page);
+      const sheets = [
+        { id: 'tt-preview-backdrop', open: () => (window as any).showTimetablePreviewModal([{ day: 'Mon', time: '09:00', end: '10:00', subject: 'Physics', type: 'lecture' }]) },
+        { id: 'whatsapp-import-backdrop', open: () => (window as any).showWhatsAppImport() },
+      ];
+      for (const s of sheets) {
+        await page.evaluate(s.open);
+        const x = page.locator('.modal-backdrop .modal-close').first();
+        await expect(x, `${s.id}: close button`).toBeVisible();
+        const box = await x.evaluate((b) => {
+          const r = b.getBoundingClientRect(), i = (b.querySelector('svg') || b).getBoundingClientRect();
+          const head = (b.closest('.modal') as HTMLElement).getBoundingClientRect();
+          return { w: r.width, h: r.height, iconRight: i.right, iconTop: i.top, modalRight: head.right, modalTop: head.top, vw: innerWidth };
+        });
+        expect(box.w, `${s.id}: tap width`).toBeGreaterThanOrEqual(44);
+        expect(box.h, `${s.id}: tap height`).toBeGreaterThanOrEqual(44);
+        expect(box.iconRight, `${s.id}: icon inside the sheet`).toBeLessThanOrEqual(box.modalRight);
+        expect(box.iconTop, `${s.id}: icon inside the sheet`).toBeGreaterThanOrEqual(box.modalTop);
+        await page.evaluate(() => document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()));
+      }
+    });
+
+    test('every sheet a student can open keeps its whole 44 px × inside the sheet', async ({ page }) => {
+      await openApp(page);
+      const openers = ['showAddTaskModal', 'showBaselineModal', 'showHolidayModal', 'showNoticeChannelModal', 'showReminderSheet',
+        'showTimetableEntryModal', 'showDevNotesModal', 'showDeclutterDeskModal'];   // email sign-in and stale subjects need sign-in or data: not covered here
+      const measured: string[] = [], small: string[] = [];
+      for (const name of openers) {
+        await page.evaluate((n) => { document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()); try { (window as any)[n]?.(); } catch { /* needs data: skipped */ } }, name);
+        const x = page.locator('.modal-backdrop .modal-close').first();
+        if (!(await x.isVisible({ timeout: 1500 }).catch(() => false))) continue;
+        const seen = await x.evaluate((b) => {
+          const r = b.getBoundingClientRect(), v = ((b.closest('.modal, .vault-view') || document.documentElement) as HTMLElement).getBoundingClientRect();
+          return Math.min(Math.min(r.right, v.right, innerWidth) - Math.max(r.left, v.left, 0), Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top));
+        });
+        measured.push(name);
+        if (seen < 43.5) small.push(`${name}: ${Math.round(seen)} px`);
+      }
+      expect(small, 'sheets whose × has less than 44 px to tap').toEqual([]);
+      expect(measured, 'every listed sheet opened and was measured').toEqual(openers);
+    });
+
+    test('the full-screen Vault viewer keeps its whole 44 px × inside the screen', async ({ page }) => {
+      await openApp(page);
+      // The viewer's opener is private to app.js, so this is its header markup (vaultViewInApp) on the real stylesheet.
+      await page.evaluate(() => {
+        const b = document.createElement('div');
+        b.className = 'modal-backdrop vault-full';
+        b.innerHTML = `<div class="modal vault-view" role="dialog"><div class="modal-header" style="gap:8px">
+          <span class="modal-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">note.pdf</span>
+          <button type="button" class="btn-secondary" style="font-size:var(--text-base);white-space:nowrap">Full screen</button>
+          <button type="button" class="btn-secondary" style="font-size:var(--text-base);white-space:nowrap">Download</button>
+          <button class="modal-close" aria-label="Close" id="vault-view-close"><svg width="16" height="16" viewBox="0 0 16 16"></svg></button></div></div>`;
+        document.body.appendChild(b);
+      });
+      const x = page.locator('#vault-view-close');
+      await expect(x).toBeVisible();
+      const seen = await x.evaluate((b) => {
+        const r = b.getBoundingClientRect(), v = (b.closest('.vault-view') as HTMLElement).getBoundingClientRect();
+        return { w: Math.min(r.right, v.right) - Math.max(r.left, v.left), h: Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top) };
+      });
+      expect(seen.w, 'tappable width').toBeGreaterThanOrEqual(44);
+      expect(seen.h, 'tappable height').toBeGreaterThanOrEqual(44);
+    });
+
     test('timetable Present / Absent buttons are full-size and the class name is readable', async ({ page }) => {
       await openApp(page);
       await page.evaluate(() => (window as any).navigate('timetable'));
-      const card = page.locator('.tt-entry:has(.tt-att)').first();
+      const card = page.locator('.tt-blk:has(.tt-att)').first();
       await expect(card).toBeVisible();
-      const present = card.locator('.tt-att .btn').first();
-      await expect(present).toContainText('Present');
+      const present = card.locator('.tt-mk').first();
+      await expect(present).toHaveAccessibleName(/^Present, mark /);
       const box = (await present.boundingBox())!;
-      expect(box.height, 'Present button height').toBeGreaterThanOrEqual(40);
-      const subjectWidth = await card.locator('.tt-subject').evaluate((el) => el.getBoundingClientRect().width);
-      expect(subjectWidth, 'class name width').toBeGreaterThan(width * 0.5);
+      expect(box.height, 'Present button height').toBeGreaterThanOrEqual(44);
+      expect(box.width, 'Present button width').toBeGreaterThanOrEqual(44);
+      // Names swap to the short one when the full one does not fit, so none is ever cut.
+      const cut = await page.locator('#page-timetable .tt-nm b').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+      expect(cut, 'cut class names').toEqual([]);
     });
 
     // v168: the 145px time column pushed Today's Missed button off the
@@ -175,8 +243,8 @@ for (const width of WIDTHS) {
     test.use({ viewport: { width, height: 640 } });
 
     for (const [label, iso, count, row, words] of [
-      ['Next', '2026-09-29T08:40:00', '1h 20m', '.c2-row.next', 'In 1h 20m'],
-      ['In class', '2026-09-29T10:25:00', '1h 35m', '.c2-now', 'In class now']
+      ['Next', '2026-09-29T08:40:00', '1h 20m', '.c2-next', 'Next, in 1h 20m'],
+      ['In class', '2026-09-29T10:25:00', '1h 35m', '.c2-now', 'In class, 1h 35m left']
     ]) {
       test(`${label} row shows the countdown in words and stays inside the screen`, async ({ page }) => {
         await openAppAt(page, iso);
@@ -191,9 +259,11 @@ for (const width of WIDTHS) {
             .map(({ n, r }) => `${n} ${Math.round(r.left)}–${Math.round(r.right)}`);
         }, row);
         expect(bad, `row contents outside the screen at ${width}px`).toEqual([]);
-        for (const b of await r.locator('.c2-acts button:visible').all()) {
-          expect((await b.boundingBox())!.height, 'Present / More height').toBeGreaterThanOrEqual(44);
-        }
+        // Read inside the page in one step: Today can redraw between finding a button and measuring it.
+        const heights = await page.evaluate((sel) => [...document.querySelectorAll(`#page-dashboard ${sel} .c2-acts button`)]
+          .filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().height), row);
+        expect(heights.length, 'the row has buttons to measure').toBeGreaterThan(0);
+        for (const h of heights) expect(h, 'Present / More height').toBeGreaterThanOrEqual(43.99);   // 44, less the browser's rounding
       });
     }
   });

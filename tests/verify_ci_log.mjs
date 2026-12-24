@@ -1,5 +1,5 @@
 // npm run test:ci-log (scripts/ci-log.mjs): keeps only the failing lines of a CI job log.
-import { failures } from '../scripts/ci-log.mjs';
+import { failures, noFailedJob } from '../scripts/ci-log.mjs';
 
 let fails = 0;
 const check = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${msg}`}`); if (!ok) fails++; };
@@ -27,6 +27,10 @@ check('strips timestamps and colour codes', !/\d{4}-\d\d-\d\dT/.test(text) && !t
 check('marks the gap between failure blocks', out.includes('...'), text);
 check('much shorter than the log', out.length < 25, `${out.length} lines`);
 check('a passing log gives nothing', failures('2026-12-17T00:50:01.0Z   ✓ ok\n2026-12-17T00:50:01.0Z   14 passed').length === 0, 'expected no lines');
+
+check('a run that failed before any job started says so', /no job ever started/.test(noFailedJob('1', 'failure', 0)), noFailedJob('1', 'failure', 0));
+check('a cancelled run is not reported as fine', /cancelled/.test(noFailedJob('1', 'cancelled', 6)), noFailedJob('1', 'cancelled', 6));
+check('a passing or unfinished run reads as no failed job', ['success', ''].every((c) => noFailedJob('1', c, 6) === 'Run 1: no failed job.'), noFailedJob('1', '', 6));
 
 if (fails) { console.log(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('\nAll ci-log checks passed');
