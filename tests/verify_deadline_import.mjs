@@ -701,12 +701,17 @@ console.log('\nTyped deadlines (welcome, Tasks and Today boxes)');
     [`${W} next week`, '2026-12-31', '', W],
     [`${W} 15th`, '2027-01-15', '', W],
     [`${W} on 15th at 5 PM`, '2027-01-15', '17:00', W],
+    [`${W} 15th at 5 PM`, '2027-01-15', '17:00', W],
+    [`${W} 15th by 5 PM`, '2027-01-15', '17:00', W],
+    [`${W} 15th @ 5pm`, '2027-01-15', '17:00', W],
     [`${W} 28 November`, '2026-11-28', '', W], // passed: the boxes decide what to do
     // Left for the student: ranges, a time that is not beside the day, numbers that are not dates.
     ['Lab Friday 2 PM to 5 PM', '2026-12-25', '', 'Lab 2 PM to 5 PM'],
     ['Meet at 5 PM about the Friday quiz', '2026-12-25', '', 'Meet at 5 PM about the quiz'],
     ['Monday lecture notes due 30 December', '2026-12-30', '', 'Monday lecture notes'],
     ['2nd assignment', '', '', '2nd assignment'],
+    ['2nd assignment at 5 PM', '', '', '2nd assignment at 5 PM'],
+    ['Essay 2nd at lab 5 PM', '', '', 'Essay 2nd at lab 5 PM'],
     ['Math assignment', '', '', 'Math assignment'],
     ['31st', '2026-12-31', '', '31st'],
     // Two possible days: ask, never guess.

@@ -257,6 +257,25 @@ test.describe('without the saved copy of the app', () => {
     await expect(input).toHaveValue('DBMS sheet Friday');
     expect(await savedTasks(page)).toEqual([]);
   });
+
+  for (const [text, day] of [['DBMS sheet Friday', '2026-09-25'], ['DBMS sheet', '2026-09-24']]) test('Quick Add keeps what is typed while the date reader loads: ' + text, async ({ page }) => {
+    let arrive = () => {};
+    const slow = new Promise<void>((r) => { arrive = r; });
+    await page.route('**/deadline-import.js*', async (r) => { await slow; await r.continue(); });
+    const input = await addOnToday(page, text);
+    await input.press('Enter');
+    await input.fill('OS journal');
+    arrive();
+    if (day === '2026-09-24') {
+      const prompt = page.locator('#quick-add-container');
+      await expect(prompt).toContainText('When is "DBMS sheet" due?');
+      await expect(input, 'the prompt leaves the cursor where the student is typing').toBeFocused();
+      await prompt.getByRole('button', { name: 'Today', exact: true }).click();
+    }
+    await expect(page.locator('.toast-line1')).toContainText('DBMS sheet');
+    expect(await savedTasks(page)).toMatchObject([{ title: text, dueDate: day }]);
+    await expect(input).toHaveValue('OS journal');
+  });
 });
 
 test('Undo bulk Tomorrow keeps a later completion and a later date edit', async ({ page }) => {

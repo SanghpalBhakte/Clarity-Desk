@@ -430,8 +430,8 @@ export function readTypedDeadline(text, now = new Date()) {
       question = `${label(date)} or ${label(alt)}${sameYear ? ' ' + alt.getFullYear() : ''}?`;
     }
   } else {
-    // "15th" counts only at the end, so "2nd assignment" is never a date.
-    const m = masked.match(/\bnext week\b/) || masked.match(/\b(\d{1,2})(?:st|nd|rd|th)(?=[\s,.]*$)/);
+    // "15th" counts only at the end or just before a time, so "2nd assignment" is never a date.
+    const m = masked.match(/\bnext week\b/) || masked.match(/\b(\d{1,2})(?:st|nd|rd|th)(?=[\s,.]*(?:(?:at|by|before|till|until|@)[\s,.]*)?$)/);
     if (!m) return nothing;
     const today = atMidnight(now);
     if (!m[1]) date = addDays(today, 7);

@@ -14982,8 +14982,9 @@ window.handleQuickAdd = async function() {
     delete window._qaFinalize;
     const box = document.getElementById('quick-add-container'); if (box) box.remove();
     __renderDeferred = null;
-    inputEl.value = '';
-    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { liveInput.value = ''; tkAddTyping(liveInput); }
+    // Only the text that was added leaves the box: anything typed since then stays.
+    if (inputEl.value.trim() === text) inputEl.value = '';
+    const liveInput = document.getElementById('quick-add-input'); if (liveInput) { if (liveInput.value.trim() === text) liveInput.value = ''; tkAddTyping(liveInput); }
     showToast(t.dueDate ? `added, due ${formatDate(t.dueDate)}${t.startTime ? ` at ${formatDisplayTime(t.startTime)}` : ''}` : 'added · no due date', 'done', { item: t.title, where: true, key: `done:task:${t.id}` });
     renderPage(state.currentPage);
     if (t.dueDate) maybeOfferClosedAppReminders();
@@ -15014,7 +15015,8 @@ window.handleQuickAdd = async function() {
         if (choice === 'tomorrow') return finalizeQuickAdd(tomorrowDateKey());
         finalizeQuickAdd(document.getElementById('quick-add-date')?.value || '');
       };
-      document.getElementById('qa-no-date')?.focus(); // gone if the student left Today meanwhile
+      // Gone if the student left Today meanwhile; the cursor stays put if they typed on.
+      if (inputEl.value.trim() === text) document.getElementById('qa-no-date')?.focus();
     }
   } else {
     finalizeQuickAdd(localDateKey(read.date));
