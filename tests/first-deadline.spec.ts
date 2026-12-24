@@ -65,6 +65,34 @@ test('a written deadline time reaches review and survives saving', async ({ page
   })]);
 });
 
+for (const text of ['DEMP assignment due Monday 4 January 2027 at 5 PM', 'DEMP assignment at 5 PM on Monday 4 January 2027']) {
+  test('a weekday beside the date keeps the time: ' + text, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-24T18:00:00'));
+    await page.goto('/');
+    await page.locator('#ob-due').fill(text);
+    await expect(page.locator('#ob-read')).toContainText('Due Monday 4 Jan');
+    await page.locator('.ob-add-btn').click();
+    await expect(page.getByTestId('task-due-time')).toHaveValue('17:00');
+    await expect(page.getByTestId('task-due')).toHaveValue('2027-01-04');
+    await expect(page.getByTestId('task-title')).toHaveValue('DEMP assignment');
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('add-task-modal')).toHaveCount(0);
+    await page.reload();
+    expect(await page.evaluate(() => JSON.parse(localStorage.cos_custom_tasks)))
+      .toEqual([expect.objectContaining({ title: 'DEMP assignment', dueDate: '2027-01-04', startTime: '17:00' })]);
+  });
+}
+
+test('a weekday that is not that date asks which one', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-24T18:00:00'));
+  await page.goto('/');
+  await page.locator('#ob-due').fill('Essay Tuesday 28 December at 5 PM');
+  await expect(page.locator('#ob-read')).toContainText('28 Dec is not a Tuesday');
+  await page.locator('.ob-add-btn').click();
+  await expect(page.locator('#task-due-guess')).toContainText('28 Dec is not a Tuesday');
+  await expect(page.getByTestId('task-due')).toHaveValue('');
+});
+
 test('a time range is left for the student to interpret', async ({ page }) => {
   await page.goto('/');
   await page.locator('#ob-due').fill('Lab Friday 2 PM to 5 PM');

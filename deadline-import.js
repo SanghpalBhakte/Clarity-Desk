@@ -387,6 +387,82 @@ export function titleWithoutDate(text, spans) {
   return out || String(text).trim();
 }
 
+// ── One typed deadline ────────────────────────────────────────
+// The welcome, the Tasks box and Today's box all read a typed line here, so
+// they never disagree about its day. Returns { date, time, title, question }:
+//   date      the day found, or null
+//   time      'HH:MM' when one clear clock time sits beside the day, else ''
+//   title     the text without that day and time
+//   question  set when the text can mean two days ("4 May or 5 Apr 2030?"): ask, don't guess
+// Ranges, guessed hours and times elsewhere in the text stay in the title.
+const TYPED_CLOCK = /^(?:(?:at|by|before|till|until|@)\s*)?(?:(?:0?[1-9]|1[0-2])(?:[:.][0-5]\d)?\s*[ap]\.?\s?m\b\.?|(?:[01]\d|2[0-3]):[0-5]\d\b)/i;
+const TYPED_JOIN = /^[\s,]*(?:(?:at|by|on|due|before|till|until|@)[\s,]+)*$/i; // only joining words between two pieces
+
+export function readTypedDeadline(text, now = new Date()) {
+  text = String(text);
+  const nothing = { date: null, time: '', title: text, question: '' };
+  const { masked, times } = findTimes(text);
+  if (masked.length !== text.length) return nothing;
+  const beside = (a, b) => TYPED_JOIN.test(a[1] <= b[0] ? text.slice(a[1], b[0]) : text.slice(b[1], a[0]));
+  const hit = findDateMatch(masked, now);
+  let date, spans, question = '';
+  if (hit) {
+    let alt = hit.alt;
+    ({ date, spans } = hit);
+    const written = masked.slice(...spans[0]);
+    // Day/month order only matters for a numeric date that no weekday confirms.
+    if (spans.length === 1 && /^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?$/.test(written)) {
+      const other = findDateMatch(masked, now, false);
+      if (other && other.spans.some(([a, b]) => a === spans[0][0] && b === spans[0][1])) alt = other.date;
+    }
+    const wd = masked.match(RE_WEEKDAY);
+    const wdSpan = wd && [wd.index, wd.index + wd[0].length];
+    if (wd && spans.length === 1 && spans[0][0] === wd.index) {
+      if (/\bnext week\b/.test(masked)) alt = addDays(date, 7);
+    } else if (wd && !spans.some(([a]) => a === wd.index) && spans.some(s => beside(s, wdSpan))) {
+      // "Monday 4 January": one day written twice, unless the two disagree.
+      if (DAYS.indexOf(wd[1]) === date.getDay()) spans = [...spans, wdSpan];
+      else question = `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} is not a ${new Date(2026, 1, 1 + DAYS.indexOf(wd[1])).toLocaleDateString('en-GB', { weekday: 'long' })}.`;
+    }
+    if (!question && alt && +alt !== +date) {
+      const sameYear = alt.getFullYear() === date.getFullYear();
+      const label = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+      question = `${label(date)} or ${label(alt)}${sameYear ? ' ' + alt.getFullYear() : ''}?`;
+    }
+  } else {
+    // "15th" counts only at the end, so "2nd assignment" is never a date.
+    const m = masked.match(/\bnext week\b/) || masked.match(/\b(\d{1,2})(?:st|nd|rd|th)(?=[\s,.]*$)/);
+    if (!m) return nothing;
+    const today = atMidnight(now);
+    if (!m[1]) date = addDays(today, 7);
+    else {
+      date = new Date(today.getFullYear(), today.getMonth(), +m[1]);
+      if (date < today) date = new Date(today.getFullYear(), today.getMonth() + 1, +m[1]);
+      if (date.getDate() !== +m[1]) return nothing; // no 31st in that month
+    }
+    spans = [[m.index, m.index + m[0].length]];
+  }
+  let time = '';
+  if (times.length === 1 && !times[0].end) {
+    const clock = text.slice(times[0].idx).match(TYPED_CLOCK);
+    if (clock) {
+      const from = times[0].idx - (text.slice(0, times[0].idx).match(/(?:\b(?:at|by|before|till|until)\s+|@\s*)$/i) || [''])[0].length;
+      const span = [from, times[0].idx + clock[0].length];
+      if (spans.some(s => beside(s, span))) {
+        time = times[0].start.map(pad2).join(':');
+        spans = [...spans, span];
+      }
+    }
+  }
+  // Pieces side by side leave the title together, with the words that joined them.
+  const cut = [];
+  for (const s of [...spans].sort((a, b) => a[0] - b[0])) {
+    const last = cut[cut.length - 1];
+    if (last && beside(last, s)) last[1] = Math.max(last[1], s[1]); else cut.push([...s]);
+  }
+  return { date, time, title: titleWithoutDate(text, cut), question };
+}
+
 // ── Titles ────────────────────────────────────────────────────
 const GREETING = /^(?:dear\s+(?:all|students|everyone|class)|hello(?:\s+(?:all|everyone|students))?|hi(?:\s+all)?|good\s+(?:morning|afternoon|evening)(?:\s+(?:all|everyone|students))?|attention(?:\s+(?:all|students))?|important|imp|notice|reminder|update|note|all students)\b[\s,:!.\-*]*/i;
 

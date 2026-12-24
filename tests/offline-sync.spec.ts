@@ -37,13 +37,13 @@ async function openAppOnline(page: Page) {
 }
 
 async function quickAdd(page: Page, title: string) {
-  await page.evaluate((t) => {
+  await page.evaluate(async (t) => {
     const w = window as any;
     w.navigate('dashboard');
     const input = [...document.querySelectorAll('#quick-add-input')].find((el: any) => el.offsetParent !== null) as HTMLInputElement | undefined
       || document.getElementById('quick-add-input') as HTMLInputElement;
     input.value = t;
-    w.handleQuickAdd();
+    await w.handleQuickAdd();
     if (w._qaFinalize) w._qaFinalize();   // no date in the text: save without a due date
   }, title);
 }

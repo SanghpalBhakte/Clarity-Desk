@@ -674,5 +674,55 @@ console.log('\n19. Release review fixes: cancellations, same-day moves, numbered
   check('  a pasted change naming its own subject stays its own row', it.length === 2, it.map(describe).join(' | '));
 }
 
+console.log('\nTyped deadlines (welcome, Tasks and Today boxes)');
+{
+  const THU = new Date(2026, 11, 24, 18, 0); // Thursday 24 Dec 2026, 6 pm
+  const W = 'DBMS worksheet';
+  // [typed, date ('' = none, '?' = asks), time, title]
+  const rows = [
+    [`${W} due Monday 28 December 2026 at 5 PM`, '2026-12-28', '17:00', W],
+    [`${W} Monday 28 December at 5:00 PM`, '2026-12-28', '17:00', W],
+    [`${W} Monday 4 January at 5 PM`, '2027-01-04', '17:00', W],
+    [`${W} Monday 11 January 2027`, '2027-01-11', '', W],
+    [`${W} Mon, 4 Jan, 5 PM`, '2027-01-04', '17:00', W],
+    [`${W} 28 December at 5 PM`, '2026-12-28', '17:00', W],
+    [`${W} 15th March`, '2027-03-15', '', W],
+    [`${W} 1 January at 9 AM`, '2027-01-01', '09:00', W],
+    [`${W} Friday at 5 PM`, '2026-12-25', '17:00', W],
+    [`${W} at 5 PM on Friday`, '2026-12-25', '17:00', W],
+    [`${W} 5 PM Friday`, '2026-12-25', '17:00', W],
+    [`${W} Friday, 5 PM`, '2026-12-25', '17:00', W],
+    [`${W} tomorrow by 11:59 PM`, '2026-12-25', '23:59', W],
+    [`${W} Friday 12 AM`, '2026-12-25', '00:00', W],
+    [`${W} Friday 12 PM`, '2026-12-25', '12:00', W],
+    [`${W} Friday 17:30`, '2026-12-25', '17:30', W],
+    [`${W} Thursday`, '2026-12-31', '', W],
+    [`${W} today`, '2026-12-24', '', W],
+    [`${W} next week`, '2026-12-31', '', W],
+    [`${W} 15th`, '2027-01-15', '', W],
+    [`${W} on 15th at 5 PM`, '2027-01-15', '17:00', W],
+    [`${W} 28 November`, '2026-11-28', '', W], // passed: the boxes decide what to do
+    // Left for the student: ranges, a time that is not beside the day, numbers that are not dates.
+    ['Lab Friday 2 PM to 5 PM', '2026-12-25', '', 'Lab 2 PM to 5 PM'],
+    ['Meet at 5 PM about the Friday quiz', '2026-12-25', '', 'Meet at 5 PM about the quiz'],
+    ['Monday lecture notes due 30 December', '2026-12-30', '', 'Monday lecture notes'],
+    ['2nd assignment', '', '', '2nd assignment'],
+    ['Math assignment', '', '', 'Math assignment'],
+    ['31st', '2026-12-31', '', '31st'],
+    // Two possible days: ask, never guess.
+    ['Essay 04/05/2030 at 5 PM', '?', '17:00', 'Essay'],
+    [`${W} next Monday`, '?', '', W],
+    [`${W} next week Friday`, '?', '', null],
+    [`${W} Tuesday 28 December`, '?', '', null],
+  ];
+  for (const [text, date, time, title] of rows) {
+    const r = P.readTypedDeadline(text, THU);
+    const got = r.question ? '?' : r.date ? P.ymd(r.date) : '';
+    check(`"${text}"`, got === date && r.time === time && (title === null || r.title === title), JSON.stringify({ got, ...r }));
+  }
+  check('a weekday that is not that date says so', /28 Dec.*not a Tuesday/.test(P.readTypedDeadline('Lab Tuesday 28 December', THU).question));
+  check('both readings of 04/05 are named', P.readTypedDeadline('Essay 04/05/2030', THU).question === '4 May or 5 Apr 2030?');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
