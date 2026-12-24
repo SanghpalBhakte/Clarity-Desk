@@ -12736,7 +12736,7 @@ function buildDashboardContextLine(opts = {}) {
 
   // Attendance at risk — highest urgency, surfaces immediately
   if (!opts.attendanceInBanner && (attendanceAtRisk ?? (attendancePct !== null && attendancePct < attTarget))) {
-    return `Attendance is <strong>below your ${attTarget}% target</strong>. Try not to miss today's classes.`;
+    return `Attendance is <strong>below your ${attTarget}% target</strong>. Try not to miss ${classesLeft > 0 ? "today's classes" : 'your next class'}.`;
   }
 
   // Overdue tasks — second priority

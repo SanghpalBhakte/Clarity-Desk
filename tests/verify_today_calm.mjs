@@ -79,6 +79,12 @@ check('banner priority holds for all 32 combinations', okAll);
 // One attendance message.
 const base = { attendancePct: 60, attendanceAtRisk: true, attTarget: 75, overdue: 2, pending: 3, examDaysLeft: null, dayClasses: [1], classesLeft: 1, totalClasses: 1, hasTimetable: true };
 check('context line says attendance when no banner does', /below your 75%/.test(app.buildDashboardContextLine(base)));
+// "Today's classes" only while there are some left today.
+const attLine = (o) => app.buildDashboardContextLine({ ...base, ...o });
+check('low attendance, classes left: today\'s classes', attLine({}).endsWith("Try not to miss today's classes."));
+check('low attendance, classes over: the next class', /below your 75%/.test(attLine({ classesLeft: 0 })) && attLine({ classesLeft: 0 }).endsWith('Try not to miss your next class.'));
+check('low attendance, free day: the next class', attLine({ classesLeft: 0, totalClasses: 0, dayClasses: [] }).endsWith('Try not to miss your next class.'));
+check('holiday: no attendance advice', !/miss/.test(attLine({ classesLeft: 0, holiday: true })));
 check('context line moves on when the banner says it', /2 tasks slipped/.test(app.buildDashboardContextLine({ ...base, attendanceInBanner: true })));
 
 // Due rows.
