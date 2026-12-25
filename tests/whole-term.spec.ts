@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { undo } from './helpers/undo';
 
 // One desk through a whole term of real changes (#560, part of #555).
 // Every expected number below is worked out by hand from the ERP rule, not
@@ -84,14 +85,14 @@ async function mark(page: Page, subject: string, status: 'Present' | 'Absent') {
   const verb = status === 'Present' ? 'attended' : 'skipped';
   const button = page.getByRole('button', { name: `${status}, mark ${subject} as ${verb}` });
   const before = await marks(page);
-  // Only this mark's toast on screen, so Undo is the one for this mark.
-  await page.evaluate(() => document.querySelectorAll('#toast-container > *').forEach((t) => t.remove()));
+  // Only this mark's message on screen, so Undo is the one for this mark.
+  await page.evaluate(() => { const w = window as any; w.toastState.ordinaryQueue = []; if (w.toastState.visible) w.closeToast(w.toastState.visible, true); });
   // Each tap at a person's pace: renderPage skips a second redraw within 50 ms.
   await page.waitForTimeout(100);
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(100);
-  await page.locator('#toast-container .toast-action', { hasText: 'Undo' }).click();
+  await undo(page);
   await expect(button).toHaveAttribute('aria-pressed', 'false');
   expect(await marks(page), `Undo after ${subject} ${status}`).toEqual(before);
   await page.waitForTimeout(100);

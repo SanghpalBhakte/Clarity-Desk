@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { said } from './helpers/undo';
 
 // "Figures up to" on ERP scans and Portal counts (#536, master QA handoff,
 // 5 Dec 2026). Each saved scan carries the last day its numbers include;
@@ -94,8 +95,8 @@ test('0/0 scan up to yesterday + Present today shows 1/1 after reload', async ({
   await openDesk(page, [{ subject: 'Applied Statistics', code: 'CD103', time: '09:00', end: '10:00', type: 'Lecture' }]);
   await saveScan(page, [{ subject: 'Applied Statistics', code: 'CD103', present: 0, absent: 0, leave: 0, notEntered: 0, totalSessions: 0 }], '2026-10-15');
   await page.evaluate((d) => (window as any).setAttendance(d, 'CD103_0900', 'attended'), FRI);
-  await expect(page.locator('.toast-line1')).toContainText('Present');
-  await expect(page.locator('.toast')).not.toContainText('in your ERP figures');
+  await expect.poll(async () => (await said(page)).line1, { timeout: 20_000 }).toContain('Present');   // after "Attendance saved", which holds an Undo
+  expect((await said(page)).line2).not.toContain('in your ERP figures');
   await expectTally(page, 'Applied Statistics', '1 of 1 attended');
 });
 
@@ -103,8 +104,8 @@ test('ERP A up to yesterday + Mark all 2 ended classes Present: 19/25, 8/11, ove
   await openDesk(page);
   await saveScan(page, ERP_A, '2026-10-15');
   await page.evaluate((d) => (window as any).markEndedPresent(d), FRI);
-  await expect(page.locator('.toast-line1')).toHaveText('2 classes marked Present');
-  await expect(page.locator('.toast')).not.toContainText('in your ERP figures');
+  await expect.poll(async () => (await said(page)).line1, { timeout: 20_000 }).toBe('2 classes marked Present');
+  expect((await said(page)).line2).not.toContain('in your ERP figures');
   await expectTally(page, 'Discrete Mathematics', '19 of 25 attended');
   await expectTally(page, 'Computer Networks', '8 of 11 attended');
   await expectOverall(page, '75% overall');   // 27/36 = 75.00%

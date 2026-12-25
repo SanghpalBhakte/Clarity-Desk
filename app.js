@@ -2460,6 +2460,7 @@ function toastPause(t, why) {
   }
   t.pauses.add(why);
   if (t.el) t.el.style.setProperty('--toast-play', 'paused');
+  if (t.inTab) window.tabAnswer.sync(t);
 }
 
 function toastResume(t, why) {
@@ -2472,6 +2473,7 @@ function toastRun(t) {
   t.startedAt = Date.now();
   t.timer = setTimeout(() => { t.timer = null; closeToast(t); }, t.remaining);
   if (t.el) t.el.style.setProperty('--toast-play', 'running');
+  if (t.inTab) window.tabAnswer.sync(t);
 }
 
 // (Re)starts the countdown at its full length, e.g. after an update by key.
@@ -2479,7 +2481,7 @@ function toastRestart(t) {
   clearTimeout(t.timer);
   t.timer = null;
   t.pauses = new Set(document.hidden ? ['hidden'] : []);
-  t.duration = t.remaining = toastDuration(toastLineText(t) + (t.detail || ''), !!t.action);
+  t.duration = t.remaining = t.inTab ? t.tabTotal : toastDuration(toastLineText(t) + (t.detail || ''), !!t.action);
   if (t.el) {
     t.el.style.setProperty('--toast-ms', `${t.duration}ms`);
     const thread = document.createElement('span');
@@ -2646,6 +2648,7 @@ function toastSwipeAway(t, dir) {
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
+  if (t.inTab) window.tabAnswer.hide(t);
   // The Undo button closes its toast just before running the action.
   if (t.afterClose) Promise.resolve().then(t.afterClose);
   clearTimeout(t.timer);
@@ -2741,16 +2744,48 @@ function holdCardsOffSheet(cards) {
   placeToasts();
 }
 
+// Where a message is drawn: in the open tab (tab-answer.js) when it has short words (t.tab)
+// and they fit there, else in the box. Either way this file keeps its clock and its Undo.
+function seatToast(t) {
+  const was = t.inTab;
+  t.inTab = !!(t.tab && window.tabAnswer?.show(t));
+  if (was && !t.inTab) window.tabAnswer.hide(t);
+  if (t.inTab) { t.el.remove(); return; }
+  if (!t.el.isConnected) {
+    getToastContainer().appendChild(t.el);
+    void t.el.offsetWidth;   // start the enter transition from the hidden state
+  }
+  t.el.classList.add('toast-show');
+  placeToasts();
+}
+// The tab can't hold it any more (a sheet, typing): the same message, with the time it had left.
+function toastToBox(t) {
+  t.tab = null;
+  t.inTab = false;
+  t.fromTab = true;
+  t.pauses.delete('focus');   // the focus was on the tab's Undo, which is gone
+  if (t.closed) return;
+  toastPause(t, 'move');
+  fillToastEl(t);
+  seatToast(t);
+  toastResume(t, 'move');
+}
+
+// The open tab only says "Undo", so that must mean the newest thing done: an older answer goes,
+// on screen or waiting. What it reported stays saved.
+function dropOlderAnswers() {
+  const old = (x) => (x.tab || x.fromTab) && x.kind !== 'fail' && !x.retrying;
+  toastState.ordinaryQueue = toastState.ordinaryQueue.filter((x) => !old(x));
+  const cur = toastState.visible;
+  if (cur && old(cur)) { toastState.visible = null; closeToastQuietly(cur); }
+}
+
 function presentToast(t) {
-  const container = getToastContainer();
   t.closed = false;
   if (t.kind === 'fail') t.more = toastState.failQueue.length;
   if (!t.el) buildToastEl(t); else fillToastEl(t);
-  container.appendChild(t.el);
   toastState.visible = t;
-  void t.el.offsetWidth;   // start the enter transition from the hidden state
-  t.el.classList.add('toast-show');
-  placeToasts();
+  seatToast(t);
   const lost = !document.activeElement || document.activeElement === document.body;
   if (toastState.passFocus || (t.refocus && lost)) {
     toastState.passFocus = false;
@@ -2772,6 +2807,7 @@ function presentToast(t) {
 function toastMakeRoomForFailure() {
   const cur = toastState.visible;
   if (!cur) return;
+  if (cur.inTab) window.tabAnswer.hide(cur);
   if (cur.el && document.activeElement && cur.el.contains(document.activeElement)) {
     toastState.passFocus = true;
     cur.refocus = true;
@@ -2799,6 +2835,7 @@ function toastMakeRoomForFailure() {
 
 function closeToastQuietly(t) {
   t.closed = true;
+  if (t.inTab) window.tabAnswer.hide(t);
   clearTimeout(t.timer);
   if (t.el) t.el.remove();
 }
@@ -2857,7 +2894,7 @@ function showToast(msg, type = 'note', opts = {}) {
     kind, key, msg: String(msg), item: opts.item ? String(opts.item) : '',
     detail: opts.detail ? String(opts.detail) : '', action: opts.action || null,
     sticky: opts.sticky != null ? !!opts.sticky : kind === 'fail', where: !!opts.where,
-    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen,
+    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null, fromTab: false,
   };
 
   const cur = toastState.visible;
@@ -2865,6 +2902,7 @@ function showToast(msg, type = 'note', opts = {}) {
     const line1Changed = toastLineText(cur) !== toastLineText(fields);
     Object.assign(cur, fields);
     fillToastEl(cur);
+    seatToast(cur);
     toastRestart(cur);
     if (line1Changed) announceToast(toastSpoken(cur), cur.kind === 'fail', false, cur.kind === 'done' || cur.kind === 'note');
     return cur.el;
@@ -2887,6 +2925,10 @@ function showToast(msg, type = 'note', opts = {}) {
     presentToast(t);
     return t.el;
   }
+  if (t.tab || t.action) dropOlderAnswers();
+  // A tab answer does not wait for a plain message either (only for a failure, a retry, or a box holding an action).
+  const up = toastState.visible;
+  if (t.tab && up && up.kind !== 'fail' && !up.retrying && !up.action) { toastState.visible = null; closeToastQuietly(up); }
   if (toastState.visible || toastState.failQueue.length) {
     toastState.ordinaryQueue.push(t);
     // At most two wait; the oldest waiting one without an Undo goes first.
@@ -15452,15 +15494,19 @@ window.setAttendance = function(dateStr, classKey, status) {
     rerenderAttendancePages();
   };
   
+  const cls = (loadTimetable()[new Date(`${dateStr}T00:00:00`).getDay()] || []).find(c => attendanceKeyFor(c) === classKey);
+  let pctBefore = null;
+  try { if (cls) pctBefore = standingPct(standingForClass(cls)); } catch (_) { /* only for the rolling number: the mark must still be saved */ }
+
   // The toast waits until the mark is saved, so its numbers include it.
   let showToastAfterSave = null;
   if (data[dateStr][classKey] === status) {
     delete data[dateStr][classKey];
-    showToast('Attendance mark cleared', 'note', { where: true });
+    showToast('Attendance mark cleared', 'note', { where: true, tab: { say: 'Mark cleared', short: 'Cleared', sayUntil: 3000 } });
   } else {
     data[dateStr][classKey] = status;
     rememberMarkSubjects(dateStr, classesForMarkKeys(dateStr, [classKey]));
-    haptic();
+    haptic(8);
     const logged = status === 'attended' ? 'Present' : (ATT_STATUS_LABEL[status] || 'Absent');
     const type = status === 'attended' ? 'success' : 'info';
     // Counted before this mark is saved, as before.
@@ -15468,17 +15514,18 @@ window.setAttendance = function(dateStr, classKey, status) {
     showToastAfterSave = () => {
       let msg = `Marked ${logged}`;
       if (streak >= 3) msg += ` · ${streak} in a row`;
-      const cls = (loadTimetable()[new Date(`${dateStr}T00:00:00`).getDay()] || []).find(c => attendanceKeyFor(c) === classKey);
       // Already inside the ERP scan: say so, since the totals won't move.
       const inScan = marksAlreadyInScan(dateStr, [classKey]);
       if (inScan) {
-        showUndoToast(`${cls ? `${cls.code || cls.subject} · ` : ''}${logged}`, undo, type, { detail: alreadyInScanText(inScan), where: true, key: `done:att:${dateStr}:${classKey}` });
+        showUndoToast(`${cls ? `${c2Short(cls)} · ` : ''}${logged}`, undo, type, { detail: alreadyInScanText(inScan), where: true, key: `done:att:${dateStr}:${classKey}` });
         return;
       }
       const standing = cls ? standingForClass(cls) : '';
       // With counts: "DS · 100% · on target" (short enough for a phone; the live row keeps the full line).
       const short = standing.replace(/ to reach \d+%$/, '');
-      showUndoToast(standing ? `${cls.code || cls.subject} · ${logged} · ${short}${streak >= 3 ? ` · ${streak} in a row` : ''}` : msg, undo, type, { where: true, key: `done:att:${dateStr}:${classKey}` });
+      // Only Present and Absent move the number; "Didn't happen" and OD say their own name.
+      const tab = markTab(cls ? c2Short(cls) : '', logged.replace(/^OD · waiting.*/, 'OD waiting').replace(' ·', ''), pctBefore, status === 'attended' || status === 'skipped' ? standingPct(standing) : null, status === 'attended');
+      showUndoToast(standing ? `${c2Short(cls)} · ${logged} · ${short}${streak >= 3 ? ` · ${streak} in a row` : ''}` : msg, undo, type, { where: true, key: `done:att:${dateStr}:${classKey}`, tab });
     };
   }
   
@@ -15486,7 +15533,7 @@ window.setAttendance = function(dateStr, classKey, status) {
   if (showToastAfterSave) showToastAfterSave();
   maybeCelebrateAttendanceTarget(wasOnTarget);
   syncToCloud();
-  rerenderAttendancePages();
+  if (window.tabAnswer) window.tabAnswer.spread(rerenderAttendancePages); else rerenderAttendancePages();
 };
 
 function rerenderAttendancePages() {
@@ -15559,7 +15606,7 @@ window.markEndedPresent = function(dateStr) {
     safeSetStorage(KEY_ATTENDANCE, d);
     syncToCloud();
     rerenderAttendancePages();
-  }, 'success', inScan ? { detail: alreadyInScanText(inScan, n) } : {});
+  }, 'success', inScan ? { detail: alreadyInScanText(inScan, n) } : { tab: { say: `${n} Present` } });
   rerenderAttendancePages();
 };
 
@@ -18350,6 +18397,8 @@ function logSubjectAttendanceAction(subjectKey, action) {
   const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
   const storageKey = (subj.code || subj.name).trim();
   const wasOnTarget = isOverallAttendanceOnTarget();
+  const pctNow = () => standingPct(attendanceStandingLine(getSubjectAttendance(subj)));
+  const pctBefore = pctNow();
 
   const liveActions = loadLiveAttendanceActions();
   if (!liveActions[storageKey]) {
@@ -18365,19 +18414,12 @@ function logSubjectAttendanceAction(subjectKey, action) {
     saveLiveAttendanceActions(live);
     renderPage(state.currentPage);
   };
-  if (action === 'present') {
-    liveActions[storageKey].present = (liveActions[storageKey].present || 0) + 1;
-    showUndoToast('· Present +1', undoOne, 'done', { item: subj.name, where: true, key: `done:live:${storageKey}` });
-  } else if (action === 'missed') {
-    liveActions[storageKey].missed = (liveActions[storageKey].missed || 0) + 1;
-    showUndoToast('· Missed +1', undoOne, 'note', { item: subj.name, where: true, key: `done:live:${storageKey}` });
-  } else if (action === 'leave') {
-    liveActions[storageKey].leave = (liveActions[storageKey].leave || 0) + 1;
-    showUndoToast('· Leave +1', undoOne, 'note', { item: subj.name, where: true, key: `done:live:${storageKey}` });
-  }
+  liveActions[storageKey][action] = (liveActions[storageKey][action] || 0) + 1;
   haptic();
 
   saveLiveAttendanceActions(liveActions);
+  const word = { present: 'Present +1', missed: 'Missed +1', leave: 'Leave +1' }[action];
+  if (word) showUndoToast(`· ${word}`, undoOne, action === 'present' ? 'done' : 'note', { item: subj.name, where: true, key: `done:live:${storageKey}`, tab: markTab(subjectShortName(subj.name, subj.code), word, pctBefore, action === 'leave' ? null : pctNow()) });
   maybeCelebrateAttendanceTarget(wasOnTarget);
   renderPage(state.currentPage);
 }
@@ -18664,6 +18706,13 @@ function standingForClass(c) {
     return lab ? `Lab ${lab}` : '';
   }
   return attendanceStandingLine(att);
+}
+
+// The number the standing line opens with, cut to one decimal so 74.96% never reads as 75; null with no figures.
+const standingPct = (line) => { const m = /^(?:Lab )?(\d+(?:\.\d+)?)%/.exec(line); return m ? Math.floor(Number(m[1]) * 10 + 1e-6) / 10 : null; };
+// What the open tab says after a mark: "DEMP 69.7%", rolling from the old number (tab-answer.js).
+function markTab(name, logged, was, now, up) {
+  return now === null ? { say: logged } : { say: `${name} ${now.toFixed(1)}%`, short: `Now ${now.toFixed(1)}%`, from: was, to: now, up };
 }
 
 // End of semester, from the ERP's "Total Sessions" (planned count):
@@ -25575,10 +25624,12 @@ function celebrateTaskDone(undo, task) {
   haptic();
   dismissToast(`done:task:${task.id}`);
   if (pendingCount() === 0) {
+    dropOlderAnswers();
     whenCelebrationReady(() => {
       if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
     });
-  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}` });
+    if (toastState.ordinaryQueue.length) showNextToast();
+  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}`, tab: { say: 'Done', tick: true, lead: 300, sayUntil: 3000 } });
 }
 
 // Undo for a tick or an untick: puts the task's status back to what it was.
@@ -25609,7 +25660,7 @@ function toggleTaskStatus(task, custom) {
   if (isNowDone) {
     celebrateTaskDone(taskStatusUndo(task.id, custom, 'pending'), task);
   } else {
-    showUndoToast('is back on your list', taskStatusUndo(task.id, custom, 'submitted'), 'note', { item: task.title, where: true, key: `done:task:${task.id}` });
+    showUndoToast('is back on your list', taskStatusUndo(task.id, custom, 'submitted'), 'note', { item: task.title, where: true, key: `done:task:${task.id}`, tab: { say: 'Back on list', short: 'Back', lead: 300, sayUntil: 3000 } });
   }
   renderPage(state.currentPage);
   updateNavBadges();
@@ -25871,6 +25922,11 @@ function init() {
     showToast('You’re offline', 'note', { key: 'note:online', detail: `Changes stay on ${THIS_PHONE} until you’re back` });
     updateSyncUI('offline');
   });
+
+  // Short messages answer in the open tab; without this file they use the box.
+  import('./tab-answer.js').then(m => {
+    window.tabAnswer = m.createTabAnswer({ haptic, toBox: toastToBox, pause: toastPause, resume: toastResume, run: t => t.el.querySelector('.toast-action')?.click() });
+  }).catch(() => {});
 
   try { performance.mark('cd-app-ready'); } catch (e) {}
   if (detectDevice().standalone) setTimeout(requestDeskPersistence, 0);

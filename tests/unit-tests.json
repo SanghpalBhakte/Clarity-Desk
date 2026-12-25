@@ -129,5 +129,6 @@
   "tests/verify_attendance_key_in_backups.mjs",
   "tests/verify_old_backups_restore.mjs",
   "tests/verify_backup_format.mjs",
-  "tests/verify_size_ceiling.mjs"
+  "tests/verify_size_ceiling.mjs",
+  "tests/verify_tab_answer.mjs"
 ]
