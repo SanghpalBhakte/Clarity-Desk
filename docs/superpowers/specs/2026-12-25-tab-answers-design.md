@@ -1,6 +1,6 @@
 # The tab answers: messages in the nav bar
 
-Date: 2026-12-25 · Status: waiting for approval
+Date: 2026-12-25 · Status: approved 2026-12-25
 Board: https://claude.ai/artifact/EqWoi5fgF4a9gRTFfv2cgP
 Replaces the look of the slips in `2026-11-11-feedback-voice-design.md` for the common messages. Its words, order and safety rules stay.
 
