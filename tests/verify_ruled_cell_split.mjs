@@ -27,7 +27,7 @@ const test = (name, fn) => {
 // The other boxes of the table show how it is printed (learnCellShape).
 const table = (...boxes) => api.learnCellShape(boxes.map(text => ({ text })));
 const read = (text, shape = table(text), staff = {}) => api.splitRuledCell(text, staff, shape)
-  .map(e => [e.subject, e.batch, e.room || '', e.teacher, ...(e.guessed ? ['Check'] : [])]);
+  .map(e => [e.subject, e.batch, e.room || '', e.teacher, ...(e.guessed || e.doubt ? ['Check'] : [])]);
 
 // ── Lab groups, one line each ─────────────────────────────────
 test('three lab groups on three lines are three classes', () => {
@@ -201,7 +201,7 @@ test('a plain name, a numbered name and a long name are left alone', () => {
 // Five days down, four classes across. `week` lists each day's box texts; a box
 // not listed is "Chemistry / W101 / AB".
 const HOURS = [['9:00 AM', '10:00 AM'], ['10:00 AM', '11:00 AM'], ['11:00 AM', '12:00 PM'], ['12:00 PM', '1:00 PM']];
-function rowsOf(week, confidence = 90) {
+function readerRows(week, confidence = 90) {
   const box = (col, row, text) => ({ x0: col * 100, x1: col * 100 + 100, y0: row * 60, y1: row * 60 + 60, text, confidence, hasInk: true });
   const cells = [box(0, 0, 'DAY'), ...HOURS.map((h, i) => box(i + 1, 0, h.join('\n')))];
   ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'].forEach((d, r) => {
@@ -210,6 +210,8 @@ function rowsOf(week, confidence = 90) {
   });
   return api.rowsFromRuledCells(cells, [], {}, {});
 }
+// As the review gets them: what the reader worked out (.filled) says Check there.
+const rowsOf = (...a) => readerRows(...a).map(({ filled, ...r }) => ({ ...r, isUncertain: r.isUncertain || !!filled }));
 const on = (rows, day, time) => rows.filter(r => r.day === day && r.time === time);
 
 test('a lab box becomes one row per lab group, each with its own room and teacher', () => {
@@ -283,6 +285,13 @@ test('a name with a second class or a room still in it never says Ready', () => 
 test('a table that prints only subject codes is not all Check', () => {
   const rows = rowsOf({ MON: ['CSE-301', 'CS301', 'W101', 'CSE-301\nCSE-302'] });
   assert.deepStrictEqual(['09:00', '10:00', '11:00', '12:00'].map(t => on(rows, 'Mon', t).some(r => r.isUncertain)), [false, false, true, true]);
+});
+test('a doubt about a name is kept apart from how well the photo was read', () => {
+  // extractTimetableFromImage drops a read that is 40% uncertain; names put right here must not cause that.
+  const maths = readerRows({ MON: Array(4).fill('Maths ll\nW101'), TUE: Array(4).fill('Maths Ill\nW101'), WED: ['Physics W101 DBMS Lab', 'Unit B2'] });
+  const doubted = maths.filter(r => !/Chemistry/.test(r.subject));
+  assert.ok(doubted.length > 3 && doubted.every(r => r.filled && !r.isUncertain), JSON.stringify(doubted.map(r => [r.subject, r.isUncertain, r.filled])));
+  assert.ok(readerRows({}, 60).some(r => r.isUncertain), 'a poorly read box still counts');
 });
 test('scraps and poorly read boxes say Check', () => {
   assert.ok(on(rowsOf({ MON: ['x7 -\nW101'] }), 'Mon', '09:00').every(r => r.isUncertain));

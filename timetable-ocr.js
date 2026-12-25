@@ -1847,7 +1847,8 @@ function ruledClassOf(words, isGroup, isRoom, named = false) {
 }
 
 // Every class in one box, in the shape parseRuledCellText gives, plus the room.
-// Several groups of one class are "B1, B2".
+// Several groups of one class are "B1, B2". `doubt`: read well enough, but what it
+// means was worked out, so the review says Check.
 function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   text = String(text || '').replace(/([A-Za-z]{2})\s+-\s+(?=(?:I{1,3}|IV|V)\b)/g, '$1-');   // "Maths - II"
   const lines = ruledLines(text);
@@ -1892,9 +1893,9 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
       return;
     }
   });
-  const entry = (c, guessed) => ({
+  const entry = (c, doubt) => ({
     subject: c.name.join(' '), batch: c.groups.join(', '), teacher: c.teacher, room: c.rooms.join(', '),
-    ...(guessed || c.mixed ? { guessed: true } : {})
+    ...(doubt || c.mixed ? { doubt: true } : {})
   });
 
   if (tagged.filter(Boolean).length > 1) {
@@ -1919,7 +1920,7 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   if (shape.teacherLine && !shape.roomLine && lines.length === 2 && under.length === 1
     && /^[A-Z]{2,6}$/.test(name) && /^[A-Za-z0-9]{2,4}$/.test(second) && !/^[A-Z]+$/.test(second)) {
     const teacher = facultyLegend[second.toUpperCase()] ? second.toUpperCase() : '';
-    return [{ subject: name, batch: '', teacher, room: '', ...(teacher ? {} : { guessed: true }) }];
+    return [{ subject: name, batch: '', teacher, room: '', ...(teacher ? {} : { doubt: true }) }];
   }
 
   const flat = words.flat(), rooms = flat.filter(w => isRoom(ruledWord(w))).length;
@@ -1937,7 +1938,7 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   const c = ruledClassOf(flat, isGroup, isRoom);
   if (c.groups.length || c.rooms.length || c.teacher) {
     // Only a room was read, or a group with nothing beside it to show it is one ("Unit B2").
-    if (!c.name.length) return known.map(e => (RULED_CODE.test(e.subject) ? e : { ...e, guessed: true }));
+    if (!c.name.length) return known.map(e => (RULED_CODE.test(e.subject) ? e : { ...e, doubt: true }));
     return [entry(c, (code && !isCode) || (c.groups.length > 0 && !c.rooms.length && !c.teacher))];
   }
 
@@ -1945,7 +1946,7 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   if (shape.roomLine && second.length > 1 && second.length <= 6 && under.length <= 2) {
     const digits = second.replace(/[Iil|]/g, '1').replace(/[oO]/g, '0').replace(/[^0-9]/g, '').length;
     const teacher = RULED_INITIALS.test(under[1] || '') ? under[1] : '';
-    if (digits > 1 || teacher) return [{ subject: name, batch: '', teacher, room: '', ...(digits > 1 ? {} : { guessed: true }) }];
+    if (digits > 1 || teacher) return [{ subject: name, batch: '', teacher, room: '', ...(digits > 1 ? {} : { doubt: true }) }];
   }
   return known;
 }
@@ -1976,7 +1977,7 @@ function tidyRuledNames(schedule) {
     const best = strokes === 1 && list.some(x => x.strokes === '1') ? '1' : 'I'.repeat(strokes);
     list.forEach(x => {
       if (!/^I+$/.test(x.strokes)) x.e.subject = x.name + best;
-      x.e.guessed = true;
+      x.e.doubt = true;
     });
   });
   // "COl": a small l at the end of capitals is an I.
@@ -1984,7 +1985,7 @@ function tidyRuledNames(schedule) {
   entries.forEach(e => {
     if (!/^[A-Z]{2,}l$/.test(e.subject)) return;
     e.subject = e.subject.slice(0, -1) + 'I';
-    if (!printed.has(e.subject)) e.guessed = true;
+    if (!printed.has(e.subject)) e.doubt = true;
   });
   // "Chemlstry" once beside "Chemistry" six times. Only look-alike letters may
   // differ (thin strokes, round ones), and never the number or letter at the end:
@@ -1999,7 +2000,7 @@ function tidyRuledNames(schedule) {
     const common = Object.entries(count).filter(([k, n]) => k !== own && n.times >= count[own].times * 2
       && levenshteinDistance(k, own) <= (own.length >= 9 ? 2 : 1) && shapeOf(k) === shapeOf(own) && ending(n.name) === ending(e.subject))
       .sort((a, b) => b[1].times - a[1].times)[0];
-    if (common) { e.subject = common[1].name; e.guessed = true; }
+    if (common) { e.subject = common[1].name; e.doubt = true; }
   });
 }
 
@@ -2794,9 +2795,10 @@ function rowsFromRuledCells(cells, existingSubjects, facultyLegend, subjectLegen
         room: e.room || norm.room,
         type: norm.classType,
         batches: e.batch ? e.batch.split(', ') : norm.batches,
-        isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70
-          || nameLooksJoined(e.subject) || (!RULED_CODE.test(e.subject) && looksLikeJunkTimetableRow({ subject: norm.canonicalName })),
-        ...(cell.filled ? { filled: true } : {})
+        isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70,
+        // Says Check in the review, without counting against how well the photo was read.
+        ...(cell.filled || e.doubt || nameLooksJoined(e.subject)
+          || (!RULED_CODE.test(e.subject) && looksLikeJunkTimetableRow({ subject: norm.canonicalName })) ? { filled: true } : {})
       };
     });
   });
