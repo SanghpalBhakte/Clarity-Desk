@@ -26,7 +26,9 @@ const CSS = `
 .cd-say[data-phase=do]:active .w{transform:scale(.95)}
 .cd-was{position:absolute!important;z-index:2;margin:0!important;overflow:hidden;pointer-events:none!important}
 .bottom-nav.cd-on .bottom-nav-item.active{min-width:var(--cd-w)!important;flex-shrink:0!important}
-.bottom-nav.cd-on .bottom-nav-item>span{transition:none!important}
+.bottom-nav .cd-pill{position:absolute;inset:0;z-index:-1;background:var(--c2-on-bg);pointer-events:none}
+.bottom-nav.cd-glide .bottom-nav-item.active{background:none!important}
+.bottom-nav .bottom-nav-item>*{pointer-events:none}
 .bottom-nav.cd-big .bottom-nav-item:not(.active){opacity:.4}
 .sidebar .cd-lab{visibility:hidden!important}
 .sidebar .cd-say{background:transparent;color:var(--c2-ink);border-radius:8px;transform-origin:0 50%}
@@ -105,15 +107,45 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     return null;
   }
 
+  // A tab tap: the dark pill travels from the old tab to the new one and the icons slide into place.
+  // Only transform, opacity and clip-path move, so the page never waits for the bar. While it
+  // travels the pill is a layer of its own; at rest the bar is plain CSS again.
+  let tapped = null, pill = null;
+  // What is inside a tab slides; the tab itself is at its new place at once, so a second tap never
+  // opens the neighbour. spot: where a tab is seen right now, also half-way through a slide.
+  const spot = (e) => e.offsetLeft + new DOMMatrixReadOnly(getComputedStyle(e.querySelector('svg')).transform).m41;
+  const slide = (e, d, o) => { if (Math.abs(d) > 0.5) for (const c of e.children) c.animate([{ transform: `translateX(${d}px)` }, { transform: 'none' }], o); };
+  const cutTo = (e, left) => `inset(${e.offsetTop}px ${nav.clientWidth - left - e.offsetWidth}px ${nav.clientHeight - e.offsetTop - e.offsetHeight}px ${left}px round ${e.offsetHeight / 2}px)`;
+  const tabs = () => [...nav.querySelectorAll('.bottom-nav-item')];
+  function settled() { if (pill) pill.remove(); pill = null; nav.classList.remove('cd-glide'); }
+  nav.addEventListener('click', safe((e) => {
+    const a = e.target.closest('.bottom-nav-item') && openTab(nav);
+    tapped = !a || still() || !seen(nav) ? null : { a, at: tabs().map(spot), clip: pill ? getComputedStyle(pill).clipPath : cutTo(a, spot(a)) };
+  }), true);
+  nav.addEventListener('click', safe(() => {
+    const f = tapped, a = openTab(nav);
+    tapped = null;
+    if (!f || !a || a === f.a) return;
+    settled();
+    if (cur) return;   // the message moves with the tab, and slides the others itself
+    const o = { duration: 280, easing: 'cubic-bezier(.32,.72,0,1)' };
+    tabs().forEach((e, i) => slide(e, f.at[i] - e.offsetLeft, o));
+    // The word and the red dot belong to the pill's far end, so they fade in as it arrives.
+    for (const c of [nameOf(a), a.querySelector('.bnav-dot')]) if (c) c.animate([{ opacity: 0 }, { opacity: 1 }], o);
+    const p = pill = document.createElement('i');
+    p.className = 'cd-pill';
+    p.setAttribute('aria-hidden', 'true');
+    nav.append(p);
+    nav.classList.add('cd-glide');
+    p.animate([{ clipPath: f.clip }, { clipPath: cutTo(a, a.offsetLeft) }], { ...o, fill: 'forwards' }).onfinish = () => { if (pill === p) settled(); };
+  }));
+
   // Changes the bar, then slides the other tabs from where they were.
   function settle(change) {
-    const items = [...nav.querySelectorAll('.bottom-nav-item')], was = items.map((e) => e.offsetLeft);
+    const items = tabs(), was = tapped ? tapped.at : items.map(spot);
     change();
     if (still()) return;
-    items.forEach((e, i) => {
-      const d = was[i] - e.offsetLeft;
-      if (d && !e.classList.contains('active')) e.animate([{ transform: `translateX(${d}px)` }, { transform: 'none' }], { duration: 200, easing: CALM });
-    });
+    items.forEach((e, i) => { if (!e.classList.contains('active')) slide(e, was[i] - e.offsetLeft, { duration: 200, easing: CALM }); });
   }
   const at = (left, top, width, height) => Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   const uncover = () => document.querySelectorAll('.cd-lab').forEach((e) => e.classList.remove('cd-lab'));
