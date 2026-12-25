@@ -406,14 +406,10 @@ await check('7. A vision failure during the on-device retries is not an unhandle
   }
 });
 
-await check('8. A first pass that is already confident sends no AI request', async () => {
-  const mod = createSandbox();
-  globalThis.CAMPUS_OS_AI_PROXY = 'https://proxy.test';
-  let visionCalls = 0;
-  mod.AIService.extractStructuredFromImage = async () => { visionCalls++; return { schedule: [] }; };
-  mod.AIService.generateContentFromText = async () => { visionCalls++; return { schedule: [] }; };
-  // Three clean day rows x two clean time columns = 6 confident rows on 3 days.
-  const words = [w('10:00 - 11:00', 150, 30, 280, 60, 95), w('11:00 - 12:00', 450, 30, 580, 60, 95)];
+// Three clean day rows x two clean time columns = 6 rows on 3 days, enough to
+// pass the phone's own confidence gate. `second` moves the second column.
+function confidentFirstPass(second = '11:00 - 12:00') {
+  const words = [w('10:00 - 11:00', 150, 30, 280, 60, 95), w(second, 450, 30, 580, 60, 95)];
   [['Mon', 100, 'Database', 'Systems', 'Operating', 'Systems'],
    ['Tue', 200, 'Computer', 'Networks', 'Machine', 'Learning'],
    ['Wed', 300, 'Data', 'Structures', 'Software', 'Engineering']].forEach(([d, y, a1, a2, b1, b2]) => {
@@ -421,22 +417,53 @@ await check('8. A first pass that is already confident sends no AI request', asy
       w(a1, 160, y, 220, y + 20, 92), w(a2, 225, y, 280, y + 20, 92),
       w(b1, 460, y, 520, y + 20, 92), w(b2, 525, y, 585, y + 20, 92));
   });
+  return { data: { words, text: words.map(x => x.text).join(' ') } };
+}
+
+// Runs one scan with a faked phone read (`recognize`, a function or one fixed
+// answer) and a faked online reader. `vision`: { by, schedule } or null (every
+// provider failed); `text`: what the text-only repair returns.
+async function scan({ recognize, vision = null, text = [], mode = 'online', offline = false }) {
+  const mod = createSandbox();
+  const sent = { vision: 0, text: 0 };
+  let reads = 0;
+  globalThis.CAMPUS_OS_AI_PROXY = 'https://proxy.test';
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: !offline }, configurable: true, writable: true });
+  mod.AIService.extractStructuredFromImage = async (b64, mime, prompt, onStep) => {
+    sent.vision++;
+    if (!vision) throw new Error('every vision provider failed');
+    onStep(vision.by);
+    return { schedule: vision.schedule };
+  };
+  mod.AIService.generateContentFromText = async () => { sent.text++; return { schedule: text }; };
   globalThis.Tesseract = {
     createWorker: async () => ({
       setParameters: async () => {},
-      recognize: async () => ({ data: { words, text: words.map(x => x.text).join(' ') } }),
+      recognize: async () => { reads++; return typeof recognize === 'function' ? recognize(reads) : recognize; },
       terminate: async () => {}
     })
   };
   try {
-    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', 'online');
-    if ((result.schedule || []).length < 6) return `fixture should parse to a confident 6-row result, got ${JSON.stringify((result.schedule || []).map(r => r.day + ' ' + r.subject))}`;
-    if (result.needsReview) return 'expected the confident on-device result, got needsReview';
-    if (visionCalls !== 0) return `expected no AI request, got ${visionCalls}`;
-    return true;
+    const result = await mod.extractTimetableFromImage('ZmFrZQ==', 'image/png', mode);
+    return { result, sent, reads, names: (result.schedule || []).map(r => `${r.day} ${r.time} ${r.subject}`) };
   } finally {
     delete globalThis.CAMPUS_OS_AI_PROXY;
+    if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;
   }
+}
+const ONLINE_ROW = { day: 'Thu', time: '14:00', end: '15:00', subject: 'Deep Learning', type: 'lecture' };
+const isOnlineRow = (names) => names.length === 1 && names[0] === 'Thu 14:00 Deep Learning';
+
+// Replaces "already confident sends no AI request" (2026-12-25): a confident
+// phone read of a clear timetable was half missing with wrong times, so the
+// phone no longer decides whether Read online reads online.
+await check('8. Read online asks the online reader even when the phone read looks confident, and uses Gemini\'s answer', async () => {
+  const { result, sent, names } = await scan({ recognize: confidentFirstPass(), vision: { by: 'Gemini', schedule: [ONLINE_ROW] } });
+  if (sent.vision !== 1) return `expected exactly one online read, got ${sent.vision}`;
+  if (!isOnlineRow(names)) return `expected the online answer, got ${JSON.stringify(names)}`;
+  if (result.needsReview) return `a Gemini read must not ask to check every row, got ${result.needsReview}`;
+  return true;
 });
 
 await check('9. A timetable read by a backup AI (not Gemini) asks the student to check every row', async () => {
@@ -465,6 +492,120 @@ await check('9. A timetable read by a backup AI (not Gemini) asks the student to
     }
   }
   return results.every(r => r.endsWith('=backup-ai')) ? true : results.join(', ');
+});
+
+await check('10. A backup AI answered: a good phone read is used instead, and every row still needs a check', async () => {
+  const { result, sent, names } = await scan({ recognize: confidentFirstPass(), vision: { by: 'Groq', schedule: [ONLINE_ROW] } });
+  if (sent.vision !== 1) return `expected one online read, got ${sent.vision}`;
+  if (names.length !== 6 || !names.includes('Mon 10:00 Database Systems')) return `expected the six phone rows, got ${JSON.stringify(names)}`;
+  return result.needsReview === true ? true : `expected needsReview true, got ${result.needsReview}`;
+});
+
+await check('11. A backup AI answered and the phone read has two classes at once: the backup is used, and every row needs a check', async () => {
+  const { result, names } = await scan({ recognize: confidentFirstPass('10:30 - 11:30'), vision: { by: 'Groq', schedule: [ONLINE_ROW] } });
+  if (!isOnlineRow(names)) return `expected the backup answer, got ${JSON.stringify(names)}`;
+  return result.needsReview === 'backup-ai' ? true : `expected needsReview 'backup-ai', got ${result.needsReview}`;
+});
+
+await check('12. Nothing answered online: a good phone read is used and every row needs a check', async () => {
+  const { result, sent, names } = await scan({ recognize: confidentFirstPass(), text: [ONLINE_ROW] });
+  if (sent.vision !== 1) return `expected the online reader to be asked, got ${sent.vision}`;
+  if (names.length !== 6) return `expected the six phone rows, got ${JSON.stringify(names)}`;
+  return result.needsReview === true ? true : `expected needsReview true, got ${result.needsReview}`;
+});
+
+await check('13. Nothing answered online and the phone read is poor: rows repaired from its text ask for a check of every row', async () => {
+  const { result, sent, names } = await scan({ recognize: (n) => (n === 1 ? visionFirstPass() : { data: { words: [], text: '' } }), text: [ONLINE_ROW] });
+  if (sent.text !== 1) return `expected one text repair, got ${sent.text}`;
+  if (!isOnlineRow(names)) return `expected the repaired rows, got ${JSON.stringify(names)}`;
+  return result.needsReview ? true : 'expected needsReview, got none';
+});
+
+await check('14. Offline: Read online sends nothing, uses the phone read and asks to check every row', async () => {
+  const { result, sent, names } = await scan({ recognize: confidentFirstPass(), vision: { by: 'Gemini', schedule: [ONLINE_ROW] }, offline: true });
+  if (sent.vision || sent.text) return `expected nothing sent, got ${JSON.stringify(sent)}`;
+  if (names.length !== 6) return `expected the six phone rows, got ${JSON.stringify(names)}`;
+  return result.needsReview === true ? true : `expected needsReview true, got ${result.needsReview}`;
+});
+
+await check('15. Read on this phone sends nothing, for a good read and a poor one', async () => {
+  for (const [name, recognize] of [['good', confidentFirstPass()], ['poor', (n) => (n === 1 ? visionFirstPass() : { data: { words: [], text: '' } })]]) {
+    const { result, sent } = await scan({ recognize, vision: { by: 'Gemini', schedule: [ONLINE_ROW] }, text: [ONLINE_ROW], mode: 'device' });
+    if (sent.vision || sent.text) return `${name} read: expected nothing sent, got ${JSON.stringify(sent)}`;
+    if (result.needsReview !== 'device') return `${name} read: expected needsReview 'device', got ${result.needsReview}`;
+  }
+  return true;
+});
+
+await check('16. Once Gemini has answered, the phone stops re-reading unclear cells', async () => {
+  // Two unclear cells: the answer arrives while the first is being re-read.
+  const first = visionFirstPass();
+  first.data.words.push(w('Tue', 20, 200, 60, 230, 95), w('Qwrt', 300, 200, 350, 220, 20), w('Zxcv', 355, 200, 390, 220, 15));
+  const { reads, names } = await scan({
+    recognize: async (n) => {
+      if (n === 1) return first;
+      await new Promise(r => setTimeout(r, 50));
+      return { data: { words: [], text: '' } };
+    },
+    vision: { by: 'Gemini', schedule: [ONLINE_ROW] }
+  });
+  if (!isOnlineRow(names)) return `expected the online answer, got ${JSON.stringify(names)}`;
+  return reads === 2 ? true : `expected the first pass and one cell, got ${reads} reads`;
+});
+
+// A 4-day x 2-period table drawn as pixels: the lines findRuledCells needs and
+// a block of ink per cell. The cells are read in the order they are drawn.
+function drawnTable() {
+  const W = 1600, H = 1174, px = new Uint8ClampedArray(W * H * 4).fill(255);
+  const dark = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = (y * W + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; } };
+  const xs = [100, 400, 900, 1400], ys = [100, 250, 400, 550, 700, 850];
+  xs.forEach(x => dark(x, 100, x + 3, 850));
+  ys.forEach(y => dark(100, y, 1400, y + 3));
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) dark(xs[c] + 100, ys[r] + 60, xs[c] + 110, ys[r] + 70);
+  return px;
+}
+const DRAWN_CELLS = ['DAY', '10:00 - 11:00', '11:00 - 12:00',
+  'MON', 'Database Systems', 'Operating Systems', 'TUE', 'Computer Networks', 'Machine Learning',
+  'WED', 'Data Structures', 'Software Engineering', 'THU', 'Operating Systems', 'Database Systems'];
+
+async function scanDrawnTable(opts) {
+  const px = drawnTable();
+  const create = globalThis.document.createElement;
+  globalThis.document.createElement = (tag) => {
+    const el = create(tag);
+    if (tag !== 'canvas') return el;
+    const ctx = el.getContext('2d');
+    const plain = ctx.getImageData;
+    ctx.getImageData = (x, y, cw, ch) => (cw === 1600 && ch === 1174 ? { data: px.slice() } : plain(x, y, cw, ch));
+    el.getContext = () => ctx;
+    return el;
+  };
+  let cell = 0;
+  try {
+    return await scan({
+      ...opts,
+      // The whole page reads badly; a cell on its own reads well.
+      recognize: (n) => (n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: DRAWN_CELLS[cell++] || '', confidence: 95 } })
+    });
+  } finally {
+    globalThis.document.createElement = create;
+  }
+}
+
+await check('17. Nothing answered online: the phone falls back to reading the table by its lines, as Read on this phone does', async () => {
+  const phone = await scanDrawnTable({ mode: 'device' });
+  if (phone.names.length !== 8) return `the drawn table should give 8 classes on this phone, got ${JSON.stringify(phone.names)}`;
+  for (const offline of [false, true]) {
+    const { result, names } = await scanDrawnTable({ offline });
+    if (JSON.stringify(names) !== JSON.stringify(phone.names)) return `${offline ? 'offline' : 'online reader down'}: expected the same 8 classes, got ${JSON.stringify(names)}`;
+    if (result.needsReview !== true) return `expected needsReview true, got ${result.needsReview}`;
+  }
+  return true;
+});
+
+await check('18. Offline, a phone read with two classes at once loses to the table read by its lines', async () => {
+  const { names } = await scanDrawnTable({ offline: true, firstWords: confidentFirstPass('10:30 - 11:30').data.words });
+  return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
 });
 
 console.log('\n========================================');

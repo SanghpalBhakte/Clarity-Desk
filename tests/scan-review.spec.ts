@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
+import { stubOnlineReader } from './helpers/online-reader';
 
 // Timetable scan review (#539): below 1280 px (phones, tablets, small or zoomed
 // laptops) the review is a list grouped by day; tapping a class opens its fields
@@ -420,3 +421,72 @@ test('A doubtful class switched to Off and back still asks for a check', async (
   await page.evaluate(() => (window as any).updatePreviewEntry(2, 'type', 'lecture'));
   await expect(review).toContainText('1 row needs a check');
 });
+
+// Two different classes at one time (2026-12-25): a wrong read put two subjects
+// in the same hour and the review said "Nothing flagged". Both now ask for a
+// check. It is only a mark: nothing is removed and Save still works.
+const CLASH_SCAN = [
+  { day: 'Mon', time: '10:00', end: '11:00', subject: 'Computer Networks', type: 'lecture' },
+  { day: 'Mon', time: '10:00', end: '11:00', subject: 'Probability and Statistics', type: 'lecture' },
+  { day: 'Tue', time: '10:00', end: '12:00', subject: 'Computer Networks Lab (B1)', type: 'lab' },
+  { day: 'Tue', time: '10:00', end: '12:00', subject: 'Database Management Systems Lab (B2)', type: 'lab' },
+];
+
+// A whole scan with Read online: the phone reads nothing, the (faked) online reader answers.
+async function scanOnline(page: Page, viewport: { width: number; height: number }, schedule: unknown[]) {
+  await stubOnlineReader(page, { schedule });
+  await page.setViewportSize(viewport);
+  await page.clock.install({ time: new Date(MESSY_AT) });
+  await page.addInitScript((d) => {
+    if (sessionStorage.getItem('__seeded')) return;
+    sessionStorage.setItem('__seeded', '1');
+    for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
+  }, { ...MESSY_DESK, ...MESSY_FLAGS, cos_photo_reading: 'online' });
+  await page.goto('/');
+  await page.waitForFunction(() => typeof (window as any).triggerTimetableImport === 'function');
+  await page.evaluate(() => {
+    (window as any).Tesseract = { createWorker: async () => ({ recognize: async () => ({ data: { text: '', words: [] } }) }) };
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.evaluate(() => (window as any).triggerTimetableImport());
+  await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+  await page.locator('#scan-photo-anyway-btn').click();   // the 1x1 photo is too small for the photo check
+  const review = page.locator('#tt-preview-backdrop');
+  await expect(review).toBeVisible({ timeout: 20_000 });
+  // Rows can come back in any order, so find each by its subject.
+  const row = async (name: string) => {
+    const at = await review.locator('input[id^="preview-subject-"]').evaluateAll((els, n) => els.findIndex((e) => (e as HTMLInputElement).value === n), name);
+    const id = await review.locator('input[id^="preview-subject-"]').nth(at).getAttribute('id');
+    return Number(id!.replace('preview-subject-', ''));
+  };
+  return { review, row };
+}
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test(`At ${viewport.width} px two classes at the same time both ask for a check until one is moved`, async ({ page }) => {
+    const { review, row } = await scanOnline(page, viewport, CLASH_SCAN);
+    await expect(review).toContainText('2 rows need a check');   // Monday's pair, not Tuesday's B1 and B2 labs
+    const cn = await row('Computer Networks'), ps = await row('Probability and Statistics');
+    const status = (i: number) => review.locator(viewport.width < 1280 ? `#preview-row-${i} .ttp-meta > span:first-child` : `#preview-row-${i} .ttp-status`);
+    await expect(status(cn)).toHaveText('Check');
+    await expect(status(ps)).toHaveText('Check');
+
+    // Moving one to another day clears both (and the day field redraws them in both layouts).
+    if (viewport.width < 1280) await review.locator(`#preview-row-${ps} > .ttp-sum`).click();
+    await review.locator(`#preview-row-${ps} select`).first().selectOption('Wed');
+    await expect(review).toContainText('Nothing flagged');
+    await expect(status(cn)).toHaveText(/Ready/);
+    await expect(status(ps)).toHaveText(/Ready/);
+  });
+
+  test(`At ${viewport.width} px two classes at the same time can still be saved`, async ({ page }) => {
+    const { review } = await scanOnline(page, viewport, CLASH_SCAN);
+    await expect(review).toContainText('2 rows need a check');
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await confirmReplace(page);
+    await expect(review).toBeHidden();
+    const tt = await savedTimetable(page);
+    expect(tt[1].map((c: any) => `${c.time} ${c.subject}`).sort()).toEqual(['10:00 Computer Networks', '10:00 Probability and Statistics']);
+    expect(tt[2]).toHaveLength(2);
+  });
+}

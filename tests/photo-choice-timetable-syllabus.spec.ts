@@ -26,6 +26,17 @@ function gridOcr() {
   });
   return { text: words.map((x) => x.text).join(' '), words };
 }
+// A read the phone is sure of: two clean columns on three days, every word clear.
+function sureOcr() {
+  const w = (text: string, x0: number, y0: number, x1: number, y1: number) => ({ text, bbox: { x0, y0, x1, y1 }, confidence: 95 });
+  const words = [w('10:00 - 11:00', 150, 30, 280, 60), w('11:00 - 12:00', 450, 30, 580, 60)];
+  [['Mon', 'Database', 'Systems', 'Operating', 'Systems'], ['Tue', 'Computer', 'Networks', 'Machine', 'Learning'],
+    ['Wed', 'Data', 'Structures', 'Software', 'Engineering']].forEach(([d, a1, a2, b1, b2], r) => {
+    const y = 100 + r * 100;
+    words.push(w(d, 20, y, 60, y + 30), w(a1, 160, y, 220, y + 20), w(a2, 225, y, 280, y + 20), w(b1, 460, y, 520, y + 20), w(b2, 525, y, 585, y + 20));
+  });
+  return { text: words.map((x) => x.text).join(' '), words };
+}
 const SYLLABUS_TEXT = 'Unit 1: ER model\nNormalization - 10 marks\nIndexing and hashing\nTransactions (High)';
 
 async function open(page: Page, extra: Record<string, string> = {}) {
@@ -81,6 +92,39 @@ test('timetable with Read online already chosen goes straight to the picker and 
   await expect(page.locator('#photo-choice-backdrop')).toHaveCount(0);
   await expect(page.locator('#tt-preview-backdrop')).toBeVisible({ timeout: 20_000 });
   expect(reader.calls.length).toBeGreaterThan(0);
+});
+
+// 2026-12-25: a clear timetable the phone read "confidently" but wrongly was
+// saved without the online reader ever being asked.
+test('timetable with Read online uses the online answer even when the phone read looks good', async ({ page }) => {
+  const reader = await stubOnlineReader(page, { schedule: [{ day: 'Mon', time: '10:00', end: '11:00', subject: 'Optics', code: 'QA101', type: 'lecture' }] });
+  await open(page, { cos_photo_reading: 'online' });
+  await fakeTesseract(page, sureOcr());
+  await pickFrom(page, () => page.evaluate(() => (window as any).triggerTimetableImport()));
+  const preview = page.locator('#tt-preview-backdrop');
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(1);
+  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveValue('Optics');
+  await expect(preview).not.toContainText('Unverified scan');
+  expect(reader.calls.length).toBe(1);
+});
+
+test('timetable with Read online while offline: the phone reads it, nothing is sent, every row asks for a check', async ({ page, context }) => {
+  const reader = await stubOnlineReader(page, { schedule: [] });
+  await open(page, { cos_photo_reading: 'online' });
+  await fakeTesseract(page, sureOcr());
+  await pickFrom(page, async () => {
+    const ocr = page.waitForResponse((r) => r.url().includes('timetable-ocr.js'));
+    await page.evaluate(() => (window as any).triggerTimetableImport());
+    await (await ocr).finished();
+    await context.setOffline(true);
+  });
+  const preview = page.locator('#tt-preview-backdrop');
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  await expect(preview).toContainText('Unverified scan.');
+  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(6);
+  expect(reader.calls).toEqual([]);
+  await context.setOffline(false);
 });
 
 test('timetable: Type it in opens Add class and remembers nothing', async ({ page }) => {

@@ -1,0 +1,368 @@
+{
+ "source_image": "sample-09_made-up_tilted.png",
+ "confidence": "high",
+ "class_label": "Made-up timetable (no real college or people)",
+ "aliases": {
+  "DS": [
+   "Data Structures"
+  ],
+  "DE": [
+   "Digital Electronics"
+  ],
+  "OS": [
+   "Operating Systems"
+  ],
+  "M3": [
+   "Maths III"
+  ]
+ },
+ "periods": [
+  {
+   "period": 1,
+   "type": "class",
+   "start": "9:00 AM",
+   "end": "10:00 AM"
+  },
+  {
+   "period": 2,
+   "type": "class",
+   "start": "10:00 AM",
+   "end": "11:00 AM"
+  },
+  {
+   "period": 3,
+   "type": "class",
+   "start": "11:15 AM",
+   "end": "12:15 PM"
+  },
+  {
+   "period": 4,
+   "type": "class",
+   "start": "2:00 PM",
+   "end": "3:00 PM"
+  }
+ ],
+ "grid": {
+  "monday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-204"
+     }
+    ]
+   }
+  ],
+  "tuesday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-204"
+     }
+    ]
+   }
+  ],
+  "wednesday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-204"
+     }
+    ]
+   }
+  ],
+  "thursday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-204"
+     }
+    ]
+   }
+  ],
+  "friday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-204"
+     }
+    ]
+   }
+  ],
+  "saturday": [
+   {
+    "periods": [
+     1
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DE",
+      "faculty_code": null,
+      "raw_text": "Digital Electronics B-201"
+     }
+    ]
+   },
+   {
+    "periods": [
+     2
+    ],
+    "entries": [
+     {
+      "subject_abbr": "OS",
+      "faculty_code": null,
+      "raw_text": "Operating Systems B-202"
+     }
+    ]
+   },
+   {
+    "periods": [
+     3
+    ],
+    "entries": [
+     {
+      "subject_abbr": "M3",
+      "faculty_code": null,
+      "raw_text": "Maths III B-203"
+     }
+    ]
+   },
+   {
+    "periods": [
+     4
+    ],
+    "entries": [
+     {
+      "subject_abbr": "DS",
+      "faculty_code": null,
+      "raw_text": "Data Structures B-204"
+     }
+    ]
+   }
+  ]
+ },
+ "subject_legend": [
+  {
+   "abbr": "DS",
+   "subject": "Data Structures"
+  },
+  {
+   "abbr": "DE",
+   "subject": "Digital Electronics"
+  },
+  {
+   "abbr": "OS",
+   "subject": "Operating Systems"
+  },
+  {
+   "abbr": "M3",
+   "subject": "Maths III"
+  }
+ ],
+ "notes": [
+  "The app shows Digital Electronics as Digital Electronics and Microprocessors (its own subject list); that counts as correct here."
+ ]
+}

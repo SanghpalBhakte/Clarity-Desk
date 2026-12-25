@@ -1,6 +1,6 @@
 # Timetable photos: "Read online" really reads online
 
-Status: waiting for the owner's approval. Photo reading (OCR) is a protected system.
+Status: approved by the owner 2026-12-25. Photo reading (OCR) is a protected system.
 
 ## Problem
 
@@ -60,10 +60,10 @@ history. It needs its own plan with a migration check, together with #559 and #6
 1. First, write failing tests: a confident but wrong phone read must still use the online answer; the
    four fallbacks above; "Read on this phone" sends nothing; clash flags, with Lab groups not flagged.
 2. Check 8 in `verify_bodytext_retry.mjs` changes on purpose: it asserts the rule being replaced.
-3. The two made-up timetables are in `tests/fixtures/made-up-timetable-flat.png` and `-tilted.png` (no
-   real names). Mon-Sat; 9:00-10:00, 10:00-11:00, 11:15-12:15, 2:00-3:00 (PM); rooms B-201 to B-204 by column.
+3. The two made-up timetables are in the kit as `sample-08_made-up_flat.png` and
+   `sample-09_made-up_tilted.png` (no real names). Mon-Sat; 9:00-10:00, 10:00-11:00, 11:15-12:15, 2:00-3:00 (PM); rooms B-201 to B-204 by column.
    Subjects rotate one step a day, starting Monday: Data Structures, Digital Electronics, Operating
-   Systems, Maths III. These two have not been scored outside the live site yet.
+   Systems, Maths III. Scored 2026-12-25, three runs each online: flat 5 of 24 before, 24 of 24 after; tilted 24 of 24 both.
 4. Accuracy before and after: 4 checked samples + 2 made-up, three runs each, because single runs swing.
    About 36 online reads from the free allowance, spread out. No paid service.
 5. `npm run lint`, `npm test`, the photo and review specs at phone and laptop size, `test:changed`.
