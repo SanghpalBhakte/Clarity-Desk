@@ -13,6 +13,8 @@
 //
 // Scoring unit: (day, period, subject). Merged vs split rows score the
 // same -- what counts is which subject lands in which period on which day.
+// The "in the review" line is stricter: names as the student sees them, and
+// wrong rows that say "Ready" counted on their own.
 //
 //   npm run test:ocr-kit      on-device scanner only; no API calls
 //   npm run test:ocr-kit:ai   full pipeline incl. the vision-AI fallback,
@@ -30,6 +32,7 @@
 //                                   its model list replaced -- for comparing
 //                                   free models as the catalogs change
 //                --verbose          stream AI provider log lines (keys redacted)
+//                --rows             list every row that isn't right, as the review shows it
 //                --dump             print the AI's raw cells and column check
 //                --save runs.jsonl  add one line per image (score, time, which
 //                                   AI, the rows read, the raw answers) to compare averages later
@@ -45,6 +48,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from '@playwright/test';
+import { scoreScan } from './helpers/scan-score.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // --kit <folder> scores a different fixture set with the same layout
@@ -67,6 +71,7 @@ const LOCAL_PROXY = !!PROXY && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d
 const PAGE_PROXY = LOCAL_PROXY ? `${SITE}/__localproxy` : PROXY;
 const VERBOSE = process.argv.includes('--verbose');                  // stream AI provider log lines
 const DUMP = process.argv.includes('--dump');                        // print the AI's raw grid answer (cells + column check)
+const ROWS = process.argv.includes('--rows');                        // list every row that isn't right, as the review shows it
 const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
 const ONLY = onlyIdx !== -1 ? process.argv[onlyIdx + 1] : null;
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i !== -1 ? process.argv[i + 1] : null; };
@@ -114,7 +119,18 @@ const pipelineJs = [
   // The parsers live in timetable-ocr.js; app.js's extractTimetableFromImage uses it once TimetableOcr is set.
   fs.readFileSync(path.join(ROOT, 'timetable-ocr.js'), 'utf8').replace(/^export function /m, 'function '),
   'TimetableOcr = createTimetableOcr(timetableOcrDeps());',
-  'window.__ocr = { extractTimetableFromImage, AIService };'
+  // The review's own clean-up and its Ready / Check marks (showTimetablePreviewModal), without its screen.
+  'var termChoice, pendingTimetableLink, pendingTimetableFromScan, _scanStartedAt, linkReviewStep, liveProfile = null, KEY_USER_BATCH = "";',
+  ...['trackUsage', 'keepSheetAboveKeyboard', 'c2FitNames', 'renderTimetablePreviewModalContent'].map(f => `function ${f}() {}`),
+  'function semesterLocal() { return true; }',
+  appLines.slice(lineOf('let pendingExtractedSchedule = [];'), lineOf('function previewPhoneRowHtml')).join('\n'),
+  `function reviewRows(schedule) {
+    showTimetablePreviewModal(schedule, { fromScan: true });
+    document.getElementById('tt-preview-backdrop').remove();
+    markPreviewOverlaps(pendingExtractedSchedule);
+    return pendingExtractedSchedule.map(r => ({ ...r, status: previewNeedsCheck(r) ? 'Check' : r.type === 'off' ? 'Off' : 'Ready' }));
+  }`,
+  'window.__ocr = { extractTimetableFromImage, AIService, reviewRows };'
 ].join('\n');
 const keyScript = REPLAY
   ? '<script>window.CAMPUS_OS_AI_PROXY = "https://replay.invalid";</script>'   // a reader is set up; its calls are replaced below
@@ -338,6 +354,8 @@ for (const [file, saved] of jobs) {
   }
   const seconds = (Date.now() - t0) / 1000;
   const s = score(expected, result?.schedule || []);
+  // What the student sees after the review's clean-up, scored strictly (tests/helpers/scan-score.mjs).
+  const seen = scoreScan(expected, await page.evaluate(rows => window.__ocr.reviewRows(rows), result?.schedule || []));
   const okLine = logs.find(l => /Vision extraction succeeded with/.test(l)) || '';
   const model = okLine.match(/model: ([@\w.:/-]+)/) || (okLine.includes('with Groq') ? [null, 'Groq'] : null);
   // Which real model an alias like gemini-flash-lite-latest answered as.
@@ -351,7 +369,9 @@ for (const [file, saved] of jobs) {
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
   if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [], raw: result?.raw }) + '\n');
   if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
+  console.log(`   in the review: ${seen.right} right + ${seen.untidy} untidy of ${seen.hours} hours, wrong but Ready ${seen.wrongReady}, untidy but Ready ${seen.untidyReady}, wrong and marked ${seen.wrongMarked}, right but marked ${seen.rightMarked}, lab groups ${seen.groups.right}/${seen.groups.of}`);
   s.perDay.forEach(l => console.log(l));
+  if (ROWS) seen.rows.filter(r => r.verdict !== 'right').forEach(r => console.log(`     ${r.status.padEnd(5)} ${r.verdict.padEnd(11)} ${r.day} ${r.time}-${r.end} ${r.subject} [${(r.batches || []).join(', ')}] room ${r.room || '-'} teacher ${r.teacher || '-'}`));
   if (DUMP) {
     const raw = await page.evaluate(() => { const r = window.__lastVision; window.__lastVision = null; return r; });
     if (!raw) console.log('   (no AI answer to dump)');
