@@ -13,6 +13,7 @@
   "tests/verify_ocr_header_robustness.mjs",
   "tests/verify_ruled_grid.mjs",
   "tests/verify_bodytext_retry.mjs",
+  "tests/verify_unread_photo.mjs",
   "tests/verify_scan_joined_names.mjs",
   "tests/verify_scan_score.mjs",
   "tests/verify_ruled_cell_split.mjs",

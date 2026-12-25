@@ -5539,11 +5539,11 @@ let _timetableOcrLoad = null;
 // are passed as plain values.
 function timetableOcrDeps() {
   return {
-    AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain, getSubjectList, getTesseractWorker,
+    AIService, c2NameHTML, classRowGroups, classRowsOverlap, cleanupTimetableDomain, escAttr_cd, escHtml_cd, formatDisplayTime, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, isBreakEntry, levenshteinDistance, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
-    parseSubjectAbbreviationLegend, reencodeDataUrl,
-    standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,
+    parseSubjectAbbreviationLegend, reencodeDataUrl, semesterQuestion,
+    standardizeTimetableDay, subjectShortName, TIMETABLE_JUNK_TOKENS, timeToMinutes,
     updateTimetableLoadingModal
   };
 }
@@ -5597,7 +5597,7 @@ function handleTimetableImageUpload(event) {
 
   // Validate file type & size (< 12 MB)
   if (!file.type.startsWith('image/')) {
-    appConfirm("That file isn't a picture. Choose a photo or a screenshot.", 'OK');
+    appConfirm("That file isn't a picture. Choose a photo, or screenshot it if it's a PDF.", 'OK');
     return;
   }
   if (file.size > 12 * 1024 * 1024) {
@@ -5633,21 +5633,7 @@ function handleTimetableImageUpload(event) {
     try {
       const result = await extractTimetableFromImage(base64Data, mimeType);
       if (scanId !== _ttScanId) return;   // cancelled while reading
-      document.getElementById('tt-loading-backdrop')?.remove();
-
-      const schedule = result?.schedule || [];
-
-      if (schedule.length === 0) {
-        // Extraction found no valid classes
-        showTimetableUploadErrorModal(scanFoundNothingMessage(false), base64Data, mimeType, photoReading() !== 'online');
-        return;
-      }
-
-      // ✅ SUCCESS → ALWAYS show preview/edit modal with extracted entries and batch filter
-      console.log('[TimetableUpload] Extraction successful. UI transitioning to showTimetablePreviewModal with', schedule.length, 'classes.');
-      pendingExtractionNeedsReview = result?.needsReview || false;
-      showTimetablePreviewModal(schedule, { fromScan: true });
-
+      openScanResult(result, base64Data, mimeType, false);
     } catch (err) {
       if (scanId !== _ttScanId) return;
       document.getElementById('tt-loading-backdrop')?.remove();
@@ -5678,6 +5664,31 @@ function scanFoundNothingMessage(isRetry) {
   }
   return (isRetry ? 'Still no classes found. ' : 'No classes showed up in this photo. ')
     + 'The AI that helps read photos may be busy right now, so trying again in a few minutes can work. A straight-on photo in good light, with the whole grid in frame, also helps.';
+}
+
+// A finished scan opens its review. With nothing worth reviewing it says why:
+// what the phone knows went wrong (`problem`, see timetable-ocr.js), else the screen below.
+function openScanResult(result, base64Data, mimeType, isRetry) {
+  document.getElementById('tt-loading-backdrop')?.remove();
+  const rows = result?.schedule || [];
+  // A weak read with only breaks in it leaves nothing to check.
+  if (result?.problem ? rows.some(isTeachingClass) : rows.length) {
+    pendingExtractionNeedsReview = result.needsReview || false;
+    showTimetablePreviewModal(rows, { fromScan: true, weak: !!result.problem, page: result.page });
+  } else if (result?.problem) showCantReadScreen(result);
+  else showTimetableUploadErrorModal(scanFoundNothingMessage(isRetry), base64Data, mimeType, photoReading() !== 'online');
+}
+
+// Reading the same photo again would not help here, so there is no "try again".
+function showCantReadScreen({ problem, page, spot }) {
+  if (_scanStartedAt) trackUsage('scan_failed', usageScanBucket());
+  const { title, body } = TimetableOcr.reviewScreens.cantRead({ problem, page, spot, device: THIS_PHONE });
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.id = 'tt-upload-error-backdrop';
+  backdrop.innerHTML = `<div class="modal ttp-link"><button type="button" class="c2-x" onclick="document.getElementById('tt-upload-error-backdrop').remove()" aria-label="Close">${icons.x()}</button><h2>${title}</h2>${body}</div>`;
+  document.body.appendChild(backdrop);
+  TimetableOcr.drawPhotoPieces(backdrop, page);
 }
 
 // Non-blocking error dialog with Retry, Upload Again, and Enter Manually options.
@@ -5714,14 +5725,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType, preferNewPh
       try {
         const result = await extractTimetableFromImage(base64Data, mimeType);
         if (scanId !== _ttScanId) return;   // cancelled while reading
-        document.getElementById('tt-loading-backdrop')?.remove();
-        const schedule = result?.schedule;
-        if (!Array.isArray(schedule) || schedule.length === 0) {
-          showTimetableUploadErrorModal(scanFoundNothingMessage(true), base64Data, mimeType, photoReading() !== 'online');
-        } else {
-          pendingExtractionNeedsReview = result?.needsReview || false;
-          showTimetablePreviewModal(schedule, { fromScan: true });
-        }
+        openScanResult(result, base64Data, mimeType, true);
       } catch (err2) {
         if (scanId !== _ttScanId) return;
         document.getElementById('tt-loading-backdrop')?.remove();
@@ -5754,6 +5758,8 @@ let selectedTimetablePreviewBatch = 'all';
 let pendingExtractionNeedsReview = false;
 
 // opts.fromScan: a photo scan (its save offers "Send to your class").
+// opts.weak: a scan that read too little to lead with. opts.page: the photo as
+// it was read, kept only on the open sheet, never saved or sent.
 // opts.link: { date, groups } when the rows came from a Timetable link.
 function showTimetablePreviewModal(schedule, opts = {}) {
   termChoice = '';
@@ -5793,7 +5799,8 @@ function showTimetablePreviewModal(schedule, opts = {}) {
       rawSubject: (item.subject || '').trim(),
       // The on-phone reader's cell text before clean-up (a room may already be
       // in `room` by now). Used only to spot joined names; dropped below.
-      scanText: String(item.scanText || '').trim()
+      scanText: String(item.scanText || '').trim(),
+      photo: item.photo   // where on the photo it was read; the save builds its rows without it
     };
   }).map(row => {
     // A row whose "subject" is really a room, a teacher, a batch, a time,
@@ -5822,6 +5829,11 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     if (scanDoubt && rest.type === 'off') previewBreakDoubt.add(rest);
     return rest;
   });
+  // The same break on three days is the sheet's own break, not a doubt.
+  const breakKey = r => r.type === 'off' && [r.time, r.end, r.subject].join('|');
+  pendingExtractedSchedule.forEach(r => {
+    if (previewBreakDoubt.has(r) && new Set(pendingExtractedSchedule.filter(o => breakKey(o) === breakKey(r)).map(o => o.day)).size >= 3) previewBreakDoubt.delete(r);
+  });
 
   // Collect all discovered batches across schedule
   const discoveredBatches = new Set();
@@ -5835,185 +5847,89 @@ function showTimetablePreviewModal(schedule, opts = {}) {
     selectedTimetablePreviewBatch = 'all';
   }
 
-  linkReviewStep = !pendingTimetableLink ? ''
-    : detectDevice().inApp ? 'inapp' : linkReviewFirstStep();
-
+  reviewTrail = [];
+  reviewRow = reviewNewRow = null;
+  reviewAsked = new Set();
+  previewClashOk.clear();
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.id = 'tt-preview-backdrop';
-
-  renderTimetablePreviewModalContent(backdrop);
+  backdrop.photoPage = opts.page;
   document.body.appendChild(backdrop);
-  if (linkReviewStep) c2FitNames();   // names are measured, so only once on the page
+  showReviewStep(opts.weak ? 'weak' : pendingTimetableLink && detectDevice().inApp ? 'inapp' : reviewFirstStep());
   keepSheetAboveKeyboard(backdrop);
 }
 
-// List layout of the scan review (#539), below 1280 px (phones, tablets, small
-// or zoomed laptops): classes grouped by day, one two-line row each; tapping a
-// row opens its fields in place. A ten-column editable table only fits from
-// 1280 px. Same rows, same edit/remove/add handlers as the table: only the
-// layout differs.
-// Which rows are open is kept per row object, so it survives redraws and
-// removals. Guessed or possibly joined names start closed with “Check”
-// unless another issue already requires the row to open.
-const previewRowOpen = new WeakMap();
+// What the review asks about one row, or '' when nothing is in doubt. The first
+// three can't be saved as they are, so their check has no "Yes".
+//   'name'    no name            'joined'  may be two names
+//   'time'    can't be read      'guess'   the name is a guess
+//   'inside'  a break in a class 'clash'   the same time as another class
+//   'doubt'   the scan itself was unsure of it
 const previewMixedNames = new WeakSet();
-// Breaks the scan itself was unsure of. Settled by editing the name or the type.
+// Breaks the scan itself was unsure of. Settled by a yes, or by editing the name or the type.
 const previewBreakDoubt = new WeakSet();
-const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
-const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
-
-function previewUsesListLayout() {
-  return !!(window.matchMedia && window.matchMedia('(max-width: 1279px)').matches);
+function previewCheckKind(item) {
+  const off = item.type === 'off', start = item.time || '10:00', end = item.end || '11:00';
+  if (!off && !item.subject.trim()) return 'name';
+  if (!normalizeTimetableTime(`${start} - ${end}`).isValid || classTimesBackwards(start, end)) return 'time';
+  if (previewOverlapRows.has(item)) return 'inside';
+  if (off) return previewBreakDoubt.has(item) ? 'doubt' : '';
+  return previewMixedNames.has(item) ? 'joined' : item.subjectInferred ? 'guess' : previewClashRows.has(item) ? 'clash' : item.isUncertain ? 'doubt' : '';
 }
-
-function previewNeedsCheck(item) {
-  // A break needs a check when it sits inside a class or the scan was unsure of it.
-  if (item.type === 'off') return previewOverlapRows.has(item) || previewBreakDoubt.has(item);
-  return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item) || previewClashRows.has(item);
-}
-
-function previewNameLabel(item) {
-  const dayName = PREVIEW_DAY_NAMES[item.day] || item.day;
-  return `Name looks right, ${dayName} ${formatDisplayTime(item.time)}`;
-}
-
-// Only a name doubt (guessed, or possibly joined) gets the note and "Name looks right".
-// The scan's other doubts (times, splits) stay until the student edits the row.
-function previewNameCheck(item) {
-  return item.type !== 'off' && !!item.subject.trim() && !!(item.subjectInferred || previewMixedNames.has(item));
-}
-
-function previewSubjectHelp(item, idx) {
-  if (!previewNameCheck(item)) return '';
-  const note = previewMixedNames.has(item) ? 'Names may be joined. Edit the subject for your batch.'
-    : 'Name guessed from the photo. Check it against your timetable.';
-  return `<div class="ttp-note ttp-check"><span id="ttp-help-${idx}">${note}</span>
-    <button type="button" aria-label="${escAttr_cd(previewNameLabel(item))}" onclick="acceptPreviewName(${idx})">Name looks right</button></div>`;
-}
-
-window.acceptPreviewName = function(idx) {
-  const input = document.getElementById(`preview-subject-${idx}`);
-  if (!input?.value.trim()) return;
-  updatePreviewEntry(idx, 'subject', input.value, { nameOnly: true });
-  const row = input.closest('details');
-  if (row && !previewNeedsCheck(pendingExtractedSchedule[idx])) {
-    row.open = false;
-    row.querySelector('summary').focus({ preventScroll: true });
-  } else input.focus({ preventScroll: true });
-};
-
-function previewRowSummaryHtml(item) {
-  const isRowUncertain = previewNeedsCheck(item);
-  const type = (PREVIEW_TYPES.find(([v]) => v === item.type) || PREVIEW_TYPES[0])[1];
-  const status = item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span>Not a subject</span>'
-    : isRowUncertain ? '<span class="ttp-warn">Check</span>'
-    : '<span class="ttp-ok">Ready</span>';
-  const meta = [type, (item.batches || []).length ? `Batch ${escHtml_cd(item.batches.join(', '))}` : ''].filter(Boolean).join(' · ');
-  return `
-      <span class="ttp-time"><span>${escHtml_cd(formatDisplayTime(item.time || '10:00'))}</span><span class="ttp-end">${escHtml_cd(formatDisplayTime(item.end || '11:00'))}</span></span>
-      <span class="ttp-main">
-        <span class="ttp-subj${item.subject ? '' : ' is-missing'}">${item.subject ? escHtml_cd(item.subject) : 'Subject missing'}</span>
-        <span class="ttp-meta">${status} · ${meta}</span>
-      </span>`;
-}
+const previewNeedsCheck = item => !!previewCheckKind(item);
 
 // A break or free slot inside a class on the same day, for the same lab
 // group, can't both happen (a scan can add one from another day's gap). The
-// review flags it and Save waits until it is removed or retimed. B1 and B2
+// review asks about it and saving waits until it is removed or retimed. B1 and B2
 // labs at the same time are not a clash; only break-vs-class is checked.
 let previewOverlapRows = new Set();
 function previewBreakOverlaps(rows) {
   return new Set(rows.filter(off => isBreakEntry(off) && rows.some(c => c !== off && !isBreakEntry(c) && classRowsOverlap(off, c))));
 }
 
-// In a photo scan, two classes at once are marked "Check" too (Save still works).
+// In a photo scan, two classes at once are asked about too (saving still works).
+// A yes holds for that pair as they are now: change either and it asks again.
 let previewClashRows = new Set();
+const previewClashOk = new Set();
+const previewPairKey = (a, b) => [a, b].map(r => JSON.stringify([r.day, r.time, r.end, r.subject, r.type, r.batches])).sort().join();
+const previewClashes = (item, rows = previewKept()) => pendingTimetableFromScan && TimetableOcr
+  ? TimetableOcr.clashesWith(item, rows).filter(r => !previewClashOk.has(previewPairKey(item, r))) : [];
 function markPreviewOverlaps(rows) {
   previewOverlapRows = previewBreakOverlaps(rows);
-  previewClashRows = pendingTimetableFromScan && TimetableOcr ? TimetableOcr.classClashes(rows) : new Set();
+  previewClashRows = new Set(rows.filter(r => previewClashes(r, rows).length));
 }
 
-function previewPhoneRowHtml(item, idx) {
-  const overlaps = previewOverlapRows.has(item);
-  const isRowUncertain = previewNeedsCheck(item);
-  const open = previewRowOpen.has(item) ? previewRowOpen.get(item) : overlaps || item.isUncertain || !item.subject.trim();
-  const val = (v) => (v || '').replace(/"/g, '&quot;');
-  return `
-    <details class="ttp-row${isRowUncertain ? ' is-check' : ''}" id="preview-row-${idx}"${open ? ' open' : ''} ontoggle="setPreviewRowOpen(${idx}, this.open)">
-      <summary class="ttp-sum">${previewRowSummaryHtml(item)}</summary>
-      <div class="ttp-edit">
-        <label class="ttp-field ttp-wide">Subject
-          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${idx}" ${previewNameCheck(item) ? `aria-describedby="ttp-help-${idx}"` : ''} value="${val(item.subject)}" placeholder="Subject name" onchange="updatePreviewEntry(${idx}, 'subject', this.value)">
-        </label>
-        ${previewSubjectHelp(item, idx)}
-        <label class="ttp-field">Starts
-          <input type="text" class="form-input" id="preview-time-${idx}" value="${escAttr_cd(formatDisplayTime(item.time || '10:00'))}" placeholder="10:00 AM" onchange="updatePreviewEntry(${idx}, 'time', this.value)">
-        </label>
-        <label class="ttp-field">Ends
-          <input type="text" class="form-input" id="preview-end-${idx}" value="${escAttr_cd(formatDisplayTime(item.end || '11:00'))}" placeholder="11:00 AM" onchange="updatePreviewEntry(${idx}, 'end', this.value)">
-        </label>
-        <label class="ttp-field">Day
-          <select class="form-select" onchange="updatePreviewEntry(${idx}, 'day', this.value)">
-            ${PREVIEW_DAYS.map(d => `<option value="${d}" ${item.day === d ? 'selected' : ''}>${PREVIEW_DAY_NAMES[d]}</option>`).join('')}
-          </select>
-        </label>
-        <label class="ttp-field">Type
-          <select class="form-select" onchange="updatePreviewEntry(${idx}, 'type', this.value)">
-            ${PREVIEW_TYPES.map(([v, l]) => `<option value="${v}" ${item.type === v ? 'selected' : ''}>${l}</option>`).join('')}
-          </select>
-        </label>
-        <label class="ttp-field">Code
-          <input type="text" class="form-input" value="${val(item.code)}" placeholder="Code" onchange="updatePreviewEntry(${idx}, 'code', this.value)">
-        </label>
-        <label class="ttp-field">Room
-          <input type="text" class="form-input" value="${val(item.room)}" placeholder="Room" onchange="updatePreviewEntry(${idx}, 'room', this.value)">
-        </label>
-        <label class="ttp-field ttp-wide">Faculty
-          <input type="text" class="form-input" value="${val(item.teacher)}" placeholder="Faculty" onchange="updatePreviewEntry(${idx}, 'teacher', this.value)">
-        </label>
-        ${overlaps ? '<p class="ttp-note">This break is inside a class on the same day. Remove it or change its time.</p>' : item.type === 'off' && item.subject ? '<p class="ttp-note">Saved as a free slot, not a subject. If it is a real subject, set Type to Lecture.</p>' : ''}
-        <button type="button" class="ttp-remove" onclick="removePreviewEntry(${idx})">Remove this class</button>
-      </div>
-    </details>`;
+// The rows of the chosen lab group: what the review shows and what is saved.
+function previewKept() {
+  return pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
 }
+const PREVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
+const PREVIEW_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const PREVIEW_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
 
-window.setPreviewRowOpen = function(idx, open) {
-  if (pendingExtractedSchedule[idx]) previewRowOpen.set(pendingExtractedSchedule[idx], open);
-};
-
-// The save check points at a field; in the list that field may sit in a closed row.
-function revealPreviewField(el) {
-  const row = el && el.closest && el.closest('details');
-  if (row) row.open = true;
-}
-
-function previewTableStatus(item) {
-  const overlaps = previewOverlapRows.has(item);
-  return overlaps ? '<span class="uncertain-badge" title="This break is inside a class on the same day. Remove it or change its time.">Inside a class</span>' : item.type === 'off' && item.subject && !previewBreakDoubt.has(item) ? '<span class="not-subject-badge" title="Saved as a free slot. It will not become a subject.">Not a subject</span>' : previewNeedsCheck(item) ? '<span class="uncertain-badge" title="Please review or edit missing details">Check</span>' : '<span style="color:var(--green);font-size:var(--text-sm);font-weight:600">✓ Ready</span>';
-}
-
-function previewCheckLabel(count) {
-  if (count) return `${count} ${count === 1 ? 'row needs' : 'rows need'} a check`;
-  if (pendingExtractionNeedsReview) return '';
-  return pendingTimetableLink ? 'Check the times and breaks against your timetable.' : 'Nothing flagged. Check the times and breaks against your photo.';
-}
-
-// ── A link's short review ─────────────────────────────────────
-// A Timetable link asks one question (which lab group), shows that group's next
-// college day in Today's own rows, then saves through the same path as a scan.
-// Steps: 'inapp' (the way out of Instagram and the like, before anything is
-// saved) → 'ask' → 'day'; '' is the full editable list, which a scan always gets.
-let linkReviewStep = '';
+// ── The review's steps ────────────────────────────────────────
+// One screen at a time, a photo scan's and a Timetable link's alike:
+//   link  'inapp' (the way out of Instagram and the like) → 'ask' (lab group) → 'day'
+//   scan  'weak' (a read too poor to lead with) → 'ask' → 'week'
+//   both  'other' (more groups), 'all' (every class), 'fix' (one class), 'term' (which semester)
+// 'inapp', 'ask' and 'day' are drawn here; timetable-ocr.js draws the rest (reviewScreens).
+let reviewStep = '';
+let reviewTrail = [];            // the screens behind this one, for the X
+let reviewRow = null;            // the class open in 'fix'
+let reviewNewRow = null;         // set while that class is one the student is adding
+let reviewSettled = null;        // the class just answered with "Yes"
+let reviewAsked = new Set();     // every row asked about for this group, for "2 of 3"
 let inAppCardDeclined = false;   // "Stay" in the 'inapp' step: the card doesn't ask again this visit
+
+const reviewHome = () => pendingTimetableLink ? 'day' : 'week';
 
 function linkReviewGroups() {
   return [...new Set(pendingExtractedSchedule.flatMap(r => r.batches || []))].sort();
 }
 
-function linkReviewFirstStep() {
-  return linkReviewGroups().length && selectedTimetablePreviewBatch === 'all' ? 'ask' : 'day';
+function reviewFirstStep() {
+  return linkReviewGroups().length && selectedTimetablePreviewBatch === 'all' ? 'ask' : reviewHome();
 }
 
 // The next day (from today) with a kept class still to come: { days, date, rows } or null.
@@ -6073,7 +5989,7 @@ function linkReviewAskHtml() {
   const plain = (label, sub, call) => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" onclick="${call}"><span class="c2-nm"><b>${label}</b><small>${sub}</small></span></button></li>`;
   return `<h3 tabindex="-1">Which lab group are you in?</h3><ul class="c2-rows">${rows}${
     // A link made from a saved timetable often holds only the sender's group.
-    groups.length === 1 ? plain('Another group', `This link has labs for ${escHtml_cd(groups[0])} only`, 'openFullLinkReview(true)') : ''}${
+    groups.length === 1 ? plain('Another group', `This ${pendingTimetableLink ? 'link' : 'sheet'} has labs for ${escHtml_cd(groups[0])} only`, "openReviewStep('other')") : ''}${
     // Saving every group keeps a lab group this phone already has, so Today would still show only that one.
     linkSaveKeepsGroup() ? '' : plain('Not sure', 'Adds every group’s labs for now', "pickLinkGroup('all')")}</ul>`;
 }
@@ -6088,7 +6004,8 @@ function linkReviewOffNote(kept, count) {
 }
 
 function linkReviewCheckLabel(count) {
-  return count === 1 ? 'Check the class' : `Check all ${count} classes`;
+  const verb = pendingTimetableLink ? 'Check' : 'See';
+  return count === 1 ? `${verb} the class` : `${verb} all ${count} classes`;
 }
 
 function linkSaveKeepsGroup() {
@@ -6101,23 +6018,22 @@ function todayWillAskGroup() {
 }
 
 function linkReviewDayHtml() {
-  const kept = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
-  markPreviewOverlaps(kept);
+  const kept = previewKept();
   const all = selectedTimetablePreviewBatch === 'all';
   const next = linkReviewNextDay(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
   const count = kept.filter(isTeachingClass).length;
   const checks = kept.filter(previewNeedsCheck).length;
   const grouped = linkReviewGroups().length > 0;
-  return `${grouped ? `<div class="ttp-link-pick"><span>Lab group <b>${all ? 'not picked' : escHtml_cd(selectedTimetablePreviewBatch)}</b></span><button type="button" class="ttp-link-quiet" onclick="setLinkReviewStep('ask')">${all ? 'Pick' : 'Change'}</button></div>` : ''}
+  return `${reviewGroupBarHtml()}
     ${next ? `<h3 tabindex="-1">${linkReviewDayName(next)}</h3><ul class="c2-rows">${linkReviewDayRowsHtml(next)}</ul>` : ''}
     ${all && grouped ? `<p class="ttp-note">Every group’s labs are added.${todayWillAskGroup() ? ' Today will ask for your group.' : ''}</p>` : ''}
     ${linkReviewOffNote(kept, count)}
     ${count ? '' : `<p class="ttp-note">This link has no classes for ${all ? 'you to add' : `lab group ${escHtml_cd(selectedTimetablePreviewBatch)}`}. You can add yours in the full list.</p>
-    <div class="ttp-link-acts"><button type="button" class="btn-primary" onclick="openFullLinkReview()">Open the full list</button></div>`}
+    <div class="ttp-link-acts"><button type="button" class="btn-primary" onclick="openReviewStep('all')">Open the full list</button></div>`}
     ${!count ? '' : `${termNeedsChoice() ? semesterQuestion() : ''}
     <div class="ttp-link-acts">
-      <button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>
-      <button type="button" class="ttp-link-quiet" onclick="openFullLinkReview()">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
+      ${reviewSaveButtonHtml()}
+      <button type="button" class="ttp-link-quiet" onclick="openReviewStep('all')">${linkReviewCheckLabel(count)}${checks ? ` (${checks} to check)` : ''}</button>
     </div>`}`;
 }
 
@@ -6135,412 +6051,220 @@ function linkReviewInAppHtml() {
 
 function linkMissNoteHtml() {
   // The link's own list stops at eight groups; its classes may have more.
-  const groups = [...new Set([...(pendingTimetableLink.groups || []), ...linkReviewGroups()])].sort();
+  const link = pendingTimetableLink, groups = [...new Set([...(link?.groups || []), ...linkReviewGroups()])].sort();
   return timetableLinkMissesGroup(groups, selectedTimetablePreviewBatch)
-    ? ` <strong class="tt-link-miss">This link has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link.` : '';
+    ? ` <strong class="tt-link-miss">This ${link ? 'link' : 'sheet'} has labs for ${escHtml_cd(groups.join(', '))} only.</strong> Add your group’s labs after saving${link ? `, or ask someone in ${escHtml_cd(selectedTimetablePreviewBatch)} for their link` : ''}.` : '';
 }
 
-function renderLinkReview(backdrop) {
-  const when = ttLinkDateLabel(pendingTimetableLink.date);
-  const miss = linkReviewStep === 'day' ? linkMissNoteHtml() : '';
-  const body = { inapp: linkReviewInAppHtml, ask: linkReviewAskHtml, day: linkReviewDayHtml }[linkReviewStep]();
-  backdrop.innerHTML = `
-    <div class="modal ttp-link" onclick="event.stopPropagation()">
-      <button type="button" class="c2-x" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
-      <h2>Your class timetable</h2>
-      <p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}${miss ? `.${miss}` : ''}</p>
-      ${body}
-    </div>`;
-  if (backdrop.isConnected) c2FitNames();
-}
-
-window.setLinkReviewStep = function(step) {
-  linkReviewStep = step;
-  const backdrop = document.getElementById('tt-preview-backdrop');
-  if (!backdrop) return;
-  renderTimetablePreviewModalContent(backdrop);
-  backdrop.querySelector('.ttp-link h3')?.focus({ preventScroll: true });
-};
 window.pickLinkGroup = function(group) {
   selectedTimetablePreviewBatch = group;
-  window.setLinkReviewStep('day');
+  reviewTrail = [];
+  reviewAsked = new Set();
+  return showReviewStep(reviewHome()).then(() => reviewFocus('.modal > h3', 'h2'));
 };
 window.stayInApp = function() {
   inAppCardDeclined = true;
   document.getElementById('inapp-banner')?.remove();
-  window.setLinkReviewStep(linkReviewFirstStep());
+  showReviewStep(reviewFirstStep()).then(() => reviewFocus('.modal > h3', 'h2'));
 };
-window.openFullLinkReview = function(pickGroup = false) {
-  window.setLinkReviewStep('');
-  if (pickGroup) document.getElementById('tt-preview-batch-select')?.focus();
-};
+// A scan's one line under the title: who read it, so how hard to look.
+function scanReviewNote() {
+  return { device: `Read on ${THIS_PHONE}, so give it a look.`,
+    'backup-ai': 'A backup AI read this one, and it makes more mistakes. Check it well.',
+    lines: 'Some table lines were hard to see, so check the times.',
+    true: `Only ${THIS_PHONE} read this one, so check it well.` }[pendingExtractionNeedsReview] || 'Check it against your timetable.';
+}
 
-// A field of the full list, for the save check. A link's short review has no
-// fields, so the list opens first.
-function previewField(id) {
-  if (linkReviewStep) window.openFullLinkReview();
-  return document.getElementById(id);
+function reviewSaveButtonHtml() {
+  const waits = reviewStep === 'term' || reviewStep === 'day' ? termNeedsChoice() && !termChoice : false;
+  return `<button type="button" class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${waits ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Add to my desk'}</button>`;
+}
+
+function reviewGroupBarHtml() {
+  if (!linkReviewGroups().length) return '';
+  const all = selectedTimetablePreviewBatch === 'all', none = pendingTimetableLink ? 'Lab group <b>not picked</b>' : '<b>Every lab group</b>';
+  return `<div class="ttp-link-pick"><span>${all ? none : `Lab group <b>${escHtml_cd(selectedTimetablePreviewBatch)}</b>`}</span><button type="button" class="ttp-link-quiet" onclick="openReviewStep('ask')">${all ? 'Pick yours' : 'Change'}</button></div>`;
+}
+
+// Everything a screen in timetable-ocr.js draws from.
+function reviewView(backdrop) {
+  const rows = previewKept(), asking = rows.filter(previewNeedsCheck), count = rows.filter(isTeachingClass).length;
+  asking.sort((a, b) => PREVIEW_DAYS.indexOf(a.day) - PREVIEW_DAYS.indexOf(b.day) || timeToMinutes(a.time) - timeToMinutes(b.time));
+  if (reviewStep === 'week') asking.forEach(r => reviewAsked.add(r));
+  const [first] = asking;
+  return {
+    rows, count, needsCheck: previewNeedsCheck, indexOf: r => pendingExtractedSchedule.indexOf(r), page: backdrop.photoPage || '',
+    check: first && { row: first, kind: previewCheckKind(first), same: previewClashes(first)[0]?.subject, at: reviewAsked.size - asking.length + 1, of: reviewAsked.size },
+    hadChecks: reviewAsked.size > 0, settled: reviewSettled, link: !!pendingTimetableLink, groups: linkReviewGroups(), allGroups: selectedTimetablePreviewBatch === 'all',
+    groupBar: reviewGroupBarHtml(), offNote: linkReviewOffNote(rows, count), saveButton: reviewSaveButtonHtml(), allLabel: linkReviewCheckLabel(count),
+    row: reviewRow, isNew: reviewRow === reviewNewRow, inside: previewOverlapRows.has(reviewRow)
+  };
 }
 
 function renderTimetablePreviewModalContent(backdrop) {
-  if (linkReviewStep) { renderLinkReview(backdrop); return; }
-  const discoveredBatches = new Set();
-  pendingExtractedSchedule.forEach(item => {
-    (item.batches || []).forEach(b => discoveredBatches.add(b));
-  });
-  const batchList = Array.from(discoveredBatches).sort();
-
-  const visibleSchedule = pendingExtractedSchedule
-    .map((item, originalIdx) => ({ item, originalIdx }))
-    .filter(({ item }) => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
-
-  markPreviewOverlaps(visibleSchedule.map(({ item }) => item));
-  const uncertainCount = visibleSchedule.filter(({ item }) => previewNeedsCheck(item)).length;
-  const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
-
-  const list = previewUsesListLayout();
-  const listHtml = list ? PREVIEW_DAYS.concat(visibleSchedule.map(({ item }) => item.day).filter(d => !PREVIEW_DAYS.includes(d)))
-    .filter((d, i, all) => all.indexOf(d) === i)
-    .map(d => {
-      const rows = visibleSchedule.filter(({ item }) => item.day === d);
-      return rows.length ? `<h3 class="ttp-day">${PREVIEW_DAY_NAMES[d] || escHtml_cd(d)}</h3>${rows.map(({ item, originalIdx }) => previewPhoneRowHtml(item, originalIdx)).join('')}` : '';
-    }).join('') : '';
-
-  const rowsHtml = list ? '' : visibleSchedule.map(({ item, originalIdx }) => {
-    const isRowUncertain = previewNeedsCheck(item);
-    const batchLabel = (item.batches && item.batches.length > 0)
-      ? `<span class="type-badge" style="font-size:var(--text-xs);padding:2px 6px;background:var(--accent-dim);color:var(--brand-primary)">${escHtml_cd(item.batches.join(', '))}</span>`
-      : `<span style="font-size:var(--text-xs);color:var(--text-muted)">General</span>`;
-
-    return `
-    <tr class="${isRowUncertain ? 'preview-row-uncertain' : ''}" id="preview-row-${originalIdx}">
-      <td>
-        <select class="form-select" aria-label="Day" onchange="updatePreviewEntry(${originalIdx}, 'day', this.value)">
-          ${['Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<option value="${d}" ${item.day===d?'selected':''}>${d}</option>`).join('')}
-        </select>
-      </td>
-      <td>
-        <div class="ttp-t-time">
-          <input type="text" class="form-input" id="preview-time-${originalIdx}" aria-label="Start time" value="${escAttr_cd(formatDisplayTime(item.time || '10:00'))}" placeholder="10:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'time', this.value)">
-          <input type="text" class="form-input" id="preview-end-${originalIdx}" aria-label="End time" value="${escAttr_cd(formatDisplayTime(item.end || '11:00'))}" placeholder="11:00 AM" onchange="updatePreviewEntry(${originalIdx}, 'end', this.value)">
-        </div>
-      </td>
-      <td>
-        <div class="ttp-t-subj">
-          <input type="text" class="form-input ${!item.subject ? 'error' : ''}" id="preview-subject-${originalIdx}" ${previewNameCheck(item) ? `aria-describedby="ttp-help-${originalIdx}"` : ''} aria-label="Subject name" value="${(item.subject || '').replace(/"/g, '&quot;')}" placeholder="Subject name *" onchange="updatePreviewEntry(${originalIdx}, 'subject', this.value)">
-          ${previewSubjectHelp(item, originalIdx)}
-        </div>
-      </td>
-      <td>
-        <select class="form-select" aria-label="Type" onchange="updatePreviewEntry(${originalIdx}, 'type', this.value)">
-          <option value="lecture" ${item.type==='lecture'?'selected':''}>Lecture</option>
-          <option value="lab" ${item.type==='lab'?'selected':''}>Lab</option>
-          <option value="tutorial" ${item.type==='tutorial'?'selected':''}>Tutorial</option>
-          <option value="project" ${item.type==='project'?'selected':''}>Project</option>
-          <option value="off" ${item.type==='off'?'selected':''}>Off</option>
-        </select>
-      </td>
-      <td style="text-align:center">
-        ${batchLabel}
-      </td>
-      <td>
-        <input type="text" class="form-input" aria-label="Code" value="${(item.code || '').replace(/"/g, '&quot;')}" placeholder="Code" onchange="updatePreviewEntry(${originalIdx}, 'code', this.value)">
-      </td>
-      <td>
-        <input type="text" class="form-input" aria-label="Room" value="${(item.room || '').replace(/"/g, '&quot;')}" placeholder="Room" onchange="updatePreviewEntry(${originalIdx}, 'room', this.value)">
-      </td>
-      <td>
-        <input type="text" class="form-input" aria-label="Faculty" value="${(item.teacher || '').replace(/"/g, '&quot;')}" placeholder="Faculty" onchange="updatePreviewEntry(${originalIdx}, 'teacher', this.value)">
-      </td>
-      <td class="ttp-status" style="text-align:center">
-        ${previewTableStatus(item)}
-      </td>
-      <td style="text-align:center">
-        <button class="task-delete-btn" onclick="removePreviewEntry(${originalIdx})" title="Remove class entry">${icons.trash()}</button>
-      </td>
-    </tr>`;
-  }).join('');
-
+  markPreviewOverlaps(previewKept());
+  const own = { inapp: linkReviewInAppHtml, ask: linkReviewAskHtml, day: linkReviewDayHtml }[reviewStep];
+  const view = own ? null : reviewView(backdrop);
+  const { title, note, body, wide } = own ? { body: own() } : TimetableOcr.reviewScreens[reviewStep](view);
+  const when = pendingTimetableLink && ttLinkDateLabel(pendingTimetableLink.date), miss = ['day', 'week', 'all'].includes(reviewStep) ? linkMissNoteHtml() : '';
+  const from = pendingTimetableLink ? `Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}${miss && '.'}` : scanReviewNote();
+  const about = note ?? from + miss;
   backdrop.innerHTML = `
-    <div class="modal ${list ? 'ttp-sheet-list' : 'ttp-sheet-table'}" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title">${pendingTimetableLink ? 'Your class timetable' : 'Extracted Timetable Preview'}</h2>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${classCountLabel(visibleSchedule.map(({ item }) => item))} found ${selectedTimetablePreviewBatch !== 'all' ? `(Filtered for Batch ${selectedTimetablePreviewBatch})` : ''} <span id="ttp-check-count" role="status" class="${uncertainCount ? 'ttp-warn' : ''}">${previewCheckLabel(uncertainCount)}</span>
-          </div>
-        </div>
-        <button class="modal-close" onclick="document.getElementById('tt-preview-backdrop').remove()" aria-label="Close">${icons.x()}</button>
-      </div>
-
-      ${pendingTimetableLink ? (() => {
-        const when = ttLinkDateLabel(pendingTimetableLink.date);
-        return `<p class="ttp-note tt-link-note" data-testid="tt-link-note">Shared by a classmate${when ? ` on ${escHtml_cd(when)}` : ''}. Nothing is saved until you press Save.${linkMissNoteHtml()}</p>`;
-      })() : ''}
-
-      ${pendingExtractionNeedsReview ? `
-      <!-- Whole-scan warning: unlike the per-row ⚠️ Review badges below (which
-           flag individual rows Tesseract itself was unsure about), this means
-           NO AI provider ever got a chance to cross-check this scan against
-           the photo -- either no Gemini/Groq/OpenRouter key is configured, or
-           every configured one failed or returned nothing usable. Read as
-           "this is a raw, unverified OCR guess", not "some fields are fuzzy". -->
-      <div style="display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb, var(--yellow) 12%, var(--surface-2));border:1px solid var(--yellow);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px">
-        <span style="font-size:var(--text-md);line-height:1">${icons.alert()}</span>
-        <div style="font-size:var(--text-sm);line-height:1.4">
-          ${pendingExtractionNeedsReview === 'device'
-            ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed here, and reading here makes more mistakes. Check every row before saving.`
-            : pendingExtractionNeedsReview === 'backup-ai'
-            ? `<strong>Read by a backup AI.</strong> The main AI was busy, and the backup makes more mistakes on timetables. Check every row before saving, or cancel and scan again in a few minutes.`
-            : pendingExtractionNeedsReview === 'lines'
-            ? `<strong>Some table lines were hard to see.</strong> Check class times, or retake the photo without glare.`
-            : `<strong>Unverified scan.</strong> The AI that double-checks photos couldn't be reached, so your phone read this one alone and it may have mistakes. Check every row before saving, or cancel and scan again in a few minutes.`}
-        </div>
-      </div>
-      ` : ''}
-
-      <!-- Batch Filter & Normalization Controls -->
-      ${list ? `
-      <div class="ttp-batch">
-        <label for="tt-preview-batch-select">Your lab batch</label>
-        <select class="form-select" id="tt-preview-batch-select" onchange="onTimetablePreviewBatchChange(this.value)">
-          ${previewBatchOptionsHtml(batchList)}
-        </select>
-        ${batchList.length && selectedTimetablePreviewBatch === 'all' ? `<p class="ttp-note">We found lab groups ${batchList.map(escHtml_cd).join(', ')}. Pick yours so you only see your own labs.</p>` : ''}
-      </div>` : `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-2);padding:10px 14px;border-radius:var(--radius-sm);margin-bottom:14px;flex-wrap:wrap">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-size:var(--text-base);font-weight:600;color:var(--text-primary)">Your Practical Batch / Section:</span>
-          <select class="form-select" id="tt-preview-batch-select" style="font-size:var(--text-base);width:auto" onchange="onTimetablePreviewBatchChange(this.value)">
-            ${previewBatchOptionsHtml(batchList)}
-          </select>
-        </div>
-        <div style="font-size:var(--text-sm);color:var(--text-muted)">
-          Hides other batch practicals so you only save classes for your section.
-        </div>
-        ${batchList.length && selectedTimetablePreviewBatch === 'all' ? `
-        <div style="flex-basis:100%;font-size:var(--text-sm);font-weight:600;color:var(--accent)">
-          We found lab groups ${batchList.map(escHtml_cd).join(', ')}. Pick yours so you only see your own labs.
-        </div>` : ''}
-      </div>`}
-
-      ${autoOffCount > 0 && !list ? `
-      <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px;line-height:1.4">
-        ${autoOffCount} ${autoOffCount !== 1 ? 'rows look' : 'row looks'} like a room, teacher, batch or free period, so ${autoOffCount !== 1 ? 'they are' : 'it is'} marked <strong style="color:var(--text-primary)">Not a subject</strong>. If one is a real credited subject, set its Type to Lecture.
-      </div>` : ''}
-
-      ${list ? `<div class="ttp-list">${listHtml || `<p class="ttp-note">No classes for batch ${escHtml_cd(selectedTimetablePreviewBatch)}. Pick another batch or add a class.</p>`}</div>` : `
-      <div style="overflow-x:auto;max-height:min(480px, 55vh);margin-bottom:16px;border:1px solid var(--border);border-radius:var(--radius-sm)">
-        <table class="preview-table">
-          <thead>
-            <tr>
-              <th class="ttp-c-day">Day</th>
-              <th class="ttp-c-time">Time</th>
-              <th>Subject Name *</th>
-              <th class="ttp-c-type">Type</th>
-              <th class="ttp-c-batch" style="text-align:center">Batch</th>
-              <th class="ttp-c-code">Code</th>
-              <th class="ttp-c-room">Room</th>
-              <th class="ttp-c-fac">Faculty</th>
-              <th class="ttp-c-status" style="text-align:center">Status</th>
-              <th class="ttp-c-del"><span class="sr-only">Remove</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml.length > 0 ? rowsHtml : `
-              <tr>
-                <td colspan="10" style="text-align:center;padding:24px;color:var(--text-muted)">
-                  No timetable rows matched the chosen batch (${selectedTimetablePreviewBatch}). Change batch or click "Add Class Row" below.
-                </td>
-              </tr>
-            `}
-          </tbody>
-        </table>
-      </div>`}
-
-      ${termNeedsChoice() ? semesterQuestion() : ''}
-      <div class="ttp-actions" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <button class="btn-secondary" onclick="addPreviewEntry()" style="font-size:var(--text-sm);display:flex;align-items:center;gap:5px">
-          ${icons.plus()} Add Class Row
-        </button>
-
-        <div style="display:flex;gap:10px">
-          <button class="btn-secondary" onclick="document.getElementById('tt-preview-backdrop').remove()">Cancel</button>
-          <button class="btn-primary" data-term-save onclick="confirmSaveExtractedTimetable()"${termNeedsChoice() && !termChoice ? ' disabled' : ''}>${termChoice === 'new' ? 'Start new semester' : termChoice === 'update' ? 'Save timetable changes' : 'Confirm &amp; Save Schedule'}</button>
-        </div>
-      </div>
-    </div>
-  `;
+    <div class="modal ttp-link${wide ? ' ttp-two' : ''}" onclick="event.stopPropagation()">
+      <button type="button" class="c2-x" onclick="closeReviewStep()" aria-label="${reviewTrail.length ? 'Go back' : 'Close'}">${icons.x()}</button>
+      <h2 tabindex="-1">${title || (pendingTimetableLink ? 'Your class timetable' : 'Your timetable')}</h2>
+      ${about ? `<p class="ttp-note tt-link-note"${pendingTimetableLink ? ' data-testid="tt-link-note"' : ''}>${about}</p>` : ''}
+      ${body}
+    </div>`;
+  if (!backdrop.isConnected) return;
+  c2FitNames();   // names are measured, so only once on the page
+  if (view) TimetableOcr.drawPhotoPieces(backdrop, view.page);
 }
 
-function previewBatchOptionsHtml(batchList) {
-  const opt = (b) => `<option value="${b}" ${selectedTimetablePreviewBatch === b ? 'selected' : ''}>Batch ${b}</option>`;
-  return `<option value="all" ${selectedTimetablePreviewBatch === 'all' ? 'selected' : ''}>All Batches (No Filter)</option>`
-    + batchList.map(opt).join('')
-    + ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2'].filter(b => !batchList.includes(b)).map(opt).join('');
-}
-
-window.onTimetablePreviewBatchChange = function(val) {
-  selectedTimetablePreviewBatch = val;
+// Shows a step. The screens in timetable-ocr.js load first when a link's review
+// needs them; a scan has them already.
+async function showReviewStep(step) {
   const backdrop = document.getElementById('tt-preview-backdrop');
-  if (backdrop) renderTimetablePreviewModalContent(backdrop);
-};
-
-window.updatePreviewEntry = function(idx, key, val, opts = {}) {
-  if (pendingExtractedSchedule[idx]) {
-    if (key === 'time' || key === 'end') {
-      // The input displays/accepts 12-hour AM/PM (formatDisplayTime, matching
-      // the rest of the app's display convention), but the stored shape
-      // (cos_custom_timetable's time/end fields) stays 24-hour "HH:MM" --
-      // reuse the same parser the OCR extraction itself already relies on
-      // rather than inventing a second one. An unparseable edit is kept as
-      // typed (never silently discarded) so the user can see and fix it.
-      const parsed = normalizeTimetableTime(val);
-      pendingExtractedSchedule[idx][key] = parsed.isValid ? parsed.time : val;
-    } else {
-      pendingExtractedSchedule[idx][key] = val;
-    }
-    if (key === 'subject' && val.trim().length > 0) {
-      previewMixedNames.delete(pendingExtractedSchedule[idx]);
-      // "Name looks right" confirms the name only; a typed name clears the row as before.
-      if (!opts.nameOnly) {
-        pendingExtractedSchedule[idx].isUncertain = false;
-        previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
-      }
-      pendingExtractedSchedule[idx].subjectInferred = false;
-    }
-    // Choosing a type is the student's own call on a doubtful break.
-    if (key === 'type') previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
-    const marked = [...previewOverlapRows, ...previewClashRows];
-    markPreviewOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
-    const markedNow = [...previewOverlapRows, ...previewClashRows];
-    if (key !== 'type' && (markedNow.length !== marked.length || markedNow.some(r => !marked.includes(r)))) {
-      // A moved or retimed row no longer (or now) clashes: redraw the flags and the header.
-      const backdrop = document.getElementById('tt-preview-backdrop');
-      if (backdrop) renderTimetablePreviewModalContent(backdrop);
-    } else if (key === 'type') {
-      // The student decided, so drop the automatic flag, then redraw so
-      // the Status column matches the new Type.
-      pendingExtractedSchedule[idx].autoOff = false;
-      const backdrop = document.getElementById('tt-preview-backdrop');
-      if (backdrop) renderTimetablePreviewModalContent(backdrop);
-    } else if (key === 'day' && previewUsesListLayout()) {
-      // In the list the row moves under its new day.
-      const backdrop = document.getElementById('tt-preview-backdrop');
-      if (backdrop) renderTimetablePreviewModalContent(backdrop);
-    } else {
-      // In the list, the row's two lines follow what was just typed.
-      const sum = document.querySelector(`#preview-row-${idx} > .ttp-sum`);
-      if (sum) sum.innerHTML = previewRowSummaryHtml(pendingExtractedSchedule[idx]);
-      const row = document.getElementById(`preview-row-${idx}`);
-      const item = pendingExtractedSchedule[idx];
-      if (row && (key === 'time' || key === 'day')) {
-        row.querySelector('.ttp-check button')?.setAttribute('aria-label', previewNameLabel(item));
-      }
-      if (row && key === 'subject') {
-        const status = row.querySelector('.ttp-status');
-        if (status) status.innerHTML = previewTableStatus(item);
-        row.classList.toggle(status ? 'preview-row-uncertain' : 'is-check', !!previewNeedsCheck(item));
-        row.querySelector('.ttp-check')?.remove();
-        const field = document.getElementById(`preview-subject-${idx}`);
-        field?.removeAttribute('aria-describedby');
-        field?.classList.toggle('error', !val.trim() && item.type !== 'off');
-        const count = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch) && previewNeedsCheck(r)).length;
-        const label = document.getElementById('ttp-check-count');
-        if (label) {
-          label.textContent = previewCheckLabel(count);
-          label.classList.toggle('ttp-warn', count > 0);
-        }
-      }
+  if (!TimetableOcr && !['inapp', 'ask', 'day'].includes(step)) {
+    try { await loadTimetableOcr(); } catch {
+      showToast('This screen could not load. Check your connection and try again.', 'fail');
+      if (backdrop && !backdrop.firstElementChild) backdrop.remove(); else reviewTrail.pop();
+      return;
     }
   }
+  if (!backdrop?.isConnected) return;
+  reviewStep = step;
+  renderTimetablePreviewModalContent(backdrop);
+}
+const reviewFocus = (...selectors) => {
+  const sheet = document.getElementById('tt-preview-backdrop');
+  selectors.map(s => sheet?.querySelector(s)).find(Boolean)?.focus({ preventScroll: true });
+};
+// Forward to a screen the X comes back from.
+async function openReviewStep(step) {
+  reviewTrail.push({ step: reviewStep, top: document.querySelector('#tt-preview-backdrop .modal')?.scrollTop || 0 });
+  await showReviewStep(step);
+  reviewFocus('.modal > h3', 'h2');
+}
+// The X: back one screen, or out of the review from the first one.
+async function closeReviewStep() {
+  // A class added and left without a name was never one.
+  if (reviewNewRow && !reviewNewRow.subject.trim()) pendingExtractedSchedule.splice(pendingExtractedSchedule.indexOf(reviewNewRow), 1);
+  const back = reviewTrail.pop(), from = reviewStep, row = pendingExtractedSchedule.indexOf(reviewRow);
+  reviewRow = reviewNewRow = null;
+  if (!back) { document.getElementById('tt-preview-backdrop')?.remove(); return; }
+  await showReviewStep(back.step);
+  const modal = document.querySelector('#tt-preview-backdrop .modal');
+  if (modal) modal.scrollTop = back.top;
+  reviewFocus(...(from === 'fix' ? [`[data-row="${row}"]`, '.ttp-yn button:last-child'] : []), 'h2');
+}
+// One class, on its own screen; `field` is where typing starts.
+async function openReviewClass(idx, field) {
+  reviewRow = pendingExtractedSchedule[idx];
+  await openReviewStep('fix');
+  if (field) document.getElementById(`preview-${field}-${idx}`)?.focus();
+}
+async function openReviewDay(day) {
+  await openReviewStep('all');
+  const head = document.querySelector(`#tt-preview-backdrop [data-day="${day}"]`);
+  head?.scrollIntoView({ block: 'start' });
+  head?.focus({ preventScroll: true });
+}
+Object.assign(window, { openReviewStep, closeReviewStep, openReviewClass, openReviewDay });
+
+// Why a row can't be saved as it is: { field, msg, isValid } or null.
+function previewRowError(item) {
+  const day = PREVIEW_DAY_NAMES[item.day] || item.day, at = `${day}, ${formatDisplayTime(item.time)}`;
+  const start = item.time || '10:00', end = item.end || '11:00', kind = previewCheckKind(item);
+  if (kind === 'name') return { field: 'subject', msg: `${at}: add the subject name.` };
+  if (kind === 'inside') return { field: 'time', msg: `${at}: this ${item.subject || 'break'} is inside a class. Remove it or change its time.` };
+  if (kind !== 'time') return null;
+  if (classTimesBackwards(start, end)) return { field: 'end', msg: `${at}: the end time must be after the start time.`, isValid: v => !classTimesBackwards(start, v) };
+  const endOnly = normalizeTimetableTime(start).isValid;
+  return { field: endOnly ? 'end' : 'time', msg: `${day} row, ${endOnly ? 'end' : 'start'} time: write it like 9:30 AM.`,
+    isValid: v => normalizeTimetableTime(endOnly ? `${start} - ${v}` : `${v} - ${end}`).isValid };
+}
+// Says it under the fields of the class that is open.
+function showPreviewRowError({ field, msg, isValid }) {
+  const id = pendingExtractedSchedule.indexOf(reviewRow), input = document.getElementById(`preview-${field}-${id}`);
+  if (input) reportFormErrors([{ input, msg, isValid, anchor: document.getElementById(`preview-${field === 'subject' ? 'subject' : 'end'}-${id}`).closest('label') }]);
+}
+window.finishReviewClass = function() {
+  markPreviewOverlaps(previewKept());
+  const error = previewRowError(reviewRow);
+  if (error) return showPreviewRowError(error);
+  reviewNewRow = null;
+  return closeReviewStep();
+};
+
+function settlePreviewRow(item) {
+  item.isUncertain = item.subjectInferred = false;
+  previewMixedNames.delete(item);
+  previewBreakDoubt.delete(item);
+}
+// "Yes": this class is right as it stands, name and time.
+window.acceptPreviewRow = function(idx) {
+  const item = pendingExtractedSchedule[idx];
+  settlePreviewRow(item);
+  previewClashes(item).forEach(r => previewClashOk.add(previewPairKey(item, r)));
+  reviewSettled = item;
+  renderTimetablePreviewModalContent(document.getElementById('tt-preview-backdrop'));
+  reviewSettled = null;
+  reviewFocus('.ttp-yn button:last-child', 'h2');
+};
+
+window.updatePreviewEntry = function(idx, key, val) {
+  const item = pendingExtractedSchedule[idx];
+  if (!item) return;
+  // The fields show and take 12-hour AM/PM like the rest of the app; the stored
+  // time stays 24-hour "HH:MM". One that can't be read is kept as typed, so the
+  // student can see it and fix it.
+  const time = key === 'time' || key === 'end' ? normalizeTimetableTime(val) : null;
+  item[key] = time?.isValid ? time.time : val;
+  // A typed name settles the row. A new time or day alone does not: it is asked about once more.
+  if (key === 'subject' && val.trim()) settlePreviewRow(item);
+  // Choosing a type is the student's own call on a doubtful break or "Not a class".
+  if (key === 'type') { previewBreakDoubt.delete(item); item.autoOff = false; }
+  markPreviewOverlaps(previewKept());
+  const sheet = document.querySelector('#tt-preview-backdrop .modal');
+  if (!sheet || reviewStep !== 'fix' || item !== reviewRow) return;
+  if (!reviewNewRow) sheet.querySelector('h2').textContent = `${PREVIEW_DAY_NAMES[item.day] || item.day}, ${formatDisplayTime(item.time)}`;
+  sheet.querySelector('.ttp-fix-note').textContent = TimetableOcr.fixNote({ row: item, inside: previewOverlapRows.has(item) });
 };
 
 window.removePreviewEntry = function(idx) {
-  pendingExtractedSchedule.splice(idx, 1);
-  const backdrop = document.getElementById('tt-preview-backdrop');
-  if (backdrop) renderTimetablePreviewModalContent(backdrop);
+  const [gone] = pendingExtractedSchedule.splice(idx, 1);
+  if (gone === reviewRow) { reviewNewRow = null; return closeReviewStep(); }
+  renderTimetablePreviewModalContent(document.getElementById('tt-preview-backdrop'));
+  return reviewFocus('.ttp-yn button:last-child', 'h2');
 };
 
 window.addPreviewEntry = function() {
-  pendingExtractedSchedule.push({
-    day: 'Mon',
-    time: '10:00',
-    end: '11:00',
-    subject: '',
-    code: '',
-    room: '',
-    teacher: '',
-    type: 'lecture',
-    batches: selectedTimetablePreviewBatch !== 'all' ? [selectedTimetablePreviewBatch] : [],
-    isUncertain: true
-  });
-  const backdrop = document.getElementById('tt-preview-backdrop');
-  if (backdrop) renderTimetablePreviewModalContent(backdrop);
-  // In the list the new row opens at the end of its day: bring it into view.
-  document.querySelector(`details#preview-row-${pendingExtractedSchedule.length - 1}`)?.scrollIntoView({ block: 'nearest' });
+  reviewNewRow = { day: 'Mon', time: '10:00', end: '11:00', subject: '', code: '', room: '', teacher: '', type: 'lecture',
+    batches: selectedTimetablePreviewBatch !== 'all' ? [selectedTimetablePreviewBatch] : [], isUncertain: true };
+  return openReviewClass(pendingExtractedSchedule.push(reviewNewRow) - 1, 'subject');
 };
+
+window.checkWeakRead = () => { reviewTrail = []; return showReviewStep(reviewFirstStep()).then(() => reviewFocus('.modal > h3', 'h2')); };
+window.scanAnotherPhoto = () => { closeScanScreens(); selectTimetableFile(); };
+window.typeInsteadOfPhoto = () => { closeScanScreens(); showTimetableEntryModal(state.ttDay, null); };
+function closeScanScreens() {
+  document.getElementById('tt-preview-backdrop')?.remove();
+  document.getElementById('tt-upload-error-backdrop')?.remove();
+}
 
 window.confirmSaveExtractedTimetable = function() {
   if (!allowSemesterEdit()) return false;
-  const toSave = pendingExtractedSchedule.filter(item => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
+  const toSave = previewKept();
+  if (!toSave.length) { showToast('Add at least one class first.', 'note'); return; }
 
-  if (!toSave.length) {
-    const msg = 'Add at least one class, or pick "All batches".';
-    const batchEl = previewField('tt-preview-batch-select');
-    const saveRow = document.querySelector('#tt-preview-backdrop .btn-primary[onclick^="confirmSaveExtractedTimetable"]')?.parentElement;
-    if (batchEl && saveRow) reportFormErrors([{ input: batchEl, msg, isValid: () => pendingExtractedSchedule.some(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)), anchor: saveRow.previousElementSibling || saveRow }]);
-    else showToast(msg, 'note');
-    return;
-  }
-
-  // 1. Validate that all kept entries have valid subject names
-  const dayFull = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
-  for (let i = 0; i < toSave.length; i++) {
-    const item = toSave[i];
-    const idx = pendingExtractedSchedule.indexOf(item);
-    const day = dayFull[item.day] || item.day;
-    const subj = (item.subject || '').trim();
-    if (!subj && item.type !== 'off') {
-      const msg = `${day}, ${formatDisplayTime(item.time)}: add the subject name.`;
-      const subjEl = previewField(`preview-subject-${idx}`);
-      revealPreviewField(subjEl);
-      if (subjEl) reportFormErrors([{ input: subjEl, msg }]); else showToast(msg, 'fail');
-      return;
-    }
-
-    // Validate times
-    const timeNorm = normalizeTimetableTime(`${item.time || '10:00'} - ${item.end || '11:00'}`);
-    if (!timeNorm.isValid) {
-      const msg = `${day} row, start time: write it like 9:30 AM.`;
-      const timeEl = previewField(`preview-time-${idx}`);
-      const subjEl = previewField(`preview-subject-${idx}`);
-      // The note sits under the row's wide subject cell; the time cell is narrow.
-      revealPreviewField(timeEl);
-      if (timeEl) reportFormErrors([{ input: timeEl, msg, isValid: (v) => normalizeTimetableTime(`${v} - ${item.end || '11:00'}`).isValid, anchor: subjEl || timeEl }]);
-      else showToast(msg, 'fail');
-      return;
-    }
-    if (classTimesBackwards(item.time || '10:00', item.end || '11:00')) {
-      const msg = `${day}, ${formatDisplayTime(item.time)}: the end time must be after the start time.`;
-      const endEl = previewField(`preview-end-${idx}`);
-      const subjEl = previewField(`preview-subject-${idx}`);
-      revealPreviewField(endEl);
-      if (endEl) reportFormErrors([{ input: endEl, msg, isValid: (v) => !classTimesBackwards(item.time || '10:00', v), anchor: subjEl || endEl }]);
-      else showToast(msg, 'fail');
-      return;
-    }
-  }
-
-  // 2. A break inside a class can't be saved as it is.
-  const clash = [...previewBreakOverlaps(toSave)][0];
-  if (clash) {
-    const idx = pendingExtractedSchedule.indexOf(clash);
-    const msg = `${dayFull[clash.day] || clash.day}, ${formatDisplayTime(clash.time)}: this ${clash.subject || 'break'} is inside a class. Remove it or change its time.`;
-    const timeEl = previewField(`preview-time-${idx}`);
-    revealPreviewField(timeEl);
-    if (timeEl) reportFormErrors([{ input: timeEl, msg, anchor: document.getElementById(`preview-subject-${idx}`) || timeEl }]);
-    else showToast(msg, 'fail');
+  // 1. A class with no name, a time that can't be read or a break inside a
+  // class can't be saved: that class opens, at the field to fix.
+  markPreviewOverlaps(toSave);
+  const wrong = toSave.find(previewRowError);
+  if (wrong) {
+    const error = previewRowError(wrong);
+    openReviewClass(pendingExtractedSchedule.indexOf(wrong)).then(() => showPreviewRowError(error));
     return;
   }
 
@@ -6568,7 +6292,8 @@ window.confirmSaveExtractedTimetable = function() {
     newTT[d].sort((a,b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   });
 
-  if (termNeedsChoice() && !termChoice) return;
+  // 2. Which semester it is for gets its own screen (a link's day already asks).
+  if (termNeedsChoice() && !termChoice) { if (reviewStep !== 'day' && reviewStep !== 'term') openReviewStep('term'); return; }
   if (semesterLocal() && (termChoice === 'new' || !termNeedsChoice())) {
     const group = selectedTimetablePreviewBatch !== 'all' ? selectedTimetablePreviewBatch
       : pendingExtractedSchedule.some(c => c.batches?.length) ? '' : liveProfile.batch || '';
@@ -6885,6 +6610,7 @@ async function openTimetableLink(code) {
   document.getElementById('tt-preview-backdrop')?.remove();
   pendingExtractionNeedsReview = false;
   showTimetablePreviewModal(link.rows, { link: { date: link.date, groups: link.groups } });
+  loadTimetableOcr().catch(() => {});   // draws "Check all classes", so fetch it while they look
   return true;
 }
 window.openTimetableLink = openTimetableLink;
@@ -13636,7 +13362,7 @@ function c2NameHTML(c) {
 }
 // Swaps a class name that would be cut for the longest shorter name that fits, at the width it has now. Display only.
 function c2FitNames() {
-  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
+  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short], .ttp-wk b[data-short]').forEach(b => {
     let names;
     try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
     for (const n of names) {
@@ -17795,7 +17521,7 @@ function renderTimetable() {
     content = `
       <div class="tt-open${weekEmpty ? ' is-week' : ''}">
         <h2 class="tt-open-title">${weekEmpty ? 'Your week is still open.' : `No classes on ${DAY_NAMES[day]}.`}</h2>
-        <p class="tt-open-sub">${weekEmpty ? 'Add a class by hand or scan your timetable. You can also study without one.' : 'Add a class by hand or scan a photo of your timetable.'}</p>
+        <p class="tt-open-sub">${weekEmpty ? 'Add a class by hand or scan a photo of your timetable. Got a PDF? Screenshot it first.' : 'Add a class by hand or scan a photo of your timetable.'}</p>
         <div class="tt-open-acts">
           <button class="btn-primary" onclick="showTimetableEntryModal(${day}, null)">Add class</button>
           <button class="btn-secondary" onclick="triggerTimetableImport()">${icons.camera()} Scan timetable photo</button>
@@ -25434,7 +25160,6 @@ window.showAttendanceScanReviewModal = (...a) => callScanner('showAttendanceScan
 
 // Timetable Image Upload & Preview Modal
 window.showTimetablePreviewModal      = showTimetablePreviewModal;
-window.onTimetablePreviewBatchChange  = onTimetablePreviewBatchChange;
 window.updatePreviewEntry             = updatePreviewEntry;
 window.removePreviewEntry             = removePreviewEntry;
 window.confirmSaveExtractedTimetable  = window.confirmSaveExtractedTimetable;

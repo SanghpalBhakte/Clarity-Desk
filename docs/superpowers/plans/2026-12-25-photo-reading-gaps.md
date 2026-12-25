@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans, one PR at a time, in one session (the PRs are small and each builds on the last). Steps use `- [ ]`.
 
-**Status:** approved by the owner 2026-12-25 (PR 1 first, one part at a time, plus the 6 online reads). PR 1 merged 2026-12-26 (#726). PR 2 built 2026-12-26. All 6 online reads used (results under "Better testing"). PR 3 still needs its own yes on pictures.
+**Status:** approved by the owner 2026-12-25 (PR 1 first, one part at a time, plus the 6 online reads). PR 1 merged 2026-12-26 (#726). PR 2 built 2026-12-26. All 6 online reads used (results under "Better testing"). PR 3 approved 2026-12-26 with a new design (see PR 3).
 
 **Built and measured on the twelve pictures [M]** (the tables further down are the prototype's numbers):
 
@@ -171,28 +171,27 @@ Scores are right + untidy hours of 565, then wrong rows that say Ready. All [M] 
 
 ### PR 3: Say plainly what could not be read
 
-**Student notices:**
-- When most of the sheet was unreadable: "Most of this photo was too small or blurry to read. Take it closer and straight on, or ask for the original file and screenshot it."
-- When the sheet has several classes or days across the top: "This sheet has a layout this phone can't read yet. Crop it to your class, or add classes yourself."
-- In the review, for an empty weekday: "No classes on Thursday. Is that right?"
-- In the review: "First class 10:00 AM, last ends 5:00 PM", so an hour's shift can be seen.
-- Beside the photo button: "PDF? Take a screenshot of it first."
+The first pictures (extra lines in the old review) were sent back on 2026-12-26: they brought back clutter that had been removed. The replacement is `docs/superpowers/specs/2026-12-26-photo-review-design.md`, approved the same day.
 
-This changes how a screen looks, so **before/after pictures come first and need a separate yes**. The wording above is a draft. The review lines must replace or fold something (`docs/POLISH.md`).
-
-**Files:** `timetable-ocr.js` (new `phoneReadProblem(cells, layout) -> '' | 'unreadable' | 'layout'` and `reviewNotes(rows) -> string[]`); `app.js` in place, no added lines; `tests/unclear-scan.spec.ts`; `tests/scan-review.spec.ts`.
+**Files:** `timetable-ocr.js` (why a read failed, each row's piece of the photo, every review screen); `app.js` (rows, checks, saving; about 280 lines of the old review go); `style.css`; `tests/verify_unread_photo.mjs`, `tests/scan-review.spec.ts`, `tests/timetable-link.spec.ts` and the specs that press the old button names.
 
 **Evidence:**
-- Median confidence under 60 picks out p-08 and p-09 and none of the other ten [M]. p-10 needs the layout rule, which is not prototyped.
-- The empty-weekday note would catch any dropped Monday to Friday (60 of 60) with no false note on the 12 real timetables [M]. A dropped Saturday would not be caught.
-- Finding the hour's shift automatically caught only 2 of 12, so the student is shown the times instead [M].
+- How sure the reader was (median) is under 60 on p-08 and p-09 and 76 or more on the other ten [M]. p-10 is caught by its layout: the same departments come round under every day [M].
+- An empty weekday would show for any dropped Monday to Friday (60 of 60) and on none of the 12 real timetables [M]. A dropped Saturday is not flagged.
+- Finding an hour's shift automatically caught only 2 of 12, so the week shows its times instead [M].
 
-- [ ] Tests first: median 31 gives `unreadable`; 76 gives `''`; a week without Thursday gives one note; a full week gives none; the notes never block Save.
-- [ ] Screenshots, owner's yes, build, `npm run test:visual`, Linux screenshots.
+- [x] Why a read failed: `phoneReadProblem`, tests first, no message on the nine readable pictures.
+- [x] Each row carries the place it was read from; two joined hours keep both; nothing of it is saved.
+- [x] Week drawing: times, lost day, several labs at once, short and long classes, no cut names.
+- [x] Ask, week with checks, fix, all classes, semester question; the old review comes out.
+- [x] Can't-read and weak-read screens.
+- [x] Specs, docs, line limits, both kits.
+- [ ] `npm run test:visual`, Linux screenshots.
 
-**Scores:** class hours do not change. Pictures that fail without a clear reason: 3 to 0 expected [G].
-**Could get worse:** a student with a free weekday sees a needless question.
-**Stop if:** a message appears on any of the nine readable pictures.
+**Seen on the way, not done here:** on pictures 01 and 02 the reader's local contrast step turns plain paper beside a word into a dark block, and those are the cells it misreads ("DEMP" became "Moe"). Worth its own small change with both kits.
+
+**Could get worse:** a student with a free weekday reads "None found" there. It asks nothing and never blocks saving.
+**Stop if:** a message appears on any of the nine readable pictures, or a class that needs a check looks filled in.
 
 ### PR 4: Attendance rows the phone isn't sure of say Check
 

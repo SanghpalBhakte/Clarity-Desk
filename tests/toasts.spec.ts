@@ -966,7 +966,6 @@ const LINKS = JSON.stringify([{ name: 'Physics', code: 'PHY', color: '#394B63', 
 const ROWS: Row[] = [
   { name: 'timetable row subject', open: `showTimetablePreviewModal([{ day: 'Mon', time: '09:00', end: '10:00', subject: '', type: 'lecture' }])`, trigger: `confirmSaveExtractedTimetable()`, field: '#preview-subject-0', note: 'Monday, 9:00 AM: add the subject name.', valid: 'Physics' },
   { name: 'timetable row time', open: `showTimetablePreviewModal([{ day: 'Tue', time: '25:99', end: '26:99', subject: 'Physics', type: 'lecture' }])`, trigger: `confirmSaveExtractedTimetable()`, field: '#preview-time-0', note: 'Tuesday row, start time: write it like 9:30 AM.', valid: '9:30 AM' },
-  { name: 'timetable no classes', open: `showTimetablePreviewModal([])`, trigger: `confirmSaveExtractedTimetable()`, field: '#tt-preview-batch-select', note: 'Add at least one class, or pick "All batches".', valid: null },
   { name: 'holiday start', open: `showHolidayModal(); document.getElementById('holiday-start').value = '2020-01-01'`, trigger: `confirmHolidayModal()`, field: '#holiday-start', note: 'Pick a first day off from today on', valid: '__today__' },
   { name: 'holiday end', open: `showHolidayModal(); document.getElementById('holiday-start').value = '__today__'; const o = document.getElementById('holiday-open'); if (o && o.checked) o.click(); document.getElementById('holiday-end').value = '2020-01-01'`, trigger: `confirmHolidayModal()`, field: '#holiday-end', note: 'The last day off has to be on or after the first', valid: '2099-01-01' },
   { name: 'baseline subject', open: `showBaselineModal(); const s = document.getElementById('ab-subject-select'); if (s) { s.value = '__new__'; s.dispatchEvent(new Event('change', { bubbles: true })); }`, trigger: `saveSubjectBaselineFromModal()`, field: '#ab-new-subject-name', note: 'Pick the subject this baseline is for', valid: 'Physics' },
@@ -990,6 +989,7 @@ test.describe('field errors', () => {
       if (/Syllabus/.test(r.open)) await preloadSyllabus(page);
       if (/addLink/.test(r.open)) await preloadVault(page);
       await run(page, r.open.replace(/__today__/g, today()));
+      if (/TimetablePreview/.test(r.open)) await page.locator('#tt-preview-backdrop h2').waitFor();   // its screens are a lazy file
       await run(page, r.trigger);
       const n = await noteFor(page, r.field);
       expect(n.text).toBe(r.note);
@@ -1006,6 +1006,15 @@ test.describe('field errors', () => {
       }
     });
   }
+
+  test('a timetable review with no classes left asks for one, and saves nothing', async ({ page }) => {
+    const before = await page.evaluate(() => localStorage.getItem('cos_custom_timetable'));
+    await run(page, `showTimetablePreviewModal([])`);
+    await expect(page.locator('#tt-preview-backdrop').getByRole('button', { name: 'Add a class' })).toBeVisible();
+    await run(page, `confirmSaveExtractedTimetable()`);
+    await expect(page.locator('#toast-container .toast.toast-show')).toContainText('Add at least one class first.');
+    expect(await page.evaluate(() => localStorage.getItem('cos_custom_timetable'))).toBe(before);
+  });
 
   test('empty add task: notes under each field, first focused, one summary, no toast', async ({ page }) => {
     await run(page, `showAddTaskModal(); document.getElementById('task-due').value = ''`);

@@ -31,7 +31,7 @@
 //   --phones 320,360    phone widths to shoot instead of 390; files end in
 //                       -mobile-<width>.png.
 //   --screen scan-review  the timetable scan review sheet (#539) over a sample
-//                       scan: long names, two lab batches, a blank and a "not a
+//                       scan (the week, after picking a lab group): long names, two lab groups, a blank and a "not a
 //                       subject" row. Checks measure the sheet, not the page under it.
 //   Direct runs are cached in test-results/ui-council-cache/<hash>/, keyed on
 //   index.html, app.js, style.css, data.js, this script, the screen and the
@@ -230,7 +230,10 @@ async function runShots(browser, cfg) {
         await page.waitForFunction(() => typeof window.navigateTo === 'function');
         await page.evaluate((p) => window.navigateTo(p), cfg.page);
         if (cfg.scan) {
-          await page.evaluate((s) => window.showTimetablePreviewModal(s), cfg.scan);
+          await page.evaluate((s) => window.showTimetablePreviewModal(s, { fromScan: true }), cfg.scan);
+          await page.waitForSelector('#tt-preview-backdrop h2');
+          await page.evaluate(() => document.querySelector('#tt-preview-backdrop [data-group]')?.click());
+          await page.waitForSelector('#tt-preview-backdrop .ttp-wk');
           // A real scan takes longer than a milestone card stays up; don't shoot one over the sheet.
           await page.addStyleTag({ content: '.celebrate-card { display: none !important; }' });
         }

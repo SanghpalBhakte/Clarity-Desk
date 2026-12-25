@@ -53,15 +53,14 @@ const FIXTURE = [
   { day: 'Tue', time: '10:15', end: '11:15', subject: 'History', code: 'HIS', type: 'lecture' },
 ];
 
-test('Scan preview and save message count 4 classes, not 6, and never claim every row read clearly', async ({ page }) => {
+test('Scan review and save message count 4 classes, not 6', async ({ page }) => {
   await open(page);
   await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), FIXTURE);
   const preview = page.locator('#tt-preview-backdrop');
-  await expect(preview).toContainText('4 classes and 2 breaks found');
+  await expect(preview.getByRole('button', { name: 'See all 4 classes' })).toBeVisible();
   await expect(preview).not.toContainText('6 classes');
-  await expect(preview).not.toContainText('All rows read clearly');
 
-  await preview.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await preview.getByRole('button', { name: 'Add to my desk' }).click();
   // A timetable is already saved here, so the replacement is confirmed first (pre-rollout review).
   await page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Replace timetable' }).click();
   await expect(preview).toBeHidden();
@@ -73,13 +72,15 @@ test('Scan preview: a row ending before it starts is refused inline and nothing 
   const before = await savedTimetable(page);
   await page.evaluate((s) => (window as any).showTimetablePreviewModal(s), FIXTURE);
   const preview = page.locator('#tt-preview-backdrop');
-  // On a phone the row's fields open with a tap (#539).
-  await preview.locator('#preview-row-0 > summary').click();
+  await preview.locator('.ttp-wk-b').first().click();
   const end = preview.locator('#preview-end-0');
   await end.fill('8:00 AM');
   await end.dispatchEvent('change');
-  await preview.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
-  await expect(preview).toBeVisible();
+  // The same words from "Done" on that class and from saving the week.
+  await preview.getByRole('button', { name: 'Done' }).click();
+  await expect(preview.getByText(/the end time must be after the start time/)).toBeVisible();
+  await preview.getByRole('button', { name: 'Go back' }).click();
+  await preview.getByRole('button', { name: 'Add to my desk' }).click();
   await expect(preview.getByText(/the end time must be after the start time/)).toBeVisible();
   expect(await savedTimetable(page)).toBe(before);
 });
