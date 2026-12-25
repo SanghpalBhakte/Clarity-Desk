@@ -32,6 +32,8 @@ async function open(browser: Browser, o: any = {}): Promise<Bar> {
   await p.goto('/', { waitUntil: 'load' });
   if (!o.blocked) await p.waitForFunction(() => !!(window as any).tabAnswer);
   await p.clock.runFor(1500);
+  // An iPhone's scroll bar floats over the page. On Linux, Safari's engine gives it 6 px, which moves the tabs.
+  if (browser.browserType().name() === 'webkit') await p.addStyleTag({ content: '::-webkit-scrollbar{display:none}' });
   if (o.root) await p.addStyleTag({ content: `html{font-size:${o.root}px!important}` });
   // Start-up messages (a countdown card) are not what these tests are about.
   await p.evaluate(() => { const s = (window as any).toastState; s.ordinaryQueue = []; if (s.visible) (window as any).closeToast(s.visible, true); document.querySelectorAll('.celebrate-card').forEach((e) => e.remove()); });
@@ -115,7 +117,7 @@ test.describe('the nav bar keeps working', () => {
   test('the bar is exactly the same afterwards', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser);
-    for (const [t] of TABS) { await p.evaluate((x) => (window as any).navigateTo(x), t); await tick(p, 500); const before = await bar(p); await send(p, TALK.say); await tick(p, 700); await tick(p, 12000); expect(await bar(p), t).toEqual(before); expect(await p.locator('.cd-say').count()).toBe(0); }
+    for (const [t] of TABS) { await p.evaluate((x) => (window as any).navigateTo(x), t); await tick(p, 500); const before = await bar(p); await send(p, TALK.say); await tick(p, 700); await tick(p, 12000); expect(await bar(p), t).toEqual(before); await expect(p.locator('.cd-say')).toHaveCount(0); }
     await fine(p);
   });
 
@@ -162,9 +164,11 @@ test.describe('the nav bar keeps working', () => {
   test('turning the phone, and growing to laptop size', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser); await phase(p, 'do');
-    await p.setViewportSize({ width: 700, height: 393 }); await tick(p, 100); healthy(await bar(p), 'turned');
-    await p.setViewportSize({ width: 1280, height: 800 }); await tick(p, 100);
-    await p.setViewportSize({ width: 393, height: 852 }); await tick(p, 100); healthy(await bar(p), 'back');
+    // The browser tells the page about its new size a moment later: wait until the message has moved.
+    const sits = (where: string) => expect(p.locator(`${where} .cd-say[data-phase="do"]`)).toBeVisible();
+    await p.setViewportSize({ width: 700, height: 393 }); await tick(p, 100); await sits('.bottom-nav'); healthy(await bar(p), 'turned');
+    await p.setViewportSize({ width: 1280, height: 800 }); await tick(p, 100); await sits('.sidebar');
+    await p.setViewportSize({ width: 393, height: 852 }); await tick(p, 100); await sits('.bottom-nav'); healthy(await bar(p), 'back');
     await tap(p, 'subjects'); await tick(p, 50); expect((await bar(p)).page).toBe('subjects'); await fine(p);
   });
 

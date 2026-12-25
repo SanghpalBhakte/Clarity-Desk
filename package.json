@@ -17,7 +17,7 @@
     "test:screens": "playwright test tests/today-card.spec.ts tests/backup-reminder.spec.ts tests/c2-shell.spec.ts tests/first-deadline.spec.ts tests/last-backup.spec.ts tests/mark-subjects.spec.ts tests/more-sheet-focus.spec.ts tests/new-user-defaults.spec.ts tests/onboarding-polish.spec.ts tests/photo-choice-timetable-syllabus.spec.ts tests/photo-choice.spec.ts tests/photo-reference.spec.ts tests/reminder-presets.spec.ts tests/subject-short-names.spec.ts tests/syllabus-lazy.spec.ts tests/timetable-small-fixes.spec.ts tests/today-c2.spec.ts tests/today-lighter.spec.ts tests/vault-dragdrop.spec.ts tests/vault-lazy.spec.ts tests/tab-answers.spec.ts tests/dev-notes.spec.ts tests/crash-counts.spec.ts --project=chromium-desktop",
     "test:a11y":"playwright test tests/a11y.spec.ts --project=chromium-desktop --project=chromium-mobile",
     "test:mobile": "playwright test tests/mobile-layout.spec.ts tests/tab-answers.spec.ts --project=chromium-mobile",
-    "test:iphone": "playwright test --project=webkit-iphone --workers=2",
+    "test:iphone": "playwright test --project=webkit-iphone --fully-parallel --workers=3",
     "test:smoke": "playwright test tests/post-deploy-smoke.spec.ts tests/polish.spec.ts --project=chromium-desktop",
     "board:compare": "node tests/board-side-by-side.mjs",
     "test:ocr-kit": "node tests/verify_ocr_test_kit.mjs",

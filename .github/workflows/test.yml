@@ -271,8 +271,8 @@ jobs:
           if-no-files-found: ignore
 
   # The screens students use most, in Safari's engine at iPhone size (project webkit-iphone in
-  # playwright.config.ts), and the saved app with no network. Two test files at a time
-  # (--workers=2 in package.json): they only read from the local server, and one at a time is ~4 min.
+  # playwright.config.ts), and the saved app with no network. Three tests at a
+  # time (package.json): they only read from the local server, and two at a time took 7 min on CI.
   iphone:
     runs-on: ubuntu-latest
     timeout-minutes: 20
