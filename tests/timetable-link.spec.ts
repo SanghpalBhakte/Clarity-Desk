@@ -210,7 +210,7 @@ test('each lab group shows its next lab, and picking one shows the next college 
   await seed(page);   // Wednesday 9 Dec, 12:00
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
   await expect(review(page).getByRole('heading', { name: 'Which lab group are you in?' })).toBeVisible();
-  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab today, 2:00 PM');
+  await expect(review(page).locator('[data-group="B2"]')).toHaveText(/Lab\s*Today, 2:00 PM$/);   // "Lab" once
   await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: /Another group/ })).toHaveCount(0);
 
@@ -283,7 +283,7 @@ test('a class turned into "Not a subject" is named before saving, and can be put
 test('during a holiday with no end, the preview is a usual day, never "Today"', async ({ page }) => {
   await seed(page, { cos_holiday: JSON.stringify({ on: true, since: '2026-12-01' }) });
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
-  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab on a usual Wednesday, 2:00 PM');
+  await expect(review(page).locator('[data-group="B2"]')).toHaveText(/Lab\s*A usual Wednesday, 2:00 PM$/);
   await pickGroup(page, 'B2');
   await expect(review(page).getByRole('heading', { name: 'A usual Wednesday' })).toBeVisible();
   await expect(review(page).locator('.c2-st')).toHaveCount(0);

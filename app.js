@@ -5987,7 +5987,9 @@ function linkReviewAskHtml() {
     // After its last class today, "today" must not name a lab that has ended.
     const c = next && (next.rows.find(r => next.days || next.sample || timeToMinutes(r.end) > currentTimeMinutes()));
     const day = next ? linkReviewDayName(next) : '';
-    const when = c ? `${c.type === 'lab' ? 'Lab' : 'Class'} ${next.sample ? day.replace('A usual', 'on a usual') : next.days < 2 ? day.toLowerCase() : day}, ${formatDisplayTime(c.time)}` : '';
+    // "OS Lab" says it is a lab already.
+    const kind = !c || / Lab$/.test(c.subject) ? '' : c.type === 'lab' ? 'Lab' : 'Class';
+    const when = c ? `${!kind ? day : `${kind} ${next.sample ? day.replace('A usual', 'on a usual') : next.days < 2 ? day.toLowerCase() : day}`}, ${formatDisplayTime(c.time)}` : '';
     return `<li class="c2-row"><button type="button" class="c2-face" data-group="${escAttr_cd(g)}" onclick="pickLinkGroup(this.dataset.group)"><span class="ttp-link-g">${escHtml_cd(g)}</span><span class="c2-nm">${c ? c2NameHTML(c) : ''}${when ? `<small>${when}</small>` : ''}</span></button></li>`;
   }).join('');
   const plain = (label, sub, call) => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" onclick="${call}"><span class="c2-nm"><b>${label}</b><small>${sub}</small></span></button></li>`;
