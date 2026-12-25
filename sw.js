@@ -12,7 +12,7 @@ let slowUntil = 0;
 // URLs are spelled exactly as index.html requests them (with ?v=N, or the
 // jsDelivr copy pinned to the deployed commit), so the install step and the
 // page share one download. scripts/ship.mjs bumps ?v=N and sets the commit.
-// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen) and tab-answer.js (messages in the open tab) are precached so Ask Desk, the photo
+// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen), tab-answer.js (messages in the open tab) and dev-notes.js are precached so Ask Desk, the photo
 // scans and the first-run tour work offline even though app.js imports them lazily. deadline-import-worker.js (long chats only; the
 // main thread is the fallback) and vendor/jszip.min.js (.zip exports) are cached on first use instead.
 const PRECACHE_ASSETS = [
@@ -32,6 +32,7 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/welcome-tour.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/start-link.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/tab-answer.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/dev-notes.js',
   './manifest.json',
   'favicon.ico?v=367',
   'favicon.svg?v=367',
@@ -62,7 +63,8 @@ const FILE_IDS = {
   'deadline-import.js': 'b01d58cdc3ab',
   'welcome-tour.js': '1a848468ee49',
   'start-link.js': '7cc851c380eb',
-  'tab-answer.js': '000000000000'
+  'tab-answer.js': '000000000000',
+  'dev-notes.js': '000000000000'
 };
 const FILES_NOTE = './app-files.json';
 // The app file a jsDelivr address stands for (app.min.js is app.js), or '' for any other address.

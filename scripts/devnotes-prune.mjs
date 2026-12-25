@@ -1,4 +1,4 @@
-// Keeps DEV_UPDATES in data.js from growing for ever: every first visit
+// Keeps DEV_UPDATES in dev-notes.js from growing for ever: every phone
 // downloads it. Works on the source text, so kept entries stay byte for byte.
 
 export const KEEP_DAYS = 31;

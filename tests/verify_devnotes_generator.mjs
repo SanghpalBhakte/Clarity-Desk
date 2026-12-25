@@ -110,8 +110,8 @@ Nothing changes for students.`;
 {
   const ship = fs.readFileSync(new URL('../scripts/ship.mjs', import.meta.url), 'utf8');
   check('ship does not add "(vN)" to the commit message', !/message \+= ` \(v\$\{ver\}\)`/.test(ship));
-  const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  const devNoteText = eval(`(${app.match(/function devNoteText\(s\) \{[\s\S]*?\n\}/)[0]})`);
+  const app = fs.readFileSync(new URL('../dev-notes.js', import.meta.url), 'utf8');
+  const devNoteText = eval(`(${app.match(/function devNoteText\(s\) \{[\s\S]*?\n  \}/)[0]})`);
   check('old "(v194)" label is hidden', devNoteText('The countdown now works for any exam. (v194)') === 'The countdown now works for any exam.');
   check('text without a label is unchanged', devNoteText('Holiday mode now has start and end dates') === 'Holiday mode now has start and end dates');
   check('"(v2)" in the middle is kept', devNoteText('Attendance (v2) math is faster.') === 'Attendance (v2) math is faster.');
@@ -144,6 +144,8 @@ Nothing changes for students.`;
   check('text it cannot read is never deleted', pruneDevUpdates(odd, today) === odd && pruneDevUpdates(inline, today) === inline);
 
   const gen = fs.readFileSync(new URL('../scripts/generate-devnotes.mjs', import.meta.url), 'utf8');
+  const real = fs.readFileSync(new URL('../dev-notes.js', import.meta.url), 'utf8');
+  check('the generator writes to dev-notes.js, whose code pruning leaves alone', /path\.join\(ROOT, 'dev-notes\.js'\)/.test(gen) && ids(pruneDevUpdates(real, '2099-01-01')).length === 20 && pruneDevUpdates(real, '2099-01-01').startsWith(real.slice(0, real.indexOf('export const DEV_UPDATES'))));
   check('ids are chosen before pruning', gen.indexOf('let nextIdNum') < gen.indexOf('pruneDevUpdates(updatedSrc'));
 }
 
