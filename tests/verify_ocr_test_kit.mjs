@@ -98,6 +98,14 @@ const FLOORS = AI_MODE || REPLAY
   : kitIdx !== -1 ? {} // another kit reuses these names
   : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.25, precision: 0.35 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
 
+// The same for what the student sees in the review, on the phone (2026-12-25):
+// [fewest hours with the right class, most wrong classes that look Ready].
+// Lower the second number when a fix makes it possible; never raise it.
+const SEEN = AI_MODE || REPLAY ? {}
+  : kitIdx === -1 ? { 'sample-01': [42, 0], 'sample-02': [3, 3], 'sample-03': [20, 0], 'sample-07': [42, 0], 'sample-08': [23, 0], 'sample-09': [23, 0] }
+  : path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-07': [56, 0], 'sample-08': [0, 0], 'sample-09': [0, 0], 'sample-10': [0, 2], 'sample-11': [55, 0], 'sample-12': [50, 0] }
+  : {};
+
 // ── Build a page containing the real pipeline slice of app.js ─────────
 const appLines = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n');
 const lineOf = (prefix) => {
@@ -364,10 +372,13 @@ for (const [file, saved] of jobs) {
   // No answer: say why, so a failed run doesn't need --verbose to explain it.
   const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l) && !/skipped \(--provider\)/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
-  const ok = s.recall >= floor.recall && s.precision >= floor.precision;
+  const [fewest, mostWrong] = SEEN[id] || [0, Infinity];
+  const seenOk = seen.right + seen.untidy >= fewest && seen.wrongReady <= mostWrong;
+  const ok = s.recall >= floor.recall && s.precision >= floor.precision && seenOk;
   const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${result?.needsReview ? `, review note: ${result.needsReview}` : ''}${model ? `, AI model ${model[1]}` : REPLAY ? ', saved answer' : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
   if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [], raw: result?.raw }) + '\n');
+  if (!seenOk) console.log(`   in the review it must have at least ${fewest} right hours and at most ${mostWrong} wrong but Ready`);
   if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   console.log(`   in the review: ${seen.right} right + ${seen.untidy} untidy of ${seen.hours} hours, wrong but Ready ${seen.wrongReady}, untidy but Ready ${seen.untidyReady}, wrong and marked ${seen.wrongMarked}, right but marked ${seen.rightMarked}, lab groups ${seen.groups.right}/${seen.groups.of}`);
   s.perDay.forEach(l => console.log(l));
