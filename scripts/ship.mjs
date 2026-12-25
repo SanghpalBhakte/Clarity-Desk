@@ -34,6 +34,7 @@ import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-worker
 import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
 import { livePin, rulesWarning } from './ship-rules.mjs';
 import { MIN_FILES, minName, fullName, badMinCopy } from './ship-min.mjs';
+import { withFileIds, withoutPins, wrongIds } from './ship-files.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -76,6 +77,7 @@ function cdnCommit() {
   if (shas.size !== 1) fail(`index.html, 404.html and sw.js must load the app from one jsDelivr commit (found ${shas.size}).`);
   return [...shas][0];
 }
+const blobId = (sha, f) => git('rev-parse', `${sha}:${f}`).trim();
 // True when the app files at `sha` are the same as at HEAD.
 const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], { capture: true }).status === 0
   && run('git', ['diff', '--quiet', sha, 'HEAD', '--', ...CDN_FILES], { capture: true }).status === 0;
@@ -218,12 +220,12 @@ function committedSinceBump() {
   }
   return [...files];
 }
-// True when commit `sha` changes nothing but the jsDelivr commit in the files it touches.
+// True when commit `sha` changes nothing but the jsDelivr commit (and sw.js FILE_IDS) in the files it touches.
 function onlyMovesCdn(sha) {
   const touched = git('diff-tree', '--no-commit-id', '--name-only', '-r', `${sha}^`, sha).split('\n').filter(Boolean);
   const unpin = (rev, f) => {
     const r = run('git', ['show', `${rev}:${f}`], { capture: true });
-    return r.status === 0 ? r.stdout.replace(CDN_RE, `${CDN}<sha>/`) : null;
+    return r.status === 0 ? withoutPins(r.stdout) : null;
   };
   return touched.length > 0 && touched.every((f) => {
     const before = unpin(`${sha}^`, f);
@@ -351,12 +353,16 @@ if (sameAppFiles(cdnSha)) {
 } else {
   const headSha = git('rev-parse', 'HEAD').trim();
   for (const f of CDN_PAGES) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(cdnSha).join(headSha));
+  fs.writeFileSync('sw.js', withFileIds(fs.readFileSync('sw.js', 'utf8'), Object.fromEntries(CDN_FILES.map((f) => [f, blobId(headSha, f).slice(0, 12)]))));
   git('add', '--', ...CDN_PAGES);
   if (run('git', ['commit', '-m', `chore: load the app files from jsDelivr at ${headSha.slice(0, 7)}`]).status !== 0) {
     fail('Commit failed. Nothing was pushed or deployed.');
   }
   cdnSha = headSha;
 }
+// Phones keep a file whose id did not change, so a wrong id would leave students on an old one.
+const badIds = wrongIds(fs.readFileSync('sw.js', 'utf8'), CDN_FILES, (f) => blobId(cdnSha, f));
+if (badIds.length) fail(`sw.js FILE_IDS is wrong for ${badIds.join(', ')} at commit ${cdnSha.slice(0, 7)}. Nothing was pushed or deployed.`);
 
 step(`Pushing to origin/${branch}`);
 if (run('git', ['push']).status !== 0) {
