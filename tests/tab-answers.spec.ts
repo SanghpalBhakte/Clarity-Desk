@@ -135,7 +135,9 @@ test.describe('the nav bar keeps working', () => {
 
   test('a tap as Undo arrives is ignored, the next one works', async ({ browser }) => {
     phoneOnly();
-    const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 3950); await p.clock.runFor(100); await tap(p, 'dashboard'); expect(await acted(p)).toBe(0);
+    const p = await open(browser); await clear(p);
+    await p.clock.pauseAt(await p.evaluate(() => Date.now() + 1000));   // or a slow computer uses up the 0.35 s by itself
+    await send(p, TALK.say); await tick(p, 3950); await p.clock.runFor(100); await tap(p, 'dashboard'); expect(await acted(p)).toBe(0);
     await tick(p, 500); await p.locator('.cd-say').tap(); expect(await acted(p)).toBe(1); await tick(p, 200); expect((await st(p)).phase).toBe(''); await fine(p);
   });
 

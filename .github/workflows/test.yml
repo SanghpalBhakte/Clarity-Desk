@@ -271,10 +271,11 @@ jobs:
           if-no-files-found: ignore
 
   # The screens students use most, in Safari's engine at iPhone size (project webkit-iphone in
-  # playwright.config.ts), and the saved app with no network. Three tests at a
-  # time (package.json): they only read from the local server, and two at a time took 7 min on CI.
+  # playwright.config.ts), and the saved app with no network. On a Mac (free for public repos):
+  # Linux draws this engine so slowly that timing tests failed and the job took 8 min, and it gives
+  # the page a 6 px scroll bar that no iPhone has (2026-12-26).
   iphone:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       # Same setup as quick (see its comments); a tooling-only PR skips everything after scope.
@@ -293,11 +294,8 @@ jobs:
       - run: npm ci
         if: steps.scope.outputs.full != 'false'
 
-      - uses: ./.github/actions/install-chromium
+      - run: npx playwright install webkit
         if: steps.scope.outputs.full != 'false'
-        with:
-          browser: webkit
-          seconds: '180'
 
       - run: npm run test:iphone
         if: steps.scope.outputs.full != 'false'
