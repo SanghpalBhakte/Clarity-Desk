@@ -15,6 +15,7 @@
   "tests/verify_bodytext_retry.mjs",
   "tests/verify_scan_joined_names.mjs",
   "tests/verify_scan_score.mjs",
+  "tests/verify_ruled_cell_split.mjs",
   "tests/verify_lab_halves.mjs",
   "tests/verify_gemini_wait_retry.mjs",
   "tests/verify_timetable_link.mjs",

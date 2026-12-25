@@ -72,7 +72,7 @@ const PAGE_PROXY = LOCAL_PROXY ? `${SITE}/__localproxy` : PROXY;
 const VERBOSE = process.argv.includes('--verbose');                  // stream AI provider log lines
 const DUMP = process.argv.includes('--dump');                        // print the AI's raw grid answer (cells + column check)
 const ROWS = process.argv.includes('--rows');                        // list every row that isn't right, as the review shows it
-const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
+const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01 or --only sample-01,sample-02
 const ONLY = onlyIdx !== -1 ? process.argv[onlyIdx + 1] : null;
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i !== -1 ? process.argv[i + 1] : null; };
 const SAVE = argAfter('--save');
@@ -328,7 +328,7 @@ if (FORCE_PROVIDER) {
 
 const samples = fs.readdirSync(path.join(KIT, 'expected-output'))
   .filter(f => /^sample-\d+\.json$/.test(f))
-  .filter(f => !ONLY || f.startsWith(ONLY))
+  .filter(f => !ONLY || ONLY.split(',').some(id => f.startsWith(id)))
   .sort();
 let passed = 0, failed = 0;
 const jobs = REPLAY ? samples.flatMap(file => REPLAY.filter(r => `${r.id}.json` === file).map(r => [file, r.raw])) : samples.map(file => [file]);
