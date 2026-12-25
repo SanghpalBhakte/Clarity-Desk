@@ -117,6 +117,7 @@
   "tests/verify_ship_rules.mjs",
   "tests/verify_ship_min.mjs",
   "tests/verify_update_reuse.mjs",
+  "tests/verify_crash_counts.mjs",
   "tests/verify_ship_live_check.mjs",
   "tests/semester-migration/ordinary-startup.mjs",
   "tests/semester-migration/switch-for-everyone.mjs",
