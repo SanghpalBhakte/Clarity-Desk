@@ -52,6 +52,17 @@ export default defineConfig({
     {
       name: 'chromium-mobile',
       use: { ...devices['Pixel 7'] }
+    },
+    // Safari's engine, for students on an iPhone (npm run test:iphone). A short list: the full
+    // suite takes ~25 min here. Service workers are off because in WebKit page.route does not see
+    // requests that pass through one, so a faked feedback or photo request would go out for real;
+    // iphone-offline.spec.ts turns them back on and uses its own server.
+    {
+      name: 'webkit-iphone',
+      testMatch: /\/(iphone-offline|tab-answers|mobile-layout|core-flows|scan-review|first-visit|more-sheet-focus|c2-shell)\.spec\.ts$/,
+      // Laptop and Android widths: Chrome's runs cover those.
+      grepInvert: /(1024|1279|1280|1440|1920) ?px|1280x800|at 1280:|laptop sidebar:|laptop: no top bar|Laptop table|200% zoom|side menu at|first tap at (344|360|600|767)/,
+      use: { ...devices['iPhone 15'], serviceWorkers: 'block' }
     }
   ],
   webServer: TARGET_URL

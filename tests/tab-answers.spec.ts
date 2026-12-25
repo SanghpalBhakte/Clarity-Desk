@@ -32,6 +32,11 @@ async function open(browser: Browser, o: any = {}): Promise<Bar> {
   await p.goto('/', { waitUntil: 'load' });
   if (!o.blocked) await p.waitForFunction(() => !!(window as any).tabAnswer);
   await p.clock.runFor(1500);
+  // From here only tick() and runFor() move time. Left running, a slow computer's own seconds ended
+  // messages early (CI, 2026-12-26).
+  await p.clock.pauseAt(await p.evaluate(() => Date.now() + 5000));
+  // An iPhone's scroll bar floats over the page. On Linux, Safari's engine gives it 6 px, which moves the tabs.
+  if (browser.browserType().name() === 'webkit') await p.addStyleTag({ content: '::-webkit-scrollbar{display:none}' });
   if (o.root) await p.addStyleTag({ content: `html{font-size:${o.root}px!important}` });
   // Start-up messages (a countdown card) are not what these tests are about.
   await p.evaluate(() => { const s = (window as any).toastState; s.ordinaryQueue = []; if (s.visible) (window as any).closeToast(s.visible, true); document.querySelectorAll('.celebrate-card').forEach((e) => e.remove()); });
@@ -74,7 +79,8 @@ const bar = (p: Page) => p.evaluate(() => {
 const tap = async (p: Page, key: string) => { const b = (await p.locator(`.bottom-nav-item[data-nav="${key}"]`).boundingBox())!; await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
 const fine = async (p: Bar) => { expect(p.errs).toEqual([]); await p.context().close(); };
 const healthy = (n: any, where: string) => { expect(n.active.length, where).toBe(1); expect(n.inside, `${where}: tabs inside the bar`).toBe(true); expect(n.overlap, `${where}: tabs overlap`).toBe(false); expect(n.cut, `${where}: words cut`).toBe(false); };
-const phoneOnly = () => test.skip(test.info().project.name !== 'chromium-mobile', 'the bottom bar is phone size; run once');
+const onPhone = () => test.info().project.name !== 'chromium-desktop';   // Android size, and Safari's engine at iPhone size
+const phoneOnly = () => test.skip(!onPhone(), 'the bottom bar is phone size');
 const laptopOnly = () => test.skip(test.info().project.name !== 'chromium-desktop', 'the side menu is laptop size; run once');
 const box = (p: Page) => p.locator('#toast-container .toast.toast-show:not(.celebrate-card)');
 
@@ -114,7 +120,7 @@ test.describe('the nav bar keeps working', () => {
   test('the bar is exactly the same afterwards', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser);
-    for (const [t] of TABS) { await p.evaluate((x) => (window as any).navigateTo(x), t); await tick(p, 500); const before = await bar(p); await send(p, TALK.say); await tick(p, 700); await tick(p, 12000); expect(await bar(p), t).toEqual(before); expect(await p.locator('.cd-say').count()).toBe(0); }
+    for (const [t] of TABS) { await p.evaluate((x) => (window as any).navigateTo(x), t); await tick(p, 500); const before = await bar(p); await send(p, TALK.say); await tick(p, 700); await tick(p, 12000); expect(await bar(p), t).toEqual(before); await expect(p.locator('.cd-say')).toHaveCount(0); }
     await fine(p);
   });
 
@@ -132,7 +138,8 @@ test.describe('the nav bar keeps working', () => {
 
   test('a tap as Undo arrives is ignored, the next one works', async ({ browser }) => {
     phoneOnly();
-    const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 3950); await p.clock.runFor(100); await tap(p, 'dashboard'); expect(await acted(p)).toBe(0);
+    const p = await open(browser); await clear(p);
+    await send(p, TALK.say); await tick(p, 3950); await p.clock.runFor(100); await tap(p, 'dashboard'); expect(await acted(p)).toBe(0);
     await tick(p, 500); await p.locator('.cd-say').tap(); expect(await acted(p)).toBe(1); await tick(p, 200); expect((await st(p)).phase).toBe(''); await fine(p);
   });
 
@@ -161,9 +168,11 @@ test.describe('the nav bar keeps working', () => {
   test('turning the phone, and growing to laptop size', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser); await phase(p, 'do');
-    await p.setViewportSize({ width: 700, height: 393 }); await tick(p, 100); healthy(await bar(p), 'turned');
-    await p.setViewportSize({ width: 1280, height: 800 }); await tick(p, 100);
-    await p.setViewportSize({ width: 393, height: 852 }); await tick(p, 100); healthy(await bar(p), 'back');
+    // The browser tells the page about its new size a moment later: wait until the message has moved.
+    const sits = (where: string) => expect(p.locator(`${where} .cd-say[data-phase="do"]`)).toBeVisible();
+    await p.setViewportSize({ width: 700, height: 393 }); await tick(p, 100); await sits('.bottom-nav'); healthy(await bar(p), 'turned');
+    await p.setViewportSize({ width: 1280, height: 800 }); await tick(p, 100); await sits('.sidebar');
+    await p.setViewportSize({ width: 393, height: 852 }); await tick(p, 100); await sits('.bottom-nav'); healthy(await bar(p), 'back');
     await tap(p, 'subjects'); await tick(p, 50); expect((await bar(p)).page).toBe('subjects'); await fine(p);
   });
 
@@ -177,9 +186,10 @@ test.describe('the nav bar keeps working', () => {
     await fine(p);
   });
 
-  test('a long name uses the short words, a long message uses the box', async ({ browser }) => {
+  test('a long name uses the short words, a long message uses the box', async ({ browser, browserName }) => {
     phoneOnly();
-    const p = await open(browser, { w: 320 });
+    // Safari's letters are a little wider: at 320 even the short words go to the box. No current iPhone is under 375.
+    const p = await open(browser, { w: browserName === 'webkit' ? 340 : 320 });
     await send(p, { say: 'Universal Human Values 100.0%', short: 'Now 100.0%' }); await tick(p, 700); expect((await st(p)).t).toBe('Now 100.0%'); healthy(await bar(p), 'long name');
     await clear(p); await send(p, { say: 'Your phone’s storage is full' }, 'Your phone’s storage is full'); await tick(p, 700); expect((await st(p)).phase).toBe(''); await expect(box(p)).toContainText('storage is full'); await fine(p);
   });
@@ -217,7 +227,7 @@ test.describe('the nav bar keeps working', () => {
 
 test.describe('when the tab cannot, the box does', () => {
   test('with the file blocked, tabs work and the box appears', async ({ browser }, info) => {
-    const p = await open(browser, { blocked: true, w: info.project.name === 'chromium-mobile' ? 393 : 1280 });
+    const p = await open(browser, { blocked: true, w: onPhone() ? 393 : 1280 });
     await send(p, TALK.say, 'Marked Present'); await tick(p, 700); await expect(box(p)).toContainText('Marked Present');
     for (const [t] of TABS) { if (w(p) < 768) await tap(p, t); else await p.locator(`.sidebar .nav-item[data-nav="${t}"]`).first().click(); await tick(p, 40); expect((await bar(p)).page).toBe(t); }
     await fine(p);
@@ -267,7 +277,7 @@ test.describe('when the tab cannot, the box does', () => {
 
 test.describe('fair to everyone', () => {
   test('keyboard focus on Undo pauses it, and focus is not lost', async ({ browser }, info) => {
-    const p = await open(browser, { w: info.project.name === 'chromium-mobile' ? 393 : 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000);
+    const p = await open(browser, { w: onPhone() ? 393 : 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000);
     await p.locator('.cd-say').focus(); await tick(p, 20000); expect((await st(p)).phase).toBe('do');
     await p.evaluate(() => (document.activeElement as HTMLElement).blur()); await tick(p, 6500); expect((await st(p)).phase).toBe('do'); await tick(p, 700); expect((await st(p)).phase).toBe('');
     await send(p, TALK.say); await tick(p, 4600); await p.locator('.cd-say').focus(); await p.keyboard.press('Enter'); await tick(p, 50);
@@ -386,11 +396,15 @@ test.describe('the feel', () => {
 
   test('the digits roll from the old number and land on the new one', async ({ browser }) => {
     phoneOnly();
-    const p = await open(browser); await clear(p); await send(p, { say: 'DEMP 69.7%', from: 68.8, to: 69.7 }); await p.clock.runFor(610);
+    const p = await open(browser); await clear(p);
+    // The roll is a browser animation, which the clock does not hold: keep each one, and step it by hand.
+    await p.evaluate(() => { const w = window as any, animate = Element.prototype.animate; w.__rolls = []; Element.prototype.animate = function (...a: any) { const x = animate.apply(this, a); if (this.closest('.roll')) { x.pause(); w.__rolls.push(x); } return x; }; });
+    const rollTo = (part: number) => p.evaluate((n) => (window as any).__rolls.forEach((a: Animation) => { if (n === 1) a.finish(); else a.currentTime = Number(a.effect!.getComputedTiming().endTime) * n; }), part);
+    await send(p, { say: 'DEMP 69.7%', from: 68.8, to: 69.7 }); await p.clock.runFor(610);
     expect((await st(p)).t).toBe('DEMP 69.7%'); expect(await digits(p), 'the places that change, before they move').toBe('88');
-    await p.waitForTimeout(700); const mid = await digits(p); expect(mid).not.toBe('88'); await p.waitForTimeout(1300); expect(await digits(p)).toBe('97');
+    await rollTo(0.6); expect(await digits(p)).not.toBe('88'); await rollTo(1); expect(await digits(p)).toBe('97');
     expect(await p.locator('.cd-say .w').evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain('tabular-nums');
-    await clear(p); await send(p, { say: 'DEMP 66.6%', from: 68.8, to: 66.6 }); await p.clock.runFor(610); await p.waitForTimeout(2000); expect(await digits(p)).toBe('66'); await fine(p);
+    await clear(p); await send(p, { say: 'DEMP 66.6%', from: 68.8, to: 66.6 }); await p.clock.runFor(610); await rollTo(1); expect(await digits(p)).toBe('66'); await fine(p);
   });
 
   test('buzz: a light one on the tap, a firmer one when the number lands; Absent has no landing', async ({ browser }) => {
@@ -487,7 +501,7 @@ test.describe('Undo is always the newest thing done', () => {
   test('a tap that lands as Undo arrives does not hold it there', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 3500);
-    const b = (await p.locator('.bottom-nav-item.active').boundingBox())!; await p.clock.pauseAt(new Date(await p.evaluate(() => Date.now()) + 600)); expect((await st(p)).phase).toBe('do');
+    const b = (await p.locator('.bottom-nav-item.active').boundingBox())!; await p.clock.runFor(600); expect((await st(p)).phase).toBe('do');
     await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); expect(await acted(p)).toBe(0); expect(await p.evaluate(() => document.activeElement!.className)).toBe('cd-say');
     await tick(p, 9000); expect((await st(p)).phase).toBe(''); await fine(p);
   });

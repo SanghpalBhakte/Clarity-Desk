@@ -5,7 +5,7 @@ name: Tests
 # exactly what this tested. A PR that changes only tooling runs lint + npm test; everything else
 # runs the full suite (scripts/ci-scope.mjs, spec docs/superpowers/specs/2026-11-29-cheaper-ci.md).
 #
-# Six jobs run side by side; the `test` job at the bottom is green only when all six are, and
+# Seven jobs run side by side; the `test` job at the bottom is green only when all seven are, and
 # is the check merge-pr reads. sync-flows is split in three with Playwright's --shard, which
 # splits by test count in file-name order: 2 parts gave 315 s / 226 s of tests, 3 give
 # 250 / 164 / 127 s (CI timings, 2026-12-21), so no part outlasts the other jobs (~4-4.5 min).
@@ -270,17 +270,60 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The screens students use most, in Safari's engine at iPhone size (project webkit-iphone in
+  # playwright.config.ts), and the saved app with no network. On Linux, not a Mac: GitHub had no free
+  # Mac for 15 min and cancelled the job (2026-12-26), which would block every PR.
+  iphone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Same setup as quick (see its comments); a tooling-only PR skips everything after scope.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - id: scope
+        run: node scripts/ci-scope.mjs
+
+      - run: npm ci
+        if: steps.scope.outputs.full != 'false'
+
+      - uses: ./.github/actions/install-chromium
+        if: steps.scope.outputs.full != 'false'
+        with:
+          browser: webkit
+          seconds: '180'
+
+      - run: npm run test:iphone
+        if: steps.scope.outputs.full != 'false'
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-iphone
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # The one check merge-pr and the PR page read: green only when every job above succeeded.
   # always(): a failed or cancelled job makes this red instead of skipped.
   test:
     if: always()
-    needs: [quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual]
+    needs: [quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual, iphone]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual: $RESULTS"
+          echo "quick, screens, sync-flows-1, sync-flows-2, sync-flows-3, a11y-visual, iphone: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = success ] || exit 1
           done
