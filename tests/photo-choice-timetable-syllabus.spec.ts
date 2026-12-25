@@ -109,6 +109,40 @@ test('timetable with Read online uses the online answer even when the phone read
   expect(reader.calls.length).toBe(1);
 });
 
+test('timetable read online whose lines could not check the times: the review says to check class times', async ({ page }) => {
+  // The drawn table has two class columns; the answer puts a class in a third.
+  await stubOnlineReader(page, {
+    periods: [1, 2, 3].map((n) => ({ n, start: `${n}:00 PM`, end: `${n + 1}:00 PM` })),
+    schedule: ['Mon', 'Tue', 'Wed', 'Thu'].map((day) => ({ day, periods: [3], entries: [{ subject: 'Optics', code: 'QA101', type: 'lecture' }] })),
+  });
+  await open(page, { cos_photo_reading: 'online' });
+  await fakeTesseract(page, { text: '', words: [] });
+  const drawn = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1600;
+    c.height = 1000;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, 1600, 1000);
+    x.fillStyle = '#000';
+    [100, 400, 900, 1400].forEach((at) => x.fillRect(at, 100, 4, 754));
+    [100, 250, 400, 550, 700, 850].forEach((at) => x.fillRect(100, at, 1304, 4));
+    x.font = '40px sans-serif';
+    for (let r = 0; r < 5; r++) [140, 500, 1000].forEach((at) => x.fillText('Class', at, 190 + r * 150));
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.evaluate(() => (window as any).triggerTimetableImport());
+  await (await chooser).setFiles({ name: 'table.png', mimeType: 'image/png', buffer: Buffer.from(drawn, 'base64') });
+  const preview = page.locator('#tt-preview-backdrop'), anyway = page.locator('#scan-photo-anyway-btn');
+  await expect(preview.or(anyway)).toBeVisible({ timeout: 20_000 });
+  if (await anyway.isVisible()) await anyway.click();
+  await expect(preview).toBeVisible({ timeout: 20_000 });
+  await expect(preview).toContainText('Some table lines were hard to see. Check class times, or retake the photo without glare.');
+  await expect(preview).not.toContainText('Unverified scan');
+  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(4);
+});
+
 test('timetable with Read online while offline: the phone reads it, nothing is sent, every row asks for a check', async ({ page, context }) => {
   const reader = await stubOnlineReader(page, { schedule: [] });
   await open(page, { cos_photo_reading: 'online' });

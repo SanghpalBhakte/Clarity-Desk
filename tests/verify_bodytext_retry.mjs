@@ -434,7 +434,7 @@ async function scan({ recognize, vision = null, text = [], mode = 'online', offl
     sent.vision++;
     if (!vision) throw new Error('every vision provider failed');
     onStep(vision.by);
-    return { schedule: vision.schedule };
+    return { schedule: vision.schedule, periods: vision.periods };
   };
   mod.AIService.generateContentFromText = async () => { sent.text++; return { schedule: text }; };
   globalThis.Tesseract = {
@@ -585,7 +585,7 @@ async function scanDrawnTable(opts) {
     return await scan({
       ...opts,
       // The whole page reads badly; a cell on its own reads well.
-      recognize: (n) => (n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: DRAWN_CELLS[cell++] || '', confidence: 95 } })
+      recognize: (n) => (n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: (opts.cells || DRAWN_CELLS)[cell++] || '', confidence: 95 } })
     });
   } finally {
     globalThis.document.createElement = create;
@@ -605,6 +605,32 @@ await check('17. Nothing answered online: the phone falls back to reading the ta
 
 await check('18. Offline, a phone read with two classes at once loses to the table read by its lines', async () => {
   const { names } = await scanDrawnTable({ offline: true, firstWords: confidentFirstPass('10:30 - 11:30').data.words });
+  return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
+});
+
+await check('19. Gemini read it but the table lines could not check the times: the review says so; with no table lines it does not', async () => {
+  // Three class columns in the answer, two in the drawn table.
+  const vision = { by: 'Gemini', periods: [1, 2, 3].map(n => ({ n, start: `${n}:00 PM`, end: `${n + 1}:00 PM` })),
+    schedule: ['Mon', 'Tue', 'Wed', 'Thu'].map(day => ({ day, periods: [3], entries: [{ subject: 'Deep Learning', code: 'DL' }] })) };
+  const lines = await scanDrawnTable({ vision }), none = await scan({ recognize: confidentFirstPass(), vision });
+  if (lines.names.length !== 4 || none.names.length !== 4) return `expected Gemini's 4 classes both times, got ${JSON.stringify([lines.names, none.names])}`;
+  if (lines.result.needsReview !== 'lines') return `expected needsReview 'lines', got ${lines.result.needsReview}`;
+  return none.result.needsReview ? `no ruled lines, nothing to warn about, got ${none.result.needsReview}` : true;
+});
+
+await check('20. Read on this phone: a day name and a time it could not read come from their neighbours, and those rows say Check', async () => {
+  const cells = DRAWN_CELLS.map(t => (t === 'TUE' ? 'T%' : t === '11:00 - 12:00' ? '1l:OO' : t));
+  const { result, sent, names } = await scanDrawnTable({ mode: 'device', cells });
+  if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
+  if (names.length !== 8 || !names.includes('Tue 10:00 Computer Networks') || !names.includes('Wed 11:00 Software Engineering')) return `expected all 8 classes, got ${JSON.stringify(names)}`;
+  const wrong = result.schedule.filter(r => r.isUncertain !== (r.day === 'Tue' || r.time === '11:00'));
+  if (wrong.length) return `only Tuesday and the 11:00 classes were worked out, got ${JSON.stringify(result.schedule.map(r => [r.day, r.time, r.isUncertain]))}`;
+  return result.needsReview === 'device' && !result.schedule.some(r => 'filled' in r) ? true : `got ${JSON.stringify(result)}`;
+});
+
+await check('21. Read on this phone: a first read with two classes at once also loses to the table read by its lines', async () => {
+  const { names, sent } = await scanDrawnTable({ mode: 'device', firstWords: confidentFirstPass('10:30 - 11:30').data.words });
+  if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
   return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
 });
 
