@@ -169,6 +169,18 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u605",
+    date: "2026-12-25",
+    title: "Read online now always reads your timetable photo online, and classes that clash say Check",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A phone read that looked good used to be saved without asking the online reader, even when it was wrong.",
+    points: [
+      "If the online reader can't answer, the phone's read is used and every row asks for a check. Two different classes at the same time are marked Check; nothing is removed and Save still works."
+    ]
+  },
+  {
     id: "u604",
     date: "2026-12-25",
     title: "Links from our reels open a college corridor where the doors become your own rooms",
