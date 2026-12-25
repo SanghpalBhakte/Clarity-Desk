@@ -508,6 +508,56 @@
   }
 </script>
 <script src="firebase-config.js?v=367"></script>
+<!-- Crash counts: when the app breaks, one anonymous count says the version, the open page and the
+     place in the code. Never the error's own words: they could hold something a student typed.
+     Here and not in app.js, so it still works when app.js is what broke. Same sites, off switch
+     (cos_usage.optOut) and waiting list as trackUsage() in app.js. In GoatCounter: "app_crash". -->
+<script id="cd-crash-count">
+(function () {
+  var live = ['claritydesk.web.app', 'claritydesk.firebaseapp.com', 'campusos-83365.web.app', 'campusos-83365.firebaseapp.com'];
+  var seen = {}, left = 3;   // each place once, three places at most per opening
+  var ours = /^https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@[0-9a-f]+\//;
+  // What Chrome, Safari and Firefox say when the connection drops.
+  var lost = /^(failed to fetch|load failed|networkerror|the network connection was lost|the internet connection appears|importing a module script failed|error loading dynamically imported module)/i;
+  function started() { return performance.getEntriesByName('cd-app-ready').length > 0; }
+  function clean(s) { return String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24); }
+  // "https://.../app.min.js" + 7 + 52001 -> "app-min/7-52001"; '' when the file is not ours.
+  function place(file, line, col) {
+    file = String(file || '');
+    if (file.indexOf(location.origin + '/') !== 0 && !ours.test(file)) return '';
+    var name = /\/([\w.-]+)\.js$/.exec(file.split(/[?#]/)[0]);
+    return clean(name ? name[1] : 'page') + '/' + (Number(line) || 0) + '-' + (Number(col) || 0);
+  }
+  function count(where) {
+    try {
+      if (!where || seen[where] || left < 1 || live.indexOf(location.hostname) < 0 || navigator.webdriver) return;
+      var u = {};
+      try { u = JSON.parse(localStorage.getItem('cos_usage') || '{}') || {}; } catch (e) {}
+      if (u.optOut) return;
+      seen[where] = 1; left--;
+      var page = started() && document.querySelector('.section-page.active');
+      var version = /\?v=(\d+)/.exec(document.querySelector('script[src^="firebase-config.js?v="]').src);
+      var path = 'app_crash/v' + (version ? version[1] : 0) + '/' + clean(page ? page.dataset.page : 'start') + '/' + where;
+      if (navigator.onLine !== false && navigator.sendBeacon('https://sanghpal.goatcounter.com/count?e=true&p=' + encodeURIComponent(path) + '&rnd=' + Math.random().toString(36).slice(2, 10))) return;
+      u.queue = (Array.isArray(u.queue) ? u.queue : []).concat(path).slice(-30);   // app.js sends these when back online
+      localStorage.setItem('cos_usage', JSON.stringify(u));
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) {
+    if (e.error) count(place(e.filename, e.lineno, e.colno));
+  });
+  // A promise nobody caught: only mistakes in the code. Lost connections and stopped sounds are not crashes.
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    if (!r || !/^(Type|Reference|Range|Syntax)Error$/.test(r.name) || lost.test(r.message)) return;
+    var at = /(https:\/\/[^\s()]+?):(\d+):(\d+)/g, m, where = '';
+    while (!where && (m = at.exec(String(r.stack)))) where = place(m[1], m[2], m[3]);
+    count(where);
+  });
+  // The app never opened, and no error said why (its file did not arrive).
+  setTimeout(function () { if (!started() && document.visibilityState === 'visible') count('not_open'); }, 30000);
+})();
+</script>
 <script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.min.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=367';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship

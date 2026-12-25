@@ -34,6 +34,7 @@ import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-worker
 import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
 import { livePin, rulesWarning } from './ship-rules.mjs';
 import { MIN_FILES, minName, fullName, badMinCopy } from './ship-min.mjs';
+import { withFileIds, withoutPins, wrongIds } from './ship-files.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -46,11 +47,11 @@ const SITE = 'https://claritydesk.web.app';
 // each one is smoke-tested. SITE stays the one the live version check reads.
 const SITES = [SITE, 'https://campusos-83365.web.app'];
 // app.js, style.css and data.js load from jsDelivr (Cloudflare) pinned to a git
-// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js, start-link.js and tab-answer.js come along
+// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js, start-link.js, tab-answer.js and dev-notes.js come along
 // through app.js's import(). See index.html.
 const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';
 const CDN_RE = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@([0-9a-f]{40})\//g;
-const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js'];
+const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'dev-notes.js'];
 const CDN_PAGES = ['index.html', '404.html', 'sw.js'];
 
 const step = (s) => console.log(`\n▶ ${s}`);
@@ -76,6 +77,7 @@ function cdnCommit() {
   if (shas.size !== 1) fail(`index.html, 404.html and sw.js must load the app from one jsDelivr commit (found ${shas.size}).`);
   return [...shas][0];
 }
+const blobId = (sha, f) => git('rev-parse', `${sha}:${f}`).trim();
 // True when the app files at `sha` are the same as at HEAD.
 const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], { capture: true }).status === 0
   && run('git', ['diff', '--quiet', sha, 'HEAD', '--', ...CDN_FILES], { capture: true }).status === 0;
@@ -127,10 +129,10 @@ function ghAsync(a, stdio = ['ignore', 'pipe', 'pipe']) {
 // Starting it and reading its result live in ship-live-check.mjs (tested with a fake gh).
 let remoteRunUrl = '';
 
-// data.js must still load, with a non-empty DEV_UPDATES list.
+// dev-notes.js must still load, with a non-empty DEV_UPDATES list.
 async function devNotesLoad() {
-  const tmp = path.join(os.tmpdir(), `clarity-data-${process.pid}.mjs`);
-  fs.copyFileSync('data.js', tmp);
+  const tmp = path.join(os.tmpdir(), `clarity-notes-${process.pid}.mjs`);
+  fs.copyFileSync('dev-notes.js', tmp);
   try { const m = await import(pathToFileURL(tmp).href); return Array.isArray(m.DEV_UPDATES) && m.DEV_UPDATES.length > 0; }
   catch { return false; }
   finally { fs.rmSync(tmp, { force: true }); }
@@ -218,12 +220,12 @@ function committedSinceBump() {
   }
   return [...files];
 }
-// True when commit `sha` changes nothing but the jsDelivr commit in the files it touches.
+// True when commit `sha` changes nothing but the jsDelivr commit (and sw.js FILE_IDS) in the files it touches.
 function onlyMovesCdn(sha) {
   const touched = git('diff-tree', '--no-commit-id', '--name-only', '-r', `${sha}^`, sha).split('\n').filter(Boolean);
   const unpin = (rev, f) => {
     const r = run('git', ['show', `${rev}:${f}`], { capture: true });
-    return r.status === 0 ? r.stdout.replace(CDN_RE, `${CDN}<sha>/`) : null;
+    return r.status === 0 ? withoutPins(r.stdout) : null;
   };
   return touched.length > 0 && touched.every((f) => {
     const before = unpin(`${sha}^`, f);
@@ -329,12 +331,12 @@ if (changes.length || bumpOnly) {
 
 step('Updating Dev Notes');
 if (sh('node scripts/generate-devnotes.mjs').status !== 0) fail('Dev Notes update failed. Nothing was pushed or deployed.');
-const NOTES = ['data.js', '.devnotes-state.json'];
+const NOTES = ['dev-notes.js', '.devnotes-state.json'];
 const notesChanged = git('diff', '--name-only', '--', ...NOTES).split('\n').filter(Boolean);
-if (notesChanged.includes('data.js')) {
+if (notesChanged.includes('dev-notes.js')) {
   if (!(await devNotesLoad())) {
     git('checkout', '--', ...NOTES);      // undo only what the generator just wrote
-    fail('The Dev Notes update broke data.js, so it was undone. Nothing was pushed or deployed.');
+    fail('The Dev Notes update broke dev-notes.js, so it was undone. Nothing was pushed or deployed.');
   }
   git('add', '--', ...NOTES);
   if (run('git', ['commit', '-m', 'chore: update Dev Notes']).status !== 0) fail('Dev Notes commit failed. Nothing was pushed or deployed.');
@@ -351,12 +353,16 @@ if (sameAppFiles(cdnSha)) {
 } else {
   const headSha = git('rev-parse', 'HEAD').trim();
   for (const f of CDN_PAGES) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(cdnSha).join(headSha));
+  fs.writeFileSync('sw.js', withFileIds(fs.readFileSync('sw.js', 'utf8'), Object.fromEntries(CDN_FILES.map((f) => [f, blobId(headSha, f).slice(0, 12)]))));
   git('add', '--', ...CDN_PAGES);
   if (run('git', ['commit', '-m', `chore: load the app files from jsDelivr at ${headSha.slice(0, 7)}`]).status !== 0) {
     fail('Commit failed. Nothing was pushed or deployed.');
   }
   cdnSha = headSha;
 }
+// Phones keep a file whose id did not change, so a wrong id would leave students on an old one.
+const badIds = wrongIds(fs.readFileSync('sw.js', 'utf8'), CDN_FILES, (f) => blobId(cdnSha, f));
+if (badIds.length) fail(`sw.js FILE_IDS is wrong for ${badIds.join(', ')} at commit ${cdnSha.slice(0, 7)}. Nothing was pushed or deployed.`);
 
 step(`Pushing to origin/${branch}`);
 if (run('git', ['push']).status !== 0) {

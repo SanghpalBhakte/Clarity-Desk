@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/generate-devnotes.mjs
 //
-// Regenerates the "Dev Notes" changelog (DEV_UPDATES in data.js) from real
+// Regenerates the "Dev Notes" changelog (DEV_UPDATES in dev-notes.js) from real
 // git commits, so it stops being a hand-maintained array that goes stale.
 //
 // Usage:
@@ -22,7 +22,7 @@ import { stripFooter, toSummaryAndPoints } from './devnotes-text.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const DATA_FILE = path.join(ROOT, 'data.js');
+const NOTES_FILE = path.join(ROOT, 'dev-notes.js');
 const STATE_FILE = path.join(ROOT, '.devnotes-state.json');
 
 const args = process.argv.slice(2);
@@ -111,7 +111,7 @@ function classify(subject) {
 }
 
 // Existing ids look like 'u1'..'u6' -- find the next free number.
-const existingSrc = fs.readFileSync(DATA_FILE, 'utf8');
+const existingSrc = fs.readFileSync(NOTES_FILE, 'utf8');
 const idNums = [...existingSrc.matchAll(/id:\s*['"]u(\d+)['"]/g)].map((m) => parseInt(m[1], 10));
 let nextIdNum = (idNums.length ? Math.max(...idNums) : 0) + 1;
 
@@ -164,15 +164,15 @@ if (DRY_RUN) {
 
 const marker = 'export const DEV_UPDATES = [';
 if (!existingSrc.includes(marker)) {
-  console.error('Could not find "export const DEV_UPDATES = [" in data.js -- aborting without changes.');
+  console.error('Could not find "export const DEV_UPDATES = [" in dev-notes.js -- aborting without changes.');
   process.exit(1);
 }
 const updatedSrc = existingSrc.replace(marker, `${marker}\n${newEntriesJs},`);
 // Old entries go after the new ids are chosen, so ids keep rising.
 const now = new Date();
 const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-fs.writeFileSync(DATA_FILE, pruneDevUpdates(updatedSrc, today));
+fs.writeFileSync(NOTES_FILE, pruneDevUpdates(updatedSrc, today));
 
 if (!sinceOverride) writeState(head);
 
-console.log('\ndata.js updated. Review the new entries, then commit and deploy.');
+console.log('\ndev-notes.js updated. Review the new entries, then commit and deploy.');

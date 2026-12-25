@@ -171,12 +171,14 @@ for (const still of [true, false]) {
       w.__heldAtOnce = !document.querySelector('#toast-container .celebrate-card');
     });
     expect(await page.evaluate(() => (window as any).__heldAtOnce)).toBe(true);
-    const drawnBefore = await page.evaluate(() => (window as any).__drawn);
     const card = page.locator('#toast-container .celebrate-card');
     await expect(card).toHaveCount(0);
-    await page.evaluate((keep) => {
-      const w = window as any;
+    // Counted in the same step as the untick: until then every task is done, so the card may
+    // still try to come back (each time an older message finishes fading).
+    const drawnBefore = await page.evaluate((keep) => {
+      const w = window as any, n = w.__drawn;
       if (!keep) w.toggleAssignment('t1');
+      return n;
     }, still);
     // A message leaving is what brings a held card back; its fade runs on real time.
     for (let i = 0; i < 60; i++) {

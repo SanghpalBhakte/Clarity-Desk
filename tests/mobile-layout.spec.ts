@@ -104,7 +104,8 @@ for (const width of WIDTHS) {
         const box = await x.evaluate((b) => {
           const r = b.getBoundingClientRect(), i = (b.querySelector('svg') || b).getBoundingClientRect();
           const head = (b.closest('.modal') as HTMLElement).getBoundingClientRect();
-          return { w: r.width, h: r.height, iconRight: i.right, iconTop: i.top, modalRight: head.right, modalTop: head.top, vw: innerWidth };
+          const px = (n: number) => Math.round(n * 100) / 100;   // 43.99999 while the sheet slides in is 44
+          return { w: px(r.width), h: px(r.height), iconRight: i.right, iconTop: i.top, modalRight: head.right, modalTop: head.top, vw: innerWidth };
         });
         expect(box.w, `${s.id}: tap width`).toBeGreaterThanOrEqual(44);
         expect(box.h, `${s.id}: tap height`).toBeGreaterThanOrEqual(44);
@@ -122,7 +123,7 @@ for (const width of WIDTHS) {
       for (const name of openers) {
         await page.evaluate((n) => { document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()); try { (window as any)[n]?.(); } catch { /* needs data: skipped */ } }, name);
         const x = page.locator('.modal-backdrop .modal-close').first();
-        if (!(await x.isVisible({ timeout: 1500 }).catch(() => false))) continue;
+        if (!(await x.waitFor({ timeout: 1500 }).then(() => true, () => false))) continue;   // some sheets load their file first
         const seen = await x.evaluate((b) => {
           const r = b.getBoundingClientRect(), v = ((b.closest('.modal, .vault-view') || document.documentElement) as HTMLElement).getBoundingClientRect();
           return Math.min(Math.min(r.right, v.right, innerWidth) - Math.max(r.left, v.left, 0), Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top));

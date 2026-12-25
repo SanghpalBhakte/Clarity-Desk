@@ -36,6 +36,7 @@ function headersFor(p: string) {
 
 let server: http.Server;
 let base = '';
+let nextVersion: ((text: string) => string) | null = null;   // set to hand out a next version of index.html and sw.js
 const siteHits: string[] = [];   // core app files the browser took from this site instead of jsDelivr
 
 test.beforeAll(async () => {
@@ -49,6 +50,7 @@ test.beforeAll(async () => {
       file = path.join(ROOT, 'index.html');   // the rewrite "**" -> /index.html
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ...headersFor(p) });
+    if (nextVersion && /\/(sw\.js|index\.html)$/.test(file)) { res.end(nextVersion(fs.readFileSync(file, 'utf8'))); return; }
     fs.createReadStream(file).pipe(res);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -210,4 +212,55 @@ test('a signed-out phone can start Google sign-in once the service worker is in 
   await page.waitForTimeout(1000);
   expect(signIn.isClosed(), 'the Google sign-in window should stay open').toBe(false);
   await ctx.close();
+});
+
+// An update downloads only the app files that changed; the rest are copied from the version
+// already here (sw.js FILE_IDS). Real files, real caches: verify_update_reuse.mjs has the odd cases.
+test('an update downloads only the app file that changed, and the app opens on it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+  });
+  const saved = (v: string) => page.evaluate(async (name) => {
+    if (!(await caches.keys()).includes(name)) return [];
+    const c = await caches.open(name);
+    return (await c.match('./app-files.json')) ? (await c.keys()).map((r) => r.url).filter((u) => u.includes('/Clarity-Desk@')).map((u) => u.split('/').pop()!) : [];
+  }, v).catch(() => [] as string[]);
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const version = sw.match(/clarity-desk-v\d+/)![0];
+  // The next version points at another commit, as a real ship does (any pushed commit; files newer than it are skipped).
+  const pin = sw.match(/Clarity-Desk@([0-9a-f]{40})/)![1], nextPin = 'ec111a76fbd36aeba9829b762c577722015a4393';
+  const all = [...sw.matchAll(/^  'https:\/\/cdn\.jsdelivr\.net\/[^']+\/([^'/]+)',$/gm)].map((m) => m[1]);
+  try {
+    await page.goto(`${base}/`, { waitUntil: 'load' });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
+    await expect.poll(() => saved(version), { timeout: 30_000 }).toContain('app.min.js');
+    // A file added since the last ship is not at the pinned commit yet, so it has nothing to copy.
+    const first = await saved(version);
+    const notYet = all.filter((f) => !first.includes(f));
+    const there = await Promise.all(all.map((f) => fetch(`https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@${nextPin}/${f}`, { method: 'HEAD' }).then((r) => r.ok)));
+    const willSave = all.filter((f, i) => there[i] || first.includes(f));
+
+    const asked: string[] = [], oldAsked: string[] = [];
+    page.context().on('request', (r) => { if (r.serviceWorker() && r.url().includes('/Clarity-Desk@')) asked.push(r.url().split('/').pop()!); });
+    nextVersion = (s) => s.split(pin).join(nextPin).replace(version, 'clarity-desk-v99999').replace(/('scanners\.js': ')[0-9a-f]{12}/, '$1cccccccccccc');
+    await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r!.update()).then(() => 0));
+    await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(willSave.length);
+    expect([...new Set(asked)].sort()).toEqual(['scanners.js', ...notYet].sort());
+
+    // A copied app.js must look for its helper files at the new address, not at the one it was
+    // first downloaded from: those are gone with the old cache, so it could not open offline.
+    await expect.poll(() => page.evaluate(() => caches.keys()).catch(() => []), { timeout: 30_000 }).toEqual(['clarity-desk-v99999']);
+    page.on('request', (r) => { if (r.url().includes(pin)) oldAsked.push(r.url().split('/').pop()!); });
+    asked.length = 0;
+    for (const offline of [false, true]) {
+      await page.context().setOffline(offline);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => typeof (window as any).navigate === 'function', null, { timeout: 30_000 });
+      await page.waitForTimeout(1500);   // the helpers app.js loads by itself after opening
+      expect(oldAsked, `opened ${offline ? 'offline' : 'online'}: nothing from the old address`).toEqual([]);
+    }
+    expect(asked, 'opening the new version should not download them again').toEqual([]);
+  } finally { nextVersion = null; }
 });

@@ -2,7 +2,7 @@
 // Clarity Desk — App Logic & Interactive Functions
 // ============================================================
 
-import { STUDENT, TIMETABLE, ASSIGNMENTS, QUICK_LINKS, DEV_UPDATES } from './data.js';
+import { STUDENT, TIMETABLE, ASSIGNMENTS, QUICK_LINKS } from './data.js';
 
 // ── localStorage Keys ─────────────────────────────────────────
 const KEY_PROFILE          = 'cos_profile';
@@ -23978,7 +23978,7 @@ function renderSettings() {
     <div class="card" style="padding:20px;margin-bottom:20px">
       <label style="display:flex;align-items:flex-start;gap:8px;font-size:var(--text-base);color:var(--text-primary);cursor:pointer">
         <input type="checkbox" id="s-usage" ${loadUsage().optOut ? '' : 'checked'} onchange="onUsageToggle(this)" style="margin-top:3px;accent-color:var(--accent)">
-        <span>Share anonymous usage counts<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Counts steps like "scanned a timetable" or "came back the next day" so we can fix where students get stuck. Also covers the plain page-visit count and page-speed timings (takes effect the next time you open the app). No names, no email, no timetable or attendance, no cookies.</span></span>
+        <span>Share anonymous usage counts<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Counts steps like "scanned a timetable" or "came back the next day" so we can fix where students get stuck, and where in the app’s code something broke (never what was on your screen). Also covers the plain page-visit count and page-speed timings (takes effect the next time you open the app). No names, no email, no timetable or attendance, no cookies.</span></span>
       </label>
     </div>` : ''}
 
@@ -24026,7 +24026,7 @@ function renderSettings() {
           <option value="device"${photoReading() === 'device' ? ' selected' : ''}>Read on ${THIS_PHONE}</option>
           <option value="online"${photoReading() === 'online' ? ' selected' : ''}>Read online</option>
         </select></div></div>
-      <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits and steps like "scanned a timetable", and how fast pages load, with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
+      <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits, crashes and steps like "scanned a timetable", and how fast pages load, with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
     </div>
 
     <h3 class="st-sub">Tell me what breaks</h3>
@@ -25061,184 +25061,23 @@ function confirmClearTasks() {
   });
 }
 
-// DEV_UPDATES now lives in data.js (imported above) and is kept fresh by
-// `npm run devnotes`, which appends real entries from git commit history.
-
-let _devNotesFilter = 'week';
-
-// Older notes end in the internal cache number, e.g. "(v194)". The card
-// already shows the date, so the label is left out when shown (data.js
-// itself is not rewritten).
-function devNoteText(s) {
-  return String(s || '').replace(/\s*\(v\d+\)\s*$/, '');
+// ── Dev Notes ─────────────────────────────────────────────────
+// The notes and their window live in dev-notes.js, imported on first use and
+// precached by sw.js: they are most of what data.js used to be.
+let _devNotesLoad = null;
+function callDevNotes(name, args) {
+  if (!_devNotesLoad) {
+    _devNotesLoad = import('./dev-notes.js')
+      .then(m => m.createDevNotes({ escHtml_cd, formatDate, icons, wireBackdropClickClose }))
+      .catch(err => { _devNotesLoad = null; throw err; });
+  }
+  return _devNotesLoad.then(
+    m => m[name](...args),
+    () => showToast('Couldn’t open Dev Notes', 'fail', { detail: 'Check your connection and try again.' })
+  );
 }
-
-function getFilteredDevUpdates(filter) {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const todayStr = `${y}-${m}-${d}`;
-
-  if (filter === 'today') {
-    return DEV_UPDATES.filter(u => u.date === todayStr);
-  }
-
-  if (filter === 'week') {
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const wy = weekAgo.getFullYear();
-    const wm = String(weekAgo.getMonth() + 1).padStart(2, '0');
-    const wd = String(weekAgo.getDate()).padStart(2, '0');
-    const weekAgoStr = `${wy}-${wm}-${wd}`;
-    return DEV_UPDATES.filter(u => u.date >= weekAgoStr);
-  }
-
-  if (filter === 'month') {
-    const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const my = monthAgo.getFullYear();
-    const mm = String(monthAgo.getMonth() + 1).padStart(2, '0');
-    const md = String(monthAgo.getDate()).padStart(2, '0');
-    const monthAgoStr = `${my}-${mm}-${md}`;
-    return DEV_UPDATES.filter(u => u.date >= monthAgoStr);
-  }
-
-  return DEV_UPDATES;
-}
-
-function renderDevNotesEntriesHtml(filter) {
-  const entries = getFilteredDevUpdates(filter);
-  if (!entries.length) {
-    return `
-      <div class="empty-state-card" style="padding:28px 16px;margin:10px 0">
-        <span class="empty-state-icon">${icons.clock()}</span>
-        <div class="empty-state-title">No Updates for Selected Filter</div>
-        <div class="empty-state-desc">No release notes found for this time range. You can switch to <strong>This Week</strong> or <strong>Recent</strong> to view recent improvements.</div>
-        <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
-          <button class="btn btn-sm btn-primary" onclick="setDevNotesFilter('week')">View This Week</button>
-          <button class="btn btn-sm btn-secondary" onclick="setDevNotesFilter('all')">View Recent</button>
-        </div>
-      </div>
-    `;
-  }
-
-  return entries.map(item => `
-    <div class="dev-update-card" style="border-left-color: ${item.tagColor};">
-      <div class="dev-update-header">
-        <div class="dev-update-title">${escHtml_cd(devNoteText(item.title))}</div>
-        <div class="dev-update-meta">
-          <span class="dev-update-tag" style="background: color-mix(in srgb, ${item.tagColor} 14%, transparent); color: ${item.tagColor}; border: 1px solid color-mix(in srgb, ${item.tagColor} 30%, transparent);">${item.tag}</span>
-          <span class="dev-update-date">${formatDate(item.date)}</span>
-        </div>
-      </div>
-      <div class="dev-update-summary">${escHtml_cd(devNoteText(item.summary))}</div>
-      <ul class="dev-update-list">
-        ${item.points.map(pt => `<li>${escHtml_cd(pt)}</li>`).join('')}
-      </ul>
-    </div>
-  `).join('');
-}
-
-function setDevNotesFilter(newFilter) {
-  if (!newFilter) newFilter = 'week';
-  _devNotesFilter = newFilter;
-
-  const backdrop = document.getElementById('dev-notes-modal-backdrop');
-  if (!backdrop) {
-    showDevNotesModal(newFilter);
-    return;
-  }
-
-  // Smoothly update active pill state without remounting the dialog
-  const filterBar = backdrop.querySelector('.dev-notes-filter-bar');
-  if (filterBar) {
-    filterBar.querySelectorAll('.dev-filter-pill').forEach(btn => {
-      const pillFilter = btn.getAttribute('data-filter');
-      if (pillFilter === newFilter) {
-        btn.classList.add('active');
-        btn.setAttribute('aria-selected', 'true');
-      } else {
-        btn.classList.remove('active');
-        btn.setAttribute('aria-selected', 'false');
-      }
-    });
-  }
-
-  const bodyEl = backdrop.querySelector('.dev-notes-body');
-  if (!bodyEl) return;
-
-  // Gentle, calm in-place transition without screen flash
-  bodyEl.classList.remove('fade-in');
-  bodyEl.classList.add('switching');
-
-  setTimeout(() => {
-    bodyEl.innerHTML = renderDevNotesEntriesHtml(newFilter);
-    bodyEl.scrollTop = 0;
-    bodyEl.classList.remove('switching');
-    bodyEl.classList.add('fade-in');
-  }, 90);
-}
-window.setDevNotesFilter = setDevNotesFilter;
-
-function showDevNotesModal(filter = null) {
-  if (filter) _devNotesFilter = filter;
-
-  const existingBackdrop = document.getElementById('dev-notes-modal-backdrop');
-  if (existingBackdrop) {
-    setDevNotesFilter(_devNotesFilter);
-    return;
-  }
-
-  const entriesHtml = renderDevNotesEntriesHtml(_devNotesFilter);
-
-  const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
-  backdrop.id = 'dev-notes-modal-backdrop';
-  backdrop.innerHTML = `
-    <div class="modal dev-notes-dialog" onclick="event.stopPropagation()">
-      <div class="dev-notes-header">
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:var(--text-xl)">🛠️</span>
-          <div>
-            <div class="modal-title" style="font-size:var(--text-lg);line-height:1.2">Dev Notes &amp; System Updates</div>
-            <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">Recent fixes, desk features &amp; engineering improvements</div>
-          </div>
-        </div>
-        <button class="modal-close" onclick="document.getElementById('dev-notes-modal-backdrop')?.remove()" title="Close (Esc)" aria-label="Close modal">${icons.x()}</button>
-      </div>
-
-      <!-- Time Filter Tabs (Pinned Bar) -->
-      <div class="dev-notes-filter-bar" role="tablist" aria-label="Filter updates by time">
-        <button class="dev-filter-pill ${_devNotesFilter === 'today' ? 'active' : ''}" data-filter="today" role="tab" aria-selected="${_devNotesFilter === 'today'}" onclick="setDevNotesFilter('today')">
-          Today
-        </button>
-        <button class="dev-filter-pill ${_devNotesFilter === 'week' ? 'active' : ''}" data-filter="week" role="tab" aria-selected="${_devNotesFilter === 'week'}" onclick="setDevNotesFilter('week')">
-          This Week
-        </button>
-        <button class="dev-filter-pill ${_devNotesFilter === 'month' ? 'active' : ''}" data-filter="month" role="tab" aria-selected="${_devNotesFilter === 'month'}" onclick="setDevNotesFilter('month')">
-          This Month
-        </button>
-        <button class="dev-filter-pill ${_devNotesFilter === 'all' ? 'active' : ''}" data-filter="all" role="tab" aria-selected="${_devNotesFilter === 'all'}" onclick="setDevNotesFilter('all')">
-          Recent
-        </button>
-      </div>
-
-      <div class="dev-notes-body fade-in">
-        ${entriesHtml}
-      </div>
-
-      <div class="dev-notes-footer">
-        <div style="font-size:var(--text-sm);color:var(--text-muted)">
-          <div>Clarity Desk Engine · Local-first</div>
-          <a class="dev-notes-older" href="https://github.com/SanghpalBhakte/Clarity-Desk/commits/main" target="_blank" rel="noopener">Older updates on GitHub</a>
-        </div>
-        <button class="btn-primary" onclick="document.getElementById('dev-notes-modal-backdrop')?.remove()" style="padding:6px 18px;font-size:var(--text-base)">Done</button>
-      </div>
-    </div>
-  `;
-  wireBackdropClickClose(backdrop);
-  document.body.appendChild(backdrop);
-}
-window.showDevNotesModal = showDevNotesModal;
+window.showDevNotesModal = (...args) => callDevNotes('showDevNotesModal', args);
+window.setDevNotesFilter = (...args) => callDevNotes('setDevNotesFilter', args);
 
 
 // ── Desk Assistant ────────────────────────────────────────────
@@ -25568,7 +25407,6 @@ window.renderResources        = renderResources;
 window.showNoticeChannelModal = showNoticeChannelModal;
 window.submitNoticeChannelModal = submitNoticeChannelModal;
 window.openCollegePortal = openCollegePortal;
-window.showDevNotesModal      = showDevNotesModal;
 window.saveNoticeChannelsFromSettings = saveNoticeChannelsFromSettings;
 
 // Attendance Baseline & Live Actions

@@ -18,7 +18,7 @@ import { fullName } from '../scripts/ship-min.mjs';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const RUNTIME_FILES = [
   '404.html', 'index.html', 'class.html', 'app.js', 'data.js', 'style.css', 'sw.js', 'manifest.json',
-  'firebase-config.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
+  'firebase-config.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'dev-notes.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
   'favicon.ico', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png',
   'icon-192.png', 'icon-192-maskable.png', 'icon-512.png', 'icon-512-maskable.png', 'badge-96.png',
   'og-image.png', 'og-class.png', 'robots.txt', 'screenshot-phone.png', 'screenshot-wide.png',
@@ -118,7 +118,7 @@ scenario('Lazy modules app.js imports (Ask Desk, scanners, timetable reader, fir
   const list = sw.slice(sw.indexOf('PRECACHE_ASSETS = ['), sw.indexOf('];', sw.indexOf('PRECACHE_ASSETS = [')));
   const cdn = (ship.match(/CDN_FILES = \[([^\]]*)\]/) || [, ''])[1];
   const bad = [];
-  for (const f of ['desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js']) {
+  for (const f of ['desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'dev-notes.js']) {
     if (!app.includes(`import('./${f}')`)) bad.push(`app.js does not import ${f}`);
     if (!list.includes(`/${f}'`)) bad.push(`sw.js does not precache ${f} (offline)`);
     if (!cdn.includes(`'${f}'`)) bad.push(`ship.mjs CDN_FILES is missing ${f}`);
@@ -157,6 +157,14 @@ scenario("Every ?v= in the precache list matches CACHE_NAME's version", () => {
   return bad.length === 0 ? true : `wrong version: ${bad.join(', ')}`;
 });
 
+const load = (f) => import(`data:text/javascript;base64,${fs.readFileSync(path.join(ROOT, f)).toString('base64')}`);
+const data = await load('data.js'), notes = await load('dev-notes.js');
+scenario('Dev Notes stay out of data.js, but an app.js saved before the move still starts', () => {
+  // An older app.js imports DEV_UPDATES from data.js by name: without the name the whole app would not start.
+  if (!Array.isArray(data.DEV_UPDATES) || data.DEV_UPDATES.length) return 'data.js must keep an empty DEV_UPDATES';
+  if (/DEV_UPDATES/.test(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'))) return 'app.js still reads DEV_UPDATES';
+  return notes.DEV_UPDATES.length >= 20 && notes.DEV_UPDATES.every(n => n.date && n.title && Array.isArray(n.points)) ? true : 'dev-notes.js has no usable notes';
+});
 scenario('A new version installs only when app.js, style.css, data.js and the page are all saved', () => {
   const { sw, urls } = precacheUrls();
   const core = new Function(`return ${(sw.match(/const isCoreAsset = (.+);/) || [, '() => false'])[1]}`)();
