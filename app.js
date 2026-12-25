@@ -2747,7 +2747,9 @@ function holdCardsOffSheet(cards) {
 // Where a message is drawn: in the open tab (tab-answer.js) when it has short words (t.tab)
 // and they fit there, else in the box. Either way this file keeps its clock and its Undo.
 function seatToast(t) {
+  const was = t.inTab;
   t.inTab = !!(t.tab && window.tabAnswer?.show(t));
+  if (was && !t.inTab) window.tabAnswer.hide(t);
   if (t.inTab) { t.el.remove(); return; }
   if (!t.el.isConnected) {
     getToastContainer().appendChild(t.el);
@@ -2760,11 +2762,22 @@ function seatToast(t) {
 function toastToBox(t) {
   t.tab = null;
   t.inTab = false;
+  t.fromTab = true;
+  t.pauses.delete('focus');   // the focus was on the tab's Undo, which is gone
   if (t.closed) return;
   toastPause(t, 'move');
   fillToastEl(t);
   seatToast(t);
   toastResume(t, 'move');
+}
+
+// The open tab only says "Undo", so that must mean the newest thing done: an older answer goes,
+// on screen or waiting. What it reported stays saved.
+function dropOlderAnswers() {
+  const old = (x) => (x.tab || x.fromTab) && x.kind !== 'fail' && !x.retrying;
+  toastState.ordinaryQueue = toastState.ordinaryQueue.filter((x) => !old(x));
+  const cur = toastState.visible;
+  if (cur && old(cur)) { toastState.visible = null; closeToastQuietly(cur); }
 }
 
 function presentToast(t) {
@@ -2881,7 +2894,7 @@ function showToast(msg, type = 'note', opts = {}) {
     kind, key, msg: String(msg), item: opts.item ? String(opts.item) : '',
     detail: opts.detail ? String(opts.detail) : '', action: opts.action || null,
     sticky: opts.sticky != null ? !!opts.sticky : kind === 'fail', where: !!opts.where,
-    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null,
+    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null, fromTab: false,
   };
 
   const cur = toastState.visible;
@@ -2912,9 +2925,10 @@ function showToast(msg, type = 'note', opts = {}) {
     presentToast(t);
     return t.el;
   }
-  // The tab answers the newest tap at once. What was showing goes (what it reported stays
-  // saved), unless it is a failure, a retry, or a box still holding an action.
-  if (t.tab && cur && cur.kind !== 'fail' && !cur.retrying && (cur.inTab || !cur.action)) { toastState.visible = null; closeToastQuietly(cur); }
+  if (t.tab || t.action) dropOlderAnswers();
+  // A tab answer does not wait for a plain message either (only for a failure, a retry, or a box holding an action).
+  const up = toastState.visible;
+  if (t.tab && up && up.kind !== 'fail' && !up.retrying && !up.action) { toastState.visible = null; closeToastQuietly(up); }
   if (toastState.visible || toastState.failQueue.length) {
     toastState.ordinaryQueue.push(t);
     // At most two wait; the oldest waiting one without an Undo goes first.
@@ -15481,7 +15495,8 @@ window.setAttendance = function(dateStr, classKey, status) {
   };
   
   const cls = (loadTimetable()[new Date(`${dateStr}T00:00:00`).getDay()] || []).find(c => attendanceKeyFor(c) === classKey);
-  const pctBefore = cls ? standingPct(standingForClass(cls)) : null;
+  let pctBefore = null;
+  try { if (cls) pctBefore = standingPct(standingForClass(cls)); } catch (_) { /* only for the rolling number: the mark must still be saved */ }
 
   // The toast waits until the mark is saved, so its numbers include it.
   let showToastAfterSave = null;
@@ -25609,6 +25624,8 @@ function celebrateTaskDone(undo, task) {
   haptic();
   dismissToast(`done:task:${task.id}`);
   if (pendingCount() === 0) {
+    dropOlderAnswers();
+    showNextToast();
     whenCelebrationReady(() => {
       if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
     });

@@ -339,7 +339,8 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     e.stopPropagation();
     if (cur && step && step.phase === 'do' && performance.now() >= guard) run(cur);
   }));
-  el.addEventListener('focusin', () => { if (cur) pause(cur, 'focus'); });
+  // Keyboard focus holds the message; the focus a tap leaves behind does not.
+  el.addEventListener('focusin', () => { if (cur && el.matches(':focus-visible')) pause(cur, 'focus'); });
   el.addEventListener('focusout', () => { if (cur) resume(cur, 'focus'); });
   window.addEventListener('resize', safe(again));
   document.addEventListener('focusin', safe(look));

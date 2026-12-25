@@ -48,7 +48,8 @@ Motion shows that something happened or where something went. It never asks for 
 - Three speeds: `--motion-fast` (150 ms) for taps and hovers, `--motion-base` (200 ms) for small changes,
   `--motion-slow` (380 ms) for sheets and anything that slides. One curve, `--ease-calm`, unless a rule below names another.
 - Transitions name what they animate (colour, border, shadow, transform, opacity), never `all`, so a tap never
-  animates layout and older phones stay smooth.
+  animates layout and older phones stay smooth. The one exception is the open tab growing to answer
+  (`tab-answer.js`): one small element, sized to its words.
 - Nothing loops forever except a spinner while something loads. A hint moves a few times and then rests.
 - The one bounce is the tab bar tap and ticking a task. Nothing else bounces.
 - An answer that lands (the new percentage after Present) swells by 5% once. Absent has no swell and no landing buzz.
@@ -61,7 +62,7 @@ Motion shows that something happened or where something went. It never asks for 
 - After a tap, the open tab says the result in two or three words ("DEMP 69.7%"), then holds Undo for 8 seconds.
   The box above the bar is only for what does not fit there: failures, reasons, and messages while a sheet is open.
 - It never covers another tab, never moves a tab out of reach, and never takes a tap unless it shows Undo.
-- One message at a time. The newest tap is answered at once. No red, no emoji, no course codes.
+- One message at a time. The newest tap is answered at once, and Undo always means the newest thing done. No red, no emoji, no course codes.
 
 ## Big screens
 

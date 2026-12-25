@@ -436,3 +436,67 @@ test.describe('the feel', () => {
     await expect(p.locator('.cd-was')).toHaveCount(0); expect(await p.locator('.cd-say .roll').count()).toBe(0); expect((await st(p)).t).toBe('DEMP 69.7%'); await fine(p);
   });
 });
+
+// The held tab only says "Undo", so it must always mean the newest thing the student did.
+test.describe('Undo is always the newest thing done', () => {
+  const task = (p: Page, id: string) => p.evaluate((x) => (window as any).state.customTasks.find((t: any) => t.id === x), id);
+  const att = (p: Page) => p.evaluate(() => localStorage.getItem('cos_attendance') || '{}');
+  const mark = (p: Page, key: string) => p.evaluate((k) => { const d = new Date(); (window as any).setAttendance(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, k, 'attended'); }, key);
+  const late = (p: Page) => p.evaluate(() => { const w = window as any; w.state.customTasks.push({ id: 'late1', title: 'Lab record', status: 'pending', isCustom: true, dueDate: '2026-11-22' }); w.navigateTo('dashboard'); });
+
+  test('a moved task after a mark: Undo moves the task back and keeps the mark', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await late(p); await mark(p, 'EC303_1000'); const marked = await att(p); await tick(p, 5000); expect((await st(p)).phase).toBe('do');
+    await p.evaluate(() => (window as any).resolveTask('late1', { dueDate: '2026-11-25' })); await tick(p, 500);
+    expect((await st(p)).phase, 'the older Undo is gone').toBe(''); await expect(box(p)).toContainText('moved to'); await box(p).locator('.toast-action').tap(); await tick(p, 300);
+    expect((await task(p, 'late1')).dueDate).toBe('2026-11-22'); expect(await att(p)).toBe(marked); await fine(p);
+  });
+
+  test('the last task leaves no Undo from the task before it', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser);
+    await p.evaluate(() => { const w = window as any; w.state.assignments.forEach((t: any) => { t.status = 'submitted'; }); w.state.customTasks = ['a', 'b'].map((id) => ({ id, title: `Task ${id}`, status: 'pending', isCustom: true, dueDate: '2026-11-25' })); w.toggleAssignment('a'); });
+    await tick(p, 4000); expect((await st(p)).phase).toBe('do'); await p.evaluate(() => (window as any).toggleAssignment('b')); await tick(p, 600);
+    expect((await st(p)).phase).toBe(''); expect(await p.locator('.toast-action').count()).toBe(0); expect((await task(p, 'a')).status).toBe('submitted'); await fine(p);
+  });
+
+  test('after a failure steps in, only the newest mark comes back', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await mark(p, 'EC303_1000'); await tick(p, 5000);
+    await p.evaluate(() => (window as any).showToast('Couldn’t make the backup file', 'fail', { key: 'fail:x' })); await tick(p, 300); await mark(p, 'CS304_1115'); await tick(p, 300);
+    await p.evaluate(() => (window as any).dismissToast('fail:x')); await tick(p, 300);
+    expect(await p.evaluate(() => { const s = (window as any).toastState; return [s.visible.key.split(':').pop(), s.ordinaryQueue.length]; })).toEqual(['CS304_1115', 0]); await fine(p);
+  });
+
+  test('marked from its sheet: the newest class is answered at once', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await p.clock.fastForward(2 * 3600_000); await tick(p, 500); await clear(p); await mark(p, 'EC303_1000'); await tick(p, 5000);
+    const row = p.locator('.c2-row[data-row="CS304_1115"] .c2-face'); if (!(await row.isVisible())) { await p.locator('.c2-list-toggle').first().tap(); await tick(p, 300); }
+    await row.tap(); await tick(p, 500); await expect(box(p), 'the older Undo moved to the box').toContainText('Present');
+    await p.locator('.c2-sheet [data-c2-mark="attended"]').tap(); await tick(p, 900);
+    expect((await st(p)).t).toMatch(/^COA /); await expect(box(p)).toHaveCount(0); expect(await p.evaluate(() => (window as any).toastState.ordinaryQueue.length)).toBe(0); await fine(p);
+  });
+
+  test('the same task again, with words that do not fit the tab: nothing is left on the bar', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await late(p); await p.evaluate(() => { const w = window as any; w.toggleAssignment('late1'); w.toggleAssignment('late1'); }); await tick(p, 5000); expect((await st(p)).phase).toBe('do');
+    await p.evaluate(() => (window as any).resolveTask('late1', { dueDate: '2026-11-25' })); await tick(p, 500);
+    await expect(p.locator('.cd-say')).toHaveCount(0); await expect(p.locator('.bottom-nav.cd-on')).toHaveCount(0); await expect(box(p)).toContainText('moved to'); await fine(p);
+  });
+
+  test('a tap that lands as Undo arrives does not hold it there', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 3500);
+    const b = (await p.locator('.bottom-nav-item.active').boundingBox())!; await p.clock.pauseAt(new Date(await p.evaluate(() => Date.now()) + 600)); expect((await st(p)).phase).toBe('do');
+    await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); expect(await acted(p)).toBe(0); expect(await p.evaluate(() => document.activeElement!.className)).toBe('cd-say');
+    await tick(p, 9000); expect((await st(p)).phase).toBe(''); await fine(p);
+  });
+
+  test('keyboard on Undo, then a sheet opens: Undo moves to the box and still leaves in time', async ({ browser }) => {
+    laptopOnly();
+    const p = await open(browser, { w: 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000); await p.keyboard.press('Shift'); await p.locator('.cd-say').focus(); await tick(p, 500);
+    expect(await p.evaluate(() => [...(window as any).toastState.visible.pauses])).toEqual(['focus']);
+    await p.keyboard.press('n'); await tick(p, 500); await expect(p.locator('.modal-backdrop')).toHaveCount(1); await expect(box(p)).toHaveCount(1);
+    expect(await p.evaluate(() => [...(window as any).toastState.visible.pauses])).toEqual([]); await tick(p, 12000); await expect(box(p)).toHaveCount(0); await fine(p);
+  });
+});
