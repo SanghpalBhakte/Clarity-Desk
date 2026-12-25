@@ -229,7 +229,7 @@ test('an update downloads only the app file that changed, and the app opens on i
   }, v).catch(() => [] as string[]);
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const version = sw.match(/clarity-desk-v\d+/)![0];
-  // The next version points at another commit, as a real ship does (any pushed commit with all the files).
+  // The next version points at another commit, as a real ship does (any pushed commit; files newer than it are skipped).
   const pin = sw.match(/Clarity-Desk@([0-9a-f]{40})/)![1], nextPin = 'ec111a76fbd36aeba9829b762c577722015a4393';
   const all = [...sw.matchAll(/^  'https:\/\/cdn\.jsdelivr\.net\/[^']+\/([^'/]+)',$/gm)].map((m) => m[1]);
   try {
@@ -239,12 +239,14 @@ test('an update downloads only the app file that changed, and the app opens on i
     // A file added since the last ship is not at the pinned commit yet, so it has nothing to copy.
     const first = await saved(version);
     const notYet = all.filter((f) => !first.includes(f));
+    const there = await Promise.all(all.map((f) => fetch(`https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@${nextPin}/${f}`, { method: 'HEAD' }).then((r) => r.ok)));
+    const willSave = all.filter((f, i) => there[i] || first.includes(f));
 
     const asked: string[] = [], oldAsked: string[] = [];
     page.context().on('request', (r) => { if (r.serviceWorker() && r.url().includes('/Clarity-Desk@')) asked.push(r.url().split('/').pop()!); });
     nextVersion = (s) => s.split(pin).join(nextPin).replace(version, 'clarity-desk-v99999').replace(/('scanners\.js': ')[0-9a-f]{12}/, '$1cccccccccccc');
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r!.update()).then(() => 0));
-    await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(all.length);
+    await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(willSave.length);
     expect([...new Set(asked)].sort()).toEqual(['scanners.js', ...notYet].sort());
 
     // A copied app.js must look for its helper files at the new address, not at the one it was
