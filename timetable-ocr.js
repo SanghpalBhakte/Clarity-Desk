@@ -3239,28 +3239,36 @@ ${ocrResult.data.text || ''}`;
   // grid reconstruction missed most of the photo, regardless of whether
   // Tesseract felt confident about the few rows it did produce.
   // The phone's best rows. When the read above is poor or puts two classes at
-  // once, try the table's own lines: used only if that passes the same gate
-  // and finds more classes.
+  // once, try the table's own lines: used if that passes the same gate and finds
+  // more classes. When neither read is good, the better of the two is shown and
+  // every row says Check: a poor read must never look certain.
   let goodByLines = false;
   const bestPhoneRead = async () => {
     const own = deterministicResult.schedule;
     const confident = deterministicPassesConfidenceGate(own);
+    let shaky = own;
     if (!confident || classClashes(own).size) {
       try {
         const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
-        const classes = rows => (rows || []).filter(r => r.type !== 'off' && !r.isUncertain && !looksLikeJunkTimetableRow(r)).length;
-        if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(own)) {
+        const named = rows => (rows || []).filter(r => r.type !== 'off' && !looksLikeJunkTimetableRow(r));
+        const classes = rows => named(rows).filter(r => !r.isUncertain);
+        if (deterministicPassesConfidenceGate(ruled) && classes(ruled).length > classes(own).length) {
           // Judged on how well it was read first; then a day or time worked out
           // from its neighbours says Check.
           const schedule = ruled.map(({ filled, ...row }) => ({ ...row, isUncertain: row.isUncertain || !!filled }));
           goodByLines = true;
           return { schedule, confidence: 70 };
         }
+        // A wrong read can feel surer than a right one, but it puts classes on
+        // top of each other: those don't count here.
+        const believable = rows => { const clashing = classClashes(rows); return classes(rows).filter(r => !clashing.has(r)).length; };
+        if (new Set(named(ruled).map(r => r.day)).size >= 3 && believable(ruled) > believable(own)) shaky = ruled;
       } catch (err) {
         console.warn('[TimetableParser] Ruled-table read failed, keeping the earlier result:', err);
       }
     }
-    return confident ? { schedule: own, confidence: Math.max(70, deterministicResult.confidence) } : deterministicResult;
+    if (confident) return { schedule: own, confidence: Math.max(70, deterministicResult.confidence) };
+    return { ...deterministicResult, schedule: (shaky || []).map(({ filled, ...row }) => ({ ...row, isUncertain: true })) };
   };
 
   if (!readOnline) return { ...await bestPhoneRead(), needsReview: 'device' };

@@ -585,7 +585,7 @@ async function scanDrawnTable(opts) {
     return await scan({
       ...opts,
       // The whole page reads badly; a cell on its own reads well.
-      recognize: (n) => (n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: (opts.cells || DRAWN_CELLS)[cell++] || '', confidence: 95 } })
+      recognize: (n) => (opts.onRead?.(n), n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: (opts.cells || DRAWN_CELLS)[cell++] || '', confidence: 95 } })
     });
   } finally {
     globalThis.document.createElement = create;
@@ -632,6 +632,69 @@ await check('21. Read on this phone: a first read with two classes at once also 
   const { names, sent } = await scanDrawnTable({ mode: 'device', firstWords: confidentFirstPass('10:30 - 11:30').data.words });
   if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
   return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
+});
+
+// The first days of the clear first read: too little to pass the phone's own check.
+const firstDays = (days, second) => confidentFirstPass(second).data.words.filter(x => x.bbox.y0 < 100 * (days + 1));
+// The drawn table with only some boxes readable (the rest come back empty).
+const onlyCells = (...keep) => DRAWN_CELLS.map((t, i) => (i < 3 || i % 3 === 0 || keep.includes(i) ? t : ''));
+const LINES_3_DAYS = onlyCells(4, 7, 10), LINES_2_DAYS = onlyCells(4, 5, 7, 8);
+const FROM_LINES = ['Mon 10:00 Database Systems', 'Tue 10:00 Computer Networks', 'Wed 10:00 Data Structures'];
+const same = (names, want) => JSON.stringify([...names].sort()) === JSON.stringify([...want].sort());
+const allCheck = (result) => result.schedule.every(r => r.isUncertain) && !result.schedule.some(r => 'filled' in r);
+
+await check('22. Neither read is good: the lines read is used when the first read only looks surer because its classes clash, and every row says Check', async () => {
+  const { result, names, sent } = await scanDrawnTable({ mode: 'device', cells: LINES_3_DAYS, firstWords: firstDays(2, '10:30 - 11:30') });
+  if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
+  if (!same(names, FROM_LINES)) return `expected the three classes read by the lines, got ${JSON.stringify(names)}`;
+  return allCheck(result) && result.needsReview === 'device' ? true : `every row should say Check, got ${JSON.stringify(result)}`;
+});
+
+await check('23. Neither read is good and the lines cover two days only: the first read stays, and every row says Check', async () => {
+  // Room numbers with no subject on Wednesday do not make it a day with classes.
+  for (const cells of [LINES_2_DAYS, LINES_2_DAYS.map((t, i) => (i === 10 ? 'W101 A107' : t))]) {
+    const { result, names } = await scanDrawnTable({ mode: 'device', cells, firstWords: firstDays(1) });
+    if (!same(names, ['Mon 10:00 Database Systems', 'Mon 11:00 Operating Systems'])) return `expected the first read's two classes, got ${JSON.stringify(names)}`;
+    if (!allCheck(result)) return `every row should say Check, got ${JSON.stringify(result.schedule)}`;
+  }
+  return true;
+});
+
+await check('24. Neither read is good and the first has more classes that do not clash: it stays, and every row says Check', async () => {
+  const { result, names } = await scanDrawnTable({ mode: 'device', cells: LINES_3_DAYS, firstWords: firstDays(2) });
+  if (names.length !== 4 || !names.includes('Tue 11:00 Machine Learning')) return `expected the first read's four classes, got ${JSON.stringify(names)}`;
+  return allCheck(result) ? true : `every row should say Check, got ${JSON.stringify(result.schedule)}`;
+});
+
+await check('25. A good read is not marked: neither the first read nor the lines read', async () => {
+  const first = await scan({ mode: 'device', recognize: confidentFirstPass() }), lines = await scanDrawnTable({ mode: 'device' });
+  if (first.names.length !== 6 || lines.names.length !== 8) return `expected 6 and 8 classes, got ${JSON.stringify([first.names, lines.names])}`;
+  const marked = [...first.result.schedule, ...lines.result.schedule].filter(r => r.isUncertain);
+  return marked.length ? `no row should say Check, got ${JSON.stringify(marked)}` : true;
+});
+
+await check('26. Read online: a poor phone read never goes before a backup AI, and is what is left when nothing answers', async () => {
+  const poor = { cells: LINES_3_DAYS, firstWords: firstDays(2, '10:30 - 11:30') };
+  const backup = await scanDrawnTable({ ...poor, vision: { by: 'Groq', schedule: [ONLINE_ROW] } });
+  if (!isOnlineRow(backup.names) || backup.result.needsReview !== 'backup-ai') return `expected the backup answer, got ${JSON.stringify([backup.names, backup.result.needsReview])}`;
+  for (const offline of [false, true]) {
+    const { result, names } = await scanDrawnTable({ ...poor, offline });
+    if (!same(names, FROM_LINES)) return `${offline ? 'offline' : 'no answer'}: expected the lines read, got ${JSON.stringify(names)}`;
+    if (!allCheck(result) || result.needsReview !== true) return `${offline ? 'offline' : 'no answer'}: every row should say Check, got ${JSON.stringify(result)}`;
+  }
+  return true;
+});
+
+await check('27. Cancel while the table is read box by box: no more boxes are read', async () => {
+  const find = globalThis.document.getElementById;
+  let reads = 0;
+  globalThis.document.getElementById = (id) => (id === 'tt-loading-backdrop' && reads >= 4 ? null : find(id));
+  try {
+    const scanned = await scanDrawnTable({ mode: 'device', onRead: (n) => { reads = n; } });
+    return scanned.reads === 4 ? true : `expected the read to stop after 4, got ${scanned.reads}`;
+  } finally {
+    globalThis.document.getElementById = find;
+  }
 });
 
 console.log('\n========================================');
