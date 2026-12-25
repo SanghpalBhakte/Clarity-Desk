@@ -13451,14 +13451,14 @@ let c2WbSkips = new Set();
 // the one in progress if it is not marked yet. Skips break days and any
 // class already marked. [{ c, date, dateStr, key }]
 function c2UpcomingFor(c, from = new Date(), max = C2_WB_MAX) {
-  const subj = subjectItemForClass(c);
+  const list = getSubjectList(), subj = subjectItemForClass(c, list);
   if (!subj) return [];
   const lab = attV2IsLab(c.subject, c.type);
   const tt = loadTimetable() || {};
   const byDay = {};
   for (let w = 0; w < 7; w++) {
     byDay[w] = (tt[w] || []).filter(isTeachingClass).filter(x => {
-      const s = subjectItemForClass(x);
+      const s = subjectItemForClass(x, list);
       return !!s && s.name === subj.name && attV2IsLab(x.subject, x.type) === lab;
     }).sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
   }
@@ -18684,12 +18684,12 @@ function attendanceStandingLine(a) {
   return `${pct} · attend the next ${a.classesToAttend} to reach ${a.targetPct}%`;
 }
 
-// The subject card a timetable class belongs to (by canonical name, else code).
-function subjectItemForClass(c) {
+// The subject card a timetable class belongs to (by canonical name, else code). In a loop, pass one list: building it is slow.
+function subjectItemForClass(c, list = null) {
   if (!c || !c.subject) return null;
   const name = getCanonicalSubjectName(c.subject);
   const code = String(c.code || '').toLowerCase();
-  return getSubjectList().find(s => s.name === name || (code && String(s.code || '').toLowerCase() === code)) || null;
+  return (list || getSubjectList()).find(s => s.name === name || (code && String(s.code || '').toLowerCase() === code)) || null;
 }
 
 // Standing of the class' subject right now ('' during a break or with no counts).
