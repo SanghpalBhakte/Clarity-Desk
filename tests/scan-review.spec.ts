@@ -108,7 +108,9 @@ test('Phone: a problem in a closed row opens that row and points at the field', 
   await expect(review.locator('#preview-end-3')).toBeFocused();
 });
 
-test('Keyboard open (short screen): the open field and Confirm are both in view', async ({ page }) => {
+test('Keyboard open (short screen): the open field and Confirm are both in view', async ({ page, browserName }) => {
+  // A real iPhone scrolls the tapped field above its keyboard by itself; a script's focus() does not.
+  test.skip(browserName === 'webkit', 'needs a real iPhone keyboard');
   // About what is left above a phone keyboard.
   const review = await openReview(page, { width: 390, height: 420 });
   const field = review.locator('#preview-subject-2');
