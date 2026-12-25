@@ -25625,10 +25625,10 @@ function celebrateTaskDone(undo, task) {
   dismissToast(`done:task:${task.id}`);
   if (pendingCount() === 0) {
     dropOlderAnswers();
-    showNextToast();
     whenCelebrationReady(() => {
       if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
     });
+    if (toastState.ordinaryQueue.length) showNextToast();
   } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}`, tab: { say: 'Done', tick: true, lead: 300, sayUntil: 3000 } });
 }
 
