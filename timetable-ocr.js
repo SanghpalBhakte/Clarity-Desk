@@ -14,8 +14,9 @@
 
 export function createTimetableOcr(deps) {
   const {
-    AIService, cleanupTimetableDomain, getSubjectList, getTesseractWorker,
-    groupWordsIntoLines, mapRawOcrWordsForDetection,
+    AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain,
+    getSubjectList, getTesseractWorker,
+    groupWordsIntoLines, isBreakEntry, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
     parseSubjectAbbreviationLegend, reencodeDataUrl,
     standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,
@@ -1569,7 +1570,7 @@ function parseTimetableFromTextStream(rawText, existingSubjects = []) {
 // merged cell's length from where its text sits lands it in the wrong
 // periods. When the table is drawn with lines, the lines ARE the answer:
 // find the cells they enclose, read each cell on its own, and let a cell
-// cover every period column it spans. Fallback only, see
+// cover every period column it spans. Fallback only, see bestPhoneRead in
 // extractTimetableFromImage.
 
 // The boxes enclosed by the long horizontal and vertical lines of a
@@ -2142,9 +2143,61 @@ function looksLikeJunkTimetableRow(row) {
   return false;
 }
 
+// Two different classes at overlapping times on one day, when either has no Lab
+// group: one of them was read wrong. Returns those rows. The review screen
+// marks them "Check"; nothing is removed. Labs for B1 and B2 side by side are
+// normal, and a break inside a class has its own check (previewBreakOverlaps).
+function classClashes(rows) {
+  const classes = (rows || []).filter(r => !isBreakEntry(r) && String(r.subject || '').trim());
+  const name = r => String(r.subject).toLowerCase().replace(/\s+/g, ' ').trim();
+  const forEveryone = r => !classRowGroups(r).length;
+  return new Set(classes.filter(a => classes.some(b => b !== a && name(a) !== name(b)
+    && (forEveryone(a) || forEveryone(b)) && classRowsOverlap(a, b))));
+}
+
+// The online reader's answer as review rows ([] when it holds nothing usable).
+async function visionAnswerToRows(visionResult, preprocessedDataUrl, onSecondLook) {
+  if (!visionResult || !Array.isArray(visionResult.schedule) || !visionResult.schedule.length) return [];
+  // Grid-cell response (the requested format) -> rows with times from
+  // the header; a model that ignored it and returned flat rows is
+  // still accepted exactly as before.
+  const isGridCells = Array.isArray(visionResult.periods)
+    && visionResult.schedule.some(c => c && Array.isArray(c.periods) && Array.isArray(c.entries));
+  let gridCells = visionResult.schedule;
+  if (isGridCells) {
+    try {
+      const boxes = await findRuledCellsInDataUrl(preprocessedDataUrl);
+      const report = {};
+      gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, boxes, report);
+      // Written boxes the AI skipped get one more, small look.
+      if (report.missed && report.missed.length) {
+        onSecondLook();
+        gridCells = gridCells.concat(await readMissedCells(boxes.canvas, report.missed));
+      }
+    } catch (e) {
+      console.warn('[ExtractionPipeline] Line finder skipped:', e.message);
+    }
+  }
+  const visionRows = isGridCells
+    ? expandGridCellsToScheduleRows(visionResult.periods, gridCells, visionResult.columns)
+    : visionResult.schedule;
+  // Same back-to-back duplicate merge the on-device grid path already
+  // applies (v156) -- e.g. two printed PBST periods become one 2-hour
+  // block. Previously only the on-device path got this, so it never
+  // reached AI-path scans, which is what real scans use.
+  return mergeAdjacentDuplicatePeriods(sanitizeAiScheduleRows(visionRows));
+}
+
 // readMode: only 'online' sends the photo (or the text read from it) to the
 // online reader; anything else keeps it on the phone and flags the result
 // 'device' so the preview asks for every row to be checked.
+// 'online' always asks the online reader: a phone read can look confident and
+// still be wrong (a clear 24-class table gave 12, at wrong times, 2026-12-25).
+//   Gemini answered      -> its rows
+//   a backup AI answered -> the phone's rows if they are good, else the backup's
+//   nothing usable       -> the phone's best rows (or its text, repaired)
+//   offline              -> the phone's best rows; nothing is sent
+// Every line but the first asks the student to check every row.
 async function extractTimetableFromImage(base64Data, mimeType, readMode = 'device') {
   const existingSubjects = getSubjectList();
 
@@ -2199,7 +2252,9 @@ async function extractTimetableFromImage(base64Data, mimeType, readMode = 'devic
   // after them: same request, same answer, sooner.
   let visionStepName = null;
   let visionStepVisible = false;
-  const hasVisionProvider = hasGeminiKey || hasGroqKey || hasOpenRouterKey;
+  let geminiAnswered = false;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const canAskOnline = !offline && (hasGeminiKey || hasGroqKey || hasOpenRouterKey);
   const startVisionRead = () => {
     const request = (async () => {
       // The vision call asks for the GRID (which header columns each cell
@@ -2232,30 +2287,28 @@ ${ocrResult.data.text || ''}`;
       const preprocessedBase64 = visionDataUrl.split(',')[1];
       // Provider names only reach the loading screen once the scan is actually
       // waiting on the AI, so they don't overwrite the on-device stage messages.
-      return AIService.extractStructuredFromImage(preprocessedBase64, mimeType, visionPrompt, name => {
+      const answer = await AIService.extractStructuredFromImage(preprocessedBase64, mimeType, visionPrompt, name => {
         visionStepName = name;
         if (visionStepVisible) updateTimetableLoadingModal(`Reading the photo with AI (${name})...`);
       });
+      const schedule = await visionAnswerToRows(answer, preprocessedDataUrl, () => {
+        if (visionStepVisible) updateTimetableLoadingModal('Taking a second look at a few cells...');
+      });
+      if (!schedule.length) return null;
+      const backup = !!visionStepName && visionStepName !== 'Gemini';
+      geminiAnswered = !backup;
+      return { schedule, backup };
     })();
-    // An answer that ends up ignored must not surface as an unhandled rejection.
-    request.catch(() => {});
-    return request;
+    return request.catch(err => {
+      console.warn('[ExtractionPipeline] Vision AI read failed on every configured provider:', err);
+      return null;
+    });
   };
-  // Started early only when the first pass on its own already fails the
-  // confidence gate, i.e. the AI will almost certainly be needed. A first
-  // pass that already looks confident usually stays confident, so its scan
-  // sends no AI request unless the final result fails the gate, when the
-  // request starts below exactly as it always did. Parsed on a copy of the
-  // words so this extra parse cannot change what the stages below read.
-  let visionPromise = null;
-  if (hasVisionProvider) {
-    let firstPassConfident = false;
-    try {
-      const firstPassData = { ...ocrResult.data, words: (ocrResult.data?.words || []).map(w => ({ ...w, bbox: { ...w.bbox } })) };
-      firstPassConfident = deterministicPassesConfidenceGate(parseTimetableFromGrid(firstPassData, existingSubjects, facultyLegend, subjectLegend)?.schedule);
-    } catch (_) { /* unparseable first pass: not confident */ }
-    if (!firstPassConfident) visionPromise = startVisionRead();
-  }
+  // Always asked, however good the phone's read looks (see readMode above).
+  // Stages A-D below run while it is on its way, so a failed online read costs
+  // no extra wait, and stop once Gemini has answered: their result is only a
+  // fallback here.
+  const visionRead = canAskOnline ? startVisionRead() : null;
 
   // Stage A: if the first pass found day labels but essentially no usable
   // time-range tokens, retry OCR on just the header band (cropped +
@@ -2265,7 +2318,7 @@ ${ocrResult.data.text || ''}`;
   try {
     const firstPassWords = mapRawOcrWordsForDetection(ocrResult.data?.words);
     const { dayTokens: firstPassDayTokens, timeTokens: firstPassTimeTokens } = detectDayAndTimeTokens(firstPassWords);
-    if (firstPassDayTokens.length >= 1 && firstPassTimeTokens.length <= 1) {
+    if (!geminiAnswered && firstPassDayTokens.length >= 1 && firstPassTimeTokens.length <= 1) {
       updateTimetableLoadingModal("Re-scanning header row for class times...");
       const recoveredWords = await reOcrHeaderBandForTimeTokens(preprocessedDataUrl, worker, firstPassDayTokens);
       if (recoveredWords.length > 0) {
@@ -2319,7 +2372,7 @@ ${ocrResult.data.text || ''}`;
     // no extra OCR pass.
     const bottomIdx = Math.max(...[...known.keys()].map(d => WEEK.indexOf(d)));
     const missingDays = WEEK.filter((d, i) => !known.has(d) && i < bottomIdx);
-    if (known.size >= 2 && missingDays.length > 0) {
+    if (!geminiAnswered && known.size >= 2 && missingDays.length > 0) {
       const sortedDays = [...known.values()].sort((a, b) => a.cy - b.cy);
       const ySpread = sortedDays[sortedDays.length - 1].cy - sortedDays[0].cy;
       const xSpread = Math.max(...sortedDays.map(d => d.cx)) - Math.min(...sortedDays.map(d => d.cx));
@@ -2414,6 +2467,7 @@ ${ocrResult.data.text || ''}`;
       updateTimetableLoadingModal("Re-scanning unclear cells for better accuracy...");
       let improvedWords = ocrResult.data.words || [];
       for (const region of deterministicResult.lowConfidenceClusters) {
+        if (geminiAnswered) break;
         const recovered = await reOcrCellRegion(preprocessedDataUrl, worker, region.bbox);
         if (recovered.length > 0) {
           improvedWords = improvedWords.filter(w => !isBboxInsideRegion(w.bbox, region.bbox));
@@ -2430,19 +2484,18 @@ ${ocrResult.data.text || ''}`;
   }
 
   // Flag rows the on-device read clearly got wrong, BEFORE the confidence
-  // gate below, so junk can't make a bad read look confident (which skipped
-  // the AI) and the review screen highlights it. Flags only, never drops.
+  // gate below, so junk can't make a bad read look confident, and the review
+  // screen highlights it. Flags only, never drops.
   (deterministicResult?.schedule || []).forEach(row => {
     if (!row.isUncertain && looksLikeJunkTimetableRow(row)) row.isUncertain = true;
   });
 
-  // If the deterministic parser found a confident result, return
-  // immediately -- "confident" now means non-empty, not mostly flagged
-  // uncertain, AND covering a plausible chunk of a real week, so a photo
-  // that produced a few rows but garbled most of them still gets a chance
-  // at AI help below instead of being silently accepted as-is.
+  // What deterministicPassesConfidenceGate means by a good read: non-empty,
+  // not mostly flagged uncertain, AND covering a plausible chunk of a real
+  // week. It picks between the phone's own readers and, when Gemini did not
+  // answer, between the phone and a backup AI. It never skips the online read.
   //
-  // The distinct-day and row-count floors below exist because per-row
+  // Its distinct-day and row-count floors exist because per-row
   // uncertainty alone let a badly under-extracted result masquerade as
   // "confident": if the grid parser recovered only 2 rows out of a full
   // week and neither happened to be individually flagged, uncertainRatio
@@ -2454,35 +2507,41 @@ ${ocrResult.data.text || ''}`;
   // than a handful of rows; anything less is itself a strong signal the
   // grid reconstruction missed most of the photo, regardless of whether
   // Tesseract felt confident about the few rows it did produce.
-  const deterministicIsConfident = deterministicPassesConfidenceGate(deterministicResult.schedule);
-
-  // Read on this phone has no online reader to fall back on: try the table's
-  // own lines before giving up. Used only if it passes the same gate and
-  // finds more classes than the read above.
-  if (!deterministicIsConfident && !readOnline) {
-    try {
-      const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
-      const classes = rows => (rows || []).filter(r => r.type !== 'off' && !r.isUncertain && !looksLikeJunkTimetableRow(r)).length;
-      if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(deterministicResult.schedule)) {
-        return { schedule: ruled, confidence: 70, needsReview: 'device' };
+  // The phone's best rows. When the read above is poor, try the table's own
+  // lines: used only if that passes the same gate and finds more classes. As a
+  // fallback for Read online, two classes at once also count as poor.
+  const bestPhoneRead = async () => {
+    const own = deterministicResult.schedule;
+    const confident = deterministicPassesConfidenceGate(own);
+    if (!confident || (readOnline && classClashes(own).size)) {
+      try {
+        const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
+        const classes = rows => (rows || []).filter(r => r.type !== 'off' && !r.isUncertain && !looksLikeJunkTimetableRow(r)).length;
+        if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(own)) return { schedule: ruled, confidence: 70 };
+      } catch (err) {
+        console.warn('[TimetableParser] Ruled-table read failed, keeping the earlier result:', err);
       }
-    } catch (err) {
-      console.warn('[TimetableParser] Ruled-table read failed, keeping the earlier result:', err);
     }
-  }
+    return confident ? { schedule: own, confidence: Math.max(70, deterministicResult.confidence) } : deterministicResult;
+  };
 
-  if (deterministicIsConfident) {
-    const confident = { schedule: deterministicResult.schedule, confidence: Math.max(70, deterministicResult.confidence) };
-    return readOnline ? confident : { ...confident, needsReview: 'device' };
-  }
+  if (!readOnline) return { ...await bestPhoneRead(), needsReview: 'device' };
 
-  if (!hasGroqKey && !hasGeminiKey && !hasOpenRouterKey) {
-    console.log("[ExtractionPipeline] AI Repair skipped (no API key). Using deterministic output.");
-    // No AI provider to cross-check against, and this result already failed
-    // the confidence gate above -- flagged so the preview modal can warn
-    // the user to check it row-by-row instead of presenting it as reliable.
-    return { ...deterministicResult, needsReview: readOnline ? true : 'device' };
+  let online = null;
+  if (visionRead) {
+    visionStepVisible = true;
+    updateTimetableLoadingModal(visionStepName ? `Reading the photo with AI (${visionStepName})...` : 'Reading the photo with AI...');
+    online = await visionRead;
   }
+  if (online && !online.backup) return { schedule: online.schedule, confidence: 88 };
+
+  // Gemini did not read this photo, so whatever is used below asks for every
+  // row to be checked. A backup AI misreads timetables far more often (kit:
+  // 7-11% of classes found vs 66-98%), so a good phone read goes first.
+  const phone = await bestPhoneRead();
+  const phoneIsGood = deterministicPassesConfidenceGate(phone.schedule) && !classClashes(phone.schedule).size;
+  if (phoneIsGood || !canAskOnline) return { ...phone, needsReview: true };
+  if (online) return { schedule: online.schedule, confidence: 88, needsReview: 'backup-ai' };
 
   updateTimetableLoadingModal("Refining ambiguous timetable entries with AI...");
   const schemaInstruction = `Extract all weekly college class timetable entries from this raw OCR text.
@@ -2538,86 +2597,20 @@ This is an EXAMPLE of the clean formatting style to aim for (a DIFFERENT college
 { "day": "Tue", "time": "10:00", "end": "12:00", "subject": "Web Development Lab", "code": "WEB DEV", "room": "FF-40", "teacher": "Prof. MKP", "type": "lab", "isUncertain": false }
 Notice: full subject name with its short code in parentheses, "Prof. <initials>" for teacher when the photo only gives initials, "—" (em dash) for an unlisted room/teacher, and breaks/recess given their own row with type "off" rather than skipped.`;
 
-  // Vision-first: send the actual photo to a multimodal model when any
-  // vision-capable provider is configured -- this is the only path that can
-  // recover information Tesseract lost at the pixel level (heavy skew, poor
-  // lighting, handwriting), which text-only repair structurally cannot do
-  // since it never sees the picture. extractStructuredFromImage rotates
-  // across every configured provider (Gemini -> Groq -> OpenRouter) so one
-  // provider being rate-limited no longer drops all the way down to
-  // text-only repair or raw Tesseract -- it just tries the next one. Falls
-  // through to text-only repair below only if no vision provider is
-  // configured, or all configured ones failed/were empty.
-  if (hasVisionProvider) {
-    try {
-      // Usually already running since the first OCR pass (see
-      // startVisionRead above); otherwise it starts now, as it always did.
-      if (!visionPromise) visionPromise = startVisionRead();
-      visionStepVisible = true;
-      if (visionStepName) updateTimetableLoadingModal(`Reading the photo with AI (${visionStepName})...`);
-      const visionResult = await visionPromise;
-      if (visionResult && Array.isArray(visionResult.schedule) && visionResult.schedule.length > 0) {
-        // Grid-cell response (the requested format) -> rows with times from
-        // the header; a model that ignored it and returned flat rows is
-        // still accepted exactly as before.
-        const isGridCells = Array.isArray(visionResult.periods)
-          && visionResult.schedule.some(c => c && Array.isArray(c.periods) && Array.isArray(c.entries));
-        let gridCells = visionResult.schedule;
-        if (isGridCells) {
-          try {
-            const boxes = await findRuledCellsInDataUrl(preprocessedDataUrl);
-            const report = {};
-            gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, boxes, report);
-            // Written boxes the AI skipped get one more, small look.
-            if (report.missed && report.missed.length) {
-              updateTimetableLoadingModal('Taking a second look at a few cells...');
-              gridCells = gridCells.concat(await readMissedCells(boxes.canvas, report.missed));
-            }
-          } catch (e) {
-            console.warn('[ExtractionPipeline] Line finder skipped:', e.message);
-          }
-        }
-        const visionRows = isGridCells
-          ? expandGridCellsToScheduleRows(visionResult.periods, gridCells, visionResult.columns)
-          : visionResult.schedule;
-        // Same back-to-back duplicate merge the on-device grid path already
-        // applies (v156) -- e.g. two printed PBST periods become one 2-hour
-        // block. Previously only the on-device path got this, so it never
-        // reached AI-path scans, which is what real scans use.
-        const sanitized = mergeAdjacentDuplicatePeriods(sanitizeAiScheduleRows(visionRows));
-        if (sanitized.length > 0) {
-          // A backup AI (Gemini was busy or failed) misreads timetables far
-          // more often (kit: 7-11% of classes found vs 66-98%), so the
-          // review screen asks for every row to be checked.
-          return visionStepName && visionStepName !== 'Gemini'
-            ? { schedule: sanitized, confidence: 88, needsReview: 'backup-ai' }
-            : { schedule: sanitized, confidence: 88 };
-        }
-      }
-    } catch (err) {
-      console.warn("[ExtractionPipeline] Vision AI Repair failed on every configured provider, falling back to text-only repair:", err);
-    }
-  }
-
   try {
     const rawOcrText = ocrResult.data.text;
     const aiResult = await AIService.generateContentFromText(rawOcrText, schemaInstruction + legendHint);
     if (aiResult && Array.isArray(aiResult.schedule) && aiResult.schedule.length > 0) {
       const sanitized = mergeAdjacentDuplicatePeriods(sanitizeAiScheduleRows(aiResult.schedule));
-      // sanitized.length === 0 here means the text-repair call returned
-      // *something* but every row got rejected by sanitizeAiScheduleRows --
-      // that's a raw, un-repaired deterministic result reaching the user
-      // exactly like the no-key path above, so it's flagged the same way
-      // instead of wearing the AI path's confidence: 85 it didn't earn.
+      // Repaired from the phone's text by an AI that never saw the photo.
       if (sanitized.length > 0) {
-        return { schedule: sanitized, confidence: 85 };
+        return { schedule: sanitized, confidence: 85, needsReview: 'backup-ai' };
       }
-      return { ...deterministicResult, needsReview: true };
     }
-    return { ...deterministicResult, needsReview: true };
+    return { ...phone, needsReview: true };
   } catch (err) {
     console.warn("[ExtractionPipeline] AI Repair failed:", err);
-    return { ...deterministicResult, needsReview: true };
+    return { ...phone, needsReview: true };
   }
 }
 
@@ -2816,7 +2809,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     reOcrHeaderBandForTimeTokens, isBboxInsideRegion, reOcrCellRegion,
     mergeAdjacentDuplicatePeriods, reconstructTimetable2DGrid,
     parseTimetableFromGrid, parseTimetableFromTextStream,
-    looksLikeJunkTimetableRow, extractTimetableFromImage,
+    looksLikeJunkTimetableRow, classClashes, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
     expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
     readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells

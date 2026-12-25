@@ -31,6 +31,8 @@
 //                                   free models as the catalogs change
 //                --verbose          stream AI provider log lines (keys redacted)
 //                --dump             print the AI's raw cells and column check
+//                --save runs.jsonl  add one line per image (score, time, which
+//                                   AI, the rows read) to compare averages later
 //
 // Needs internet (Tesseract.js loads from jsDelivr, exactly as the app
 // does) and Playwright's Chromium (already used by `npm run test:visual`).
@@ -66,6 +68,7 @@ const DUMP = process.argv.includes('--dump');                        // print th
 const onlyIdx = process.argv.indexOf('--only');                        // e.g. --only sample-01
 const ONLY = onlyIdx !== -1 ? process.argv[onlyIdx + 1] : null;
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i !== -1 ? process.argv[i + 1] : null; };
+const SAVE = argAfter('--save');
 const FORCE_PROVIDER = argAfter('--provider');
 const FORCE_MODELS = argAfter('--models') ? argAfter('--models').split(',') : null;
 // Never let an API key reach the terminal, even in --verbose.
@@ -80,9 +83,10 @@ const redact = (s) => String(s)
 // catch regressions, not to certify quality -- raise them as scans improve.
 // sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
 // no measurement yet: its AI floor is the goal, every class read in one scan.
+// sample-08 and sample-09 (made-up, 24 classes) must give 22 of 24 online.
 const FLOORS = AI_MODE
-  ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 } }
-  : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 }, 'sample-07': { recall: 0.00, precision: 0.00 } };
+  ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
+  : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 }, 'sample-07': { recall: 0.00, precision: 0.00 }, 'sample-08': { recall: 0.00, precision: 0.00 }, 'sample-09': { recall: 0.00, precision: 0.00 } };
 
 // ── Build a page containing the real pipeline slice of app.js ─────────
 const appLines = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n');
@@ -94,12 +98,14 @@ const lineOf = (prefix) => {
 const aiStart = lineOf('const AIService = {');
 const pipelineEnd = lineOf('function triggerTimetableImport');
 const ttm = lineOf('function timeToMinutes');
+const brk = lineOf('function isBreakEntry');
 const pipelineJs = [
   'window.__loadingMsgs = [];',
   'function getSubjectList() { return []; }',            // fresh student, no saved subjects
   'function safeGetStorage(k, d) { return d; }',
   appLines.slice(aiStart, pipelineEnd).join('\n'),
   appLines.slice(ttm, ttm + 6).join('\n'),
+  appLines.slice(brk, appLines.indexOf('}', brk) + 1).join('\n'),
   // The parsers live in timetable-ocr.js; app.js's extractTimetableFromImage uses it once TimetableOcr is set.
   fs.readFileSync(path.join(ROOT, 'timetable-ocr.js'), 'utf8').replace(/^export function /m, 'function '),
   'TimetableOcr = createTimetableOcr(timetableOcrDeps());',
@@ -308,6 +314,7 @@ for (const file of samples) {
   } catch (err) {
     console.error(`✗ [FAIL] ${id}: pipeline threw -- ${err.message}`); failed++; continue;
   }
+  const seconds = (Date.now() - t0) / 1000;
   const s = score(expected, result?.schedule || []);
   const okLine = logs.find(l => /Vision extraction succeeded with/.test(l)) || '';
   const model = okLine.match(/model: ([@\w.:/-]+)/) || (okLine.includes('with Groq') ? [null, 'Groq'] : null);
@@ -318,8 +325,9 @@ for (const file of samples) {
   const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l) && !/skipped \(--provider\)/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const ok = s.recall >= floor.recall && s.precision >= floor.precision;
-  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${((Date.now() - t0) / 1000).toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
+  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
+  if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [] }) + '\n');
   if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   s.perDay.forEach(l => console.log(l));
   if (DUMP) {

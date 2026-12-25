@@ -5260,6 +5260,19 @@ function groupTags(tags) {
   return (Array.isArray(tags) ? tags : String(tags).split(/[\s,/+]+/)).map(b => String(b).toUpperCase().trim()).filter(Boolean);
 }
 
+const classRowGroups = (r) => groupTags(r.batches || extractBatchTags(r.subject || ''));
+
+// Same day, times that overlap, and a Lab group in common (no group means everyone).
+function classRowsOverlap(a, b) {
+  const span = (r) => {
+    const n = normalizeTimetableTime(`${r.time || ''} - ${r.end || ''}`);
+    return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
+  };
+  const s = span(a), t = span(b), x = classRowGroups(a), y = classRowGroups(b);
+  return !!s && !!t && a.day === b.day && s[0] < t[1] && t[0] < s[1]
+    && (!x.length || !y.length || x.some(g => y.includes(g)));
+}
+
 function shouldKeepClassForUserBatch(classItem, userBatch = 'all') {
   if (!userBatch || userBatch.toLowerCase() === 'all') return true;
 
@@ -5484,8 +5497,8 @@ let _timetableOcrLoad = null;
 // are passed as plain values.
 function timetableOcrDeps() {
   return {
-    AIService, cleanupTimetableDomain, getSubjectList, getTesseractWorker,
-    groupWordsIntoLines, mapRawOcrWordsForDetection,
+    AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain, getSubjectList, getTesseractWorker,
+    groupWordsIntoLines, isBreakEntry, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
     parseSubjectAbbreviationLegend, reencodeDataUrl,
     standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,
@@ -5816,7 +5829,7 @@ function previewUsesListLayout() {
 function previewNeedsCheck(item) {
   // A break needs a check when it sits inside a class or the scan was unsure of it.
   if (item.type === 'off') return previewOverlapRows.has(item) || previewBreakDoubt.has(item);
-  return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item);
+  return !item.subject.trim() || item.isUncertain || item.subjectInferred || previewMixedNames.has(item) || previewClashRows.has(item);
 }
 
 function previewNameLabel(item) {
@@ -5870,27 +5883,14 @@ function previewRowSummaryHtml(item) {
 // labs at the same time are not a clash; only break-vs-class is checked.
 let previewOverlapRows = new Set();
 function previewBreakOverlaps(rows) {
-  const span = (r) => {
-    const n = normalizeTimetableTime(`${r.time || ''} - ${r.end || ''}`);
-    return n.isValid && n.time && n.end ? [timeToMinutes(n.time), timeToMinutes(n.end)] : null;
-  };
-  const sameGroup = (a, b) => {
-    const x = groupTags(a.batches), y = groupTags(b.batches);
-    return !x.length || !y.length || x.some(g => y.includes(g));
-  };
-  const out = new Set();
-  rows.forEach(off => {
-    if (!isBreakEntry(off)) return;
-    const s = span(off);
-    if (!s) return;
-    const clash = rows.some(c => {
-      if (c === off || c.day !== off.day || isBreakEntry(c) || !sameGroup(off, c)) return false;
-      const t = span(c);
-      return !!t && s[0] < t[1] && t[0] < s[1];
-    });
-    if (clash) out.add(off);
-  });
-  return out;
+  return new Set(rows.filter(off => isBreakEntry(off) && rows.some(c => c !== off && !isBreakEntry(c) && classRowsOverlap(off, c))));
+}
+
+// In a photo scan, two classes at once are marked "Check" too (Save still works).
+let previewClashRows = new Set();
+function markPreviewOverlaps(rows) {
+  previewOverlapRows = previewBreakOverlaps(rows);
+  previewClashRows = pendingTimetableFromScan && TimetableOcr ? TimetableOcr.classClashes(rows) : new Set();
 }
 
 function previewPhoneRowHtml(item, idx) {
@@ -6060,7 +6060,7 @@ function todayWillAskGroup() {
 
 function linkReviewDayHtml() {
   const kept = pendingExtractedSchedule.filter(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
-  previewOverlapRows = previewBreakOverlaps(kept);
+  markPreviewOverlaps(kept);
   const all = selectedTimetablePreviewBatch === 'all';
   const next = linkReviewNextDay(r => shouldKeepClassForUserBatch(r, selectedTimetablePreviewBatch));
   const count = kept.filter(isTeachingClass).length;
@@ -6152,7 +6152,7 @@ function renderTimetablePreviewModalContent(backdrop) {
     .map((item, originalIdx) => ({ item, originalIdx }))
     .filter(({ item }) => shouldKeepClassForUserBatch(item, selectedTimetablePreviewBatch));
 
-  previewOverlapRows = previewBreakOverlaps(visibleSchedule.map(({ item }) => item));
+  markPreviewOverlaps(visibleSchedule.map(({ item }) => item));
   const uncertainCount = visibleSchedule.filter(({ item }) => previewNeedsCheck(item)).length;
   const autoOffCount = visibleSchedule.filter(({ item }) => item.autoOff && item.type === 'off').length;
 
@@ -6367,10 +6367,11 @@ window.updatePreviewEntry = function(idx, key, val, opts = {}) {
     }
     // Choosing a type is the student's own call on a doubtful break.
     if (key === 'type') previewBreakDoubt.delete(pendingExtractedSchedule[idx]);
-    const overlapsNow = previewBreakOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
-    const overlapsMoved = overlapsNow.size !== previewOverlapRows.size || [...overlapsNow].some(r => !previewOverlapRows.has(r));
-    if (overlapsMoved && key !== 'type' && key !== 'day') {
-      // A retimed break no longer (or now) sits inside a class: redraw the flags and the header.
+    const marked = [...previewOverlapRows, ...previewClashRows];
+    markPreviewOverlaps(pendingExtractedSchedule.filter(i => shouldKeepClassForUserBatch(i, selectedTimetablePreviewBatch)));
+    const markedNow = [...previewOverlapRows, ...previewClashRows];
+    if (key !== 'type' && (markedNow.length !== marked.length || markedNow.some(r => !marked.includes(r)))) {
+      // A moved or retimed row no longer (or now) clashes: redraw the flags and the header.
       const backdrop = document.getElementById('tt-preview-backdrop');
       if (backdrop) renderTimetablePreviewModalContent(backdrop);
     } else if (key === 'type') {

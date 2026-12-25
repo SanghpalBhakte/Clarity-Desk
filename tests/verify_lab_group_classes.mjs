@@ -81,6 +81,35 @@ for (const [batch, want] of [['B2', ['Data Structures', 'DS Lab']], ['B1', ['Dat
   else { failed++; console.log(`✗ [FAIL] break inside a b2 lab: flagged ${got[0]} for B2 (want 1), ${got[1]} for B1 (want 0)`); }
 }
 
+// Two different classes at one time can't both be right unless they are for different Lab
+// groups, so the photo review marks both. It only marks them: nothing is removed.
+{
+  const row = (subject, time, end, extra = {}) => ({ day: 'Mon', time, end, subject, type: 'lecture', batches: [], ...extra });
+  const app = loadApp([]);
+  const marked = (rows) => app.eval('TimetableOcr.classClashes')(rows).size;
+  const os = row('Operating Systems', '10:00', '11:00');
+  const cases = [
+    ['two classes at the same time', [os, row('Data Structures', '10:00', '11:00')], 2],
+    ['two classes that partly overlap', [os, row('Data Structures', '10:30', '11:30')], 2],
+    ['a class for everyone and a lab for one group', [os, row('DS Lab', '10:00', '12:00', { type: 'lab', batches: ['B1'] })], 2],
+    ['a third class at another time stays unmarked', [os, row('Data Structures', '10:00', '11:00'), row('Maths III', '14:00', '15:00')], 2],
+    ['labs for B1 and B2', [row('DS Lab', '10:00', '12:00', { batches: ['B1'] }), row('OS Lab', '10:00', '12:00', { batches: ['B2'] })], 0],
+    ['Lab groups read only from the names', [row('DS Lab (B1)', '10:00', '12:00', { batches: undefined }), row('OS Lab (B2)', '10:00', '12:00', { batches: undefined })], 0],
+    ['one class after the other', [os, row('Data Structures', '11:00', '12:00')], 0],
+    ['the same time on another day', [os, row('Data Structures', '10:00', '11:00', { day: 'Tue' })], 0],
+    ['the same class listed twice', [os, row('operating systems ', '10:00', '11:00')], 0],
+    ['a break inside a class (it has its own message)', [os, row('Recess', '10:15', '10:30', { type: 'off' })], 0],
+    ['a new row with no name yet', [os, row('', '10:00', '11:00')], 0],
+  ];
+  for (const [name, rows, want] of cases) {
+    const before = JSON.stringify(rows);
+    let got;
+    try { got = marked(rows); } catch (e) { got = e.message; }
+    if (got === want && JSON.stringify(rows) === before) passed++;
+    else { failed++; console.log(`✗ [FAIL] ${name}: marked ${got}, want ${want}`); }
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
 console.log('Lab group class checks passed.');
