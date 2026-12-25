@@ -197,14 +197,17 @@ const strip = (w, ...spots) => {
   return api.writingIn(gray, w, 20);
 };
 test('a word at one end of a wide cell is shown close up, without the table line at the other end', () => {
-  assert.deepStrictEqual(strip(240, [4, 50], [237, 240, 0, 20]), { x0: 4, x1: 49 });
+  assert.deepStrictEqual(strip(240, [4, 50], [237, 240, 0, 20]), { x0: 4, x1: 49, y0: 4, y1: 16 });
 });
 test('two groups of words side by side both stay', () => {
-  assert.deepStrictEqual(strip(240, [4, 60], [150, 220]), { x0: 4, x1: 219 });
+  assert.deepStrictEqual(strip(240, [4, 60], [150, 220]), { x0: 4, x1: 219, y0: 4, y1: 16 });
+});
+test('a speck above the words does not push them to the bottom of the piece', () => {
+  assert.deepStrictEqual(strip(100, [10, 60, 10, 18], [30, 34, 0, 2]), { x0: 10, x1: 59, y0: 10, y1: 18 });
 });
 test('a blank or evenly dark piece is shown whole', () => {
-  assert.deepStrictEqual(strip(240), { x0: 0, x1: 240 });
-  assert.deepStrictEqual(api.writingIn(new Uint8ClampedArray(240 * 20).fill(60), 240, 20), { x0: 0, x1: 240 });
+  assert.deepStrictEqual(strip(240), { x0: 0, x1: 240, y0: 0, y1: 20 });
+  assert.deepStrictEqual(api.writingIn(new Uint8ClampedArray(240 * 20).fill(60), 240, 20), { x0: 0, x1: 240, y0: 0, y1: 20 });
 });
 test('a class with an unreadable or backwards time is left out, and its day is not called empty', () => {
   for (const bad of [row('Wed', 'x', 'y'), row('Wed', '15:00', '14:00'), row('Wed', '', '')]) {

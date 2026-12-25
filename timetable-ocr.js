@@ -3724,21 +3724,27 @@ const quietButton = (label, call, id = '') => `<button type="button" class="ttp-
 const pieceHtml = (page, box, label) => page && box ? `<canvas class="ttp-piece" role="img" aria-label="${label}" data-box="${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}"></canvas>` : '';
 // The photo is kept only with the open sheet: closing it lets the photo go.
 const openPhotos = new WeakMap();
-// Where the writing sits across a piece `w` by `h` (grey pixels, 0 to 255): a word
-// at one end of a wide cell is shown close up, without a table line at the other end.
+// Where the writing sits in a piece `w` by `h` (grey pixels, 0 to 255): a word at one
+// end of a wide cell is shown close up, without a table line at the other end or a
+// speck above it.
 function writingIn(gray, w, h) {
   const sorted = gray.slice().sort(), darkest = sorted[0], paper = sorted[Math.floor(sorted.length * 0.8)];
-  if (paper - darkest < 30) return { x0: 0, x1: w };
+  const whole = { x0: 0, x1: w, y0: 0, y1: h }, isInk = (x, y) => gray[y * w + x] < (paper + darkest) / 2;
+  if (paper - darkest < 30) return whole;
   const parts = [];
   for (let x = 0; x < w; x++) {
     let ink = 0;
-    for (let y = 0; y < h; y++) if (gray[y * w + x] < (paper + darkest) / 2) ink++;
+    for (let y = 0; y < h; y++) if (isInk(x, y)) ink++;
     if (ink < 2) continue;
     const last = parts[parts.length - 1];
     if (last && x - last.x1 <= h * 1.5) { last.x1 = x + 1; last.ink += ink; } else parts.push({ x0: x, x1: x + 1, ink });
   }
   const most = Math.max(0, ...parts.map(p => p.ink)), words = parts.filter(p => p.ink >= most * 0.2 && p.x1 - p.x0 > h * 0.2);
-  return words.length ? { x0: words[0].x0, x1: words[words.length - 1].x1 } : { x0: 0, x1: w };
+  if (!words.length) return whole;
+  const x0 = words[0].x0, x1 = words[words.length - 1].x1;
+  const lines = Array.from({ length: h }, (_, y) => { let ink = 0; for (let x = x0; x < x1; x++) if (isInk(x, y)) ink++; return ink; });
+  const least = Math.max(...lines) * 0.1, inked = lines.map(n => n > least);
+  return { x0, x1, y0: inked.indexOf(true), y1: inked.lastIndexOf(true) + 1 };
 }
 
 function drawPhotoPieces(sheet, page) {
@@ -3768,9 +3774,10 @@ function drawPhotoPieces(sheet, page) {
     const middle = gray.indexOf(gray.slice().sort()[Math.floor(gray.length * 0.7)]) * 4;
     ctx.fillStyle = `rgb(${px[middle]} ${px[middle + 1]} ${px[middle + 2]})`;
     ctx.fillRect(0, 0, W, H);
-    const words = writingIn(gray, w, h), from = Math.max(0, words.x0 - AIR), wide = Math.min(w, words.x1 + AIR) - from;
-    const size = Math.min(W / wide, H / h, 2.5 * sharp);
-    ctx.drawImage(cut, from, 0, wide, h, (W - wide * size) / 2, (H - h * size) / 2, wide * size, h * size);
+    const at = writingIn(gray, w, h), x = Math.max(0, at.x0 - AIR), y = Math.max(0, at.y0 - AIR);
+    const wide = Math.min(w, at.x1 + AIR) - x, tall = Math.min(h, at.y1 + AIR) - y, edge = tall * 0.2;
+    const size = Math.min(W / (wide + edge), H / (tall + edge), 2.5 * sharp);
+    ctx.drawImage(cut, x, y, wide, tall, (W - wide * size) / 2, (H - tall * size) / 2, wide * size, tall * size);
   })).catch(() => canvases.forEach(c => c.remove()));   // the check still works without it
 }
 
