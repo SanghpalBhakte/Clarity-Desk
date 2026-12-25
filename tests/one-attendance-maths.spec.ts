@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { said, undo } from './helpers/undo';
 
 // One attendance maths on every phone (#558). A phone still on the old
 // (v1) maths, which added marks made before an ERP scan on top of it, gets
@@ -130,14 +131,14 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
     await openCN(page);
     await clearToasts(page);
     await mark(page, 0, 'attended');
-    await expect(page.locator('#toast-container .toast').last()).toContainText('CN201 · Present · 76%');
+    expect((await said(page)).line1).toContain('CN · Present · 76%');
     await clearToasts(page);
 
     await mark(page, 1, 'skipped');
-    const toast = page.locator('#toast-container .toast').last();
-    await expect(toast).toContainText('CN201 · Absent · Lab 0%');
-    await expect(toast).not.toContainText('100%');
-    await expect(toast).not.toContainText('76%');
+    const now = (await said(page)).line1;
+    expect(now).toContain('CN Lab · Absent · Lab 0%');
+    expect(now).not.toContain('100%');
+    expect(now).not.toContain('76%');
 
     // Counts stay separate and right: lecture 19/25, lab 0/1, overall 19/26.
     let f = await figures(page);
@@ -159,13 +160,13 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
 
     // Undo from the toast takes the lab mark back; marking again brings it back.
     await page.evaluate(() => (window as any).navigate('dashboard'));
-    await toast.getByRole('button', { name: 'Undo' }).click();
+    await undo(page);
     f = await figures(page);
     expect(f.hub).not.toContain('Lab 0.00%');
     await expectTodayOverall(page, '76.00', '76');
     await clearToasts(page);
     await mark(page, 1, 'skipped');
-    await expect(page.locator('#toast-container .toast').last()).toContainText('CN201 · Absent · Lab 0%');
+    expect((await said(page)).line1).toContain('CN Lab · Absent · Lab 0%');
     f = await figures(page);
     expect(f.hub).toContain('Lab 0.00%');
     await expectTodayOverall(page, '73.08', '73');

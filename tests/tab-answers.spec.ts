@@ -76,7 +76,7 @@ const fine = async (p: Bar) => { expect(p.errs).toEqual([]); await p.context().c
 const healthy = (n: any, where: string) => { expect(n.active.length, where).toBe(1); expect(n.inside, `${where}: tabs inside the bar`).toBe(true); expect(n.overlap, `${where}: tabs overlap`).toBe(false); expect(n.cut, `${where}: words cut`).toBe(false); };
 const phoneOnly = () => test.skip(test.info().project.name !== 'chromium-mobile', 'the bottom bar is phone size; run once');
 const laptopOnly = () => test.skip(test.info().project.name !== 'chromium-desktop', 'the side menu is laptop size; run once');
-const box = (p: Page) => p.locator('#toast-container .toast.toast-show');
+const box = (p: Page) => p.locator('#toast-container .toast.toast-show:not(.celebrate-card)');
 
 test.describe('the nav bar keeps working', () => {
   for (const [accent, name] of Object.entries(THEMES)) for (const dark of [false, true]) test(`readable in ${name} ${dark ? 'dark' : 'light'}`, async ({ browser }) => {
@@ -296,5 +296,84 @@ test.describe('fair to everyone', () => {
     expect((await st(p)).phase).toBe('say');
     for (const k of ['say', 'win', 'do']) { await phase(p, k); healthy(await bar(p), k); expect(await p.evaluate(() => document.getAnimations().filter((a) => (a.effect as KeyframeEffect)?.target?.closest('.bottom-nav')).length), k).toBe(0); }
     await fine(p);
+  });
+});
+
+test.describe('marks and tasks', () => {
+  const att = (p: Page) => p.evaluate(() => localStorage.getItem('cos_attendance'));
+  const mark = (p: Page, how = 'attended') => p.locator(`.c2-card [data-c2-mark="${how}"], .c2-now [data-c2-mark="${how}"]`).first().tap();
+  const heard = (p: Page) => p.evaluate(() => document.getElementById('cd-announce')!.textContent);
+  const setMark = (p: Page, key: string, status = 'attended') => p.evaluate(([k, s]) => { const w = window as any; const d = new Date(); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; w.setAttendance(iso, k, s); }, [key, status]);
+
+  test('Present: the short name and the new number, then Undo puts the desk back', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), before = await att(p);
+    await mark(p); await tick(p, 700); expect((await st(p)).t).toBe('DEMP 69.7%'); expect(await att(p)).not.toBe(before);
+    expect(await heard(p)).not.toContain('EC303'); await expect(box(p)).toHaveCount(0);
+    await tick(p, 3500); await tick(p, 400); await p.locator('.cd-say').tap(); await tick(p, 300);
+    expect(JSON.parse((await att(p))!)).toEqual(JSON.parse(before!)); expect((await st(p)).phase).toBe(''); await fine(p);
+  });
+
+  test('Absent goes down and looks the same: no red', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), look = () => p.evaluate(() => { const s = getComputedStyle(document.querySelector('.cd-say')!); return [s.color, s.backgroundColor]; });
+    await mark(p); await tick(p, 700); const present = await look(); await tick(p, 3900); await p.locator('.cd-say').tap(); await tick(p, 300);
+    await mark(p, 'skipped'); await tick(p, 700); expect((await st(p)).t).toBe('DEMP 66.6%'); expect(await look()).toEqual(present); await fine(p);
+  });
+
+  // A changed desk: set some keys and start again.
+  const reopen = async (p: Page, set: Record<string, any>) => { await p.evaluate((o) => { for (const [k, v] of Object.entries(o)) localStorage.setItem(k, JSON.stringify(v)); }, set); await p.reload({ waitUntil: 'load' }); await p.waitForFunction(() => !!(window as any).tabAnswer); await p.clock.runFor(1500); await clear(p); };
+
+  test('during a break it says Present; a first mark ever has nothing to roll from', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser);
+    await reopen(p, { cos_holiday: { on: true, since: '2026-11-20', until: null } });
+    await setMark(p, 'EC303_1000'); await tick(p, 700); expect((await st(p)).t).toBe('Present');
+    await reopen(p, { cos_holiday: null, cos_attendance_baseline: {}, cos_attendance: {} });
+    await setMark(p, 'EC303_1000'); await tick(p, 700); expect((await st(p)).t).toBe('DEMP 100.0%'); await fine(p);
+  });
+
+  test('"Didn’t happen" says so, and clearing a mark says so', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser);
+    await setMark(p, 'EC303_1000', 'cancelled'); await tick(p, 700); expect((await st(p)).t).toBe("Didn't happen");
+    await setMark(p, 'EC303_1000', 'cancelled'); await tick(p, 700); expect((await st(p)).t).toBe('Mark cleared'); await tick(p, 3000); expect((await st(p)).phase).toBe(''); await fine(p);
+  });
+
+  test('a mark already in the ERP scan keeps the box, which says why nothing moved', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser);
+    await reopen(p, { cos_attendance_baseline: { EC303: { subjectName: 'Digital Electronics and Microprocessors', subjectCode: 'EC303', present: 22, absent: 10, leave: 0, notEntered: 0, totalSessions: 60, upTo: '2026-11-24', updatedAt: '2026-11-24T04:48:00.000Z' } } });
+    await setMark(p, 'EC303_1000'); await tick(p, 700); await expect(box(p)).toContainText('Already in your ERP figures'); await expect(box(p)).not.toContainText('EC303'); await fine(p);
+  });
+
+  test('five quick marks: the newest shows at once, and Undo takes back only that one', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), all = ['UniversalHumanValues_0800', 'EC303_1000', 'CS304_1115', 'MA301_1215', 'MGM51OEL115_1600'];
+    for (const k of all) { await setMark(p, k); await p.clock.runFor(250); }
+    const saved = JSON.parse((await att(p))!); await tick(p, 5000); expect((await st(p)).phase).toBe('do'); await p.locator('.cd-say').tap(); await tick(p, 300);
+    const left = JSON.parse((await att(p))!), day = Object.keys(saved).find((d) => all[0] in saved[d])!;
+    expect(Object.keys(saved[day]).filter((k) => !(k in (left[day] || {})))).toEqual([all[all.length - 1]]);
+    await tick(p, 500); expect((await st(p)).phase, 'no queue behind it').toBe(''); await fine(p);
+  });
+
+  test('a plain message gives way to a mark; a box holding Undo does not', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), plain = (action: boolean) => p.evaluate((a) => (window as any).showToast('Attendance saved', 'done', a ? { action: { label: 'Undo', fn: () => {} } } : {}), action);
+    await plain(false); await setMark(p, 'EC303_1000'); await tick(p, 700); expect((await st(p)).t).toBe('DEMP 69.7%'); await expect(box(p)).toHaveCount(0);
+    await clear(p); await plain(true); await setMark(p, 'CS304_1115'); await tick(p, 700); await expect(box(p)).toContainText('Attendance saved'); await clear(p); await fine(p);
+  });
+
+  test('a finished task says Done, and Undo brings it back', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), done = () => p.evaluate(() => JSON.parse(localStorage.getItem('cos_custom_tasks')!).filter((t: any) => t.status === 'pending').length);
+    const n = await done(); await p.locator('#page-dashboard').getByRole('checkbox', { name: /^Mark done/ }).or(p.locator('#page-dashboard').getByRole('button', { name: /^Mark done/ })).first().tap(); await tick(p, 500);
+    expect((await st(p)).t).toBe('Done'); expect(await done()).toBe(n - 1); await tick(p, 3000); await tick(p, 400); await p.locator('.cd-say').tap(); await tick(p, 300); expect(await done()).toBe(n); await fine(p);
+  });
+
+  test('Undo still works after changing tab', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), before = await att(p); await mark(p); await tick(p, 4600); await tap(p, 'subjects'); await tick(p, 600);
+    await p.locator('.cd-say').tap(); await tick(p, 300); expect(JSON.parse((await att(p))!)).toEqual(JSON.parse(before!)); expect((await bar(p)).page).toBe('subjects'); await fine(p);
   });
 });

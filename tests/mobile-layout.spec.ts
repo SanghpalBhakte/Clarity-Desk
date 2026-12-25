@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { undo } from './helpers/undo';
 
 // ==================================================================
 // Clarity Desk: MOBILE LAYOUT (phone widths)
@@ -444,7 +445,7 @@ test.describe('Undo on quick taps', () => {
     const before = await live();
     await page.getByRole('button', { name: 'Present +1' }).click();
     expect(await live()).not.toBe(before);
-    await page.locator('.toast-has-action button').last().click();
+    await undo(page);
     expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('cos_attendance_live') || '{}')).every((r: any) => !r.present))).toBe(true);
 
     await page.evaluate(() => {
@@ -454,7 +455,7 @@ test.describe('Undo on quick taps', () => {
       ws.toggleAssignment('t-undo');
     });
     expect(await page.evaluate(() => (window as any).state.customTasks.find((t: any) => t.id === 't-undo').status)).toBe('submitted');
-    await page.locator('.toast-has-action button').last().click();
+    await undo(page);
     expect(await page.evaluate(() => (window as any).state.customTasks.find((t: any) => t.id === 't-undo').status)).toBe('pending');
   });
 });

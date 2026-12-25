@@ -171,7 +171,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     if (now !== step && e >= now.at - 1) {
       step = now;
       if (!draw(now.phase)) { giveUp(); return; }
-      if (now.phase === 'do') guard = Date.now() + 350;
+      if (now.phase === 'do') guard = performance.now() + 350;
     }
     if (step && step.phase === 'do') fillShade(e);
     if (!t.pauses.size) timer = setTimeout(safe(() => sync(t)), Math.max(1, (e < now.at - 1 ? now.at : now.until) - e));
@@ -230,7 +230,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
   function again() {
     if (!cur || !step) return;
     if (busy() || !draw(step.phase)) { giveUp(); return; }
-    guard = Date.now() + 450;
+    guard = performance.now() + 450;
   }
   const watcher = new MutationObserver(safe(look));
   function watch() {
@@ -255,7 +255,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
 
   el.addEventListener('click', safe((e) => {
     e.stopPropagation();
-    if (cur && step && step.phase === 'do' && Date.now() >= guard) run(cur);
+    if (cur && step && step.phase === 'do' && performance.now() >= guard) run(cur);
   }));
   el.addEventListener('focusin', () => { if (cur) pause(cur, 'focus'); });
   el.addEventListener('focusout', () => { if (cur) resume(cur, 'focus'); });

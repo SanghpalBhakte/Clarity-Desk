@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { undo } from './helpers/undo';
 
 // Today C2, classes part (plan Task 5): class rows, the class sheet, swipe / hold / right-click.
 // Marks only go through the existing setAttendance, so every check reads localStorage as well as the screen.
@@ -247,7 +248,7 @@ test.describe('gestures', () => {
     await drag(page, '.c2-row:has(.c2-nm b[data-full="Data Structures"]) .c2-face', 150);
     expect(JSON.parse(await marks(page))['2026-09-24']).toMatchObject({ DS_0900: 'attended' });
     await expect(rowNamed(today, 'Data Structures').or(today.locator('.rail-earlier-toggle'))).toBeVisible();
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page);
     await page.waitForTimeout(300);
     expect(await marks(page)).toBe(before);
   });
@@ -316,7 +317,7 @@ test.describe('tasks', () => {
     const today = await open(page, '2026-09-24T12:40:00', SEED);
     await drag(page, '.c2-row.t[data-task="t1"] .c2-face', 170);
     expect((await byId(page, 't1')).status).toBe('submitted');
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page);
     expect((await byId(page, 't1')).status).toBe('pending');
     await expect(trow(today, 't1')).toHaveCount(1);
   });
