@@ -32,7 +32,9 @@
 //                --verbose          stream AI provider log lines (keys redacted)
 //                --dump             print the AI's raw cells and column check
 //                --save runs.jsonl  add one line per image (score, time, which
-//                                   AI, the rows read) to compare averages later
+//                                   AI, the rows read, the raw answers) to compare averages later
+//                --replay runs.jsonl  read a --save file's raw answers again with the
+//                                   code as it is now: no AI call, nothing sent
 //
 // Needs internet (Tesseract.js loads from jsDelivr, exactly as the app
 // does) and Playwright's Chromium (already used by `npm run test:visual`).
@@ -69,6 +71,7 @@ const onlyIdx = process.argv.indexOf('--only');                        // e.g. -
 const ONLY = onlyIdx !== -1 ? process.argv[onlyIdx + 1] : null;
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i !== -1 ? process.argv[i + 1] : null; };
 const SAVE = argAfter('--save');
+const REPLAY = argAfter('--replay') ? fs.readFileSync(argAfter('--replay'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(r => r.raw) : null;
 const FORCE_PROVIDER = argAfter('--provider');
 const FORCE_MODELS = argAfter('--models') ? argAfter('--models').split(',') : null;
 // Never let an API key reach the terminal, even in --verbose.
@@ -84,7 +87,7 @@ const redact = (s) => String(s)
 // sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
 // no measurement yet: its AI floor is the goal, every class read in one scan.
 // sample-08 and sample-09 (made-up, 24 classes) must give 22 of 24 online.
-const FLOORS = AI_MODE
+const FLOORS = AI_MODE || REPLAY
   ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
   : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 }, 'sample-07': { recall: 0.00, precision: 0.00 }, 'sample-08': { recall: 0.00, precision: 0.00 }, 'sample-09': { recall: 0.00, precision: 0.00 } };
 
@@ -111,7 +114,9 @@ const pipelineJs = [
   'TimetableOcr = createTimetableOcr(timetableOcrDeps());',
   'window.__ocr = { extractTimetableFromImage, AIService };'
 ].join('\n');
-const keyScript = PROXY
+const keyScript = REPLAY
+  ? '<script>window.CAMPUS_OS_AI_PROXY = "https://replay.invalid";</script>'   // a reader is set up; its calls are replaced below
+  : PROXY
   ? `<script>window.CAMPUS_OS_AI_PROXY = ${JSON.stringify(PAGE_PROXY)};</script>`
   : AI_MODE
   ? `<script src="/firebase-config.local.js"></script>
@@ -200,12 +205,11 @@ function score(expected, schedule) {
     for (const s of [row.subject, row.code]) {
       const k = key(s); if (vocab.has(k)) return k;
       for (const c of String(s || '').match(/\(([^)]+)\)/g) || []) { const ck = key(c); if (vocab.has(ck)) return ck; }
-      const n = norm(s); const hit = [...vocab].filter(v => n.endsWith(v) || (v.length >= 3 && n.includes(v))).sort((a, b) => b.length - a.length)[0];
+      const n = norm(s);
+      // The full name first: "Indian Knowledge System" also ends in "EM".
+      const named = legend.find(([full]) => n.includes(full)); if (named) return named[1];
+      const hit = [...vocab].filter(v => n.endsWith(v) || (v.length >= 3 && n.includes(v))).sort((a, b) => b.length - a.length)[0];
       if (hit) return hit;
-    }
-    for (const s of [row.subject, row.code]) {
-      const n = norm(s); const hit = legend.find(([full]) => n.includes(full));
-      if (hit) return hit[1];
     }
     return key(row.subject);
   };
@@ -228,7 +232,7 @@ function score(expected, schedule) {
 
 // ── Run ─────────────────────────────────────────────────────────────
 console.log('==================================================================');
-console.log(`🔬 OCR TEST-KIT ACCURACY: ${PROXY ? `full pipeline via AI proxy ${PROXY}` : AI_MODE ? 'full pipeline incl. vision AI' : 'on-device scanner only (no AI calls)'}`);
+console.log(`🔬 OCR TEST-KIT ACCURACY: ${PROXY ? `full pipeline via AI proxy ${PROXY}` : REPLAY ? 'saved AI answers read again (no AI calls)' : AI_MODE ? 'full pipeline incl. vision AI' : 'on-device scanner only (no AI calls)'}`);
 console.log('==================================================================');
 
 await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -269,7 +273,19 @@ if (PROXY) {
 await page.evaluate(() => {
   const AI = window.__ocr.AIService;
   const orig = AI.extractStructuredFromImage.bind(AI);
-  AI.extractStructuredFromImage = async (...a) => { const r = await orig(...a); window.__lastVision = r; return r; };
+  window.__answers = [];
+  AI.extractStructuredFromImage = async (...a) => { const r = await orig(...a); window.__lastVision = r; window.__answers.push(r); return r; };
+});
+if (REPLAY) await page.evaluate(() => {
+  const AI = window.__ocr.AIService;
+  AI.extractStructuredFromImage = async (b64, mime, prompt, onProvider) => {
+    if (onProvider) onProvider('Gemini');
+    const r = window.__replay.shift();
+    if (!r) throw new Error('no saved answer for this call');
+    window.__lastVision = r;
+    return r;
+  };
+  AI.generateContentFromText = async () => { throw new Error('skipped (--replay)'); };
 });
 
 if (FORCE_PROVIDER) {
@@ -297,7 +313,8 @@ const samples = fs.readdirSync(path.join(KIT, 'expected-output'))
   .filter(f => !ONLY || f.startsWith(ONLY))
   .sort();
 let passed = 0, failed = 0;
-for (const file of samples) {
+const jobs = REPLAY ? samples.flatMap(file => REPLAY.filter(r => `${r.id}.json` === file).map(r => [file, r.raw])) : samples.map(file => [file]);
+for (const [file, saved] of jobs) {
   const id = file.replace('.json', '');
   const expected = JSON.parse(fs.readFileSync(path.join(KIT, 'expected-output', file), 'utf8'));
   const image = expected.source_image;
@@ -306,11 +323,14 @@ for (const file of samples) {
   const t0 = Date.now();
   let result;
   try {
-    result = await page.evaluate(async ([url, readMode]) => {
+    result = await page.evaluate(async ([url, readMode, saved]) => {
+      window.__answers = [];
+      window.__replay = saved || [];
       const blob = await (await fetch(url)).blob();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
       return await window.__ocr.extractTimetableFromImage(dataUrl.split(',')[1], blob.type, readMode);
-    }, [`/images/${image}`, AI_MODE ? 'online' : 'device']);
+    }, [`/images/${image}`, AI_MODE || REPLAY ? 'online' : 'device', saved]);
+    if (SAVE && AI_MODE) result.raw = await page.evaluate(() => window.__answers);
   } catch (err) {
     console.error(`✗ [FAIL] ${id}: pipeline threw -- ${err.message}`); failed++; continue;
   }
@@ -325,9 +345,9 @@ for (const file of samples) {
   const why = !model && AI_MODE ? logs.filter(l => /failed/i.test(l) && /\[AIService\]/.test(l) && !/skipped \(--provider\)/.test(l)).pop() : null;
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const ok = s.recall >= floor.recall && s.precision >= floor.precision;
-  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${model ? `, AI model ${model[1]}` : AI_MODE ? ', AI not used/failed' : ''}`;
+  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${result?.needsReview ? `, review note: ${result.needsReview}` : ''}${model ? `, AI model ${model[1]}` : REPLAY ? ', saved answer' : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
-  if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [] }) + '\n');
+  if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [], raw: result?.raw }) + '\n');
   if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   s.perDay.forEach(l => console.log(l));
   if (DUMP) {

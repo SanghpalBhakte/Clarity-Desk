@@ -434,7 +434,7 @@ async function scan({ recognize, vision = null, text = [], mode = 'online', offl
     sent.vision++;
     if (!vision) throw new Error('every vision provider failed');
     onStep(vision.by);
-    return { schedule: vision.schedule };
+    return { schedule: vision.schedule, periods: vision.periods };
   };
   mod.AIService.generateContentFromText = async () => { sent.text++; return { schedule: text }; };
   globalThis.Tesseract = {
@@ -606,6 +606,16 @@ await check('17. Nothing answered online: the phone falls back to reading the ta
 await check('18. Offline, a phone read with two classes at once loses to the table read by its lines', async () => {
   const { names } = await scanDrawnTable({ offline: true, firstWords: confidentFirstPass('10:30 - 11:30').data.words });
   return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
+});
+
+await check('19. Gemini read it but the table lines could not check the times: the review says so; with no table lines it does not', async () => {
+  // Three class columns in the answer, two in the drawn table.
+  const vision = { by: 'Gemini', periods: [1, 2, 3].map(n => ({ n, start: `${n}:00 PM`, end: `${n + 1}:00 PM` })),
+    schedule: ['Mon', 'Tue', 'Wed', 'Thu'].map(day => ({ day, periods: [3], entries: [{ subject: 'Deep Learning', code: 'DL' }] })) };
+  const lines = await scanDrawnTable({ vision }), none = await scan({ recognize: confidentFirstPass(), vision });
+  if (lines.names.length !== 4 || none.names.length !== 4) return `expected Gemini's 4 classes both times, got ${JSON.stringify([lines.names, none.names])}`;
+  if (lines.result.needsReview !== 'lines') return `expected needsReview 'lines', got ${lines.result.needsReview}`;
+  return none.result.needsReview ? `no ruled lines, nothing to warn about, got ${none.result.needsReview}` : true;
 });
 
 console.log('\n========================================');

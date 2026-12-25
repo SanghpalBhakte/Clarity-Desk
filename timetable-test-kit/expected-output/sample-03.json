@@ -60,7 +60,7 @@
       { "periods": [5, 6], "entries": [{ "subject_abbr": "Library", "faculty_code": null, "raw_text": "Library" }] }
     ],
     "friday": [
-      { "periods": [1, 2], "entries": [{ "subject_abbr": "BEEE", "faculty_code": null, "raw_text": "BEEE D1,D2 (CBI/MAM)GF-27/FF-30" }] },
+      { "periods": [1, 2], "entries": [{ "subject_abbr": "BEEE", "faculty_code": null, "raw_text": "BEEE D1,D2 (CBI/MAM)GF-27/FF-30" }, { "subject_abbr": "EM", "faculty_code": null, "raw_text": "EM- D3 GF-11" }] },
       { "periods": ["recess1"], "entries": [] },
       { "periods": [3], "entries": [{ "subject_abbr": "IKS", "faculty_code": "ARS", "raw_text": "IKS ARS" }] },
       { "periods": [4], "entries": [{ "subject_abbr": "BEEE", "faculty_code": "MAM", "raw_text": "BEEE MAM" }] },
@@ -69,7 +69,7 @@
     ],
     "saturday": [
       { "periods": [1], "entries": [] },
-      { "periods": [2], "entries": [] },
+      { "periods": [2], "entries": [{ "subject_abbr": "LADE", "faculty_code": "ABN", "raw_text": "LADE ABN" }] },
       { "periods": ["recess1"], "entries": [] },
       { "periods": [3, 4], "entries": [
         { "subject_abbr": "EM", "faculty_code": "LGK", "raw_text": "EM-D1(LGK) GF-11" },
