@@ -1762,6 +1762,7 @@ function parseRuledCellText(text, facultyLegend = {}) {
 const RULED_ROOM = /^(?:(?:[A-Z]{1,3}-?)?\d{3,4}[A-Z]{0,2}|[A-Z]{2}-\d{2,3}|(?:CR|LH|LT|TR|LAB)-\d|WS)$/;
 const RULED_INITIALS = /^[A-Z][A-Za-z]?[A-Z]{1,2}$/;
 const RULED_KIND = /^(?:lab|laboratory|practical|pract|pr|tutorial|tut|lecture|lect|lec|theory|th)$/i;
+const RULED_LAB = /^(?:labs?|laboratory|practicals?|pract|pr|tutorials?|tut)\.?$/i;
 const RULED_TAG = /^[A-Z][1-9]$/;
 const RULED_STAFF = /^(?:[A-Z]{2,4}(?:[/,&+ ]+[A-Z]{2,4})*|[A-Z][a-z]+ [A-Z]\.?|(?:[A-Z]\. ?)+[A-Z][a-z]+)$/;   // inside brackets
 const RULED_CODE = /^[A-Z]{2,4}-?\d{3}[A-Z]?$/;
@@ -1773,7 +1774,8 @@ const ruledWord = w => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+.]+$/g, '').replace
 // How this table is printed, learned from all its boxes:
 // - groupLetters: A-D are always lab groups; another letter is one when two
 //   boxes list several of its numbers.
-// - tagRooms: nearly every class has "C4" on a line of its own, so it is a room.
+// - tagRooms: most boxes are no lab and have "C4" on a line of its own, so it is a
+//   room; it could still be a lab group, so those classes say Check.
 // - roomLetters: "L1" printed beside a lab group ("B1 L1") is a room.
 // - roomLine / teacherLine: what the classes usually have under their name.
 function learnCellShape(cells) {
@@ -1792,7 +1794,7 @@ function learnCellShape(cells) {
   return {
     groupLetters: Object.keys(seen).filter(k => seen[k] > 1 && !(beside[k] > 1)),
     roomLetters: Object.keys(beside).filter(k => beside[k] > 1),
-    tagRooms: usual(0.6, l => l.slice(1).some(x => RULED_TAG.test(ruledWord(x)))),
+    tagRooms: usual(0.6, l => !l.some(x => x.split(' ').some(w => RULED_LAB.test(ruledWord(w)))) && l.slice(1).some(x => RULED_TAG.test(ruledWord(x)))),
     roomLine: usual(0.3, l => l.slice(1).some(x => x.split(' ').some(w => RULED_ROOM.test(ruledWord(w))))),
     teacherLine: usual(0.4, l => /^[A-Z]{2,4}$/.test(ruledWord(l[1])), single.filter(l => l.length === 2))
   };
@@ -1935,7 +1937,7 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   });
   const entry = (c, doubt) => ({
     subject: c.name.join(' '), batch: c.groups.join(', '), teacher: c.teacher, room: c.rooms.join(', '),
-    ...(doubt || c.mixed ? { doubt: true } : {})
+    ...(doubt || c.mixed || (shape.tagRooms && c.rooms.some(w => /^[A-D][1-4]$/.test(w))) ? { doubt: true } : {})
   });
 
   if (tagged.filter(Boolean).length > 1) {

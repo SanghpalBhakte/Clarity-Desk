@@ -178,10 +178,23 @@ test('a room printed with a space in it, without taking a letter from the name',
 });
 test('rooms named like lab groups (C4) are rooms when every class has one', () => {
   const boxes = ['Data Structures\nC4\nABC', 'Physics\nC2\nDEF', 'Chemistry\nB1\nGHI', 'Statistics\nC4\nJKL', 'Web Design\nA3\nMNO'];
-  assert.deepStrictEqual(read(boxes[0], table(...boxes)), [['Data Structures', '', 'C4', 'ABC']]);
+  // C4 could also be a lab group, so the student is asked.
+  assert.deepStrictEqual(read(boxes[0], table(...boxes)), [['Data Structures', '', 'C4', 'ABC', 'Check']]);
   // A sheet where only a few boxes are for one lab group keeps the groups.
   const few = ['DS Lab\nB1\nABC', 'Physics\nW101\nDEF', 'Chemistry\nW102\nGHI', 'Statistics\nW103\nJKL', 'Web Design\nW104\nMNO'];
   assert.deepStrictEqual(read(few[0], table(...few)), [['DS Lab', 'B1', '', 'ABC']]);
+});
+test('a table of labs, each with its lab group on a line of its own, keeps the groups', () => {
+  for (const kind of ['Lab', 'Practical', 'Tut.']) {
+    const labs = ['DSA', 'OS', 'DBMS', 'CN', 'WEB'].map((n, i) => `${n} ${kind}\nB${i % 3 + 1}\nABC`);
+    assert.deepStrictEqual(labs.map(t => read(t, table(...labs))[0].slice(1)), ['B1', 'B2', 'B3', 'B1', 'B2'].map(b => [b, '', 'ABC']), kind);
+  }
+  // No "Lab" printed: a room or a lab group? Never Ready.
+  const bare = ['DSA\nB1\nABC', 'OS\nB2\nDEF', 'DBMS\nB3\nGHI', 'CN\nB1\nJKL', 'WEB\nB2\nMNO'];
+  assert.ok(bare.every(t => read(t, table(...bare)).every(c => c.includes('Check'))));
+  // A lab among lectures whose rooms look like lab groups.
+  const mixed = ['Physics\nC4\nDEF', 'Chemistry\nC2\nGHI', 'Statistics\nC4\nJKL', 'Maths\nC2\nPQR', 'DSA Lab\nB1\nABC'];
+  assert.ok(read(mixed[4], table(...mixed))[0].includes('Check'));
 });
 test('electives in one box, each with its room, are separate classes to check', () => {
   assert.deepStrictEqual(read('Robotics W101 Drones W102'), [['Robotics', '', 'W101', '', 'Check'], ['Drones', '', 'W102', '', 'Check']]);
