@@ -2460,6 +2460,7 @@ function toastPause(t, why) {
   }
   t.pauses.add(why);
   if (t.el) t.el.style.setProperty('--toast-play', 'paused');
+  if (t.inTab) window.tabAnswer.sync(t);
 }
 
 function toastResume(t, why) {
@@ -2472,6 +2473,7 @@ function toastRun(t) {
   t.startedAt = Date.now();
   t.timer = setTimeout(() => { t.timer = null; closeToast(t); }, t.remaining);
   if (t.el) t.el.style.setProperty('--toast-play', 'running');
+  if (t.inTab) window.tabAnswer.sync(t);
 }
 
 // (Re)starts the countdown at its full length, e.g. after an update by key.
@@ -2479,7 +2481,7 @@ function toastRestart(t) {
   clearTimeout(t.timer);
   t.timer = null;
   t.pauses = new Set(document.hidden ? ['hidden'] : []);
-  t.duration = t.remaining = toastDuration(toastLineText(t) + (t.detail || ''), !!t.action);
+  t.duration = t.remaining = t.inTab ? t.tabTotal : toastDuration(toastLineText(t) + (t.detail || ''), !!t.action);
   if (t.el) {
     t.el.style.setProperty('--toast-ms', `${t.duration}ms`);
     const thread = document.createElement('span');
@@ -2646,6 +2648,7 @@ function toastSwipeAway(t, dir) {
 function closeToast(t, now = false) {
   if (t.closed) return;
   t.closed = true;
+  if (t.inTab) window.tabAnswer.hide(t);
   // The Undo button closes its toast just before running the action.
   if (t.afterClose) Promise.resolve().then(t.afterClose);
   clearTimeout(t.timer);
@@ -2741,16 +2744,35 @@ function holdCardsOffSheet(cards) {
   placeToasts();
 }
 
+// Where a message is drawn: in the open tab (tab-answer.js) when it has short words (t.tab)
+// and they fit there, else in the box. Either way this file keeps its clock and its Undo.
+function seatToast(t) {
+  t.inTab = !!(t.tab && window.tabAnswer?.show(t));
+  if (t.inTab) { t.el.remove(); return; }
+  if (!t.el.isConnected) {
+    getToastContainer().appendChild(t.el);
+    void t.el.offsetWidth;   // start the enter transition from the hidden state
+  }
+  t.el.classList.add('toast-show');
+  placeToasts();
+}
+// The tab can't hold it any more (a sheet, typing): the same message, with the time it had left.
+function toastToBox(t) {
+  t.tab = null;
+  t.inTab = false;
+  if (t.closed) return;
+  toastPause(t, 'move');
+  fillToastEl(t);
+  seatToast(t);
+  toastResume(t, 'move');
+}
+
 function presentToast(t) {
-  const container = getToastContainer();
   t.closed = false;
   if (t.kind === 'fail') t.more = toastState.failQueue.length;
   if (!t.el) buildToastEl(t); else fillToastEl(t);
-  container.appendChild(t.el);
   toastState.visible = t;
-  void t.el.offsetWidth;   // start the enter transition from the hidden state
-  t.el.classList.add('toast-show');
-  placeToasts();
+  seatToast(t);
   const lost = !document.activeElement || document.activeElement === document.body;
   if (toastState.passFocus || (t.refocus && lost)) {
     toastState.passFocus = false;
@@ -2772,6 +2794,7 @@ function presentToast(t) {
 function toastMakeRoomForFailure() {
   const cur = toastState.visible;
   if (!cur) return;
+  if (cur.inTab) window.tabAnswer.hide(cur);
   if (cur.el && document.activeElement && cur.el.contains(document.activeElement)) {
     toastState.passFocus = true;
     cur.refocus = true;
@@ -2857,7 +2880,7 @@ function showToast(msg, type = 'note', opts = {}) {
     kind, key, msg: String(msg), item: opts.item ? String(opts.item) : '',
     detail: opts.detail ? String(opts.detail) : '', action: opts.action || null,
     sticky: opts.sticky != null ? !!opts.sticky : kind === 'fail', where: !!opts.where,
-    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen,
+    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null,
   };
 
   const cur = toastState.visible;
@@ -2865,6 +2888,7 @@ function showToast(msg, type = 'note', opts = {}) {
     const line1Changed = toastLineText(cur) !== toastLineText(fields);
     Object.assign(cur, fields);
     fillToastEl(cur);
+    seatToast(cur);
     toastRestart(cur);
     if (line1Changed) announceToast(toastSpoken(cur), cur.kind === 'fail', false, cur.kind === 'done' || cur.kind === 'note');
     return cur.el;
@@ -25871,6 +25895,11 @@ function init() {
     showToast('You’re offline', 'note', { key: 'note:online', detail: `Changes stay on ${THIS_PHONE} until you’re back` });
     updateSyncUI('offline');
   });
+
+  // Short messages answer in the open tab; without this file they use the box.
+  import('./tab-answer.js').then(m => {
+    window.tabAnswer = m.createTabAnswer({ toBox: toastToBox, pause: toastPause, resume: toastResume, run: t => t.el.querySelector('.toast-action')?.click() });
+  }).catch(() => {});
 
   try { performance.mark('cd-app-ready'); } catch (e) {}
   if (detectDevice().standalone) setTimeout(requestDeskPersistence, 0);

@@ -1,0 +1,266 @@
+// Messages in the open tab: the tab grows, says one short thing, holds one action, then
+// goes back to its name. Loaded after start-up (init in app.js; precached by sw.js).
+// app.js keeps the queue, the clock, the announcements and Undo. This file only draws, and
+// hands a message back (toBox) when the tab cannot show it.
+// Spec: docs/superpowers/specs/2026-12-25-tab-answers-design.md
+//
+// What must stay true, so a message can never break the nav bar:
+// - the tabs, their onclick and navigate() are never changed; this is one extra element;
+// - it lets every tap through unless it holds an action;
+// - with no message there is no element and no class: the bar is exactly the plain bar.
+
+const CSS = `
+.cd-say{position:absolute;z-index:3;border:0;margin:0;padding:0;border-radius:99px;overflow:hidden;font-family:inherit;font-weight:600;background:var(--c2-on-bg);color:var(--c2-on-ink);pointer-events:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:left .38s var(--ease-calm),width .38s var(--ease-calm),top .38s var(--ease-calm),height .38s var(--ease-calm),background-color .3s,color .3s}
+.cd-say[data-phase=do]{pointer-events:auto;cursor:pointer;font-weight:700}
+.cd-say:focus-visible{outline:3px solid var(--c2-ring);outline-offset:2px}
+.cd-say[data-phase=win]{background:var(--c2-ok);color:#fff}
+[data-theme="midnight-ink"] .cd-say[data-phase=win]{color:#111214}
+.cd-say .g{position:absolute;inset:0;transform:scaleX(0);transform-origin:0 0;background:color-mix(in srgb,var(--c2-on-bg) 76%,var(--c2-on-ink))}
+.cd-say .w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:pre;font-variant-numeric:tabular-nums}
+.bottom-nav.cd-on .bottom-nav-item.active{min-width:var(--cd-w)!important;flex-shrink:0!important}
+.bottom-nav.cd-on .bottom-nav-item>span{transition:none!important}
+.bottom-nav.cd-big .bottom-nav-item:not(.active){opacity:.4}
+.sidebar .cd-lab{visibility:hidden!important}
+.sidebar .cd-say{background:transparent;color:var(--c2-ink);border-radius:8px}
+.sidebar .cd-say[data-phase=win]{background:transparent;color:var(--c2-ok)}
+.sidebar .cd-say .w{justify-content:flex-start}
+.sidebar .cd-say .g{display:none}
+@media(prefers-reduced-motion:reduce){.cd-say{transition:none}}`;
+
+const CALM = 'cubic-bezier(.16,1,.3,1)';
+
+// When each part shows, in ms after the tap. The first 600 ms belong to the page's own reply
+// (tab.lead changes that). Then the words, the whole bar for a rare win, and the held action.
+export function timeline(tab, hasAction) {
+  const at = tab.lead ?? 600;
+  const steps = [{ phase: 'say', at, until: tab.win ? at + 1800 : tab.sayUntil ?? 4000 }];
+  const add = (phase, ms) => { const from = steps[steps.length - 1].until; steps.push({ phase, at: from, until: from + ms }); };
+  if (tab.win) add('win', 3400);
+  if (hasAction) add('do', tab.hold ?? 8000);
+  return { steps, total: steps[steps.length - 1].until };
+}
+
+// The digits each place passes through on the way from one number to the next.
+export function digitSteps(from, to) {
+  const was = from.padStart(to.length).slice(-to.length), up = parseFloat(to) > parseFloat(from);
+  return [...to].map((c, i) => {
+    const old = was[i].trim();
+    if (c === '.' || old === c) return [c];
+    if (!/\d/.test(old)) return ['', c];
+    const list = [old];
+    while (list[list.length - 1] !== c) list.push(String((+list[list.length - 1] + (up ? 1 : 9)) % 10));
+    return list;
+  });
+}
+
+export function createTabAnswer({ toBox, run, pause, resume }) {
+  const nav = document.querySelector('.bottom-nav'), side = document.querySelector('.sidebar');
+  const css = document.createElement('style');
+  css.textContent = CSS;
+  document.head.append(css);
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'cd-say';
+  const pen = document.createElement('canvas').getContext('2d');
+  let cur = null, steps = [], step = null, tab = null, timer = 0, guard = 0, shade = null, leaving = null;
+
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const seen = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const host = () => (seen(nav) ? nav : seen(side) ? side : null);
+  const openTab = (h) => { const a = h && h.querySelector('.active'); return seen(a) ? a : null; };
+  const nameOf = (a) => [...a.querySelectorAll('span')].find((s) => (seen(s) || s.classList.contains('cd-lab')) && s.textContent.trim());
+  // A sheet, the welcome, or typing on a touch screen: the bar is covered or not being looked at.
+  const busy = () => !!document.querySelector('.modal-backdrop, #onboarding-backdrop, html.more-sheet-open, body.c2-sheeted')
+    || (matchMedia('(pointer: coarse)').matches && !!document.activeElement && document.activeElement.matches('input, textarea, [contenteditable]:not([contenteditable="false"])'));
+
+  // The words that go with a part, and the biggest size that fits them. null: they do not fit.
+  const words = (part) => (part === 'do' ? [cur.action.label] : part === 'win' ? [cur.tab.win] : [cur.tab.say, cur.tab.short]).filter(Boolean);
+  function fit(h, part) {
+    const css2 = (e) => getComputedStyle(e), rem = parseFloat(css2(document.documentElement).fontSize) / 16;
+    // The other tabs at rest, never as they are mid-shrink after a tab change.
+    const others = h === nav ? [...nav.querySelectorAll('.bottom-nav-item:not(.active)')].reduce((sum, e) => {
+      const c = css2(e);
+      return sum + Math.max(parseFloat(c.minWidth) || 0, parseFloat(c.paddingLeft) + parseFloat(c.paddingRight) + (parseFloat(c.columnGap) || 0) + 20);
+    }, 0) : 0;
+    const max = h !== nav ? 170 : part === 'win' ? nav.clientWidth : nav.clientWidth - 14 - others;
+    for (const text of words(part)) {
+      for (let size = (part === 'do' ? 14 : 18) * rem; size >= 14 * rem - 0.01; size -= 0.5) {
+        pen.font = `${part === 'do' ? 700 : 600} ${size}px ${css2(nav).fontFamily}`;
+        const w = Math.ceil(pen.measureText(text).width) + (size > 16 ? 34 : 24);
+        if (w <= max) return { text, size, w: part === 'win' ? max : Math.max(w, part === 'do' ? Math.min(100, max) : 0) };
+      }
+    }
+    return null;
+  }
+
+  // Changes the bar, then slides the other tabs from where they were.
+  function settle(change) {
+    const items = [...nav.querySelectorAll('.bottom-nav-item')], was = items.map((e) => e.offsetLeft);
+    change();
+    if (still()) return;
+    items.forEach((e, i) => {
+      const d = was[i] - e.offsetLeft;
+      if (d && !e.classList.contains('active')) e.animate([{ transform: `translateX(${d}px)` }, { transform: 'none' }], { duration: 200, easing: CALM });
+    });
+  }
+  const at = (left, top, width, height) => Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  const uncover = () => document.querySelectorAll('.cd-lab').forEach((e) => e.classList.remove('cd-lab'));
+
+  // Draws one part over the open tab. false: there is no room for it.
+  function draw(part) {
+    const h = host(), a = openTab(h), k = a && fit(h, part);
+    if (!k) return false;
+    if (leaving) { leaving.cancel(); leaving = null; }
+    if (h === nav) {
+      if (el.parentNode !== nav) {   // starts as the tab itself, then grows
+        at(a.offsetLeft, a.offsetTop, a.offsetWidth, a.offsetHeight);
+        nav.append(el);
+        void el.offsetWidth;
+      }
+      settle(() => {
+        nav.classList.add('cd-on');
+        nav.classList.toggle('cd-big', part !== 'do');
+        nav.style.setProperty('--cd-w', `${part === 'win' ? a.offsetWidth : k.w}px`);
+      });
+      if (part === 'win') at(0, 0, nav.clientWidth, nav.clientHeight);
+      else if (part === 'say') at(a.offsetLeft - 5, -5, a.offsetWidth + 5, nav.clientHeight + 10);
+      else at(a.offsetLeft, a.offsetTop, a.offsetWidth, a.offsetHeight);
+    } else {
+      const name = nameOf(a);
+      if (!name || name.offsetWidth < 20) return false;   // folded to icons
+      const s = side.getBoundingClientRect(), r = a.getBoundingClientRect(), l = name.getBoundingClientRect();
+      if (s.right - l.left < k.w) return false;
+      uncover();
+      name.classList.add('cd-lab');
+      at(l.left - s.left + side.scrollLeft, r.top - s.top + side.scrollTop, r.right - l.left - 24, r.height);
+      if (el.parentNode !== side) side.append(el);
+    }
+    const fresh = el.dataset.t !== k.text || el.dataset.phase !== part;
+    el.dataset.phase = part;
+    el.dataset.t = k.text;
+    el.style.fontSize = `${k.size}px`;
+    if (part === 'do') {
+      el.tabIndex = 0;
+      el.removeAttribute('aria-hidden');
+      el.setAttribute('aria-label', `${cur.action.label}: ${cur.item ? `${cur.item} ` : ''}${cur.msg}`);
+    } else {   // already read out by the announcer
+      el.tabIndex = -1;
+      el.setAttribute('aria-hidden', 'true');
+    }
+    if (fresh) write(k.text);
+    tab = a;
+    return true;
+  }
+  function write(text) {
+    const w = document.createElement('span');
+    w.className = 'w';
+    w.textContent = text;
+    el.replaceChildren(w);
+    shade = null;
+    if (!still()) w.animate([{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: CALM });
+  }
+
+  const elapsed = (t) => t.duration - (t.timer ? t.remaining - (Date.now() - t.startedAt) : t.remaining);
+
+  // Shows the part this moment belongs to. The message's own clock (app.js) decides, so a
+  // pause, a hidden app or a step aside can never leave the two out of step.
+  function sync(t) {
+    if (!cur || cur !== t) return;
+    clearTimeout(timer);
+    const e = elapsed(t), now = steps.find((s) => e < s.until - 1) || steps[steps.length - 1];
+    if (now !== step && e >= now.at - 1) {
+      step = now;
+      if (!draw(now.phase)) { giveUp(); return; }
+      if (now.phase === 'do') guard = Date.now() + 350;
+    }
+    if (step && step.phase === 'do') fillShade(e);
+    if (!t.pauses.size) timer = setTimeout(safe(() => sync(t)), Math.max(1, (e < now.at - 1 ? now.at : now.until) - e));
+  }
+  // The shade is the time left to undo.
+  function fillShade(e) {
+    if (still()) return;
+    if (!shade) {
+      const g = document.createElement('span');
+      g.className = 'g';
+      el.prepend(g);
+      shade = g.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: step.until - step.at, fill: 'both' });
+    }
+    shade.currentTime = Math.max(0, e - step.at);
+    if (cur.pauses.size) shade.pause(); else shade.play();
+  }
+
+  function show(t) {
+    if (cur && cur !== t) end();
+    if (!t.tab || busy()) return false;
+    const h = host(), a = openTab(h);
+    cur = t;
+    if (!a || !fit(h, 'say') || (h === side && !((nameOf(a) || {}).offsetWidth >= 20))) { end(); return false; }
+    // Already talking, or nothing moves on this phone: no need to wait for the page first.
+    const line = timeline(el.isConnected || still() ? { ...t.tab, lead: 0 } : t.tab, !!t.action);
+    steps = line.steps;
+    step = null;
+    t.tabTotal = line.total;
+    watch();
+    return true;
+  }
+
+  function end() {
+    clearTimeout(timer);
+    cur = step = tab = null;
+    watcher.disconnect();
+    if (!el.isConnected) return;
+    const hadFocus = document.activeElement === el;
+    delete el.dataset.phase;
+    delete el.dataset.t;
+    settle(() => { nav.classList.remove('cd-on', 'cd-big'); nav.style.removeProperty('--cd-w'); });
+    uncover();
+    if (hadFocus) { const a = openTab(host()); if (a) a.focus({ preventScroll: true }); }
+    if (still() || el.parentNode === side) { el.remove(); return; }
+    leaving = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+    leaving.onfinish = () => { leaving = null; el.remove(); };
+  }
+  function giveUp() { const t = cur; end(); if (t) toBox(t); }
+
+  // Follows the open tab. Never watches the classes set here: that loop froze the first trial.
+  function look() {
+    if (!cur) return;
+    if (busy()) { giveUp(); return; }
+    if (step && openTab(host()) !== tab) again();
+  }
+  function again() {
+    if (!cur || !step) return;
+    if (busy() || !draw(step.phase)) { giveUp(); return; }
+    guard = Date.now() + 450;
+  }
+  const watcher = new MutationObserver(safe(look));
+  function watch() {
+    watcher.disconnect();
+    [nav, side].forEach((n) => n && watcher.observe(n, { subtree: true, attributes: true, attributeFilter: ['aria-current'] }));
+    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    watcher.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true });
+  }
+
+  // Anything unexpected in here: the message goes to the box and the bar is left plain.
+  function safe(fn, otherwise) {
+    return (...args) => {
+      try { return fn(...args); } catch (err) {
+        console.warn('[Messages] using the box instead:', err);
+        const t = cur;
+        try { end(); } catch (_) { cur = null; el.remove(); }
+        if (t && t.inTab) toBox(t);
+        return otherwise;
+      }
+    };
+  }
+
+  el.addEventListener('click', safe((e) => {
+    e.stopPropagation();
+    if (cur && step && step.phase === 'do' && Date.now() >= guard) run(cur);
+  }));
+  el.addEventListener('focusin', () => { if (cur) pause(cur, 'focus'); });
+  el.addEventListener('focusout', () => { if (cur) resume(cur, 'focus'); });
+  window.addEventListener('resize', safe(again));
+  document.addEventListener('focusin', safe(look));
+
+  return { show: safe(show, false), hide: safe((t) => { if (cur === t) end(); }), sync: safe(sync) };
+}
