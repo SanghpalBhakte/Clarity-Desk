@@ -46,6 +46,53 @@ const PRECACHE_ASSETS = [
   'fonts/lexend.woff2'
 ];
 
+// The id of each app file on jsDelivr, written by scripts/ship.mjs. An update copies the files whose
+// id did not change from the version already on this phone and downloads only the rest. The note
+// saved in each cache says which ids it holds. No note, no match or a missing file: download.
+const FILE_IDS = {
+  'app.js': '6f981646c244',
+  'style.css': '7e12fe16efdc',
+  'data.js': '5ac6d643d220',
+  'desk-assistant.js': 'c2c2ea542924',
+  'scanners.js': 'a91f00292ba4',
+  'timetable-ocr.js': '860fbc916875',
+  'whatsapp-import.js': 'fdd3c007f749',
+  'syllabus-ui.js': '81443104a37f',
+  'vault-ui.js': 'cdcab05b42ff',
+  'deadline-import.js': 'b01d58cdc3ab',
+  'welcome-tour.js': '1a848468ee49',
+  'start-link.js': '7cc851c380eb',
+  'tab-answer.js': '000000000000'
+};
+const FILES_NOTE = './app-files.json';
+// The app file a jsDelivr address stands for (app.min.js is app.js), or '' for any other address.
+const pinnedFile = (u) => {
+  const m = /^https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@[0-9a-f]{40}\/([\w-]+)(?:\.min)?\.(js|css)$/.exec(u);
+  return m ? `${m[1]}.${m[2]}` : '';
+};
+const unchangedCopies = async () => {
+  const have = new Map();
+  for (const name of (await caches.keys()).filter((k) => k !== CACHE_NAME)) {
+    try {
+      const note = await caches.match(FILES_NOTE, { cacheName: name });
+      for (const [file, old] of Object.entries(note ? await note.json() : {})) {
+        if (FILE_IDS[file] && old.id === FILE_IDS[file]) have.set(file, { url: old.url, cacheName: name });
+      }
+    } catch (_) { /* unreadable note: download everything */ }
+  }
+  return have;
+};
+const saveAsset = async (cache, asset, have) => {
+  const from = have.get(pinnedFile(asset));
+  const copy = from && await caches.match(from.url, { cacheName: from.cacheName }).catch(() => null);
+  if (!copy) return cache.add(asset);
+  // A new Response, because a saved one remembers the address it came from: the browser would look
+  // for app.js's helper files (./data.js ...) there, at the old commit. This one takes the new address.
+  return cache.put(asset, new Response(await copy.blob(), { headers: { 'Content-Type': copy.headers.get('Content-Type') || '' } }));
+};
+const filesNote = () => new Response(JSON.stringify(Object.fromEntries(
+  PRECACHE_ASSETS.filter((a) => FILE_IDS[pinnedFile(a)]).map((a) => [pinnedFile(a), { id: FILE_IDS[pinnedFile(a)], url: a }]))));
+
 // The app shell must be saved, or this version does not install (the old one
 // keeps working offline and the browser tries again later); a half-saved
 // version would delete the old copy and fail to open offline. Everything else
@@ -56,9 +103,10 @@ const PRECACHE_ASSETS = [
 const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)(\.min)?\.js$|\/style(\.min)?\.css$/.test(a);
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => Promise.all([
-      Promise.all(PRECACHE_ASSETS.filter(isCoreAsset).map((asset) => cache.add(asset))),
-      Promise.allSettled(PRECACHE_ASSETS.filter((a) => !isCoreAsset(a)).map((asset) => cache.add(asset).catch(() => {})))
+    Promise.all([caches.open(CACHE_NAME), unchangedCopies()]).then(([cache, have]) => Promise.all([
+      Promise.all(PRECACHE_ASSETS.filter(isCoreAsset).map((asset) => saveAsset(cache, asset, have))),
+      Promise.allSettled(PRECACHE_ASSETS.filter((a) => !isCoreAsset(a)).map((asset) => saveAsset(cache, asset, have))),
+      Promise.resolve().then(() => cache.put(FILES_NOTE, filesNote())).catch(() => {})   // without it the next update downloads everything
     ]))
   );
   self.skipWaiting();
@@ -145,6 +193,22 @@ self.addEventListener('fetch', (e) => {
   // sign-in on claritydesk.web.app, /__/firebase/init.json) must always come
   // from the network: a cached app shell there would break sign-in.
   if (url.origin === self.location.origin && url.pathname.startsWith('/__/')) {
+    return;
+  }
+
+  // A jsDelivr address names one commit, so what it holds never changes: the saved copy is always
+  // right, and asking the network first would only cost data and time. With no copy and no
+  // network the page gets an error and loads this site's own file instead (index.html).
+  if (pinnedFile(e.request.url)) {
+    const answer = caches.match(e.request).then(async (hit) => {
+      if (hit) return { res: hit };
+      const res = await fetch(e.request);
+      if (res.status !== 200) return { res };
+      const copy = res.clone();   // before the page starts reading it
+      return { res, saved: caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy)) };
+    });
+    e.waitUntil(answer.then((a) => a.saved).catch(() => {}));
+    e.respondWith(answer.then((a) => a.res).catch(() => Response.error()));
     return;
   }
 
