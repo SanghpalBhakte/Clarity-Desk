@@ -85,7 +85,10 @@ const unchangedCopies = async () => {
 const saveAsset = async (cache, asset, have) => {
   const from = have.get(pinnedFile(asset));
   const copy = from && await caches.match(from.url, { cacheName: from.cacheName }).catch(() => null);
-  return copy ? cache.put(asset, copy) : cache.add(asset);
+  if (!copy) return cache.add(asset);
+  // A new Response, because a saved one remembers the address it came from: the browser would look
+  // for app.js's helper files (./data.js ...) there, at the old commit. This one takes the new address.
+  return cache.put(asset, new Response(await copy.blob(), { headers: { 'Content-Type': copy.headers.get('Content-Type') || '' } }));
 };
 const filesNote = () => new Response(JSON.stringify(Object.fromEntries(
   PRECACHE_ASSETS.filter((a) => FILE_IDS[pinnedFile(a)]).map((a) => [pinnedFile(a), { id: FILE_IDS[pinnedFile(a)], url: a }]))));

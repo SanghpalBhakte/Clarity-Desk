@@ -36,7 +36,7 @@ function headersFor(p: string) {
 
 let server: http.Server;
 let base = '';
-let nextSw: ((sw: string) => string) | null = null;   // set to hand out a next version of sw.js
+let nextVersion: ((text: string) => string) | null = null;   // set to hand out a next version of index.html and sw.js
 const siteHits: string[] = [];   // core app files the browser took from this site instead of jsDelivr
 
 test.beforeAll(async () => {
@@ -50,7 +50,7 @@ test.beforeAll(async () => {
       file = path.join(ROOT, 'index.html');   // the rewrite "**" -> /index.html
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ...headersFor(p) });
-    if (p === '/sw.js' && nextSw) { res.end(nextSw(fs.readFileSync(file, 'utf8'))); return; }
+    if (nextVersion && /\/(sw\.js|index\.html)$/.test(file)) { res.end(nextVersion(fs.readFileSync(file, 'utf8'))); return; }
     fs.createReadStream(file).pipe(res);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -229,6 +229,8 @@ test('an update downloads only the app file that changed, and the app opens on i
   }, v).catch(() => [] as string[]);
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const version = sw.match(/clarity-desk-v\d+/)![0];
+  // The next version points at another commit, as a real ship does (any pushed commit with all the files).
+  const pin = sw.match(/Clarity-Desk@([0-9a-f]{40})/)![1], nextPin = 'ec111a76fbd36aeba9829b762c577722015a4393';
   const all = [...sw.matchAll(/^  'https:\/\/cdn\.jsdelivr\.net\/[^']+\/([^'/]+)',$/gm)].map((m) => m[1]);
   try {
     await page.goto(`${base}/`, { waitUntil: 'load' });
@@ -238,16 +240,25 @@ test('an update downloads only the app file that changed, and the app opens on i
     const first = await saved(version);
     const notYet = all.filter((f) => !first.includes(f));
 
-    const asked: string[] = [];
+    const asked: string[] = [], oldAsked: string[] = [];
     page.context().on('request', (r) => { if (r.serviceWorker() && r.url().includes('/Clarity-Desk@')) asked.push(r.url().split('/').pop()!); });
-    nextSw = (s) => s.replace(version, 'clarity-desk-v99999').replace(/('scanners\.js': ')[0-9a-f]{12}/, '$1cccccccccccc');
+    nextVersion = (s) => s.split(pin).join(nextPin).replace(version, 'clarity-desk-v99999').replace(/('scanners\.js': ')[0-9a-f]{12}/, '$1cccccccccccc');
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r!.update()).then(() => 0));
-    await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(first.length);
+    await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(all.length);
     expect([...new Set(asked)].sort()).toEqual(['scanners.js', ...notYet].sort());
 
+    // A copied app.js must look for its helper files at the new address, not at the one it was
+    // first downloaded from: those are gone with the old cache, so it could not open offline.
+    await expect.poll(() => page.evaluate(() => caches.keys()).catch(() => []), { timeout: 30_000 }).toEqual(['clarity-desk-v99999']);
+    page.on('request', (r) => { if (r.url().includes(pin)) oldAsked.push(r.url().split('/').pop()!); });
     asked.length = 0;
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => typeof (window as any).navigate === 'function', null, { timeout: 30_000 });
-    expect(asked.filter((f) => !notYet.includes(f)), 'opening the new version should not download them again').toEqual([]);
-  } finally { nextSw = null; }
+    for (const offline of [false, true]) {
+      await page.context().setOffline(offline);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => typeof (window as any).navigate === 'function', null, { timeout: 30_000 });
+      await page.waitForTimeout(1500);   // the helpers app.js loads by itself after opening
+      expect(oldAsked, `opened ${offline ? 'offline' : 'online'}: nothing from the old address`).toEqual([]);
+    }
+    expect(asked, 'opening the new version should not download them again').toEqual([]);
+  } finally { nextVersion = null; }
 });

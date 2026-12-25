@@ -25,19 +25,22 @@ function phone() {
   const stores = new Map(), asked = [];
   let answer = (u) => new Response(`net ${u}`);
   const key = (r) => new URL(typeof r === 'string' ? r : r.url, 'https://app.test/').href;
-  const net = async (r) => { asked.push(key(r)); return answer(key(r)); };
+  // A browser's Response remembers the address it came from, through clone() and the cache too.
+  const from = (res, url) => { if (url) Object.defineProperty(res, 'url', { value: url }); return res; };
+  const copyOf = (res) => res && from(res.clone(), res.url);
+  const net = async (r) => { asked.push(key(r)); const res = await answer(key(r)); return res.type === 'error' ? res : from(res, key(r)); };
   const open = async (n) => {
     await new Promise((r) => setTimeout(r, 2));   // a real cache is never instant
     if (!stores.has(n)) stores.set(n, new Map());
     const s = stores.get(n);
     return {
-      put: async (r, res) => { s.set(key(r), res.clone()); }, match: async (r) => s.get(key(r))?.clone(), keys: async () => [...s.keys()].map((url) => ({ url })),
+      put: async (r, res) => { s.set(key(r), copyOf(res)); }, match: async (r) => copyOf(s.get(key(r))), keys: async () => [...s.keys()].map((url) => ({ url })),
       add: async (r) => { const res = await net(r); if (!res.ok) throw new Error('bad status'); s.set(key(r), res); }
     };
   };
   const caches = {
     open, keys: async () => [...stores.keys()], delete: async (n) => stores.delete(n),
-    match: async (r, o = {}) => { for (const [n, s] of stores) if (!o.cacheName || o.cacheName === n) { const hit = s.get(key(r)); if (hit) return hit.clone(); } return undefined; }
+    match: async (r, o = {}) => { for (const [n, s] of stores) if (!o.cacheName || o.cacheName === n) { const hit = s.get(key(r)); if (hit) return copyOf(hit); } return undefined; }
   };
   const run = (src) => {
     const on = {};
@@ -67,6 +70,15 @@ await check('an update downloads only the file that changed, and saves the other
   if (appAsked(p) !== 'scanners.js') return `downloaded ${appAsked(p)}`;
   if (await saved(p, 'app.min.js') !== `net ${cdn(PIN, 'app.min.js')}`) return await saved(p, 'app.min.js');
   return await saved(p, 'scanners.js') === `net ${cdn(NEXT, 'scanners.js')}` ? true : await saved(p, 'scanners.js');
+});
+await check('a copied file forgets its old address (app.js finds its helper files from it) and keeps its type', async () => {
+  const p = phone(); p.answer((u) => new Response(`net ${u}`, { headers: { 'Content-Type': 'text/javascript' } }));
+  await p.run(SW).install(); await p.run(nextVersion(ids)).install();
+  const bad = files.map((f) => f.replace(/^(app|style)\./, '$1.min.')).filter((f) => {
+    const r = p.stores.get('clarity-desk-v9999').get(cdn(NEXT, f));
+    return !r || r.url || r.status !== 200 || r.headers.get('Content-Type') !== 'text/javascript';
+  });
+  return bad.length ? `wrong for ${bad.join()}` : true;
 });
 await check('the update after that still copies (the note is carried on)', async () => {
   const p = phone(); const a = p.run(SW); await a.install(); await a.activate();
