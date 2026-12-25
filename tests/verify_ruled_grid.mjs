@@ -229,6 +229,20 @@ await test('lab groups sharing a box all get the whole box', async () => {
   assert.deepStrictEqual(say(again.filter(c => c.day === 'Tue' && c.periods.includes(5))), ['Tue 5,6 WS-A1+CP']);
 });
 
+await test('trying a fit never changes the answer passed in, even for lab groups with uneven hours', async () => {
+  // Tuesday's box is classes 1-2; the first group was read as 1-3, the second as 2.
+  const ai = cutShort(CLASSES).filter(c => !(c.day === 'Tue' && c.periods[0] <= 3))
+    .concat([{ day: 'Tue', periods: [1, 2, 3], entries: [{ code: 'CH', batch: 'A1' }] }, { day: 'Tue', periods: [2], entries: [{ code: 'CP', batch: 'B1' }] }]);
+  const before = JSON.stringify(ai), groups = cells => say(cells.filter(c => c.day === 'Tue' && c.periods[0] <= 2));
+  // One day name that disagrees: the repair is turned down.
+  const rejected = await api.fitAiCellsToRuledGrid(TIMES, ai, drawTable(), {}, async () => [{ day: 'Tue', row: 2 }]);
+  assert.strictEqual(JSON.stringify(ai), before);
+  assert.deepStrictEqual(groups(rejected), ['Tue 1,2,3 CH-A1', 'Tue 2 CP-B1']);
+  // Accepted: the second group still never takes on the first one's extra hour.
+  assert.deepStrictEqual(groups(await api.fitAiCellsToRuledGrid(TIMES, ai, drawTable())), ['Tue 1,2,3 CH-A1', 'Tue 2 CP-B1']);
+  assert.strictEqual(JSON.stringify(ai), before);
+});
+
 await test('a light page on a dark screen is cut out; a dark screenshot, a normal photo and one in shadow are left whole', () => {
   // 100 x 200 pictures. shade(x, y) is the grey at that spot.
   const areaOf = shade => {

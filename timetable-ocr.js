@@ -2020,7 +2020,7 @@ function fitTableToLines(aiPeriods, aiCells, boxes) {
       clash.add(b);
       score -= 1.5;
     });
-    const placed = new Map(), out = [];
+    const placed = new Map(), widened = new Set(), out = [];
     aiCells.forEach(cell => {
       const nums = cellPeriods(cell), b = boxOf(cell), cover = b && covers.get(b);
       max++;
@@ -2036,9 +2036,12 @@ function fitTableToLines(aiPeriods, aiCells, boxes) {
         return;
       }
       const have = placed.get(b);
+      // Only a widened copy takes in another group; a cell kept as the AI read it is left alone.
+      if (have && !widened.has(have)) { out.push(cell); return; }
       if (have) { cellEntries(cell).forEach(e => { if (!have.entries.some(q => entryKey(q) === entryKey(e))) have.entries.push(e); }); return; }
       const wide = { ...cell, periods: span, entries: cellEntries(cell).slice() };
       placed.set(b, wide);
+      widened.add(wide);
       out.push(wide);
     });
     // Written boxes no class landed in: the AI skipped them. Read again later.
