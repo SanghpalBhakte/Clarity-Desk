@@ -396,6 +396,29 @@ await test('on the phone: 24-hour times and a class number beside the time are r
   assert.ok(numbered.schedule.every(c => !c.filled));
 });
 
+await test('on the phone: a date or a word in the title over the table is never a class time or a break', () => {
+  // Wider than a column, with its middle over class 3.
+  const cells = readTable(), x0 = COLS[1] + 4, x1 = 1160, y1 = Math.min(...cells.map(c => c.y0)) - 6;
+  for (const text of ['Semester II (w.e.f. 30/12/2025)', 'DIRECTOR, IT']) {
+    const layout = api.layoutRuledByLines([{ x0, x1, y0: y1 - 80, y1, hasInk: true, confidence: 90, text }, ...cells]);
+    assert.deepStrictEqual(layout && layout.periods, TIMES, text);
+    assert.ok(layout.schedule.every(c => !c.filled), text);
+  }
+});
+
+await test('on the phone: a comma read for the dot in a time still counts', () => {
+  const layout = api.layoutRuledByLines(readTable().map(c => ({ ...c, text: /^\d+:\d+ [AP]M$/.test(c.text) ? c.text.replace(':', ',') : c.text })));
+  assert.deepStrictEqual(layout && layout.periods, TIMES);
+  assert.ok(layout.schedule.every(c => !c.filled));
+});
+
+await test('on the phone: classes that end five minutes early keep that gap when a time is worked out', () => {
+  const early = { '11:00 AM': '10:55 AM', '12:00 PM': '11:55 AM', '1:45 PM': '1:40 PM', '2:45 PM': '2:40 PM', '4:00 PM': '3:55 PM' };
+  const cells = readTable({ t6: '' }), top = Math.min(...cells.filter(c => /[AP]M$/.test(c.text)).map(c => c.y0));
+  const layout = api.layoutRuledByLines(cells.map(c => ({ ...c, text: c.y0 !== top && early[c.text] ? early[c.text] : c.text })));
+  assert.deepStrictEqual(layout && layout.periods.slice(-2).map(p => [p.start, p.end]), [['3:00 PM', '3:55 PM'], ['4:00 PM', '4:55 PM']]);
+});
+
 await test('on the phone: too little read, or times that go backwards, means no layout', () => {
   assert.strictEqual(api.layoutRuledByLines(readTable({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' })), null);
   assert.strictEqual(api.layoutRuledByLines(readTable({ t1: '', t2: '', t3: '', t4: '', t5: '', t6: '' })), null);

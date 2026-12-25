@@ -2208,15 +2208,19 @@ function classMinutes(hour, minute, half) {
 
 // The start and end of each class column, from the header boxes. What the
 // phone could not read is worked out from the next column and the usual class
-// length. Returns [{ from, to, read }] without the break columns, or null.
+// length and gap. Returns [{ from, to, read }] without the break columns, or
+// null.
 function columnTimes(cols, headerBoxes) {
-  const list = cols.map(([x0, x1]) => ({ x0, x1, words: '', times: [], from: null, to: null }));
+  const list = cols.map(([x0, x1]) => ({ x0, x1, words: '', times: [], digits: false, from: null, to: null }));
   headerBoxes.forEach(b => {
-    const col = list.find(c => boxMidX(b) > c.x0 && boxMidX(b) < c.x1);
-    if (!col) return;
+    // A box over several columns is the title: its date is not a class time.
+    const over = list.filter(c => boxMidX(c) > b.x0 && boxMidX(c) < b.x1), col = over[0];
+    if (over.length !== 1) return;
     col.words += ` ${b.text || ''}`;
     // A class number printed beside the time ("1 10:00") is not part of it.
-    const at = [...(b.text || '').matchAll(/\b(\d{1,2})(?:\s*[:.]\s*|\s*(?!\d\d\s*[:.]))(\d{2})(?!\d)\s*([AaPp]\.?[Mm]?)?/g)].map(m => classMinutes(m[1], m[2], m[3]));
+    const at = [...(b.text || '').matchAll(/\b(\d{1,2})(?:\s*[:.,]\s*|\s*(?!\d\d\s*[:.,]))(\d{2})(?!\d)\s*([AaPp]\.?[Mm]?)?/g)]
+      .map(m => classMinutes(m[1], m[2], m[3])).filter(t => t !== null);
+    col.digits = col.digits || /\d/.test(b.text || '');
     if (at.length) col.times.push({ y: boxMidY(b), at });
   });
   // Start and end in one box, or the start in an upper line and the end in a lower one.
@@ -2224,7 +2228,7 @@ function columnTimes(cols, headerBoxes) {
   const high = Math.min(...ys), low = Math.max(...ys), twoLines = low - high > 15;
   const widths = cols.map(c => c[1] - c[0]).sort((a, b) => a - b), usual = widths[widths.length >> 1];
   list.forEach(c => {
-    c.isBreak = /rec|break|lunch/i.test(c.words) || (!c.times.length && c.x1 - c.x0 < usual * 0.7);
+    c.isBreak = /rec|break|lunch/i.test(c.words) || (!c.digits && c.x1 - c.x0 < usual * 0.7);
     c.times.forEach(({ y, at }) => {
       if (at.length > 1) { c.from ??= at[0]; c.to ??= at[1]; }
       else if (twoLines && y > (high + low) / 2) c.to ??= at[0];
@@ -2233,23 +2237,29 @@ function columnTimes(cols, headerBoxes) {
     if (c.from !== null && c.to !== null && c.to <= c.from) c.from = c.to = null;
     c.read = c.from !== null && c.to !== null;
   });
-  const lengths = {};
-  const count = n => { if (n >= 30 && n <= 120) lengths[n] = (lengths[n] || 0) + 1; };
+  const lengths = [], steps = [], gaps = [];
   list.forEach((c, i) => {
     const next = list[i + 1];
-    if (c.read) count(c.to - c.from);
+    if (c.read) lengths.push(c.to - c.from);
     if (!next || c.isBreak || next.isBreak) return;
-    if (c.from !== null && next.from !== null) count(next.from - c.from);
-    if (c.to !== null && next.to !== null) count(next.to - c.to);
+    if (c.from !== null && next.from !== null) steps.push(next.from - c.from);
+    if (c.to !== null && next.to !== null) steps.push(next.to - c.to);
+    if (c.to !== null && next.from !== null) gaps.push(next.from - c.to);
   });
-  const [length] = Object.entries(lengths).sort((a, b) => b[1] - a[1])[0] || [];
+  const usualOf = (all, least, most) => {
+    const fair = all.filter(n => n >= least && n <= most), times = n => fair.filter(m => m === n).length;
+    return [...fair].sort((a, b) => times(b) - times(a))[0];
+  };
+  // From one class to the next: the gap between them, then the class itself.
+  const gap = usualOf(gaps, 0, 15) || 0, step = usualOf(steps, 30, 120);
+  const length = usualOf(lengths, 30, 120) || (step && step - gap);
   if (!length) return null;
   // Each pass can reach one column further from a time that was read.
   list.forEach(() => list.forEach((c, i) => {
     if (c.isBreak) return;
     const prev = list[i - 1], next = list[i + 1];
-    if (c.from === null) c.from = c.to !== null ? c.to - length : prev && !prev.isBreak ? prev.to : null;
-    if (c.to === null) c.to = c.from !== null ? c.from + +length : next && !next.isBreak ? next.from : null;
+    if (c.from === null) c.from = c.to !== null ? c.to - length : prev && !prev.isBreak && prev.to !== null ? prev.to + gap : null;
+    if (c.to === null) c.to = c.from !== null ? c.from + length : next && !next.isBreak && next.from !== null ? next.from - gap : null;
   }));
   const classes = list.filter(c => !c.isBreak);
   const inOrder = classes.every((c, i) => c.from !== null && c.to !== null && (!i || c.from >= classes[i - 1].to));

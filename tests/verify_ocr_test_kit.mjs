@@ -90,6 +90,7 @@ const redact = (s) => String(s)
 // On the phone (raised 2026-12-25): 42/46, 14/46, 17/43, 43/43, 20/24, 18/24.
 const FLOORS = AI_MODE || REPLAY
   ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
+  : kitIdx !== -1 ? {} // another kit reuses these names
   : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.25, precision: 0.35 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
 
 // ── Build a page containing the real pipeline slice of app.js ─────────
