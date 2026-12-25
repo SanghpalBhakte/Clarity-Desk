@@ -149,6 +149,19 @@ await test('a steep table is straightened by pairing each box with its closest n
   assert.deepStrictEqual(report.missed.map(m => [m.day, m.periods]), [['Wed', [2]]]);
 });
 
+await test('a class whose box ran into the row above is not read a second time', async () => {
+  // The line over Monday's first class is gone: header and class are one box.
+  const boxes = drawTable({ hide: [[153, 126, 297, 134]] }), report = {};
+  assert.ok(boxes.some(b => b.x0 > 145 && b.x1 < 305 && b.y0 < 100 && b.y1 > 180), 'the line finder must see one box here, or this test checks nothing');
+  const got = await api.fitAiCellsToRuledGrid(TIMES, cellsOf(CLASSES), boxes, report);
+  assert.deepStrictEqual(say(got), FULL);
+  assert.deepStrictEqual(report.missed, []);
+  // If the AI did skip it, it is still read again.
+  const skipped = {};
+  await api.fitAiCellsToRuledGrid(TIMES, cellsOf(CLASSES.slice(1)), boxes, skipped, names('Tue', 'Fri'));
+  assert.deepStrictEqual(skipped.missed.map(m => [m.day, m.periods]), [['Mon', [1]]]);
+});
+
 await test('two classes stay apart when glare opens a hole in the line between them', async () => {
   // Saturday 1 | 2: the foot of the divider is gone, so the two boxes read as one.
   const boxes = drawTable({ hide: [[296, ROW('Sat') + 48, 306, ROW('Sat') + 58]] });
@@ -216,7 +229,7 @@ await test('lab groups sharing a box all get the whole box', async () => {
   assert.deepStrictEqual(say(again.filter(c => c.day === 'Tue' && c.periods.includes(5))), ['Tue 5,6 WS-A1+CP']);
 });
 
-await test('a light page on a dark screen is cut out; a dark screenshot and a normal photo are left whole', () => {
+await test('a light page on a dark screen is cut out; a dark screenshot, a normal photo and one in shadow are left whole', () => {
   // 100 x 200 pictures. shade(x, y) is the grey at that spot.
   const areaOf = shade => {
     const real = document.createElement;
@@ -231,6 +244,8 @@ await test('a light page on a dark screen is cut out; a dark screenshot and a no
   assert.deepStrictEqual(areaOf((x, y) => (y >= 70 && y < 130 ? (writing(x, y) ? 30 : 200) : 10)), [0, 70, 100, 60]);
   assert.deepStrictEqual(areaOf((x, y) => (writing(x, y) ? 230 : 20)), [0, 0, 100, 200]);
   assert.deepStrictEqual(areaOf((x, y) => (writing(x, y) ? 30 : 200)), [0, 0, 100, 200]);
+  // Half the page in shadow: that half holds classes too, so nothing is cut off.
+  assert.deepStrictEqual(areaOf((x, y) => (y < 60 ? 150 : 70)), [0, 0, 100, 200]);
 });
 
 await test('the lean left in a photo is measured, so the grid can be straightened before the boxes are found', () => {

@@ -32,7 +32,15 @@ sample-02 lost 12 of its 46 class hours in most reads.
    columns exactly where the printed times leave a gap with no day name against it.
 5. Classes only ever get longer, within their own box. Two subjects in one box are marked Check.
 6. No proof: Gemini's cells stay, and the review says "Some table lines were hard to see."
-7. A light page on a dark screen (a photo opened in a chat app) is cropped to the page first.
+7. A light page on a dark screen (a photo opened in a chat app) is cropped to the page first, but only when
+   what is cut off is nearly black. A shadow over half the page stays in.
+8. A box that lost the line to the row above is not read a second time when Gemini already has that class.
+
+## Result
+
+18 online reads (six test pictures, three each) found every class: sample-02 went from 34-40 of 46 class hours
+to 46, sample-03 from 35-43 of 43 to 43, the other four stayed complete. On 36 tilted, angled and small copies
+no class hour came out wrong.
 
 ## Known limits
 

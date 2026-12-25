@@ -202,6 +202,15 @@ function lightPageArea(img) {
   const [y0, y1] = longest(h, y => { let n = 0; for (let x = 0; x < w; x++) if (gray(y * w + x) > LIGHT) n++; return n / w; });
   const [x0, x1] = longest(w, x => { let n = 0; for (let y = y0; y < y1; y++) if (gray(y * w + x) > LIGHT) n++; return n / Math.max(1, y1 - y0); });
   if (y1 - y0 <= h * 0.15 || x1 - x0 <= w * 0.5) return whole;   // a dark screenshot, not a page on one
+  // What is cut off must be a screen, nearly black: a shadow is part of the page.
+  let left = 0, black = 0;
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w, y = (i - x) / w;
+    if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
+    left++;
+    if (gray(i) < 45) black++;
+  }
+  if (black < left * 0.7) return whole;
   return { x: Math.round(x0 / k), y: Math.round(y0 / k), w: Math.round((x1 - x0) / k), h: Math.round((y1 - y0) / k) };
 }
 
@@ -2039,7 +2048,13 @@ function fitTableToLines(aiPeriods, aiCells, boxes) {
       if (!b || !b.hasInk || seen.has(b)) continue;
       seen.add(b);
       if (known.includes(firstDay + i)) { max += 0.5; if (placed.has(b)) score += 0.5; }
-      if (!placed.has(b)) missed.push({ day: firstDay + i, periods: covers.get(b).c.map(k => periodOf.get(k)).filter(Boolean), box: b.photo || b });
+      if (placed.has(b)) continue;
+      const { c: over, r: down } = covers.get(b), span = over.map(k => periodOf.get(k)).filter(Boolean);
+      // A box over two rows has lost a line. Over two days nobody can say whose
+      // class it holds; joined to the header, the AI may have read it already.
+      if (down.filter(k => k >= top).length > 1) continue;
+      if (down.length > 1 && aiCells.some(o => dayNumber(o.day) === firstDay + i && cellPeriods(o).some(n => span.includes(n)))) continue;
+      missed.push({ day: firstDay + i, periods: span, box: b.photo || b });
     }
     // A class column has its own written header box; a break column is written
     // in every row or in none, is narrow, and sits where the times leave a gap.
@@ -2160,7 +2175,7 @@ async function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes, report = {}, rea
     // A named row outside the ones the AI gave: a whole day it skipped.
     names.filter(n => monday !== null && n.row === monday + dayNumber(n.day) && (n.row < fit.top || n.row >= fit.top + fit.dayRows)).forEach(n => {
       const [y0, y1] = fit.rows[n.row];
-      fit.flat.filter(b => b.hasInk && boxMidY(b) > y0 && boxMidY(b) < y1).forEach(b => {
+      fit.flat.filter(b => b.hasInk && boxMidY(b) > y0 && boxMidY(b) < y1 && b.y1 - b.y0 < (y1 - y0) * 1.4).forEach(b => {
         const periods = fit.classCols.map((c, i) => { const mid = (fit.cols[c][0] + fit.cols[c][1]) / 2; return mid > b.x0 && mid < b.x1 ? i + 1 : 0; }).filter(Boolean);
         if (periods.length) report.missed.push({ day: n.day, periods, box: b.photo || b });
       });
