@@ -169,6 +169,78 @@ export const QUICK_LINKS = [
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u611",
+    date: "2026-12-25",
+    title: "Read on this phone keeps a day split for lab groups as one day",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Read on this phone keeps a day split for lab groups as one day",
+    points: [
+
+    ]
+  },
+  {
+    id: "u610",
+    date: "2026-12-25",
+    title: "Read on this phone is not fooled by a date in the title, and keeps the usual gap between classes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Read on this phone is not fooled by a date in the title, and keeps the usual gap between classes",
+    points: [
+
+    ]
+  },
+  {
+    id: "u609",
+    date: "2026-12-25",
+    title: "Read on this phone finds more classes and puts them at the right time",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When the phone cannot read a day name or a time, it works it out from the ones around it and marks those classes Check.",
+    points: [
+      "A first read that puts two classes at the same time is now read again from the table's lines."
+    ]
+  },
+  {
+    id: "u608",
+    date: "2026-12-25",
+    title: "A lab group no longer picks up another group's extra hour",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A lab group no longer picks up another group's extra hour",
+    points: [
+
+    ]
+  },
+  {
+    id: "u607",
+    date: "2026-12-25",
+    title: "A class is no longer added twice, and a shadow on the page is never cut off",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A class is no longer added twice, and a shadow on the page is never cut off",
+    points: [
+
+    ]
+  },
+  {
+    id: "u606",
+    date: "2026-12-25",
+    title: "Read online gets two-hour classes right on tilted and shiny photos",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The app now checks the online answer against your timetable's printed lines and only changes a class's length when the printed days or times prove it.",
+    points: [
+      "When the lines are too hard to see, the review tells you to check class times."
+    ]
+  },
+  {
     id: "u605",
     date: "2026-12-25",
     title: "Read online now always reads your timetable photo online, and classes that clash say Check",
