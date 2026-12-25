@@ -1803,9 +1803,10 @@ function learnCellShape(cells) {
 function ruledClassOf(words, isGroup, isRoom, named = false) {
   const c = { name: [], groups: [], rooms: [], teacher: '', mixed: false };
   const rest = words.slice(1).map(ruledWord);
-  // "CS301" on top is the subject's code when its room, or nothing but a teacher, follows.
-  const codeFirst = words.length > 1 && /^[A-Z]{2,}-?\d/.test(ruledWord(words[0])) && isRoom(ruledWord(words[0]))
-    && (rest.some(isRoom) || rest.every(w => RULED_INITIALS.test(w)));
+  // "CS301" on top is the subject's code when its room, or only a group and a teacher, follows.
+  const roomFirst = words.length > 1 && isRoom(ruledWord(words[0]));
+  const codeFirst = roomFirst && /^(?!(?:CR|LH|LT|TR|LAB)-?\d)[A-Z]{2,}-?\d/.test(ruledWord(words[0]))
+    && (rest.some(isRoom) || rest.every(w => RULED_INITIALS.test(w) || isGroup(w)));
   let titled = 0;
   words.forEach((raw, i) => {
     const w = ruledWord(raw), inside = (raw.match(/^\((.+?)\)?$/) || [])[1] || '';
@@ -1828,22 +1829,56 @@ function ruledClassOf(words, isGroup, isRoom, named = false) {
     else if (inside) c.name.push(raw);
     else if (!w) { if (/^[&/]$/.test(raw) && c.name.length && !after) c.name.push(raw); }
     else if (i === 0 && codeFirst) c.name.push(w);
-    else if (isGroup(w)) c.groups.push(w);
+    else if (isGroup(w)) {
+      if (c.groups.length && (c.rooms.length || c.teacher)) c.mixed = true;   // "B1 W101 B2 W102"
+      c.groups.push(w);
+    }
     else if (isRoom(w)) c.rooms.push(w);
     else if (/^(?:room|rm|hall|venue)\.?$/i.test(w) && isRoom(rest[i] || '')) return;
     else if (/^(?:batch|group|grp|gr)\.?$/i.test(w) && isGroup(rest[i] || '')) return;
     else if (RULED_KIND.test(w)) c.name.push(w);
     // "W101 DBMS Lab": what stands before "Lab" is a subject.
-    else if (after && RULED_INITIALS.test(w) && !RULED_KIND.test(rest[i] || '')) c.teacher ||= w;
+    else if (after && RULED_INITIALS.test(w) && !RULED_KIND.test(rest[i] || '')) {
+      if (c.teacher && c.teacher !== w) c.mixed = true;
+      c.teacher ||= w;
+    }
     else {
       if (after && (c.groups.length || c.rooms.length)) c.mixed = true;
       c.name.push(/^A[l1]$/.test(w) ? 'AI' : w);
     }
   });
   while (/^[&/]$/.test(c.name[c.name.length - 1])) c.name.pop();
+  // "W101 B1 AB": is AB the subject or the teacher?
+  if (roomFirst && !codeFirst && c.name.length === 1 && RULED_INITIALS.test(c.name[0])) c.mixed = true;
   // "CSE-301 CSE-302" is two subjects' codes, not a code and a room.
   if (codeFirst && c.rooms.some(r => r.replace(/[^A-Z].*/, '') === c.name[0].replace(/[^A-Z].*/, ''))) c.mixed = true;
   return c;
+}
+
+// "DSA B1 W101 AB OS B2 W102 CD": the line break between two lab groups was lost.
+// A new class starts at a name whose own group comes next, or at the next group
+// when the groups stand first.
+function splitRunOnLine(line, isGroup, isRoom) {
+  const parts = [[]];
+  line.forEach((raw, i) => {
+    const now = parts[parts.length - 1], w = ruledWord(raw), c = ruledClassOf(now, isGroup, isRoom);
+    const full = c.name.length && c.groups.length && (c.rooms.length || c.teacher);
+    const next = line.slice(i + 1).map(ruledWord).find(x => isGroup(x) || isRoom(x));
+    const starts = isGroup(w) ? isGroup(ruledWord(now[0] || ''))
+      : /^[A-Za-z]{2}/.test(raw) && !isRoom(w) && !RULED_KIND.test(w) && !RULED_TITLE.test(raw) && !RULED_TITLE.test(c.teacher.split(' ')[0])
+        && (c.teacher || !RULED_INITIALS.test(w)) && !!next && isGroup(next);
+    if (full && starts) parts.push([raw]);
+    else now.push(raw);
+  });
+  return parts;
+}
+
+// A break's name written downwards: "L U N C H", one or two letters a line.
+function isDownwardBreak(lines) {
+  if (lines.length < 3) return false;
+  if (lines.length > 3 && lines.filter(l => l.length === 1).length >= lines.length * 0.7) return true;
+  const word = lines.join('').toLowerCase().replace(/[^a-z]/g, '');
+  return ['lunch', 'recess', 'break', 'lunchbreak', 'shortbreak', 'teabreak'].some(b => levenshteinDistance(word, b) <= b.length / 4);
 }
 
 // Every class in one box, in the shape parseRuledCellText gives, plus the room.
@@ -1852,8 +1887,7 @@ function ruledClassOf(words, isGroup, isRoom, named = false) {
 function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   text = String(text || '').replace(/([A-Za-z]{2})\s+-\s+(?=(?:I{1,3}|IV|V)\b)/g, '$1-');   // "Maths - II"
   const lines = ruledLines(text);
-  // "LUNCH" written downwards, one or two letters a line.
-  if (lines.length >= 4 && lines.filter(l => l.length <= 2).length >= lines.length * 0.7) return [];
+  if (isDownwardBreak(lines)) return [];
   // "SUB-C2,D2 (XYZ)" is one class: the older parser reads it by its first group.
   const lists = {};
   const known = parseRuledCellText(text.replace(/\b([A-D][1-4])(?:\s*[,/&]\s*[A-D][1-4]\b)+/g, (all, first) => {
@@ -1868,7 +1902,7 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
   const code = lines[0].match(/^([A-Z]{2,3}) (?=\d{3}(?:\s|$))/);
   const isCode = code && (shape.roomLine || lines.join(' ').slice(code[0].length + 3).split(' ').some(w => isRoom(ruledWord(w))));
   if (isCode) lines[0] = lines[0].replace(' ', '\u00a0');
-  const words = lines.map(l => l
+  const printed = lines.map(l => l
     .replace(/\(([^()]{1,15})\)?/g, (_, inside) => ` (${inside.replace(/\s+/g, '\u00a0')}) `)   // "(Asha K)" is one word
     .replace(/([A-Za-z0-9])[:;]/g, '$1 ')
     .replace(/([A-Za-z]{2})-([A-Z][1-9])(?![A-Za-z0-9])/g, '$1 $2')
@@ -1878,6 +1912,12 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
     .replace(/\b([A-Z]\d{3}) ([A-D])(?=\s|$)/g, '$1$2')   // "D214 A"
     .replace(/(^|\s)([A-Z])[IilO](\d{2})\b/g, (_, gap, block, n) => `${gap}${block}1${n}`)   // "Wi01"
     .split(' ').filter(Boolean).map(w => w.replace(/\u00a0/g, ' ')));
+  const runOn = new Set();
+  const words = printed.flatMap(l => {
+    const parts = splitRunOnLine(l, isGroup, isRoom);
+    if (parts.length > 1) parts.forEach(p => runOn.add(p));
+    return parts;
+  });
   const tagged = words.map(l => l.some(w => isGroup(ruledWord(w))));
   const taken = new Set(words.flat().map(ruledWord).filter(isGroup));
   const letters = new Set([...taken].map(g => g[0]));
@@ -1902,16 +1942,16 @@ function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
     // "DSA Lab" once, with only groups, rooms and initials on the lines under it.
     const heading = tagged[0] || words[0].some(w => isRoom(ruledWord(w))) ? null : ruledClassOf(words[0], isGroup, isRoom);
     const shared = heading && words.slice(1).every(l => l.every(w => !ruledWord(w) || isGroup(ruledWord(w)) || isRoom(ruledWord(w)) || RULED_INITIALS.test(ruledWord(w))));
-    const parts = [];
+    const parts = [], doubts = [];
     words.forEach((line, i) => {
       if (shared && !i) return;
       const above = parts[parts.length - 1], own = ruledClassOf(line, isGroup, isRoom, shared);
       const aboveIs = above && ruledClassOf(above, isGroup, isRoom, shared);
-      if (tagged[i] || !above || (own.name.length && (own.rooms.length || own.teacher) && (aboveIs.rooms.length || aboveIs.teacher))) parts.push([...line]);
+      if (tagged[i] || !above || (own.name.length && (own.rooms.length || own.teacher) && (aboveIs.rooms.length || aboveIs.teacher))) { parts.push([...line]); doubts.push(runOn.has(line)); }
       else above.push(...line);
     });
-    return parts.map(l => ruledClassOf(l, isGroup, isRoom, shared)).map(c => (shared ? { ...c, name: heading.name } : c))
-      .filter(c => c.name.length).map(c => entry(c, !c.groups.length));
+    return parts.map((l, i) => ({ ...ruledClassOf(l, isGroup, isRoom, shared), ...(shared ? { name: heading.name } : {}), unsure: doubts[i] }))
+      .filter(c => c.name.length).map(c => entry(c, c.unsure || !c.groups.length));
   }
 
   // One short word under a subject's code, in a table that prints teachers there.

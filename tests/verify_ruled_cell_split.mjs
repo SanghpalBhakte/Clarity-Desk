@@ -68,6 +68,20 @@ test('a class whose group was not read is still shown, marked Check', () => {
 test('two classes run together on one line say Check', () => {
   assert.ok(read('Maths II D1 W101 AB Physics\nStatistics D3 A104 EF')[0].includes('Check'));
 });
+test('two lab groups whose line break was lost are still two classes, marked Check', () => {
+  assert.deepStrictEqual(read('DSA B1 W101 AB OS B2 W102 CD'), [['DSA', 'B1', 'W101', 'AB', 'Check'], ['OS', 'B2', 'W102', 'CD', 'Check']]);
+  assert.deepStrictEqual(read('Maths II B1 W101 Cont. India B2 W102 CD'), [['Maths II', 'B1', 'W101', '', 'Check'], ['Cont. India', 'B2', 'W102', 'CD', 'Check']]);
+  assert.deepStrictEqual(read('B1 DSA W101 B2 OS W102'), [['DSA', 'B1', 'W101', '', 'Check'], ['OS', 'B2', 'W102', '', 'Check']]);
+  for (const t of ['DSA B1 W101 OS B2 W102', 'DSA B1 W101 AB CD', 'DT B1 W101 B2 W102']) assert.ok(read(t).every(c => c.includes('Check')), t);
+});
+test('a subject code before a lab group is the subject, not a room', () => {
+  assert.deepStrictEqual(read('CS301 B1 AB\nCS302 B2 CD'), [['CS301', 'B1', '', 'AB'], ['CS302', 'B2', '', 'CD']]);
+  assert.ok(read('W101 B1 AB\nW102 B2 CD').every(c => c.includes('Check')), 'a room, then only initials');
+});
+test('a class printed on four short lines is no break', () => {
+  assert.deepStrictEqual(read('DS\nB1\nW101\nAB'), [['DS', 'B1', 'W101', 'AB']]);
+  for (const t of ['S\nH\n[0]\nR\nT\nB\nR\nE\nA\nK', 'L\nu\nN\nC\nH', 'LU\nNC\nH\nBR\nEA\nK', '.\nv\n~\n«\n"\nLJ\nA\n1']) assert.deepStrictEqual(read(t), [], t);
+});
 test('"SUB - A2 (XYZ)" is read exactly as before', () => {
   for (const text of ['QA - A2 (ABC) WEB - B2 (DEF)\nDB - C2 (GHI)', 'DS-AI-B2 (ABC)', 'QA - A2 (ABC) WEB B2 DEF', 'Recess', 'OE - 3', 'Al\nViL']) {
     assert.deepStrictEqual(api.splitRuledCell(text, {}, table(text)), api.parseRuledCellText(text));

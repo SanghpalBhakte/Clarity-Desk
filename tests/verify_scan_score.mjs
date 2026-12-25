@@ -46,6 +46,11 @@ check('hours: 2 labs of 2 hours and 1 lecture', [s.hours, s.right, s.untidy], [5
 check('a wrong row that says Ready is counted on its own', [s.wrongReady, s.wrongMarked, s.rightMarked], [1, 0, 1]);
 check('lab groups are compared', s.groups, { right: 1, of: 2 });
 check('two rows cannot fill the same hour twice', scoreScan(sheet, [row('DE', '11:30', '12:30'), row('DE', '11:30', '12:30')]).right, 1);
+// One subject for two lab groups in the same hour.
+const pair = { ...sheet, grid: { monday: [{ periods: [1, 2], entries: [{ subject_abbr: 'DSA', batch: 'B1' }, { subject_abbr: 'DSA', batch: 'B2' }] }] } };
+const dsa = (...batches) => row('DSA', '09:00', '11:00', { batches });
+check('lab groups count in either order', scoreScan(pair, [dsa('B2'), dsa('B1')]).groups, { right: 2, of: 2 });
+check('a row with an extra lab group is not right', scoreScan(pair, [dsa('B1', 'B2'), dsa('B2')]).groups, { right: 1, of: 2 });
 check('nothing read', [scoreScan(sheet, []).right, scoreScan(sheet, []).wrongReady], [0, 0]);
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

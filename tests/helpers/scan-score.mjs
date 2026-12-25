@@ -65,6 +65,7 @@ export function scoreScan(expected, rows) {
     return names[code].some(n => n.length >= 8 && plain(text).includes(n));
   };
 
+  const claims = [];
   const judge = (r) => {
     const start = minutes(r.time), end = minutes(r.end);
     const covers = periods.filter(p => Math.min(end, p.end) - Math.max(start, p.start) >= 0.5 * (p.end - p.start));
@@ -85,18 +86,24 @@ export function scoreScan(expected, rows) {
       : Object.keys(names).some(c => isName(c, r.subject) || holdsName(c, r.subject)) ? (here.length ? 'wrong class' : 'wrong time')
       : !here.length ? 'extra' : sharedBox && longName ? 'joined' : 'wrong name';
     const code = clean[0] || inside[0];
-    if (code && ['right', 'untidy', 'too short', 'wrong time'].includes(verdict)) {
-      for (const p of covers) {
-        const c = here.find(x => x.code === code && x.at.includes(p) && !x.found[x.at.indexOf(p)]);
-        if (!c) continue;
-        c.found[c.at.indexOf(p)] = verdict;
-        if (verdict === 'right') c.groupsRight = c.groups.every(g => (r.batches || []).includes(g));
-      }
-    }
+    if (code && ['right', 'untidy', 'too short', 'wrong time'].includes(verdict)) claims.push({ here: here.filter(c => c.code === code), covers, verdict, batches: r.batches || [] });
     return { ...r, verdict };
   };
 
   const judged = rows.filter(r => r.code !== 'REC' && !/^(recess|break|lunch)$/i.test(r.subject)).map(judge);
+  // Rows take their hours: first those naming exactly a class's lab groups, then the rest.
+  const sameGroups = (c, batches) => c.groups.length === batches.length && c.groups.every(g => batches.includes(g));
+  for (const exact of [true, false]) {
+    for (const claim of claims) {
+      claim.covers = claim.covers.filter(p => {
+        const c = claim.here.find(x => x.at.includes(p) && !x.found[x.at.indexOf(p)] && (!exact || sameGroups(x, claim.batches)));
+        if (!c) return true;
+        c.found[c.at.indexOf(p)] = claim.verdict;
+        if (claim.verdict === 'right') c.groupsRight = sameGroups(c, claim.batches);
+        return false;
+      });
+    }
+  }
   const hoursOf = (v) => classes.reduce((sum, c) => sum + c.found.filter(f => f === v).length, 0);
   const count = (test) => judged.filter(test).length;
   const wrong = (r) => r.verdict !== 'right' && r.verdict !== 'untidy';
