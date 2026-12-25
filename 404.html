@@ -93,13 +93,14 @@
   <!-- Styles. style.css, app.js and data.js load from jsDelivr (Cloudflare),
        pinned to the exact git commit that was deployed: some Indian networks
        reach Firebase Hosting's CDN very slowly. If jsDelivr fails, the same
-       file loads from this site instead. scripts/ship.mjs sets the commit. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.css" onerror="this.onerror=null;this.href='style.css?v=367'" />
+       file loads from this site instead. scripts/ship.mjs sets the commit.
+       app.min.js and style.min.css are jsDelivr's own smaller copies of app.js and style.css. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.min.css" onerror="this.onerror=null;this.href='style.css?v=367'" />
 
   <!-- Start downloading the app and its data now, in parallel, instead of
        after the scripts at the end of <body> (data.js is only found once
        app.js has arrived). Same URLs as the module script below. -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.min.js" />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/data.js" />
 </head>
 <body>
@@ -507,7 +508,7 @@
   }
 </script>
 <script src="firebase-config.js?v=367"></script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=367';document.body.appendChild(s)"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.min.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=367';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship
      smoke test, Playwright), so local runs and tests aren't counted. -->

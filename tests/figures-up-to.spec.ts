@@ -115,7 +115,8 @@ test('ERP A up to today: the marks are already in the figures, totals stay, and 
   await openDesk(page);
   await saveScan(page, ERP_A, FRI);
   await page.evaluate((d) => (window as any).markEndedPresent(d), FRI);
-  await expect(page.locator('.toast-line1')).toHaveText('2 classes marked Present');
+  // The message before it may still be fading out, so look for this one.
+  await expect(page.locator('.toast-line1', { hasText: '2 classes marked Present' })).toBeVisible();
   await expect(page.locator('.toast-line2')).toHaveText('Already in your ERP figures (up to 16 Oct)');
   await expectTally(page, 'Discrete Mathematics', '18 of 24 attended');
   await expectTally(page, 'Computer Networks', '7 of 10 attended');

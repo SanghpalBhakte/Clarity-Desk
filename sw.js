@@ -18,8 +18,8 @@ let slowUntil = 0;
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.css',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.min.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.min.css',
   'firebase-config.js?v=367',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/data.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/desk-assistant.js',
@@ -53,7 +53,7 @@ const PRECACHE_ASSETS = [
 // The status-bar badge is core too: a version that installs without it shows a
 // generic icon on every reminder until the next version, since nothing else
 // ever asks for it (Android loads it straight from the network).
-const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)\.js$|\/style\.css$/.test(a);
+const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)(\.min)?\.js$|\/style(\.min)?\.css$/.test(a);
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => Promise.all([
