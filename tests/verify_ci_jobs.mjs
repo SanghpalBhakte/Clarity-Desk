@@ -55,7 +55,7 @@ for (const r of RUNS) {
 
 // Tooling-only PRs skip the browser: every browser step keeps the scope condition, and every
 // job with browser steps works out the scope itself.
-const BROWSER = /install-chromium|playwright install|test:(photo-check|pwa-smoke|onboarding|screens|sync-flows|a11y|visual|iphone)/;
+const BROWSER = /install-chromium|test:(photo-check|pwa-smoke|onboarding|screens|sync-flows|a11y|visual|iphone)/;
 for (const j of SUITES) {
   const browserSteps = steps(j).filter((s) => BROWSER.test(s));
   if (!browserSteps.length) continue;
