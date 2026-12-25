@@ -5702,7 +5702,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType, preferNewPh
 
 let pendingExtractedSchedule = [];
 let selectedTimetablePreviewBatch = 'all';
-// 'backup-ai' when a backup AI (not Gemini) read the photo; otherwise
+// 'backup-ai' = read by a backup AI, not Gemini; 'lines' = Gemini read it, lines unclear; otherwise
 // true when the schedule about to be previewed is a raw, un-repaired
 // deterministic OCR result that no AI provider ever got to check (no key
 // configured, or every configured provider failed/returned nothing usable).
@@ -6250,6 +6250,8 @@ function renderTimetablePreviewModalContent(backdrop) {
             ? `<strong>Read on ${THIS_PHONE}.</strong> Your photo stayed here, and reading here makes more mistakes. Check every row before saving.`
             : pendingExtractionNeedsReview === 'backup-ai'
             ? `<strong>Read by a backup AI.</strong> The main AI was busy, and the backup makes more mistakes on timetables. Check every row before saving, or cancel and scan again in a few minutes.`
+            : pendingExtractionNeedsReview === 'lines'
+            ? `<strong>Some table lines were hard to see.</strong> Check class times, or retake the photo without glare.`
             : `<strong>Unverified scan.</strong> The AI that double-checks photos couldn't be reached, so your phone read this one alone and it may have mistakes. Check every row before saving, or cancel and scan again in a few minutes.`}
         </div>
       </div>

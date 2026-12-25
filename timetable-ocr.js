@@ -170,6 +170,41 @@ function isDarkDominantForInvert(meanGrayValue) {
   return meanGrayValue < 100;
 }
 
+// A light page shown on a dark screen (a photo opened in a chat app or the
+// gallery): where the page is, so the dark part around it is left out. Left
+// in, it makes the whole photo look like a dark screenshot and get inverted,
+// and the table's lines are lost. A light picture comes back whole.
+function lightPageArea(img) {
+  const whole = { x: 0, y: 0, w: img.width, h: img.height };
+  const k = Math.min(1, 400 / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const small = document.createElement('canvas');
+  small.width = w;
+  small.height = h;
+  const ctx = small.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const gray = i => 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
+  let sum = 0;
+  for (let i = 0; i < w * h; i++) sum += gray(i);
+  if (!isDarkDominantForInvert(sum / (w * h))) return whole;
+  // The longest stretch of rows, then of columns, that are mostly light.
+  const longest = (n, lightShare) => {
+    let best = [0, 0], from = -1;
+    for (let i = 0; i <= n; i++) {
+      if (i < n && lightShare(i) > 0.5) { if (from < 0) from = i; continue; }
+      if (from >= 0 && i - from > best[1] - best[0]) best = [from, i];
+      from = -1;
+    }
+    return best;
+  };
+  const LIGHT = 90;
+  const [y0, y1] = longest(h, y => { let n = 0; for (let x = 0; x < w; x++) if (gray(y * w + x) > LIGHT) n++; return n / w; });
+  const [x0, x1] = longest(w, x => { let n = 0; for (let y = y0; y < y1; y++) if (gray(y * w + x) > LIGHT) n++; return n / Math.max(1, y1 - y0); });
+  if (y1 - y0 <= h * 0.15 || x1 - x0 <= w * 0.5) return whole;   // a dark screenshot, not a page on one
+  return { x: Math.round(x0 / k), y: Math.round(y0 / k), w: Math.round((x1 - x0) / k), h: Math.round((y1 - y0) / k) };
+}
+
 function preprocessImageForOCR(base64Data, mimeType) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -177,8 +212,9 @@ function preprocessImageForOCR(base64Data, mimeType) {
       let canvas = document.createElement('canvas');
       let ctx = canvas.getContext('2d');
       
-      let width = img.width;
-      let height = img.height;
+      const area = lightPageArea(img);
+      let width = area.w;
+      let height = area.h;
 
       // 1. Target upscaling: upscale narrow/low-res photos for crisp OCR character recognition
       const TARGET_MIN_WIDTH = 1400;
@@ -200,7 +236,7 @@ function preprocessImageForOCR(base64Data, mimeType) {
       canvas.height = height;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, width, height);
+      ctx.drawImage(img, area.x, area.y, area.w, area.h, 0, 0, width, height);
 
       // 1b. Auto-deskew: correct small handheld-photo rotation before any
       // further processing, so both the margin-trim step below (which
@@ -1597,9 +1633,12 @@ function findRuledCells(gray, W, H) {
   }
 
   // Keep only long dark runs (ruling lines, not letters), allowing 1px of
-  // drift for a slightly tilted photo, then thicken them to close gaps.
+  // drift for a slightly tilted photo, then thicken them to close gaps. Two
+  // long runs up to 20px apart are one line with a faint or shiny spot in it.
+  const BRIDGE = 20;
   const line = new Uint8Array(W * H);
   const keep = (len, outer, stride, inner, minRun) => {
+    const starts = new Uint8Array(W * H), ends = [];
     for (let a = 1; a < outer - 1; a++) {
       let run = 0;
       for (let b = 0; b <= len; b++) {
@@ -1610,10 +1649,19 @@ function findRuledCells(gray, W, H) {
             const j = a * stride + k * inner;
             line[j] = line[j - stride] = line[j + stride] = 1;
           }
+          starts[a * stride + (b - run) * inner] = 1;
+          ends.push([a, b]);
         }
         run = 0;
       }
     }
+    ends.forEach(([a, b]) => {
+      for (let gap = 0; gap <= BRIDGE && b + gap < len; gap++) for (let d = -5; d <= 5; d++) {
+        if (a + d < 1 || a + d >= outer - 1 || !starts[(a + d) * stride + (b + gap) * inner]) continue;
+        for (let k = b - 1; k <= b + gap; k++) for (let q = Math.min(a, a + d); q <= Math.max(a, a + d); q++) line[q * stride + k * inner] = 1;
+        return;
+      }
+    });
   };
   keep(W, H, W, 1, Math.max(50, Math.round(W * 0.04)));
   keep(H, W, 1, W, Math.max(36, Math.round(H * 0.032)));
@@ -1764,134 +1812,366 @@ function layoutRuledTimetable(cells, facultyLegend = {}) {
   return { periods, schedule };
 }
 
-// Lets the printed lines of the table decide how long each class is, so the
-// AI only has to read the words. On phone photos the AI often puts a merged
-// cell (MDM over 3-6 PM) in just the column under its text, or splits a lab
-// block into two one-hour cells; the ruled-cell finder below sees the actual
-// borders and gets those spans right. Pure: takes the AI's header periods and
-// cells plus findRuledCells' boxes, returns corrected cells, or the AI's own
-// cells unchanged whenever the lines don't line up cleanly with the AI's
-// reading (no grid, a different number of columns, missing day rows).
+// ── The printed lines decide how long each class is ───────────
+// The AI reads the words; it often puts a merged cell (MDM over 3-6 PM) in
+// just the column under its text, or splits a lab block into two one-hour
+// cells. Here every ruled box is laid out as rows and columns, each way the
+// AI's answer could sit on them is scored, and the clear winner sets the
+// spans. Nothing changes without proof that the winner is right: the printed
+// day names, or break columns exactly where the printed times leave a gap.
 const RULED_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes, report) {
-  try {
-    const nPeriods = (aiPeriods || []).filter(p => Number.isFinite(parseInt(p && p.n, 10))).length;
-    const dayIdx = d => RULED_DAYS.indexOf(d);
-    const days = [...new Set((aiCells || []).map(c => c && c.day).filter(d => dayIdx(d) >= 0))].sort((a, b) => dayIdx(a) - dayIdx(b));
-    if (!nPeriods || !days.length || !Array.isArray(boxes) || boxes.length < 12) return aiCells;
-    const midX = c => (c.x0 + c.x1) / 2, midY = c => (c.y0 + c.y1) / 2;
+const dayNumber = d => RULED_DAYS.indexOf(d);
+const boxMidX = c => (c.x0 + c.x1) / 2, boxMidY = c => (c.y0 + c.y1) / 2;
 
-    // Day labels: the leftmost column of same-width boxes, touching one
-    // another top to bottom (the legend below is wider). The day rows are
-    // nRows of them in a row, under at least one header box; every possible
-    // window is tried and the one the AI's reading fits best is kept.
-    const left = Math.min(...boxes.map(c => c.x0));
-    const col = boxes.filter(c => c.x0 < left + 25).sort((a, b) => a.y0 - b.y0);
-    const nRows = dayIdx(days[days.length - 1]) - dayIdx(days[0]) + 1;
-    if (!col.length) return aiCells;
-    const widths = col.map(c => c.x1 - c.x0).sort((a, b) => a - b);
-    const w = widths[Math.floor(widths.length / 2)];
-    const runs = [];
-    col.filter(c => Math.abs((c.x1 - c.x0) - w) < w * 0.25).forEach(c => {
-      const run = runs[runs.length - 1];
-      if (run && c.y0 - run[run.length - 1].y1 < 15) run.push(c); else runs.push([c]);
-    });
-    const tries = [];
-    runs.forEach(run => {
-      for (let k = 1; k + nRows <= run.length; k++) {
-        const r = fitWith(run.slice(k, k + nRows), run[0]);
-        if (r) tries.push(r);
-      }
-    });
-    tries.sort((a, b) => b.score - a.score);
-    // Most of the AI's cells must sit inside one written box each, and the
-    // best window must clearly beat the next, or the AI's reading stands.
-    if (!tries.length || tries[0].score < 0.85 || (tries[1] && tries[1].score >= tries[0].score)) return aiCells;
-    if (report) report.missed = tries[0].missed;
-    return tries[0].out;
-
-    function fitWith(dayLabels, headTop) {
-    const dayRight = Math.max(...dayLabels.map(c => c.x1));
-    const gridTop = headTop.y0 - 80, gridBottom = dayLabels[nRows - 1].y1 + 20;
-    const grid = boxes.filter(c => c.x0 > dayRight - 10 && midY(c) > gridTop && midY(c) < gridBottom);
-
-    // Vertical lines: box edges, clustered. Bands are the gaps between them.
-    const edges = grid.flatMap(c => [c.x0, c.x1]).sort((a, b) => a - b);
-    const lines = [];
-    edges.forEach(x => {
-      const last = lines[lines.length - 1];
-      if (last && x - last.x < 25) { last.sum += x; last.n++; last.x = last.sum / last.n; } else lines.push({ x, sum: x, n: 1 });
-    });
-    const bands = lines.slice(0, -1).map((l, i) => ({ x0: l.x, x1: lines[i + 1].x }))
-      .filter(b => b.x1 - b.x0 > 30);
-    const recessCount = bands.length - nPeriods;
-    if (recessCount < 0 || recessCount > 3) return null;
-
-    // Tilt: the top edge of the grid drifts up or down across a phone photo.
-    const tops = bands.map(b => grid.filter(c => midX(c) > b.x0 && midX(c) < b.x1).sort((a, c) => a.y0 - c.y0)[0])
-      .filter(Boolean).map(c => [midX(c), c.y0]);
-    const mx = tops.reduce((a, t) => a + t[0], 0) / tops.length, my = tops.reduce((a, t) => a + t[1], 0) / tops.length;
-    const den = tops.reduce((a, t) => a + (t[0] - mx) ** 2, 0);
-    const slope = den ? tops.reduce((a, t) => a + (t[0] - mx) * (t[1] - my), 0) / den : 0;
-    const labelX = midX(dayLabels[0]);
-    const rowOf = c => {
-      const y = midY(c) - slope * (midX(c) - labelX);
-      const i = dayLabels.findIndex(l => y >= l.y0 && y <= l.y1);
-      return i < 0 ? null : RULED_DAYS[dayIdx(days[0]) + i];
-    };
-    const data = grid.map(c => ({ c, day: rowOf(c), bands: bands.map((b, i) => (((b.x0 + b.x1) / 2) > c.x0 && ((b.x0 + b.x1) / 2) < c.x1 ? i : -1)).filter(i => i >= 0) }))
-      .filter(d => d.day && d.bands.length);
-
-    // Recess columns: in the header a class column is split into its number
-    // and times (2-3 boxes stacked), a recess column is one or two taller
-    // boxes; in the day rows a recess column is empty or says "Recess" in
-    // every row. The AI's period numbers skip these columns.
-    const correctedMidY = c => midY(c) - slope * (midX(c) - labelX);
-    const headerCount = bands.map((b, i) => grid.filter(c => correctedMidY(c) < dayLabels[0].y0
-      && ((b.x0 + b.x1) / 2) > c.x0 && ((b.x0 + b.x1) / 2) < c.x1).length);
-    const inkCount = bands.map((b, i) => data.filter(d => d.c.hasInk && d.bands.includes(i)).length);
-    const ranked = bands.map((b, i) => ({ i, h: headerCount[i], k: inkCount[i], w: b.x1 - b.x0 }))
-      .sort((a, b) => a.h - b.h || a.k - b.k || a.w - b.w);
-    const recess = ranked.slice(0, recessCount);
-    // The pick has to be clear: fewer header boxes than every class column.
-    if (recessCount && ranked[recessCount] && recess[recessCount - 1].h >= ranked[recessCount].h) return null;
-    const recessBands = recess.map(r => r.i);
-    const periodOfBand = new Map();
-    let n = 0;
-    bands.forEach((b, i) => { if (!recessBands.includes(i)) periodOfBand.set(i, ++n); });
-    const boxPeriods = d => d.bands.map(i => periodOfBand.get(i)).filter(Boolean);
-
-    const out = [];
-    const byBox = new Map();
-    (aiCells || []).forEach(cell => {
-      const nums = (cell && Array.isArray(cell.periods) ? cell.periods : []).map(x => parseInt(x, 10)).filter(Number.isFinite);
-      const box = nums.length && data.find(d => d.day === cell.day && d.c.hasInk && boxPeriods(d).includes(Math.min(...nums)));
-      const span = box ? boxPeriods(box) : [];
-      // Only ever widen a cell to its own box; never shrink what the AI saw.
-      if (!box || span.length <= 1 || !nums.every(x => span.includes(x))) { out.push(cell); return; }
-      const have = byBox.get(box);
-      if (!have) {
-        const merged = { ...cell, periods: span.slice(), entries: (cell.entries || []).slice() };
-        byBox.set(box, merged);
-        out.push(merged);
-      } else {
-        const key = e => `${String((e && (e.code || e.subject)) || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String((e && e.batch) || '').toLowerCase()}`;
-        const seen = new Set(have.entries.map(key));
-        (cell.entries || []).forEach(e => { if (!seen.has(key(e))) { seen.add(key(e)); have.entries.push(e); } });
-      }
-    });
-    const fits = (aiCells || []).filter(cell => {
-      const nums = (cell && Array.isArray(cell.periods) ? cell.periods : []).map(x => parseInt(x, 10));
-      return data.some(d => d.day === cell.day && d.c.hasInk && nums.length && nums.every(x => boxPeriods(d).includes(x)));
-    }).length;
-    // Written boxes in a class column that no AI cell touches: classes the
-    // AI skipped. Reported so they can be read again on their own.
-    const missed = data.filter(d => d.c.hasInk && boxPeriods(d).length && !(aiCells || []).some(cell =>
-      cell && cell.day === d.day && (cell.periods || []).some(x => boxPeriods(d).includes(parseInt(x, 10)))))
-      .map(d => ({ day: d.day, periods: boxPeriods(d), box: { x0: d.c.x0, y0: d.c.y0, x1: d.c.x1, y1: d.c.y1 } }));
-    return { score: fits / Math.max(1, (aiCells || []).length), out, missed };
+// Straightens a tilted or angled table by its own boxes: neighbours in a row
+// must be level and boxes above each other must line up. Each returned box
+// keeps the original as .photo.
+function straightenBoxes(boxes) {
+  const maxX = Math.max(...boxes.map(c => c.x1)), maxY = Math.max(...boxes.map(c => c.y1));
+  // Least squares for 3 unknowns, dropping the worst pairs twice.
+  const solve = (pairs, terms, value) => {
+    let use = pairs, p = [0, 0, 0];
+    const error = ([a, b]) => { const fa = terms(a), fb = terms(b); return Math.abs(value(a) - value(b) + p.reduce((s, k, i) => s + k * (fa[i] - fb[i]), 0)); };
+    for (let pass = 0; pass < 3; pass++) {
+      const A = [[1e-4, 0, 0, 0], [0, 1e-4, 0, 0], [0, 0, 1e-4, 0]];
+      use.forEach(([a, b]) => {
+        const fb = terms(b), d = terms(a).map((v, i) => v - fb[i]), t = value(b) - value(a);
+        for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) A[i][j] += d[i] * d[j]; A[i][3] += d[i] * t; }
+      });
+      for (let i = 0; i < 3; i++) for (let r = 0; r < 3; r++) if (r !== i) { const k = A[r][i] / A[i][i]; for (let j = 0; j < 4; j++) A[r][j] -= k * A[i][j]; }
+      p = A.map((row, i) => row[3] / row[i]);
+      const errors = use.map(error).sort((x, y) => x - y), limit = Math.max(2, 2.5 * errors[errors.length >> 1]);
+      use = pairs.filter(q => error(q) <= limit);
     }
+    return p;
+  };
+  const beside = [], above = [];
+  boxes.forEach(a => boxes.forEach(b => {
+    const ha = a.y1 - a.y0, wa = a.x1 - a.x0;
+    if (b.x0 > a.x0 && Math.abs(b.x0 - a.x1) < 20 && Math.abs(ha - (b.y1 - b.y0)) < 0.2 * ha && Math.abs(boxMidY(a) - boxMidY(b)) < 0.5 * ha) beside.push([a, b]);
+    if (b.y0 > a.y0 && Math.abs(b.y0 - a.y1) < 20 && Math.abs(wa - (b.x1 - b.x0)) < 0.12 * wa && Math.abs(boxMidX(a) - boxMidX(b)) < 0.3 * wa) above.push([a, b]);
+  }));
+  // On a steep table a box also touches the row below its neighbour: keep the closest one.
+  const closest = (pairs, mid) => pairs.filter(([a, b]) => !pairs.some(([c, d]) => (c === a) !== (d === b)
+    && Math.abs(mid(c) - mid(d)) < Math.abs(mid(a) - mid(b)) - 1));
+  const level = closest(beside, boxMidY), upright = closest(above, boxMidX);
+  if (level.length < 8 || upright.length < 8) return boxes;
+  const across = c => { const x = boxMidX(c) / maxX, y = boxMidY(c) / maxY; return [x, x * y, x * x]; };
+  const down = c => { const x = boxMidX(c) / maxX, y = boxMidY(c) / maxY; return [y, x * y, y * y]; };
+  const v = solve(level, across, boxMidY), u = solve(upright, down, boxMidX);
+  return boxes.map(c => {
+    const my = boxMidY(c) / maxY, dy = across(c).reduce((s, t, i) => s + t * v[i], 0);
+    const x = at => at + u[0] * my + u[1] * (at / maxX) * my + u[2] * my * my;
+    return { ...c, x0: x(c.x0), x1: x(c.x1), y0: c.y0 + dy, y1: c.y1 + dy, photo: c };
+  });
+}
+
+// Box edges clustered into the table's lines, each weighted by how much of
+// it the boxes show. axis 'x' = upright lines, 'y' = level ones.
+function clusterLines(boxes, axis, tolerance) {
+  const [lo, hi, a, b] = axis === 'x' ? ['x0', 'x1', 'y0', 'y1'] : ['y0', 'y1', 'x0', 'x1'];
+  const lines = [];
+  boxes.flatMap(c => [[c[lo], c[b] - c[a]], [c[hi], c[b] - c[a]]]).sort((p, q) => p[0] - q[0]).forEach(([at, weight]) => {
+    const l = lines[lines.length - 1];
+    if (l && at - l.last < tolerance && at - l.first < tolerance * 2.2) { l.sum += at * weight; l.weight += weight; l.last = at; l.n++; }
+    else lines.push({ sum: at * weight, weight, first: at, last: at, n: 1 });
+  });
+  return lines.map(l => ({ at: l.sum / l.weight, weight: l.weight, n: l.n }));
+}
+const bandsBetween = (lines, min) => lines.slice(0, -1).map((l, i) => [l.at, lines[i + 1].at]).filter(b => b[1] - b[0] > min);
+// The bands a box covers more than 60% of.
+const bandsCovered = (lo, hi, bands) => bands.map((b, i) => (Math.min(hi, b[1]) - Math.max(lo, b[0]) > (b[1] - b[0]) * 0.6 ? i : -1)).filter(i => i >= 0);
+
+// Glare can hide part of a divider, and two classes then come out as one box.
+// The longest dark upright stretch near x, as a share of the box's height:
+// at most 0.6 where the box really is one, 1.0 where a divider was hidden.
+const DIVIDER_SHARE = 0.8;
+function dividerShare(box, x, lum) {
+  const top = Math.round(box.y0) + 6, height = Math.round(box.y1) - 6 - top;
+  let best = 0;
+  for (let px = Math.round(x) - 10; px <= Math.round(x) + 10; px++) {
+    for (let i = 0, run = 0, gap = 0; i < height; i++) {
+      const y = top + i, darkest = Math.min(lum(px - 1, y), lum(px, y), lum(px + 1, y));
+      if ((lum(px - 7, y) + lum(px + 7, y)) / 2 - darkest > 18) { run++; gap = 0; } else if (++gap > 2) run = 0;
+      if (run > best) best = run;
+    }
+  }
+  return best / Math.max(1, height);
+}
+// Left and right ends of the writing in a box (stray specks ignored), or null.
+function writingSpan(box, lum) {
+  const x0 = Math.round(box.x0) + 6, x1 = Math.round(box.x1) - 6, counts = [];
+  let total = 0;
+  for (let x = x0; x < x1; x++) {
+    let n = 0;
+    for (let y = Math.round(box.y0) + 6; y < box.y1 - 6; y++) if (lum(x, y) < 110) n++;
+    counts.push(n);
+    total += n;
+  }
+  if (total < 25) return null;
+  let sum = 0, left = null, right = x1;
+  counts.forEach((n, i) => { sum += n; if (left === null && sum > total * 0.03) left = x0 + i; if (sum < total * 0.97) right = x0 + i; });
+  return [left, right];
+}
+// Cuts a box at a column line when the divider still shows there, or when all
+// its writing sits on one side: a real merged class is written in the middle.
+function splitAtDividers(boxes, columnLines, lum) {
+  return boxes.flatMap(b => {
+    const inner = columnLines.filter(x => x > b.x0 + 25 && x < b.x1 - 25);
+    if (!inner.length || !b.hasInk) return [b];
+    const whole = b.photo || b, span = writingSpan(whole, lum), parts = [b];
+    inner.forEach(x => {
+      const px = whole.x0 + (x - b.x0) / (b.x1 - b.x0) * (whole.x1 - whole.x0);
+      const oneSide = span && (span[1] < px + 3 || span[0] > px - 3)
+        && Math.abs((span[0] + span[1]) / 2 - boxMidX(whole)) > 0.12 * (whole.x1 - whole.x0);
+      if (!oneSide && dividerShare(whole, px, lum) < DIVIDER_SHARE) return;
+      const p = parts.pop(), pp = p.photo || p;
+      parts.push({ ...p, x1: x, photo: { ...pp, x1: px }, hasInk: !span || span[0] < px - 8 },
+        { ...p, x0: x, photo: { ...pp, x0: px }, hasInk: !span || span[1] > px + 8 });
+    });
+    return parts;
+  });
+}
+
+// The lab groups an entry names, in its batch or in its name: "EC-D1", "Chemistry (D1)".
+const labGroupsOf = e => {
+  const groups = text => String(text || '').toUpperCase().match(/\b[A-D]\d\b/g) || [];
+  return e ? [groups(e.batch), groups(e.code), groups(e.subject)].find(g => g.length) || [] : [];
+};
+const entryName = e => String((e && (e.code || e.subject)) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const entryKey = e => `${entryName(e)}|${String((e && e.batch) || '').toLowerCase()}`;
+const cellPeriods = c => (c && Array.isArray(c.periods) ? c.periods : []).map(x => parseInt(x, 10)).filter(Number.isFinite);
+const cellEntries = c => (c && Array.isArray(c.entries) ? c.entries : []);
+const cellName = c => cellEntries(c).map(entryName).sort().join('+');
+const markCheck = c => ({ ...c, entries: cellEntries(c).map(e => ({ ...e, isUncertain: true })) });
+
+// The class numbers after which the printed times leave a break, or null when
+// some times are missing.
+function breaksInTimes(periods) {
+  const minutes = t => {
+    const m = String(t || '').match(/(\d{1,2})[:.](\d{2})\s*([AP])?/i);
+    return m ? (+m[1] % 12) * 60 + +m[2] : null;
+  };
+  const times = periods.map(p => [minutes(p.start), minutes(p.end)]);
+  if (times.some(t => t[0] === null || t[1] === null)) return null;
+  return times.slice(0, -1).map((t, i) => ((times[i + 1][0] - t[1] + 720) % 720 >= 5 ? i + 1 : 0)).filter(Boolean);
+}
+
+const pickAny = (list, k) => (k === 0 ? [[]] : list.flatMap((x, i) => pickAny(list.slice(i + 1), k - 1).map(rest => [x, ...rest])));
+
+// Every way the AI's answer could sit on the table: which row is its first
+// day, which column holds the day names, which columns are breaks. Returns
+// the best, or null when it is poor or another fits nearly as well.
+function fitTableToLines(aiPeriods, aiCells, boxes) {
+  const periods = aiPeriods.filter(p => Number.isFinite(parseInt(p && p.n, 10))), count = periods.length;
+  const known = [...new Set(aiCells.map(c => dayNumber(c && c.day)).filter(d => d >= 0))].sort((a, b) => a - b);
+  if (!count || !known.length) return null;
+  const firstDay = known[0], dayRows = known[known.length - 1] - firstDay + 1;
+  const flat = straightenBoxes(boxes);
+  const levels = clusterLines(flat, 'y', 9), longest = Math.max(...levels.map(l => l.weight));
+  const rows = bandsBetween(levels.filter(l => l.weight >= longest * 0.3), 14);
+  const breaks = breaksInTimes(periods);
+  const fits = [];
+  for (let top = 1; top + dayRows <= rows.length; top++) {
+    // Only the day rows and up to three header rows: the legend below has its own columns.
+    const from = rows[Math.max(0, top - 3)][0], to = rows[top + dayRows - 1][1];
+    let here = flat.filter(b => boxMidY(b) > from && boxMidY(b) < to);
+    const uprights = clusterLines(here, 'x', 14).filter(l => l.n >= 2 && l.weight >= 50), cols = bandsBetween(uprights, 20);
+    if (boxes.lum) here = splitAtDividers(here, uprights.map(l => l.at), boxes.lum);
+    const at = new Map(), covers = new Map();
+    here.forEach(b => {
+      const c = bandsCovered(b.x0, b.x1, cols), r = bandsCovered(b.y0, b.y1, rows);
+      covers.set(b, { c, r });
+      r.forEach(i => c.forEach(j => at.set(`${i}|${j}`, b)));
+    });
+    for (let label = 0; label < Math.min(3, cols.length); label++) {
+      for (let end = label + count; end < cols.length && end <= label + count + 3; end++) {
+        const used = Array.from({ length: end - label }, (_, i) => label + 1 + i);
+        for (const breakCols of pickAny(used.slice(1, -1), used.length - count)) fits.push(scoreFit(top, label, used, breakCols, cols, at, covers));
+      }
+    }
+  }
+  fits.sort((a, b) => b.score - a.score);
+  const best = fits[0], rival = best && fits.find(f => f.key !== best.key);
+  if (!best || best.score < 0.7 || (rival && best.score - rival.score < 0.03)) return null;
+  return { ...best, rows, flat, firstDay, dayRows };
+
+  function scoreFit(top, label, used, breakCols, cols, at, covers) {
+    const classCols = used.filter(c => !breakCols.includes(c)), periodOf = new Map(classCols.map((c, i) => [c, i + 1]));
+    const boxOf = c => at.get(`${top + dayNumber(c.day) - firstDay}|${classCols[Math.min(...cellPeriods(c)) - 1]}`);
+    const inBox = new Map();
+    aiCells.forEach(c => { const b = boxOf(c); if (b) inBox.set(b, (inBox.get(b) || []).concat(c)); });
+    let score = 0, max = 0;
+    // Different subjects in one box: normal for lab groups (each names its own), else this fit is wrong there.
+    const clash = new Set();
+    inBox.forEach((cells, b) => {
+      if (new Set(cells.map(cellName)).size < 2) return;
+      const groups = cells.flatMap(cellEntries).map(labGroupsOf);
+      if (groups.every(g => g.length) && new Set(groups.flat()).size === groups.flat().length) return;
+      clash.add(b);
+      score -= 1.5;
+    });
+    const placed = new Map(), out = [];
+    aiCells.forEach(cell => {
+      const nums = cellPeriods(cell), b = boxOf(cell), cover = b && covers.get(b);
+      max++;
+      if (!b || !b.hasInk || cover.r.length > 1) { if (b) score -= 0.5; out.push(cell); return; }
+      const span = cover.c.map(c => periodOf.get(c)).filter(Boolean), inside = nums.every(n => span.includes(n));
+      score += inside ? 1 : nums.length > 1 ? 0.3 : 0;
+      const mates = inBox.get(b);
+      const taken = aiCells.some(o => !mates.includes(o) && o.day === cell.day && cellName(o) !== cellName(cell) && cellPeriods(o).some(n => span.includes(n)));
+      // Only ever widen a class to its own box; never shrink it or grow over another.
+      if (span.length < 2 || !inside || taken || clash.has(b)) {
+        if (!placed.has(b)) placed.set(b, cell);
+        out.push(clash.has(b) ? markCheck(cell) : cell);
+        return;
+      }
+      const have = placed.get(b);
+      if (have) { cellEntries(cell).forEach(e => { if (!have.entries.some(q => entryKey(q) === entryKey(e))) have.entries.push(e); }); return; }
+      const wide = { ...cell, periods: span, entries: cellEntries(cell).slice() };
+      placed.set(b, wide);
+      out.push(wide);
+    });
+    // Written boxes no class landed in: the AI skipped them. Read again later.
+    const missed = [], seen = new Set();
+    for (let i = 0; i < dayRows; i++) for (const c of classCols) {
+      const b = at.get(`${top + i}|${c}`);
+      if (!b || !b.hasInk || seen.has(b)) continue;
+      seen.add(b);
+      if (known.includes(firstDay + i)) { max += 0.5; if (placed.has(b)) score += 0.5; }
+      if (!placed.has(b)) missed.push({ day: firstDay + i, periods: covers.get(b).c.map(k => periodOf.get(k)).filter(Boolean), box: b.photo || b });
+    }
+    // A class column has its own written header box; a break column is written
+    // in every row or in none, is narrow, and sits where the times leave a gap.
+    const headed = classCols.filter(c => { const b = at.get(`${top - 1}|${c}`); return b && b.hasInk && covers.get(b).c.length === 1; }).length;
+    score += 2 * headed / classCols.length;
+    max += 2;
+    breakCols.forEach(c => {
+      const inks = [];
+      for (let r = top; r < top + dayRows; r++) { const b = at.get(`${r}|${c}`); if (b && covers.get(b).c.length === 1) inks.push(b.hasInk); }
+      if (new Set(inks).size > 1) score -= 0.7;
+      if (inks.length < dayRows * 0.5) score -= 0.7;
+    });
+    const width = list => list.reduce((t, c) => t + cols[c][1] - cols[c][0], 0) / list.length;
+    if (breakCols.length) score -= Math.max(0, width(breakCols) / width(classCols) - 0.6) * 0.8;
+    const after = breakCols.map(c => classCols.filter(k => k < c).length);
+    if (breaks) {
+      score -= after.filter(a => !breaks.includes(a)).length * 1.5 + (new Set(after).size < after.length ? 1.5 : 0)
+        + breaks.filter(b => !after.includes(b)).length * (after.length ? 0.7 : 0.35);
+    }
+    return {
+      top, label, cols, classCols, out, missed, score: score / max,
+      breaksMatch: !!breaks && breaks.length > 0 && after.length === breaks.length && after.every(a => breaks.includes(a)),
+      key: top + JSON.stringify(out.map(c => [c.day, c.periods]).sort())
+    };
+  }
+}
+
+// The day a word names, allowing for a misread letter or two; '' if unsure.
+function printedDayOf(text) {
+  const word = String(text || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (word.length < 3) return '';
+  const distance = (a, b) => {
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = row;
+    }
+    return prev[b.length];
+  };
+  const ranked = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+    .map((d, i) => [Math.min(distance(word, d), word.length <= 5 ? distance(word, d.slice(0, 3)) + (word.length > 3 ? 1 : 0) : 9), i])
+    .sort((a, b) => a[0] - b[0]);
+  return ranked[0][0] <= (word.length <= 4 ? 0 : 2) && ranked[0][0] < ranked[1][0] ? RULED_DAYS[ranked[0][1]] : '';
+}
+
+// Reads the day name printed beside each row of the fitted table, on the
+// phone. Returns [{ day, row }] for the rows it could read.
+async function readPrintedDays(boxes, fit) {
+  if (!boxes.canvas) return [];
+  const [left, right] = fit.cols[fit.label], original = b => b.photo || b;
+  const inColumn = b => boxMidX(b) > left && boxMidX(b) < right;
+  const column = fit.flat.filter(b => inColumn(b) && b.x1 - b.x0 < (right - left) * 1.3 && boxMidY(b) > fit.rows[fit.top][0] - 200).map(original);
+  if (!column.length) return [];
+  const usual = side => column.map(b => b[side]).sort((p, q) => p - q)[column.length >> 1];
+  const worker = await getTesseractWorker(), found = [];
+  const crop = document.createElement('canvas'), ctx = crop.getContext('2d');
+  for (let row = Math.max(1, fit.top - 2); row < Math.min(fit.rows.length, fit.top + fit.dayRows + 2); row++) {
+    const [y0, y1] = fit.rows[row];
+    const inRow = fit.flat.filter(b => boxMidY(b) > y0 && boxMidY(b) < y1 && b.y1 - b.y0 < (y1 - y0) * 1.4).sort((p, q) => p.x0 - q.x0);
+    // The day's own box, cropped to its writing; if its lines were lost, the usual place beside a box in that row.
+    const own = inRow.find(inColumn), next = own || inRow[0];
+    if (!next) continue;
+    const b = original(next), ink = own && b.ink && b.ink.x1 > b.ink.x0 ? b.ink : null;
+    let at = ink ? { x0: ink.x0 - 4, x1: ink.x1 + 4, y0: ink.y0 - 4, y1: ink.y1 + 4 }
+      : { x0: (own ? b.x0 : usual('x0')) + 4, x1: (own ? b.x1 : usual('x1')) - 4, y0: b.y0 + 4, y1: b.y1 - 4 };
+    if (fit.turned) at = { x0: at.y0, x1: at.y1, y0: at.x0, y1: at.x1 };
+    const w = at.x1 - at.x0, h = at.y1 - at.y0;
+    if (w < 15 || h < 8) continue;
+    for (const zoom of [2, 3]) {
+      crop.width = w * zoom + 40;
+      crop.height = h * zoom + 40;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, crop.width, crop.height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(boxes.canvas, at.x0, at.y0, w, h, 20, 20, w * zoom, h * zoom);
+      const day = printedDayOf((await worker.recognize(crop.toDataURL('image/png'))).data.text);
+      if (day) { found.push({ day, row }); break; }
+    }
+  }
+  return found;
+}
+
+// The same table on its side, for timetables with the days across the top.
+function turnBoxes(boxes) {
+  const turn = c => ({ ...c, x0: c.y0, x1: c.y1, y0: c.x0, y1: c.x1, ink: c.ink && { x0: c.ink.y0, x1: c.ink.y1, y0: c.ink.x0, y1: c.ink.x1 } });
+  const out = boxes.map(turn);
+  if (boxes.lum) out.lum = (x, y) => boxes.lum(y, x);
+  return out;
+}
+
+// The AI's cells with their spans set by the printed lines, or the AI's own
+// cells when the lines are unclear or nothing proves the fit. report gets
+// .missed (written boxes the AI skipped: { day, periods, box }) and
+// .linesUnclear (a ruled table whose class lengths could not be checked).
+async function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes, report = {}, readDays = readPrintedDays) {
+  try {
+    if (!Array.isArray(boxes) || boxes.filter(b => b.hasInk).length < 12) return aiCells;
+    const cells = aiCells.filter(c => c && dayNumber(c.day) >= 0 && cellPeriods(c).length), rest = aiCells.filter(c => !cells.includes(c));
+    const upright = fitTableToLines(aiPeriods, cells, boxes), side = fitTableToLines(aiPeriods, cells, turnBoxes(boxes));
+    const fit = side && (!upright || side.score > upright.score) ? { ...side, turned: true } : upright;
+    if (!fit) { report.linesUnclear = true; return aiCells; }
+
+    const names = await Promise.resolve(readDays(boxes, fit)).catch(() => []);
+    // The row Monday is (or would be) on, from two or more names that agree.
+    const votes = {};
+    names.forEach(n => { const r = n.row - dayNumber(n.day); votes[r] = (votes[r] || 0) + 1; });
+    const [first, second] = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+    const monday = first && first[1] >= 2 && (!second || first[1] > second[1] * 2) ? +first[0] : null;
+    const proven = monday !== null || (fit.breaksMatch && names.every(n => n.row - dayNumber(n.day) === fit.top - fit.firstDay));
+    const shift = monday === null ? 0 : fit.top - monday - fit.firstDay;
+    if (!proven || Math.abs(shift) > 2 || fit.out.some(c => !RULED_DAYS[dayNumber(c.day) + shift])) {
+      report.linesUnclear = JSON.stringify(fit.out) !== JSON.stringify(cells);
+      return aiCells;
+    }
+
+    report.missed = fit.missed.map(m => ({ day: RULED_DAYS[m.day + shift], periods: m.periods, box: m.box }));
+    // A named row outside the ones the AI gave: a whole day it skipped.
+    names.filter(n => monday !== null && n.row === monday + dayNumber(n.day) && (n.row < fit.top || n.row >= fit.top + fit.dayRows)).forEach(n => {
+      const [y0, y1] = fit.rows[n.row];
+      fit.flat.filter(b => b.hasInk && boxMidY(b) > y0 && boxMidY(b) < y1).forEach(b => {
+        const periods = fit.classCols.map((c, i) => { const mid = (fit.cols[c][0] + fit.cols[c][1]) / 2; return mid > b.x0 && mid < b.x1 ? i + 1 : 0; }).filter(Boolean);
+        if (periods.length) report.missed.push({ day: n.day, periods, box: b.photo || b });
+      });
+    });
+    // The second look cuts the boxes out of the photo, so give them its way up.
+    if (fit.turned) report.missed.forEach(m => { const { x0, x1, y0, y1 } = m.box; m.box = { x0: y0, x1: y1, y0: x0, y1: x1 }; });
+    else report.missed.forEach(m => { const { x0, x1, y0, y1 } = m.box; m.box = { x0, x1, y0, y1 }; });
+    // Names that move every class to another day are worth a look by the student.
+    return (shift ? fit.out.map(c => markCheck({ ...c, day: RULED_DAYS[dayNumber(c.day) + shift] })) : fit.out).concat(rest);
   } catch (e) {
+    console.warn('[ExtractionPipeline] Line repair skipped:', e.message);
     return aiCells;
   }
 }
@@ -1936,7 +2216,8 @@ function estimateRuledSkew(gray, W, H) {
 
 // Ruled boxes for the photo the AI is reading (no OCR, just the lines).
 // The returned array also carries .canvas (the straightened picture the
-// boxes are measured on), so a box can be cut out of it later.
+// boxes are measured on), so a box can be cut out of it later, and .lum
+// (its brightness at x, y), to look for a divider the glare half hid.
 async function findRuledCellsInDataUrl(dataUrl) {
   const img = await new Promise((resolve, reject) => {
     const image = new Image();
@@ -1976,6 +2257,7 @@ async function findRuledCellsInDataUrl(dataUrl) {
   }
   const boxes = findRuledCells(gray, W, H);
   boxes.canvas = canvas;
+  boxes.lum = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 255 : gray[y * W + x]);
   return boxes;
 }
 
@@ -2156,7 +2438,8 @@ function classClashes(rows) {
 }
 
 // The online reader's answer as review rows ([] when it holds nothing usable).
-async function visionAnswerToRows(visionResult, preprocessedDataUrl, onSecondLook) {
+// report.linesUnclear is set when the table's lines could not check the times.
+async function visionAnswerToRows(visionResult, preprocessedDataUrl, onSecondLook, report = {}) {
   if (!visionResult || !Array.isArray(visionResult.schedule) || !visionResult.schedule.length) return [];
   // Grid-cell response (the requested format) -> rows with times from
   // the header; a model that ignored it and returned flat rows is
@@ -2167,8 +2450,7 @@ async function visionAnswerToRows(visionResult, preprocessedDataUrl, onSecondLoo
   if (isGridCells) {
     try {
       const boxes = await findRuledCellsInDataUrl(preprocessedDataUrl);
-      const report = {};
-      gridCells = fitAiCellsToRuledGrid(visionResult.periods, gridCells, boxes, report);
+      gridCells = await fitAiCellsToRuledGrid(visionResult.periods, gridCells, boxes, report);
       // Written boxes the AI skipped get one more, small look.
       if (report.missed && report.missed.length) {
         onSecondLook();
@@ -2291,13 +2573,14 @@ ${ocrResult.data.text || ''}`;
         visionStepName = name;
         if (visionStepVisible) updateTimetableLoadingModal(`Reading the photo with AI (${name})...`);
       });
+      const report = {};
       const schedule = await visionAnswerToRows(answer, preprocessedDataUrl, () => {
         if (visionStepVisible) updateTimetableLoadingModal('Taking a second look at a few cells...');
-      });
+      }, report);
       if (!schedule.length) return null;
       const backup = !!visionStepName && visionStepName !== 'Gemini';
       geminiAnswered = !backup;
-      return { schedule, backup };
+      return { schedule, backup, linesUnclear: !!report.linesUnclear };
     })();
     return request.catch(err => {
       console.warn('[ExtractionPipeline] Vision AI read failed on every configured provider:', err);
@@ -2533,7 +2816,7 @@ ${ocrResult.data.text || ''}`;
     updateTimetableLoadingModal(visionStepName ? `Reading the photo with AI (${visionStepName})...` : 'Reading the photo with AI...');
     online = await visionRead;
   }
-  if (online && !online.backup) return { schedule: online.schedule, confidence: 88 };
+  if (online && !online.backup) return { schedule: online.schedule, confidence: 88, needsReview: online.linesUnclear && 'lines' };
 
   // Gemini did not read this photo, so whatever is used below asks for every
   // row to be checked. A backup AI misreads timetables far more often (kit:
@@ -2801,7 +3084,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
 
   return {
     detectSkewAngle, rotateCanvasByAngle, isDarkDominantForInvert,
-    preprocessImageForOCR, bboxOfWords, splitLineByXGap,
+    preprocessImageForOCR, lightPageArea, bboxOfWords, splitLineByXGap,
     axisOverlapFraction, mergeSegmentsByAxisOverlap, mergeLinesByYGap,
     computeIntervalSpan, splitMultiSessionCellText,
     trySplitByIndependentLines, looksLikeUnresolvedCodeResidue,
