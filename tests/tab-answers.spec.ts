@@ -207,6 +207,20 @@ test.describe('the nav bar keeps working', () => {
     await tick(p, 400); await expect(p.locator('.cd-pill')).toHaveCount(0); expect(await p.locator('.bottom-nav.cd-glide').count()).toBe(0); expect(await rest()).toEqual(today); await fine(p);
   });
 
+  // The icons slide, the touch areas do not: a second tap straight away must never open the neighbour.
+  test('while the bar moves, every tab can already be tapped where it will rest', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser, { w: 360 });
+    await p.evaluate(() => { const o = Element.prototype.animate; Element.prototype.animate = function (...a: any) { const x = o.apply(this, a); x.pause(); return x; }; });
+    const wrong = (where: string) => p.evaluate((at) => ([...document.querySelectorAll('.bottom-nav-item')] as HTMLElement[]).flatMap((e) => {
+      const n = e.closest('.bottom-nav') as HTMLElement, b = n.getBoundingClientRect(), hit = document.elementFromPoint(b.left + n.clientLeft + e.offsetLeft + e.offsetWidth / 2, b.top + b.height / 2);
+      return hit?.closest('.bottom-nav-item, .cd-say') === e || hit?.closest('.cd-say') ? [] : [`${at}: ${e.dataset.nav || 'more'}`];
+    }), where);
+    for (const [from] of TABS) for (const [to] of TABS) if (from !== to) { await tap(p, from); await tick(p, 400); await tap(p, to); expect(await wrong(`${from} to ${to}`)).toEqual([]); await tick(p, 400); }
+    await send(p, TALK.say); await p.clock.runFor(700); expect((await st(p)).phase).toBe('say'); expect(await wrong('a message arrives')).toEqual([]);
+    await tick(p, 10); await clear(p); expect(await wrong('a message leaves')).toEqual([]); await fine(p);
+  });
+
   test('reduced motion: a tab change is instant', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser, { reduce: true }); await tap(p, 'subjects'); expect(await p.locator('.cd-pill').count()).toBe(0); expect((await bar(p)).active).toEqual(['subjects']); await fine(p);

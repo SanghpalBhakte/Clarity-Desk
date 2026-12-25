@@ -51,7 +51,7 @@ Motion shows that something happened or where something went. It never asks for 
   animates layout and older phones stay smooth. The one exception is the open tab growing to answer
   (`tab-answer.js`): one small element, sized to its words.
 - A tab tap: the dark pill glides from the old tab to the new one in 280 ms and the icons slide into place
-  (`tab-answer.js`; curve `cubic-bezier(.32,.72,0,1)`). The page arrives as one piece, with no second fade inside it.
+  (`tab-answer.js`; curve `cubic-bezier(.32,.72,0,1)`). On a phone the page arrives as one piece, with no second fade inside it.
 - Nothing loops forever except a spinner while something loads. A hint moves a few times and then rests.
 - The one bounce is the tab bar tap and ticking a task. Nothing else bounces.
 - An answer that lands (the new percentage after Present) swells by 5% once. Absent has no swell and no landing buzz.
