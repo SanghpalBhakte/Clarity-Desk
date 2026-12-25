@@ -398,6 +398,19 @@ test('the same break on three days is the sheet’s own, so it is not asked abou
   await expect(sheet(page).locator('[data-row="2"]')).toHaveText(/^2:45 PM\s*Recess$/);   // no "Not a class" under a break
 });
 
+// Codex review (PR #734): with no class to show, the list was the only way to fix these, and it had no button.
+test('a scan with only NCC in it still opens the full list, where NCC can become a class', async ({ page }) => {
+  await openReview(page, PHONE, [{ day: 'Sat', time: '09:00', end: '11:00', subject: 'NCC', type: 'lecture' }]);
+  await expect(sheet(page)).toContainText('Not counted as a class: NCC. If you get attendance for it, change it in the full list.');
+  expect(await layoutFaults(page)).toEqual([]);
+  await button(page, 'Open the full list').click();
+  await sheet(page).locator('[data-row="0"]').click();
+  await sheet(page).getByLabel('Type').selectOption('lecture');
+  await button(page, 'Done').click();
+  await save(page);
+  expect((await savedTimetable(page))[6].map((c: any) => c.subject)).toEqual(['NCC']);
+});
+
 // Spec review (PR #661): the break doubt never leaks into class rows.
 test('a doubtful class switched to Off and back still asks for a check', async ({ page }) => {
   await openReview(page, LAPTOP, [{ ...SCAN[0], isUncertain: true }, SCAN[3]]);

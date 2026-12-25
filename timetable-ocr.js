@@ -3825,7 +3825,9 @@ const reviewScreens = {
     title: 'Is this your week?',
     wide: v.hadChecks,
     body: `${v.groupBar}${v.rows.some(r => !isBreakEntry(r)) ? '' : `<p class="ttp-note">No classes here yet.</p>`}${weekHtml(v)}${checkHtml(v)}${v.offNote}${
-      v.count ? actsHtml(v.saveButton, quietButton(v.allLabel, "openReviewStep('all')")) : actsHtml(mainButton('Add a class', 'addPreviewEntry()'))}`
+      v.count ? actsHtml(v.saveButton, quietButton(v.allLabel, "openReviewStep('all')"))
+        : v.rows.length ? actsHtml(mainButton('Open the full list', "openReviewStep('all')"), quietButton('Add a class', 'addPreviewEntry()'))
+          : actsHtml(mainButton('Add a class', 'addPreviewEntry()'))}`
   }),
   weak: v => ({
     title: 'This is all it could read',

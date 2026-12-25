@@ -6006,7 +6006,7 @@ function linkReviewOffNote(kept, count) {
   const names = [...new Set(kept.filter(r => r.autoOff && r.type === 'off').map(r => r.subject))];
   if (!names.length) return '';
   const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
-  return `<p class="ttp-note tt-link-off"><strong>Not counted as a class: ${escHtml_cd(shown)}.</strong> If you get attendance for ${names.length > 1 ? 'any of them' : 'it'}, change it under ${linkReviewCheckLabel(count)}.</p>`;
+  return `<p class="ttp-note tt-link-off"><strong>Not counted as a class: ${escHtml_cd(shown)}.</strong> If you get attendance for ${names.length > 1 ? 'any of them' : 'it'}, change it ${count ? `under ${linkReviewCheckLabel(count)}` : 'in the full list'}.</p>`;
 }
 
 function linkReviewCheckLabel(count) {
