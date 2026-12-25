@@ -87,9 +87,10 @@ const redact = (s) => String(s)
 // sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
 // no measurement yet: its AI floor is the goal, every class read in one scan.
 // sample-08 and sample-09 (made-up, 24 classes) must give 22 of 24 online.
+// On the phone (raised 2026-12-25): 42/46, 14/46, 17/43, 43/43, 20/24, 18/24.
 const FLOORS = AI_MODE || REPLAY
   ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
-  : { 'sample-01': { recall: 0.30, precision: 0.45 }, 'sample-02': { recall: 0.10, precision: 0.15 }, 'sample-03': { recall: 0.00, precision: 0.00 }, 'sample-07': { recall: 0.00, precision: 0.00 }, 'sample-08': { recall: 0.00, precision: 0.00 }, 'sample-09': { recall: 0.00, precision: 0.00 } };
+  : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.25, precision: 0.35 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
 
 // ── Build a page containing the real pipeline slice of app.js ─────────
 const appLines = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n');
