@@ -5482,17 +5482,11 @@ body::before {
   :is(#page-dashboard, .today-preview) > * { order: 4; }
   :is(#page-dashboard, .today-preview) .desk-masthead { display: contents; }
   :is(#page-dashboard, .today-preview) .desk-masthead-top { order: 0; padding-top: 20px; margin-bottom: 32px; }
-  :is(#page-dashboard, .today-preview) .desk-masthead:not(.is-settled) .desk-masthead-top {
-    animation: deskSettleIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
   :is(#page-dashboard, .today-preview) .chrono-beacon { order: 1; }
   :is(#page-dashboard, .today-preview) .desk-setup-guide { order: 2; }
   :is(#page-dashboard, .today-preview) .vitals-strip { order: 3; margin-top: 0 !important; }   /* beats the inline 14px */
   /* three tiles in a two-column grid left the last one alone with an empty half row */
   :is(#page-dashboard, .today-preview) .vitals-strip .vitals-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
-}
-@media (max-width: 560px) and (prefers-reduced-motion: reduce) {
-  :is(#page-dashboard, .today-preview) .desk-masthead:not(.is-settled) .desk-masthead-top { animation: none; }
 }
 
 /* ── Design pass (v170): tokens, contrast, Tasks ──────────────────────
@@ -9012,10 +9006,10 @@ html body .bottom-nav, html body .sidebar {
   html body .bottom-nav .bottom-nav-item {
     flex: 0 0 auto; flex-direction: row; gap: 7px; height: 50px; min-width: 50px; min-height: 44px; padding: 0 13px;
     border-radius: 99px; justify-content: center; color: var(--c2-mut); font-size: 0.875rem; font-weight: 600; letter-spacing: 0;
-    transition: background var(--motion-base) var(--ease-calm), color var(--motion-base) var(--ease-calm), transform var(--motion-fast) var(--ease-calm);
+    transition: color var(--motion-base) var(--ease-calm), transform var(--motion-fast) var(--ease-calm);   /* tab-answer.js glides the pill */
   }
   html body .bottom-nav .bottom-nav-item::before { content: none; }
-  html body .bottom-nav .bottom-nav-item > span { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width var(--motion-base) cubic-bezier(0.23, 1, 0.32, 1); }
+  html body .bottom-nav .bottom-nav-item > span { max-width: 0; overflow: hidden; white-space: nowrap; }
   html body .bottom-nav .bottom-nav-item.active { background: var(--c2-on-bg); color: var(--c2-on-ink); }
   html body .bottom-nav .bottom-nav-item.active > span { max-width: 90px; }
   html body .bottom-nav .bottom-nav-item:active { transform: scale(0.9); }
