@@ -192,6 +192,247 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u631",
+    date: "2026-12-26",
+    title: "A timetable photo with only things like NCC in it still lets you open the list and count them",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A timetable photo with only things like NCC in it still lets you open the list and count them",
+    points: [
+
+    ]
+  },
+  {
+    id: "u630",
+    date: "2026-12-26",
+    title: "Picking your lab group says \"Lab\" once: \"OS Lab, today\" instead of \"OS Lab, Lab today\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Picking your lab group says \"Lab\" once: \"OS Lab, today\" instead of \"OS Lab, Lab today\"",
+    points: [
+
+    ]
+  },
+  {
+    id: "u629",
+    date: "2026-12-26",
+    title: "The tab you tap opens even when you tap again while the bar is still moving",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The tab you tap opens even when you tap again while the bar is still moving",
+    points: [
+
+    ]
+  },
+  {
+    id: "u628",
+    date: "2026-12-26",
+    title: "Timetable photos: see your week drawn out and answer one question at a time",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "After a scan you see your week as a picture.",
+    points: [
+      "Anything the phone wasn't sure of is outlined, and it asks about one class at a time, next to that part of your photo. If it can't read the photo, it says why."
+    ]
+  },
+  {
+    id: "u627",
+    date: "2026-12-26",
+    title: "Changing tabs is smoother: the dark pill glides to the tab you tap, and pages open with less waiting",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Changing tabs is smoother: the dark pill glides to the tab you tap, and pages open with less waiting",
+    points: [
+
+    ]
+  },
+  {
+    id: "u626",
+    date: "2026-12-26",
+    title: "Timetable photos: a weak photo shows more of your week, with every class marked Check",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "When neither of the phone's two reads is good, the app kept the first one, even when the other had found most of the week.",
+    points: [
+      "It now shows the better of the two, and every row says Check, so a wrong class never looks certain."
+    ]
+  },
+  {
+    id: "u625",
+    date: "2026-12-26",
+    title: "Opening the app with no network no longer leaves a hidden error behind",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The check for a new version could fail with no network, and nothing handled that.",
+    points: [
+      "The saved app opened fine and still does.",
+      "Tests now also run in Safari's engine at iPhone size on every PR."
+    ]
+  },
+  {
+    id: "u624",
+    date: "2026-12-25",
+    title: "If the app breaks on your phone, we now get an anonymous count of where",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "It never includes what was on your screen, and the usage counts switch in Settings turns it off.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u623",
+    date: "2026-12-25",
+    title: "The app starts with less to download: Dev Notes load when you open them",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "They are saved in advance, so they still open offline.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u622",
+    date: "2026-12-25",
+    title: "An updated app always opens with its new files, offline too",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "An updated app always opens with its new files, offline too",
+    points: [
+
+    ]
+  },
+  {
+    id: "u621",
+    date: "2026-12-25",
+    title: "Timetable photos: a lab group on a line of its own is not taken for a room",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "In a table of labs \"B1\" stays the lab group.",
+    points: [
+      "Where it could be a room or a lab group, the class says \"Check\" instead of \"Ready\"."
+    ]
+  },
+  {
+    id: "u620",
+    date: "2026-12-25",
+    title: "Updates download only what changed",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Files that stayed the same are kept from the version already on your phone.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u619",
+    date: "2026-12-25",
+    title: "The app and its updates download faster",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Phones get smaller copies of the two biggest files, with the full files as the backup.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u618",
+    date: "2026-12-25",
+    title: "Timetable photos: two labs that ran together on one line stay two labs",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Also keeps a subject code printed before its lab group, and a class printed on four short lines is no longer taken for a break.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u617",
+    date: "2026-12-25",
+    title: "Timetable photos: a doubtful class name no longer risks losing a good read",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Names the reader had to work out say \"Check\" in the review, but do not count as a badly read photo.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u616",
+    date: "2026-12-25",
+    title: "\"All caught up\" always shows when you finish your last task",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "\"All caught up\" always shows when you finish your last task",
+    points: [
+
+    ]
+  },
+  {
+    id: "u615",
+    date: "2026-12-25",
+    title: "Timetable photos: lab boxes with several lab groups become separate classes",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "One printed box often holds a class per lab group, each with its own room and teacher.",
+    points: [
+      "The phone's reader used to glue them into one long name. It now reads each one, keeps rooms and teachers out of the names, puts misread Roman numerals right, and marks anything it is unsure of \"Check\"."
+    ]
+  },
+  {
+    id: "u614",
+    date: "2026-12-25",
+    title: "Undo in the nav bar always takes back the newest thing you did",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Undo in the nav bar always takes back the newest thing you did",
+    points: [
+
+    ]
+  },
+  {
+    id: "u613",
+    date: "2026-12-25",
+    title: "The number rolls to its new value when you mark a class",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The number rolls to its new value when you mark a class",
+    points: [
+
+    ]
+  },
+  {
+    id: "u612",
+    date: "2026-12-25",
+    title: "Marking a class or finishing a task now answers in the nav bar",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Marking a class or finishing a task now answers in the nav bar",
+    points: [
+
+    ]
+  },
+  {
     id: "u611",
     date: "2026-12-25",
     title: "Read on this phone keeps a day split for lab groups as one day",
@@ -3163,92 +3404,6 @@ export const DEV_UPDATES = [
     points: [
       "A subject under your aim is now the line under the title instead of a separate box. Long class names switch to their short name instead of wrapping. Every late task sits in one line, \"3 Late · oldest 104 days · Look through\", above Due. The class card shows the time left at the top. On a phone the big attendance box is gone: the \"Overall 76% · can miss 3\" line under the strip says it. Text sizes follow one scale everywhere.",
       "Closes #460"
-    ]
-  },
-  {
-    id: "u368",
-    date: "2026-11-24",
-    title: "The four Themes now look clearly different, and Settings says Theme and Light / Dark / Auto",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Highlighter marks the class you're in with a see-through marker stroke, Old Campus rules the title like a notebook page, Campus Sunset marks now with a setting sun, and Lo-fi uses dotted tape and square ticks.",
-    points: [
-      "\"Last Bench\" is now called Campus Sunset. The app loads one font (Lexend) instead of three. Free time on Today is a plain hatched gap in every Theme.",
-      "Also adds the polish checks from #459: a messy test desk, clutter checks on five screen sizes in every Theme, a check that keeps loose colours and sizes out of style.css, accessibility checks for every Theme, and docs/POLISH.md.",
-      "Closes #459"
-    ]
-  },
-  {
-    id: "u367",
-    date: "2026-11-24",
-    title: "Subjects without a short name show initials from their full name (like APS) instead of a long course code, and you can rename them",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Tasks, Subjects and Today now name a subject by your own short name if you set one, else its usual short code (DS, PBST), else initials made from the full name.",
-    points: [
-      "Rename it on the Subject page or from a class on Today. Renames stay on this phone and are kept in backups."
-    ]
-  },
-  {
-    id: "u366",
-    date: "2026-11-24",
-    title: "Notifications on OnePlus phones should show the Clarity Desk logo in the status bar instead of a white square",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "The main app icon is now just the logo with a see-through background.",
-    points: [
-      "Some phones (OnePlus, Oppo, Realme) paint that icon in one colour for the status bar, and the old solid tile came out as a white square. The home-screen icon and the \"Install Clarity Desk\" card look the same as before."
-    ]
-  },
-  {
-    id: "u365",
-    date: "2026-11-24",
-    title: "On a holiday the Daily Briefing also shows Late tasks as one line instead of mixing them into the break's deadlines",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "On a holiday the Daily Briefing also shows Late tasks as one line instead of mixing them into the break's deadlines",
-    points: [
-
-    ]
-  },
-  {
-    id: "u364",
-    date: "2026-11-24",
-    title: "Small fixes from the phone review: Settings tabs centred, Daily Briefing named right, greeting follows the clock, Late tasks in one line, Settings once in More, Add topics buttons stay above the keyboard, no repeated task notes or dates",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Small fixes from the phone review: Settings tabs centred, Daily Briefing named right, greeting follows the clock, Late tasks in one line, Settings once in More, Add topics buttons stay above the keyboard, no repeated task notes or dates",
-    points: [
-
-    ]
-  },
-  {
-    id: "u363",
-    date: "2026-11-24",
-    title: "Glossary: \"Theme\" means the colour set, and Light / Dark / Auto is separate",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Glossary: \"Theme\" means the colour set, and Light / Dark / Auto is separate",
-    points: [
-
-    ]
-  },
-  {
-    id: "u362",
-    date: "2026-11-24",
-    title: "Opened from Instagram or WhatsApp? The \"open in your browser\" card now shows right after the welcome",
-    category: "Update",
-    tag: "Update",
-    tagColor: "var(--blue)",
-    summary: "Before, it appeared behind the welcome screen, so new students never saw it.",
-    points: [
-
     ]
   }
 ];

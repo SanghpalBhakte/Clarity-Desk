@@ -555,13 +555,13 @@ await check('16. Once Gemini has answered, the phone stops re-reading unclear ce
 
 // A 4-day x 2-period table drawn as pixels: the lines findRuledCells needs and
 // a block of ink per cell. The cells are read in the order they are drawn.
-function drawnTable() {
+function drawnTable(lines = 5) {
   const W = 1600, H = 1174, px = new Uint8ClampedArray(W * H * 4).fill(255);
   const dark = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = (y * W + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; } };
-  const xs = [100, 400, 900, 1400], ys = [100, 250, 400, 550, 700, 850];
+  const xs = [100, 400, 900, 1400], tall = 750 / lines, ys = Array.from({ length: lines + 1 }, (_, i) => Math.round(100 + i * tall));
   xs.forEach(x => dark(x, 100, x + 3, 850));
   ys.forEach(y => dark(100, y, 1400, y + 3));
-  for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) dark(xs[c] + 100, ys[r] + 60, xs[c] + 110, ys[r] + 70);
+  for (let r = 0; r < lines; r++) for (let c = 0; c < 3; c++) dark(xs[c] + 100, ys[r] + Math.round(tall * 0.4), xs[c] + 110, ys[r] + Math.round(tall * 0.4) + 10);
   return px;
 }
 const DRAWN_CELLS = ['DAY', '10:00 - 11:00', '11:00 - 12:00',
@@ -569,7 +569,7 @@ const DRAWN_CELLS = ['DAY', '10:00 - 11:00', '11:00 - 12:00',
   'WED', 'Data Structures', 'Software Engineering', 'THU', 'Operating Systems', 'Database Systems'];
 
 async function scanDrawnTable(opts) {
-  const px = drawnTable();
+  const px = drawnTable(opts.cells ? opts.cells.length / 3 : 5);
   const create = globalThis.document.createElement;
   globalThis.document.createElement = (tag) => {
     const el = create(tag);
@@ -580,12 +580,18 @@ async function scanDrawnTable(opts) {
     el.getContext = () => ctx;
     return el;
   };
-  let cell = 0;
+  let cell = 0, tries = 0;
+  // A box read with doubt (under 80) is tried three times before the next one.
+  const readBox = () => {
+    const box = { words: [], text: (opts.cells || DRAWN_CELLS)[cell] || '', confidence: opts.sure ? opts.sure(cell) : 95 };
+    if (box.confidence >= 80 || ++tries === 3) { cell++; tries = 0; }
+    return { data: box };
+  };
   try {
     return await scan({
       ...opts,
       // The whole page reads badly; a cell on its own reads well.
-      recognize: (n) => (n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : { data: { words: [], text: (opts.cells || DRAWN_CELLS)[cell++] || '', confidence: 95 } })
+      recognize: (n) => (opts.onRead?.(n), n === 1 ? { data: { words: opts.firstWords || [], text: '' } } : readBox())
     });
   } finally {
     globalThis.document.createElement = create;
@@ -632,6 +638,132 @@ await check('21. Read on this phone: a first read with two classes at once also 
   const { names, sent } = await scanDrawnTable({ mode: 'device', firstWords: confidentFirstPass('10:30 - 11:30').data.words });
   if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
   return names.length === 8 && names.includes('Thu 10:00 Operating Systems') ? true : `expected the 8 classes read by the lines, got ${JSON.stringify(names)}`;
+});
+
+// The first days of the clear first read: too little to pass the phone's own check.
+const firstDays = (days, second) => confidentFirstPass(second).data.words.filter(x => x.bbox.y0 < 100 * (days + 1));
+// The drawn table with only some boxes readable (the rest come back empty).
+const onlyCells = (...keep) => DRAWN_CELLS.map((t, i) => (i < 3 || i % 3 === 0 || keep.includes(i) ? t : ''));
+const LINES_3_DAYS = onlyCells(4, 7, 10), LINES_2_DAYS = onlyCells(4, 5, 7, 8);
+const FROM_LINES = ['Mon 10:00 Database Systems', 'Tue 10:00 Computer Networks', 'Wed 10:00 Data Structures'];
+const same = (names, want) => JSON.stringify([...names].sort()) === JSON.stringify([...want].sort());
+const allCheck = (result) => result.schedule.every(r => r.isUncertain) && !result.schedule.some(r => 'filled' in r);
+
+await check('22. Neither read is good: the lines read is used when the first read only looks surer because its classes clash, and every row says Check', async () => {
+  const { result, names, sent } = await scanDrawnTable({ mode: 'device', cells: LINES_3_DAYS, firstWords: firstDays(2, '10:30 - 11:30') });
+  if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
+  if (!same(names, FROM_LINES)) return `expected the three classes read by the lines, got ${JSON.stringify(names)}`;
+  return allCheck(result) && result.needsReview === 'device' ? true : `every row should say Check, got ${JSON.stringify(result)}`;
+});
+
+await check('23. Neither read is good and the lines cover two days only: the first read stays, and every row says Check', async () => {
+  // Room numbers with no subject on Wednesday do not make it a day with classes.
+  for (const cells of [LINES_2_DAYS, LINES_2_DAYS.map((t, i) => (i === 10 ? 'W101 A107' : t))]) {
+    const { result, names } = await scanDrawnTable({ mode: 'device', cells, firstWords: firstDays(1) });
+    if (!same(names, ['Mon 10:00 Database Systems', 'Mon 11:00 Operating Systems'])) return `expected the first read's two classes, got ${JSON.stringify(names)}`;
+    if (!allCheck(result)) return `every row should say Check, got ${JSON.stringify(result.schedule)}`;
+  }
+  return true;
+});
+
+await check('24. Neither read is good and the first has more classes that do not clash: it stays, and every row says Check', async () => {
+  const { result, names } = await scanDrawnTable({ mode: 'device', cells: LINES_3_DAYS, firstWords: firstDays(2) });
+  if (names.length !== 4 || !names.includes('Tue 11:00 Machine Learning')) return `expected the first read's four classes, got ${JSON.stringify(names)}`;
+  return allCheck(result) ? true : `every row should say Check, got ${JSON.stringify(result.schedule)}`;
+});
+
+await check('25. A good read is not marked: neither the first read nor the lines read', async () => {
+  const first = await scan({ mode: 'device', recognize: confidentFirstPass() }), lines = await scanDrawnTable({ mode: 'device' });
+  if (first.names.length !== 6 || lines.names.length !== 8) return `expected 6 and 8 classes, got ${JSON.stringify([first.names, lines.names])}`;
+  const marked = [...first.result.schedule, ...lines.result.schedule].filter(r => r.isUncertain);
+  return marked.length ? `no row should say Check, got ${JSON.stringify(marked)}` : true;
+});
+
+await check('26. Read online: a poor phone read never goes before a backup AI, and is what is left when nothing answers', async () => {
+  const poor = { cells: LINES_3_DAYS, firstWords: firstDays(2, '10:30 - 11:30') };
+  const backup = await scanDrawnTable({ ...poor, vision: { by: 'Groq', schedule: [ONLINE_ROW] } });
+  if (!isOnlineRow(backup.names) || backup.result.needsReview !== 'backup-ai') return `expected the backup answer, got ${JSON.stringify([backup.names, backup.result.needsReview])}`;
+  for (const offline of [false, true]) {
+    const { result, names } = await scanDrawnTable({ ...poor, offline });
+    if (!same(names, FROM_LINES)) return `${offline ? 'offline' : 'no answer'}: expected the lines read, got ${JSON.stringify(names)}`;
+    if (!allCheck(result) || result.needsReview !== true) return `${offline ? 'offline' : 'no answer'}: every row should say Check, got ${JSON.stringify(result)}`;
+  }
+  return true;
+});
+
+await check('27. Cancel while the table is read box by box: no more boxes are read', async () => {
+  const find = globalThis.document.getElementById;
+  let reads = 0;
+  globalThis.document.getElementById = (id) => (id === 'tt-loading-backdrop' && reads >= 4 ? null : find(id));
+  try {
+    const scanned = await scanDrawnTable({ mode: 'device', onRead: (n) => { reads = n; } });
+    return scanned.reads === 4 ? true : `expected the read to stop after 4, got ${scanned.reads}`;
+  } finally {
+    globalThis.document.getElementById = find;
+  }
+});
+
+// ── Why a poor read came out poor (phoneReadProblem, tests/verify_unread_photo.mjs) ──
+// A soft photo: only the first class of each day is read with little doubt.
+const SOFT = (cell) => (cell % 3 === 1 && cell > 3 ? 95 : 40);
+await check('28. Read on this phone: a table it was mostly unsure of says so, and the few rows are not offered', async () => {
+  const { result, sent } = await scanDrawnTable({ mode: 'device', cells: LINES_2_DAYS, sure: () => 40, firstWords: firstDays(1) });
+  if (sent.vision || sent.text) return `nothing may be sent, got ${JSON.stringify(sent)}`;
+  return result.problem === 'unreadable' && result.schedule.length === 0 && result.needsReview === 'device' ? true : `got ${JSON.stringify(result)}`;
+});
+
+await check('29. A soft photo that still gave most of a week offers its rows, every one marked Check', async () => {
+  const { result, names } = await scanDrawnTable({ mode: 'device', sure: SOFT });
+  return result.problem === 'unreadable' && names.length === 8 && allCheck(result) ? true : `got ${JSON.stringify(result)}`;
+});
+
+await check('30. Days across the top: says so, and offers no rows, because they were read the wrong way round', async () => {
+  const cells = ['MONDAY', 'TUESDAY', 'WEDNESDAY', ...Array.from({ length: 12 }, (_, i) => ['Maths', 'Physics', 'Optics'][i % 3])];
+  const { result } = await scanDrawnTable({ mode: 'device', cells, firstWords: confidentFirstPass('10:30 - 11:30').data.words });
+  return result.problem === 'across' && result.schedule.length === 0 ? true : `got ${JSON.stringify(result)}`;
+});
+
+await check('31. Two class tables on one page: says so even when the reader was sure of every box, and offers no mix of both', async () => {
+  const table = (a, b) => ['DAY', '10:00 - 11:00', '11:00 - 12:00', ...['MON', 'TUE', 'WED', 'THU'].flatMap(d => [d, a, b])];
+  const { result } = await scanDrawnTable({ mode: 'device', cells: [...table('Algebra', 'Optics'), ...table('Ceramics', 'Robotics')] });
+  return result.problem === 'shared' && result.schedule.length === 0 ? true : `got ${JSON.stringify(result)}`;
+});
+
+await check('32. A good read has no problem, from the first read or from the lines, also with a day name or time worked out', async () => {
+  const first = await scan({ mode: 'device', recognize: confidentFirstPass() }), lines = await scanDrawnTable({ mode: 'device' });
+  const worked = await scanDrawnTable({ mode: 'device', cells: DRAWN_CELLS.map(t => (t === 'TUE' ? 'T%' : t)) });
+  const all = [first, lines, worked].map(r => [r.result.problem, r.names.length]);
+  return JSON.stringify(all) === '[["",6],["",8],["",8]]' ? true : `got ${JSON.stringify(all)}`;
+});
+
+await check('33. A first read that was sure but has two classes at once is not called blurry when only the boxes read badly', async () => {
+  const { result, names } = await scanDrawnTable({ mode: 'device', sure: () => 40, firstWords: confidentFirstPass('10:30 - 11:30').data.words });
+  return result.problem === '' && names.length === 6 ? true : `got ${JSON.stringify([result.problem, names])}`;
+});
+
+await check('35. No table lines found: a garbled week is unreadable, a clear one and a short one are not', async () => {
+  // Four columns, so a garbled page still has six rows with a name in them.
+  const times = ['10:00 - 11:00', '11:00 - 12:00', '13:00 - 14:00', '14:00 - 15:00'], names = ['Database', 'Networks', 'Learning', 'Structures'];
+  const page = (days, garbled) => {
+    const words = times.map((t, c) => w(t, 150 + c * 300, 30, 280 + c * 300, 60, 95));
+    ['Mon', 'Tue', 'Wed'].slice(0, days).forEach((d, r) => {
+      const y = 100 * (r + 1);
+      words.push(w(d, 20, y, 60, y + 30, 95));
+      names.forEach((n, c) => words.push(w(garbled && c % 2 ? 'B212A' : n, 160 + c * 300, y, 270 + c * 300, y + 20, 92)));
+    });
+    return scan({ mode: 'device', recognize: async n => ({ data: { words: n === 1 ? words : [], text: '' } }) });
+  };
+  const got = [];
+  for (const args of [[3, true], [3, false], [1, false]]) { const r = await page(...args); got.push([r.result.problem, r.names.length]); }
+  return JSON.stringify(got) === '[["unreadable",12],["",12],["",4]]' ? true : `got ${JSON.stringify(got)}`;
+});
+
+await check('34. Read online never blames the photo: when nothing answers, the phone\'s rows are shown as before', async () => {
+  for (const offline of [false, true]) {
+    const { result, names } = await scanDrawnTable({ offline, sure: SOFT });
+    if ('problem' in result || names.length !== 8 || result.needsReview !== true) return `${offline ? 'offline' : 'no answer'}: got ${JSON.stringify(result)}`;
+  }
+  return true;
 });
 
 console.log('\n========================================');

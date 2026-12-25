@@ -99,7 +99,7 @@ for (const width of WIDTHS) {
       ];
       for (const s of sheets) {
         await page.evaluate(s.open);
-        const x = page.locator('.modal-backdrop .modal-close').first();
+        const x = page.locator('.modal-backdrop .modal-close, .modal-backdrop .c2-x').first();
         await expect(x, `${s.id}: close button`).toBeVisible();
         const box = await x.evaluate((b) => {
           const r = b.getBoundingClientRect(), i = (b.querySelector('svg') || b).getBoundingClientRect();

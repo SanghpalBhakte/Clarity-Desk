@@ -148,7 +148,7 @@ test('scan save: an unchanged class keeps its id and mark; a changed one is new'
     { day: 'Wed', time: '10:00', end: '11:00', subject: 'Optics', code: 'QA101', type: 'lecture' },
     { day: 'Wed', time: '11:00', end: '12:00', subject: 'Economics', code: 'QA102', type: 'lecture' }
   ]);
-  await page.locator('#tt-preview-backdrop').getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+  await page.locator('#tt-preview-backdrop').getByRole('button', { name: 'Add to my desk' }).click();
   await page.locator('#app-confirm-backdrop').getByRole('button', { name: 'Replace timetable' }).click();
   await expect(page.locator('#tt-preview-backdrop')).toBeHidden();
 
@@ -198,7 +198,7 @@ test.describe('replacing a saved timetable', () => {
     await openFri(page, OLD, MARKS);
     const before = await stored(page);
     const review = page.locator('#tt-preview-backdrop');
-    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await review.getByRole('button', { name: 'Add to my desk' }).click();
     const ask = page.locator('#app-confirm-backdrop');
     await expect(ask).toContainText('Replace your saved timetable?');
     await expect(ask).toContainText('Changed (1):');
@@ -214,7 +214,7 @@ test.describe('replacing a saved timetable', () => {
     await expect(review).toBeVisible();                     // the review stays open to fix or save
     expect(await stored(page)).toEqual(before);             // timetable and marks untouched
 
-    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await review.getByRole('button', { name: 'Add to my desk' }).click();
     await ask.getByRole('button', { name: 'Replace timetable' }).click();
     await expect(review).toBeHidden();
     const tt = JSON.parse((await stored(page)).tt!);
@@ -225,7 +225,7 @@ test.describe('replacing a saved timetable', () => {
 
   test('a first-ever save does not ask', async ({ page }) => {
     await openFri(page, { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }, {});
-    await page.locator('#tt-preview-backdrop').getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await page.locator('#tt-preview-backdrop').getByRole('button', { name: 'Add to my desk' }).click();
     await expect(page.locator('#tt-preview-backdrop')).toBeHidden();
     await expect(page.locator('#app-confirm-backdrop')).toHaveCount(0);
     expect(JSON.parse((await stored(page)).tt!)[5]).toHaveLength(1);

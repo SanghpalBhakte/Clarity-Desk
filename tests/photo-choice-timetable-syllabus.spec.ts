@@ -76,9 +76,10 @@ test('first timetable photo asks the choice; Read on this phone sends nothing an
   await pickFrom(page, () => sheet.getByRole('button', { name: `Read on ${device}`, exact: false }).click());
   const preview = page.locator('#tt-preview-backdrop');
   await expect(preview).toBeVisible({ timeout: 20_000 });
-  await expect(preview).toContainText(`Read on ${device}.`);
+  await expect(preview).toContainText(`Read on ${device}, so give it a look.`);
   await expect(preview).not.toContainText('couldn\'t be reached');
-  await expect(preview.locator('input[id^="preview-subject-"]').first()).toBeEditable();
+  await preview.locator('.ttp-wk-b').first().click();
+  await expect(preview.locator('input[id^="preview-subject-"], [data-row]').first()).toBeEnabled();
   expect(reader.calls).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('cos_photo_reading'))).toBe('device');
 });
@@ -103,9 +104,9 @@ test('timetable with Read online uses the online answer even when the phone read
   await pickFrom(page, () => page.evaluate(() => (window as any).triggerTimetableImport()));
   const preview = page.locator('#tt-preview-backdrop');
   await expect(preview).toBeVisible({ timeout: 20_000 });
-  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(1);
-  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveValue('Optics');
-  await expect(preview).not.toContainText('Unverified scan');
+  await expect(preview.locator('.ttp-wk-b')).toHaveCount(1);
+  await expect(preview.getByRole('button', { name: /^Monday, 10:00 to 11:00 AM, Optics/ })).toBeVisible();
+  await expect(preview).toContainText('Check it against your timetable.');   // the online read's line, not the phone's
   expect(reader.calls.length).toBe(1);
 });
 
@@ -138,12 +139,12 @@ test('timetable read online whose lines could not check the times: the review sa
   await expect(preview.or(anyway)).toBeVisible({ timeout: 20_000 });
   if (await anyway.isVisible()) await anyway.click();
   await expect(preview).toBeVisible({ timeout: 20_000 });
-  await expect(preview).toContainText('Some table lines were hard to see. Check class times, or retake the photo without glare.');
-  await expect(preview).not.toContainText('Unverified scan');
-  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(4);
+  await expect(preview).toContainText('Some table lines were hard to see, so check the times.');
+  await expect(preview).not.toContainText('read this one');
+  await expect(preview.locator('.ttp-wk-b')).toHaveCount(4);
 });
 
-test('timetable with Read online while offline: the phone reads it, nothing is sent, every row asks for a check', async ({ page, context }) => {
+test('timetable with Read online while offline: the phone reads it, nothing is sent, and the review says to check it well', async ({ page, context }) => {
   const reader = await stubOnlineReader(page, { schedule: [] });
   await open(page, { cos_photo_reading: 'online' });
   await fakeTesseract(page, sureOcr());
@@ -155,8 +156,8 @@ test('timetable with Read online while offline: the phone reads it, nothing is s
   });
   const preview = page.locator('#tt-preview-backdrop');
   await expect(preview).toBeVisible({ timeout: 20_000 });
-  await expect(preview).toContainText('Unverified scan.');
-  await expect(preview.locator('input[id^="preview-subject-"]')).toHaveCount(6);
+  await expect(preview).toContainText(/Only this \w+ read this one, so check it well\./);
+  await expect(preview.locator('.ttp-wk-b')).toHaveCount(6);
   expect(reader.calls).toEqual([]);
   await context.setOffline(false);
 });

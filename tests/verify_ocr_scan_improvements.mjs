@@ -445,8 +445,10 @@ check('"no classes found" message mentions a busy AI, says offline when offline,
   if (!/AI .*busy/.test(first) || !/photo/.test(first)) return `first scan: ${first}`;
   if (!/^Still no classes found/.test(retry) || !/AI .*busy/.test(retry)) return `retry: ${retry}`;
   if (!/offline/.test(offline) || /busy/.test(offline)) return `offline: ${offline}`;
-  const callers = (appSrc.match(/showTimetableUploadErrorModal\(scanFoundNothingMessage\((true|false)\)/g) || []).length;
-  return callers === 2 || `expected both empty-scan paths to use it, found ${callers}`;
+  // The first read and "try again" both end in openScanResult, which shows this message.
+  const shared = /showTimetableUploadErrorModal\(scanFoundNothingMessage\(isRetry\)/.test((appSrc.match(/function openScanResult\([\s\S]*?\n\}\n/) || [''])[0]);
+  const callers = (appSrc.match(/ openScanResult\(result, base64Data, mimeType, (true|false)\);/g) || []).length;
+  return (shared && callers === 2) || `expected both empty-scan paths to use it, found ${callers}${shared ? '' : ', and openScanResult does not show it'}`;
 });
 
 // Pre-rollout review (11 Dec 2026): the online reader added a Recess row

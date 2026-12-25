@@ -2,7 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans, one PR at a time, in one session (the PRs are small and each builds on the last). Steps use `- [ ]`.
 
-**Status:** approved by the owner 2026-12-25 (PR 1 first, one part at a time, plus the 6 online reads). PR 3 still needs its own yes on pictures.
+**Status:** approved by the owner 2026-12-25 (PR 1 first, one part at a time, plus the 6 online reads). PR 1 merged 2026-12-26 (#726). PR 2 built 2026-12-26. All 6 online reads used (results under "Better testing"). PR 3 approved 2026-12-26 with a new design (see PR 3).
+
+**Built and measured on the twelve pictures [M]** (the tables further down are the prototype's numbers):
+
+| | Before | PR 1 | PR 2 |
+|---|---|---|---|
+| Right + untidy, of 565 hours | 149 + 46 | 290 + 36 | 314 + 42 |
+| Wrong but Ready | 25 | 5 | 0 |
+| Right but marked Check | 23 | 63 | 76 |
 
 **Goal:** a student's timetable photo becomes a correct timetable with little fixing, and no wrong class ever says "Ready".
 
@@ -153,36 +161,37 @@ Scores are right + untidy hours of 565, then wrong rows that say Ready. All [M] 
 
 **Approach:** when neither read passes `deterministicPassesConfidenceGate`, use the lines read if it covers three or more days and has more believable classes. Whichever is kept, every row says Check.
 
-- [ ] Tests first: neither passes and lines is better, so lines is used and all rows are Check; neither passes and lines covers two days, so the first read stays and all rows are Check; one passes, so today's behaviour is unchanged.
-- [ ] Build, run both kits, raise the m-02 floor.
+"Believable" means sure, not junk, and not at the same time as another class. Without the last part the rule fails on the picture it was written for: on m-02 the wrong first read has 14 sure rows and the good lines read 7, but only 4 of the 14 do not clash [M].
+
+- [x] Tests first: neither passes and lines is better, so lines is used and all rows are Check; neither passes and lines covers two days, so the first read stays and all rows are Check; one passes, so today's behaviour is unchanged.
+- [x] Build, run both kits, raise the m-02 floor (now 32 hours and 0 wrong but Ready; p-10 is 0 wrong but Ready too).
 
 **Could get worse:** a poor read shows more rows to check. It also becomes the fallback when Read online gets no answer.
 **Stop if:** wrong but Ready is above 0 on the 12 pictures, or any picture loses hours.
 
 ### PR 3: Say plainly what could not be read
 
-**Student notices:**
-- When most of the sheet was unreadable: "Most of this photo was too small or blurry to read. Take it closer and straight on, or ask for the original file and screenshot it."
-- When the sheet has several classes or days across the top: "This sheet has a layout this phone can't read yet. Crop it to your class, or add classes yourself."
-- In the review, for an empty weekday: "No classes on Thursday. Is that right?"
-- In the review: "First class 10:00 AM, last ends 5:00 PM", so an hour's shift can be seen.
-- Beside the photo button: "PDF? Take a screenshot of it first."
+The first pictures (extra lines in the old review) were sent back on 2026-12-26: they brought back clutter that had been removed. The replacement is `docs/superpowers/specs/2026-12-26-photo-review-design.md`, approved the same day.
 
-This changes how a screen looks, so **before/after pictures come first and need a separate yes**. The wording above is a draft. The review lines must replace or fold something (`docs/POLISH.md`).
-
-**Files:** `timetable-ocr.js` (new `phoneReadProblem(cells, layout) -> '' | 'unreadable' | 'layout'` and `reviewNotes(rows) -> string[]`); `app.js` in place, no added lines; `tests/unclear-scan.spec.ts`; `tests/scan-review.spec.ts`.
+**Files:** `timetable-ocr.js` (why a read failed, each row's piece of the photo, every review screen); `app.js` (rows, checks, saving; about 280 lines of the old review go); `style.css`; `tests/verify_unread_photo.mjs`, `tests/scan-review.spec.ts`, `tests/timetable-link.spec.ts` and the specs that press the old button names.
 
 **Evidence:**
-- Median confidence under 60 picks out p-08 and p-09 and none of the other ten [M]. p-10 needs the layout rule, which is not prototyped.
-- The empty-weekday note would catch any dropped Monday to Friday (60 of 60) with no false note on the 12 real timetables [M]. A dropped Saturday would not be caught.
-- Finding the hour's shift automatically caught only 2 of 12, so the student is shown the times instead [M].
+- How sure the reader was (median) is under 60 on p-08 and p-09 and 76 or more on the other ten [M]. p-10 is caught by its layout: the same departments come round under every day [M].
+- An empty weekday would show for any dropped Monday to Friday (60 of 60) and on none of the 12 real timetables [M]. A dropped Saturday is not flagged.
+- Finding an hour's shift automatically caught only 2 of 12, so the week shows its times instead [M].
 
-- [ ] Tests first: median 31 gives `unreadable`; 76 gives `''`; a week without Thursday gives one note; a full week gives none; the notes never block Save.
-- [ ] Screenshots, owner's yes, build, `npm run test:visual`, Linux screenshots.
+- [x] Why a read failed: `phoneReadProblem`, tests first, no message on the nine readable pictures.
+- [x] Each row carries the place it was read from; two joined hours keep both; nothing of it is saved.
+- [x] Week drawing: times, lost day, several labs at once, short and long classes, no cut names.
+- [x] Ask, week with checks, fix, all classes, semester question; the old review comes out.
+- [x] Can't-read and weak-read screens.
+- [x] Specs, docs, line limits, both kits.
+- [ ] `npm run test:visual`, Linux screenshots.
 
-**Scores:** class hours do not change. Pictures that fail without a clear reason: 3 to 0 expected [G].
-**Could get worse:** a student with a free weekday sees a needless question.
-**Stop if:** a message appears on any of the nine readable pictures.
+**Seen on the way, not done here:** on pictures 01 and 02 the reader's local contrast step turns plain paper beside a word into a dark block, and those are the cells it misreads ("DEMP" became "Moe"). Worth its own small change with both kits.
+
+**Could get worse:** a student with a free weekday reads "None found" there. It asks nothing and never blocks saving.
+**Stop if:** a message appears on any of the nine readable pictures, or a class that needs a check looks filled in.
 
 ### PR 4: Attendance rows the phone isn't sure of say Check
 
@@ -217,7 +226,7 @@ See the next section. Build it last, after at least three real attendance screen
 
 ## Better testing
 
-**On the iQOO 11, before PR 1 merges.** Connect it by USB and use Chrome's port forwarding to open the test copy (`node tests/serve.mjs`) on the phone. This is a normal Chrome feature that I have not tried here [G]. If it doesn't work, check right after the ship.
+**On the iQOO 11, before the ship that carries PR 1** (the owner moved this from before the merge, 2026-12-26)**.** Connect it by USB and use Chrome's port forwarding to open the test copy (`node tests/serve.mjs`) on the phone. This is a normal Chrome feature that I have not tried here [G]. If it doesn't work, check right after the ship.
 1. Scan three real photos with Read on this phone. Note seconds taken, rows wrong but Ready, and whether the tab reloads.
 2. Scan once, turn on aeroplane mode, close and reopen the app, and scan again. This settles gap 11. If it fails, fix it as its own bug.
 3. The iQOO 11 is a fast phone. Borrow one mid-range Android for the same check, or the speed there stays unknown.
@@ -235,6 +244,19 @@ See the next section. Build it last, after at least three real attendance screen
 - 90% or more of the hours and no wrong Ready rows: PR 3 may suggest Read online for that kind of sheet.
 - Less: PR 3 does not suggest it, and the online gap gets its own plan.
 - PR 1 and PR 2 do not depend on these reads.
+
+**Results, 2026-12-25 [M].** Right or untidy hours, then wrong but Ready. The six scans made 9 requests, because the app looks again at boxes the AI skipped.
+
+| Picture | Online | This phone (PR 1) |
+|---|---|---|
+| p-07 clean print | 58 of 64, 0 | 58, 0 |
+| p-08 tilted photo | 60 of 64, 2 | 0, 0 |
+| p-09 days across the top | 33 of 55, 4 | 0, 0 |
+| p-10 six departments | 12 of 44, 1 | 0, 2 |
+| p-11 clean print | 45 of 56, 5 | 56, 0 |
+| p-12 WhatsApp copy | 40 of 56, 6 | 52, 0 |
+
+Only p-07 meets the rule, so PR 3 does not suggest Read online and the online gap gets its own plan. The worst fault: a short name is filled out by guess and says Ready ("Cont. India" became "Constitution of India", and the sheet never prints the full name). Two-hour labs were also cut to one hour.
 
 ## What not to do
 
@@ -261,7 +283,7 @@ See the next section. Build it last, after at least three real attendance screen
 | Whole table an hour off | The review shows first and last class times; the student has to notice |
 | Two days swapped | Nothing notices. Rare in saved reads |
 
-After PR 2, 207 of 565 hours are still not read on this phone: 163 on p-08, p-09 and p-10, and 44 spread over m-01, m-02, m-03, p-07 and p-12.
+After PR 2, 209 of 565 hours are still not read on this phone: 163 on p-08, p-09 and p-10, and 46 spread over m-01, m-02, m-03, p-07 and p-12.
 
 ## Review focus
 

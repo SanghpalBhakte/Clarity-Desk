@@ -92,19 +92,21 @@ const redact = (s) => String(s)
 // sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
 // no measurement yet: its AI floor is the goal, every class read in one scan.
 // sample-08 and sample-09 (made-up, 24 classes) must give 22 of 24 online.
-// On the phone (raised 2026-12-25): 42/46, 14/46, 17/43, 43/43, 20/24, 18/24.
+// On the phone (raised 2026-12-26): 42/46, 34/46, 17/43, 43/43, 20/24, 18/24.
 const FLOORS = AI_MODE || REPLAY
   ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
   : kitIdx !== -1 ? {} // another kit reuses these names
-  : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.25, precision: 0.35 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
+  : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.70, precision: 0.70 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
 
-// The same for what the student sees in the review, on the phone (2026-12-25):
+// The same for what the student sees in the review, on the phone (2026-12-26):
 // [fewest hours with the right class, most wrong classes that look Ready].
 // Lower the second number when a fix makes it possible; never raise it.
 const SEEN = AI_MODE || REPLAY ? {}
-  : kitIdx === -1 ? { 'sample-01': [42, 0], 'sample-02': [3, 3], 'sample-03': [20, 0], 'sample-07': [42, 0], 'sample-08': [23, 0], 'sample-09': [23, 0] }
-  : path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-07': [56, 0], 'sample-08': [0, 0], 'sample-09': [0, 0], 'sample-10': [0, 2], 'sample-11': [55, 0], 'sample-12': [50, 0] }
+  : kitIdx === -1 ? { 'sample-01': [42, 0], 'sample-02': [32, 0], 'sample-03': [20, 0], 'sample-07': [42, 0], 'sample-08': [23, 0], 'sample-09': [23, 0] }
+  : path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-07': [56, 0], 'sample-08': [0, 0], 'sample-09': [0, 0], 'sample-10': [0, 0], 'sample-11': [55, 0], 'sample-12': [50, 0] }
   : {};
+// What the app says it could not read (phoneReadProblem). Every other picture must say nothing.
+const SAYS = !AI_MODE && !REPLAY && path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-08': 'unreadable', 'sample-09': 'across', 'sample-10': 'shared' } : {};
 
 // ── Build a page containing the real pipeline slice of app.js ─────────
 const appLines = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n');
@@ -123,15 +125,17 @@ const pipelineJs = [
   'function safeGetStorage(k, d) { return d; }',
   appLines.slice(aiStart, pipelineEnd).join('\n'),
   appLines.slice(ttm, ttm + 6).join('\n'),
+  appLines.slice(lineOf('function formatDisplayTime('), lineOf('if (typeof window !== \'undefined\') {')).join('\n'),
   appLines.slice(brk, appLines.indexOf('}', brk) + 1).join('\n'),
   // The parsers live in timetable-ocr.js; app.js's extractTimetableFromImage uses it once TimetableOcr is set.
   fs.readFileSync(path.join(ROOT, 'timetable-ocr.js'), 'utf8').replace(/^export function /m, 'function '),
   'TimetableOcr = createTimetableOcr(timetableOcrDeps());',
   // The review's own clean-up and its Ready / Check marks (showTimetablePreviewModal), without its screen.
-  'var termChoice, pendingTimetableLink, pendingTimetableFromScan, _scanStartedAt, linkReviewStep, liveProfile = null, KEY_USER_BATCH = "";',
-  ...['trackUsage', 'keepSheetAboveKeyboard', 'c2FitNames', 'renderTimetablePreviewModalContent'].map(f => `function ${f}() {}`),
+  'var termChoice, pendingTimetableLink, pendingTimetableFromScan, _scanStartedAt, reviewTrail, reviewRow, reviewNewRow, reviewAsked, liveProfile = null, KEY_USER_BATCH = "";',
+  ...['trackUsage', 'keepSheetAboveKeyboard', 'c2NameHTML', 'escAttr_cd', 'escHtml_cd', 'subjectShortName', 'semesterQuestion', 'reviewFirstStep', 'showReviewStep'].map(f => `function ${f}() {}`),
   'function semesterLocal() { return true; }',
-  appLines.slice(lineOf('let pendingExtractedSchedule = [];'), lineOf('function previewPhoneRowHtml')).join('\n'),
+  appLines.slice(lineOf('let pendingExtractedSchedule = [];'), lineOf('const PREVIEW_TYPES = ')).join('\n'),
+  appLines.slice(lineOf('function classTimesBackwards('), appLines.indexOf('}', lineOf('function classTimesBackwards(')) + 1).join('\n'),
   `function reviewRows(schedule) {
     showTimetablePreviewModal(schedule, { fromScan: true });
     document.getElementById('tt-preview-backdrop').remove();
@@ -374,14 +378,17 @@ for (const [file, saved] of jobs) {
   const floor = FLOORS[id] || { recall: 0, precision: 0 };
   const [fewest, mostWrong] = SEEN[id] || [0, Infinity];
   const seenOk = seen.right + seen.untidy >= fewest && seen.wrongReady <= mostWrong;
-  const ok = s.recall >= floor.recall && s.precision >= floor.precision && seenOk;
-  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${result?.needsReview ? `, review note: ${result.needsReview}` : ''}${model ? `, AI model ${model[1]}` : REPLAY ? ', saved answer' : AI_MODE ? ', AI not used/failed' : ''}`;
+  const said = result?.problem || '', saidOk = !SEEN[id] || said === (SAYS[id] || '');
+  const ok = s.recall >= floor.recall && s.precision >= floor.precision && seenOk && saidOk;
+  const line = `${id}: recall ${s.matched}/${s.totalE} = ${(s.recall * 100).toFixed(0)}% (floor ${(floor.recall * 100).toFixed(0)}%), precision ${(s.precision * 100).toFixed(0)}% (floor ${(floor.precision * 100).toFixed(0)}%) -- ${seconds.toFixed(1)}s${result?.needsReview ? `, review note: ${result.needsReview}` : ''}${said ? `, says: ${said}` : ''}${model ? `, AI model ${model[1]}` : REPLAY ? ', saved answer' : AI_MODE ? ', AI not used/failed' : ''}`;
   if (ok) { console.log(`✓ [PASS] ${line}`); passed++; } else { console.error(`✗ [FAIL] ${line}`); failed++; }
   if (SAVE) fs.appendFileSync(SAVE, JSON.stringify({ id, at: new Date().toISOString(), matched: s.matched, totalE: s.totalE, totalG: s.totalG, seconds, model: model ? model[1] : null, needsReview: result?.needsReview || false, schedule: result?.schedule || [], raw: result?.raw }) + '\n');
   if (!seenOk) console.log(`   in the review it must have at least ${fewest} right hours and at most ${mostWrong} wrong but Ready`);
+  if (!saidOk) console.log(`   it must say "${SAYS[id] || 'nothing'}", not "${said || 'nothing'}"`);
   if (why) console.log(`   why: ${redact(why).slice(0, 300)}`);
   console.log(`   in the review: ${seen.right} right + ${seen.untidy} untidy of ${seen.hours} hours, wrong but Ready ${seen.wrongReady}, untidy but Ready ${seen.untidyReady}, wrong and marked ${seen.wrongMarked}, right but marked ${seen.rightMarked}, lab groups ${seen.groups.right}/${seen.groups.of}`);
   s.perDay.forEach(l => console.log(l));
+  if (ROWS) logs.filter(l => l.startsWith('[TimetableOCR] Boxes read')).forEach(l => console.log(`     ${l}`));
   if (ROWS) seen.rows.filter(r => r.verdict !== 'right').forEach(r => console.log(`     ${r.status.padEnd(5)} ${r.verdict.padEnd(11)} ${r.day} ${r.time}-${r.end} ${r.subject} [${(r.batches || []).join(', ')}] room ${r.room || '-'} teacher ${r.teacher || '-'}`));
   if (DUMP) {
     const raw = await page.evaluate(() => { const r = window.__lastVision; window.__lastVision = null; return r; });
