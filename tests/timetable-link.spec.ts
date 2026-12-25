@@ -127,7 +127,7 @@ test('after a photo scan is saved, its toast sends the whole read (every lab gro
     { day: 'Mon', time: '13:30', end: '15:30', subject: 'DS Lab', code: 'CSL301', type: 'lab', batches: ['B1'] },
     { day: 'Mon', time: '13:30', end: '15:30', subject: 'DS Lab', code: 'CSL301', type: 'lab', batches: ['B2'] }
   ], { fromScan: true }));
-  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await addToDesk(page);
   const saved1 = await saved(page);
   expect((saved1[1] || []).length).toBe(2);   // only B1's lab is saved on this phone
   await page.getByRole('button', { name: 'Send to your class' }).click();
@@ -166,8 +166,8 @@ test('demo timetable: B1 keeps General + Lab 1, the toast link gives a B2 classm
     { day: 'Tue', time: '14:00', end: '15:00', subject: 'Probability and Statistics', code: 'PS203', room: 'A-205', type: 'lecture', batches: [] },
     { day: 'Fri', time: '09:30', end: '10:30', subject: 'Computer Networks', code: 'CN201', room: 'A-204', type: 'lecture', batches: [] },
   ], { fromScan: true }));
-  await review(page).locator('#tt-preview-batch-select').selectOption('B1');
-  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await expect(review(page)).toContainText('Lab group B1');   // known from the profile, so it is not asked
+  await addToDesk(page);
   await expect(review(page)).toBeHidden();
   const mine = await saved(page);
   expect((mine[1] || []).map((c: any) => `${(c.batches || []).join()}|${c.room}`)).toEqual(['|B-101', '|A-204', 'B1|Lab 1']);
@@ -210,7 +210,7 @@ test('each lab group shows its next lab, and picking one shows the next college 
   await seed(page);   // Wednesday 9 Dec, 12:00
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
   await expect(review(page).getByRole('heading', { name: 'Which lab group are you in?' })).toBeVisible();
-  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab today, 2:00 PM');
+  await expect(review(page).locator('[data-group="B2"]')).toHaveText(/Lab\s*Today, 2:00 PM$/);   // "Lab" once
   await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: /Another group/ })).toHaveCount(0);
 
@@ -270,13 +270,20 @@ test('a class turned into "Not a subject" is named before saving, and can be put
   await page.goto(`/#tt=${linkCode({ Wed: [LECTURE, ncc] }, [])}`);
   await expect(review(page)).toContainText('Not counted as a class: NCC.');
   await review(page).getByRole('button', { name: 'Check the class' }).click();
-  await expect(review(page).locator('details.ttp-row')).toHaveCount(2);
+  await expect(review(page).locator('[data-row]')).toHaveCount(2);
+  await review(page).getByRole('button', { name: /NCC/ }).click();
+  await review(page).getByRole('button', { name: 'More details' }).or(review(page).getByLabel('Type')).first().click();
+  await review(page).getByLabel('Type').selectOption('lecture');
+  await review(page).getByRole('button', { name: 'Done' }).click();
+  await expect(review(page)).not.toContainText('Not counted as a class');
+  await addToDesk(page);
+  expect((await saved(page))[3].map((c: any) => c.subject)).toContain('NCC');
 });
 
 test('during a holiday with no end, the preview is a usual day, never "Today"', async ({ page }) => {
   await seed(page, { cos_holiday: JSON.stringify({ on: true, since: '2026-12-01' }) });
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
-  await expect(review(page).locator('[data-group="B2"]')).toContainText('Lab on a usual Wednesday, 2:00 PM');
+  await expect(review(page).locator('[data-group="B2"]')).toHaveText(/Lab\s*A usual Wednesday, 2:00 PM$/);
   await pickGroup(page, 'B2');
   await expect(review(page).getByRole('heading', { name: 'A usual Wednesday' })).toBeVisible();
   await expect(review(page).locator('.c2-st')).toHaveCount(0);
@@ -323,7 +330,8 @@ test('a lab group with nothing but breaks in the link can’t save an empty time
   await expect(review(page)).toContainText('This link has no classes for lab group B2.');
   await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
   await review(page).getByRole('button', { name: 'Open the full list' }).click();
-  await expect(page.locator('#tt-preview-batch-select')).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Add a class' })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Add to my desk' })).toHaveCount(0);
   expect(await saved(page)).toBeNull();
 });
 
@@ -336,34 +344,37 @@ test('a link with no labs skips the question: one tap', async ({ page }) => {
   expect((await saved(page))[1]).toHaveLength(1);
 });
 
-test('a link with one group only offers another group through the full list, with the warning', async ({ page }) => {
+test('a link with one group only offers the other groups on their own screen, with the warning', async ({ page }) => {
   await seed(page);
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1] }, ['B1'])}`);
   await review(page).getByRole('button', { name: /Another group/ }).click();
-  await expect(page.locator('#tt-preview-batch-select')).toBeFocused();
-  await page.locator('#tt-preview-batch-select').selectOption('B2');
+  await expect(review(page).getByRole('heading', { name: 'Which lab group are you in?' })).toBeFocused();
+  await expect(review(page).locator('[data-group="B1"]')).toHaveCount(0);
+  await pickGroup(page, 'B2');
   await expect(page.locator('.tt-link-miss')).toContainText('This link has labs for B1 only.');
-  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await addToDesk(page);
   expect((await saved(page))[1]).toHaveLength(1);
 });
 
-test('a row that can’t be saved opens the full list at that row', async ({ page }) => {
+test('a row that can’t be saved opens that class at the field to fix', async ({ page }) => {
   await seed(page);
   const backwards = ['16:00', '15:00', 'Computer Networks', 'CS303', 'lecture', 'B-110', '', []];
   await page.goto(`/#tt=${linkCode({ Mon: [LECTURE, LAB_B1, LAB_B2], Tue: [backwards] }, ['B1', 'B2'])}`);
   await pickGroup(page, 'B2');
   await addToDesk(page);
   await expect(review(page)).toContainText('the end time must be after the start time');
-  const end = review(page).locator('details[open] input[id^="preview-end-"]');
-  await expect(end).toBeVisible();
+  await expect(review(page).getByRole('heading', { name: 'Tuesday, 4:00 PM' })).toBeVisible();
+  const end = review(page).getByLabel('Ends');
+  await expect(end).toBeFocused();
   expect(await saved(page)).toBeNull();
   await end.fill('5:00 PM');
   await end.blur();
-  await review(page).getByRole('button', { name: 'Confirm & Save Schedule' }).click();
+  await review(page).getByRole('button', { name: 'Done' }).click();
+  await addToDesk(page);
   expect((await saved(page))[2]).toHaveLength(1);
 });
 
-test('Check all opens the full editable list, and a saved timetable still asks before it is replaced', async ({ page }) => {
+test('Check all opens every class, each one can be changed, and a saved timetable still asks before it is replaced', async ({ page }) => {
   const old = { 0: [], 1: [{ subject: 'Physics', code: 'PH1', time: '08:00', end: '09:00', type: 'lecture', batches: [], room: '', teacher: '' }], 2: [], 3: [], 4: [], 5: [], 6: [] };
   await seed(page, { ...MESSY_FLAGS, cos_profile: JSON.stringify({ name: 'Asha', batch: 'B2' }), cos_custom_timetable: JSON.stringify(old) });
   await page.goto(`/#tt=${linkCode(WEEK, ['B1', 'B2'])}`);
@@ -374,7 +385,9 @@ test('Check all opens the full editable list, and a saved timetable still asks b
   expect((await saved(page))[1][0].subject).toBe('Physics');
   await page.getByRole('button', { name: 'Cancel' }).last().click();
   await review(page).getByRole('button', { name: 'Check all 4 classes' }).click();
-  await expect(review(page).locator('details.ttp-row')).toHaveCount(4);
+  await expect(review(page).locator('[data-row]')).toHaveCount(4);
+  await review(page).locator('[data-row]').first().click();
+  await expect(review(page).getByLabel('Subject')).toBeEditable();
 });
 
 // ── The reminder offer waits for a later day (handoff 02, slice C) ──

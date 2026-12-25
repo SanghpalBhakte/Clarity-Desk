@@ -4,22 +4,22 @@
 // Moved out of app.js so first load downloads and parses less. app.js
 // imports this file the first time a timetable photo is scanned
 // (loadTimetableOcr) and precaches it in sw.js, so scanning works offline
-// exactly as before. The file picker, the loading/error/preview screens,
-// Vision AI (AIService), the Tesseract loader and subject normalization
-// all stay in app.js; the helpers read here arrive in `deps`
-// (timetableOcrDeps() in app.js). The code below is the same as it was
-// in app.js.
+// exactly as before. It also draws the scan review's screens (reviewScreens,
+// at the end); app.js keeps the rows, what needs a check and the saving.
+// The file picker, the loading and error screens, Vision AI (AIService), the
+// Tesseract loader and subject normalization stay in app.js; the helpers read
+// here arrive in `deps` (timetableOcrDeps() in app.js).
 // Tests: tests/lazy-modules.mjs loads this for the app.js test sandbox.
 // ==================================================================
 
 export function createTimetableOcr(deps) {
   const {
-    AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain,
-    getSubjectList, getTesseractWorker,
+    AIService, c2NameHTML, classRowGroups, classRowsOverlap, cleanupTimetableDomain,
+    escAttr_cd, escHtml_cd, formatDisplayTime, getSubjectList, getTesseractWorker,
     groupWordsIntoLines, isBreakEntry, levenshteinDistance, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
-    parseSubjectAbbreviationLegend, reencodeDataUrl,
-    standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,
+    parseSubjectAbbreviationLegend, reencodeDataUrl, semesterQuestion,
+    standardizeTimetableDay, subjectShortName, TIMETABLE_JUNK_TOKENS, timeToMinutes,
     updateTimetableLoadingModal
   } = deps;
 
@@ -214,7 +214,9 @@ function lightPageArea(img) {
   return { x: Math.round(x0 / k), y: Math.round(y0 / k), w: Math.round((x1 - x0) / k), h: Math.round((y1 - y0) / k) };
 }
 
-function preprocessImageForOCR(base64Data, mimeType) {
+// `report.page` gets the photo as it was taken, turned and cropped the same way:
+// what the review shows, so a class's place on one is its place on the other.
+function preprocessImageForOCR(base64Data, mimeType, report = null) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -268,6 +270,8 @@ function preprocessImageForOCR(base64Data, mimeType) {
       // 2. Grayscale & contrast enhancement with dynamic range expansion & soft S-curve
       const imageData = ctx.getImageData(0, 0, width, height);
       const data = imageData.data;
+      // The pixels, not a second canvas: Safari can put off copying a canvas until after this one is grey.
+      const asTaken = report && ctx.getImageData(0, 0, width, height);
 
       const grayValues = new Uint8ClampedArray(data.length / 4);
       for (let i = 0, j = 0; i < data.length; i += 4, j++) {
@@ -453,6 +457,10 @@ function preprocessImageForOCR(base64Data, mimeType) {
       // The vision-AI upload re-encodes this back to the original format
       // (see reencodeDataUrl), so its payload is unchanged.
       const resultDataUrl = trimmedCanvas.toDataURL('image/png');
+      if (report) {
+        trimmedCtx.putImageData(asTaken, -left, -top);
+        report.page = trimmedCanvas.toDataURL('image/jpeg', 0.85);
+      }
 
       // Free buffers immediately to avoid memory leaks
       canvas.width = 1;
@@ -1056,6 +1064,7 @@ function mergeAdjacentDuplicatePeriods(schedule) {
   const sameCell = (a, b) => sameClass(a, b) && norm(a.teacher) === norm(b.teacher) && norm(a.room) === norm(b.room)
     && (a.type || 'lecture') === (b.type || 'lecture');
   const agree = (x, y) => !norm(x) || !norm(y) || norm(x) === norm(y);
+  const bothPieces = (a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
   const sameLab = (a, b) => sameClass(a, b) && isLab(a) && isLab(b) && agree(a.teacher, b.teacher) && agree(a.room, b.room);
 
   const dayOrder = [];
@@ -1088,7 +1097,8 @@ function mergeAdjacentDuplicatePeriods(schedule) {
         endSlot: item.endSlot !== undefined ? item.endSlot : curr.endSlot,
         isUncertain: !!(curr.isUncertain || item.isUncertain || !exact),
         subjectInferred: !!(curr.subjectInferred || item.subjectInferred),
-        ...(curr.filled || item.filled ? { filled: true } : {})
+        ...(curr.filled || item.filled ? { filled: true } : {}),
+        ...(curr.photo || item.photo ? { photo: bothPieces(curr.photo || item.photo, item.photo || curr.photo) } : {})
       };
     });
     merged.push(...rows);
@@ -1315,6 +1325,7 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
             subject: norm.canonicalName,
             // Raw cell text, for the review's joined-name check only; the review never saves it.
             scanText: fragmentText,
+            photo: cluster.bbox,
             code: norm.canonicalCode,
             room: norm.room,
             teacher: norm.teacher,
@@ -1433,6 +1444,7 @@ function reconstructTimetable2DGrid(ocrData, existingSubjects = [], facultyLegen
             subject: norm.canonicalName,
             // Raw cell text, for the review's joined-name check only; the review never saves it.
             scanText: fragmentText,
+            photo: cluster.bbox,
             code: norm.canonicalCode,
             room: norm.room,
             teacher: norm.teacher,
@@ -2111,7 +2123,7 @@ function layoutRuledTimetable(cells, facultyLegend = {}) {
     if (!row) return;
     const covered = columns.map((k, i) => (midX(k) > c.x0 && midX(k) < c.x1 ? i + 1 : 0)).filter(Boolean);
     const entries = covered.length ? splitRuledCell(c.text, facultyLegend, shape) : [];
-    if (entries.length) schedule.push({ day: row.day, periods: covered, entries, confidence: c.confidence });
+    if (entries.length) schedule.push({ day: row.day, periods: covered, entries, confidence: c.confidence, photo: c.ink });
   });
   return { periods, schedule };
 }
@@ -2607,7 +2619,7 @@ function layoutRuledByLines(cells, facultyLegend = {}) {
     const entries = day >= 0 && periods.length ? splitRuledCell(b.text, facultyLegend, shape) : [];
     if (!entries.length) return;
     const filled = !read.has(day) || periods.some(n => !classes[n - 1].read);
-    schedule.push({ day: standardizeTimetableDay(RULED_DAYS[day].toLowerCase()), periods, entries, confidence: b.confidence, filled });
+    schedule.push({ day: standardizeTimetableDay(RULED_DAYS[day].toLowerCase()), periods, entries, confidence: b.confidence, filled, photo: b.ink });
   });
   return { periods: classes.map((c, i) => ({ n: i + 1, start: clock(c.from), end: clock(c.to) })), schedule };
 }
@@ -2747,7 +2759,7 @@ A cell listing several classes (different batches, e.g. "OOP-A2 APP-B2") gets on
 
 // Reads a ruled timetable cell by cell. Returns review rows, or [] when the
 // photo has no usable ruled grid.
-async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects = [], facultyLegend = {}, subjectLegend = {}) {
+async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects = [], facultyLegend = {}, subjectLegend = {}, report = {}) {
   const img = await new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -2801,7 +2813,61 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
     }
   }
 
+  report.boxes = inked;
   return rowsFromRuledCells(inked, existingSubjects, facultyLegend, subjectLegend);
+}
+
+// Why a read on this phone came out poor, so the student hears what would help:
+//   'across'      the days run across the top
+//   'shared'      several classes on one sheet, each named again under every day
+//   'unreadable'  the reader was unsure of most of the table
+//   ''            none of these, or no table lines to judge by
+// The layout goes first: a closer photo of it would not help. On the twelve kit
+// pictures the middle box was 31 and 53 of 100 sure on the two unreadable ones
+// and 76 or more on the rest.
+function phoneReadProblem(cells) {
+  const boxes = (cells || []).filter(c => c.hasInk);
+  if (!boxes.length) return '';
+  const days = boxes.filter(ruledDayOf);
+  const inRowWith = a => new Set(days.filter(b => Math.abs(boxMidY(a) - boxMidY(b)) < (a.y1 - a.y0) / 2).map(ruledDayOf)).size;
+  if (days.some(a => inRowWith(a) >= 3)) return 'across';
+
+  // Three or more names that come round in the same order: departments under every
+  // day (three times or more), or the day names again for a second table. Lab groups
+  // and breaks do it on one class's own sheet; rotating labs change order.
+  const label = c => {
+    const word = (c.text || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(?:batch|group|grp)/, '');
+    return /^[a-z]{2}/.test(word) && !/^(?:break|lunch|recess|tea|interval)/.test(word) ? word : '';
+  };
+  const comesRound = a => {
+    const column = boxes.filter(b => Math.abs(boxMidX(a) - boxMidX(b)) < 15 && Math.abs((a.x1 - a.x0) - (b.x1 - b.x0)) < 25)
+      .sort((p, q) => p.y0 - q.y0).map(label).filter(Boolean);
+    const times = new Map();
+    column.forEach(w => times.set(w, (times.get(w) || 0) + 1));
+    const names = [...times.keys()].filter(w => times.get(w) >= (ruledDayOf({ text: w }) ? 2 : 3));
+    const order = column.map(w => names.indexOf(w)).filter(i => i >= 0);
+    return names.length >= 3 && order.filter((n, i) => i && n <= order[i - 1]).length < Math.max(...names.map(w => times.get(w)));
+  };
+  if (boxes.some(comesRound)) return 'shared';
+
+  return middleSure(boxes) < 60 ? 'unreadable' : '';
+}
+
+// The part of the photo that shows why: the row of day names, the corner with the
+// departments, or the middle of the table. As wide a strip as the screen draws.
+function problemSpot(problem, boxes) {
+  const inside = boxes.filter(b => b.hasInk), low = (list, key) => Math.min(...list.map(b => b[key]));
+  const wide = problem === 'unreadable' ? 480 : 760, tall = wide / 3.2;
+  const x0 = problem === 'unreadable' ? (low(inside, 'x0') + Math.max(...inside.map(b => b.x1)) - wide) / 2 : low(inside, 'x0') - 4;
+  const y0 = problem === 'unreadable' ? (low(inside, 'y0') + Math.max(...inside.map(b => b.y1)) - tall) / 2
+    : low(problem === 'across' ? inside.filter(ruledDayOf) : inside, 'y0') - 6;
+  return { x0, y0, x1: x0 + wide, y1: y0 + tall };
+}
+
+// How sure the reader was of the middle box, out of 100.
+function middleSure(boxes) {
+  const sure = (boxes || []).map(c => c.confidence || 0).sort((a, b) => a - b);
+  return sure[sure.length >> 1] ?? 0;
 }
 
 // The table's boxes, with their text, as the review's rows.
@@ -2878,11 +2944,16 @@ function looksLikeJunkTimetableRow(row) {
 // marks them "Check"; nothing is removed. Labs for B1 and B2 side by side are
 // normal, and a break inside a class has its own check (previewBreakOverlaps).
 function classClashes(rows) {
-  const classes = (rows || []).filter(r => !isBreakEntry(r) && String(r.subject || '').trim());
+  return new Set((rows || []).filter(r => clashesWith(r, rows).length));
+}
+
+// The classes one row clashes with.
+function clashesWith(row, rows) {
+  const isClass = r => !isBreakEntry(r) && String(r.subject || '').trim();
   const name = r => String(r.subject).toLowerCase().replace(/\s+/g, ' ').trim();
   const forEveryone = r => !classRowGroups(r).length;
-  return new Set(classes.filter(a => classes.some(b => b !== a && name(a) !== name(b)
-    && (forEveryone(a) || forEveryone(b)) && classRowsOverlap(a, b))));
+  return isClass(row) ? rows.filter(r => r !== row && isClass(r) && name(r) !== name(row)
+    && (forEveryone(row) || forEveryone(r)) && classRowsOverlap(row, r)) : [];
 }
 
 // The online reader's answer as review rows ([] when it holds nothing usable).
@@ -2932,7 +3003,8 @@ async function extractTimetableFromImage(base64Data, mimeType, readMode = 'devic
   const existingSubjects = getSubjectList();
 
   updateTimetableLoadingModal("Preprocessing timetable image (adaptive contrast, scaling)...");
-  const preprocessedDataUrl = await preprocessImageForOCR(base64Data, mimeType);
+  const shown = {};
+  const preprocessedDataUrl = await preprocessImageForOCR(base64Data, mimeType, readMode === 'device' ? shown : null);
   
   updateTimetableLoadingModal("Scanning timetable text with local OCR...");
   const worker = await getTesseractWorker();
@@ -3243,14 +3315,16 @@ ${ocrResult.data.text || ''}`;
   // more classes. When neither read is good, the better of the two is shown and
   // every row says Check: a poor read must never look certain.
   let goodByLines = false;
+  const byLines = {};
+  const isNamedClass = r => r.type !== 'off' && !looksLikeJunkTimetableRow(r);
   const bestPhoneRead = async () => {
     const own = deterministicResult.schedule;
     const confident = deterministicPassesConfidenceGate(own);
     let shaky = own;
     if (!confident || classClashes(own).size) {
       try {
-        const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
-        const named = rows => (rows || []).filter(r => r.type !== 'off' && !looksLikeJunkTimetableRow(r));
+        const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend, byLines);
+        const named = rows => (rows || []).filter(isNamedClass);
         const classes = rows => named(rows).filter(r => !r.isUncertain);
         if (deterministicPassesConfidenceGate(ruled) && classes(ruled).length > classes(own).length) {
           // Judged on how well it was read first; then a day or time worked out
@@ -3271,7 +3345,26 @@ ${ocrResult.data.text || ''}`;
     return { ...deterministicResult, schedule: (shaky || []).map(({ filled, ...row }) => ({ ...row, isUncertain: true })) };
   };
 
-  if (!readOnline) return { ...await bestPhoneRead(), needsReview: 'device' };
+  const isGoodRead = read => (goodByLines || deterministicPassesConfidenceGate(read.schedule)) && !classClashes(read.schedule).size;
+
+  if (!readOnline) {
+    const read = await bestPhoneRead();
+    const boxes = byLines.boxes || [];
+    let problem = isGoodRead(read) ? '' : phoneReadProblem(boxes);
+    const enough = rows => { const classes = (rows || []).filter(isNamedClass); return classes.length >= 6 && new Set(classes.map(r => r.day)).size >= 3; };
+    if (deterministicPassesConfidenceGate(read.schedule)) {
+      // The first read was sure of its rows; only the box-by-box one struggled.
+      if (problem === 'unreadable') problem = '';
+    } else if (!boxes.length && enough(read.schedule)) {
+      problem = 'unreadable';   // no table lines, and most of a full week read with doubt
+    }
+    console.log(`[TimetableOCR] Boxes read: ${boxes.length}, how sure (middle box): ${Math.round(middleSure(boxes))}, problem: ${problem || 'none'}`);
+    // With a problem the app says so before any review. The rows are only worth
+    // offering when they make up some of one class's week.
+    const useful = !problem || (problem === 'unreadable' && enough(read.schedule));
+    return { ...read, schedule: useful ? read.schedule : [], problem, needsReview: 'device',
+      page: shown.page, spot: problem && boxes.length ? problemSpot(problem, boxes) : null };
+  }
 
   let online = null;
   if (visionRead) {
@@ -3285,8 +3378,7 @@ ${ocrResult.data.text || ''}`;
   // row to be checked. A backup AI misreads timetables far more often (kit:
   // 7-11% of classes found vs 66-98%), so a good phone read goes first.
   const phone = await bestPhoneRead();
-  const phoneIsGood = (goodByLines || deterministicPassesConfidenceGate(phone.schedule)) && !classClashes(phone.schedule).size;
-  if (phoneIsGood || !canAskOnline) return { ...phone, needsReview: true };
+  if (isGoodRead(phone) || !canAskOnline) return { ...phone, needsReview: true };
   if (online) return { schedule: online.schedule, confidence: 88, needsReview: 'backup-ai' };
 
   updateTimetableLoadingModal("Refining ambiguous timetable entries with AI...");
@@ -3517,7 +3609,8 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
         type: e.type || 'lecture',
         ...(e.batches && e.batches.length ? { batches: e.batches } : {}),
         isUncertain: !!e.isUncertain,
-        ...(e.filled ? { filled: true } : {})
+        ...(e.filled ? { filled: true } : {}),
+        ...(cell.photo ? { photo: cell.photo } : {})
       });
     });
     const b = dayBounds.get(cell.day) || { start: Infinity, end: -Infinity };
@@ -3546,6 +3639,256 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
   return rows;
 }
 
+// ── The review: "Is this your week?" ──────────────────────────
+// Screens only. app.js keeps the rows, the checks and the saving, and passes in
+// what each screen needs. docs/superpowers/specs/2026-12-26-photo-review-design.md
+const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEK_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+
+// A class's names for its narrow column, best first (c2FitNames picks one that fits).
+function weekNames(row) {
+  const short = String(subjectShortName(row.subject, row.code) || '').trim();
+  if (!short) return ['?'];
+  const words = short.split(/\s+/);
+  return [...new Set([short, words.length > 1 ? words.map(w => w[0]).join('') : short.slice(0, 4), short.slice(0, 3)])];
+}
+
+// Where everything sits in the drawing, in hours from the first class. Breaks stay
+// out unless they need a check. null when no row has a time that can be drawn.
+function weekShape(rows, needsCheck = () => false) {
+  const hour = t => timeToMinutes(t) / 60;
+  const timed = r => [r.time, r.end].every(t => /^\d{1,2}:\d{2}$/.test(t || '')) && hour(r.end) > hour(r.time);
+  const classes = rows.filter(r => !isBreakEntry(r));
+  // Breaks are drawn only when asked about, and only when there is room for the word.
+  const early = (a, b) => hour(a.time) - hour(b.time), doubted = rows.filter(r => timed(r) && isBreakEntry(r) && needsCheck(r)).sort(early);
+  const shown = rows.filter(r => timed(r) && (!isBreakEntry(r) || (doubted.includes(r) && hour(r.end) - hour(r.time) >= 0.5))).sort(early);
+  if (!shown.length) return null;
+  // Runs of classes that overlap or touch by less than `slack`, earliest first.
+  const runs = (list, slack) => list.reduce((out, r) => {
+    const last = out[out.length - 1];
+    if (last && hour(r.time) < last.to + slack) { last.rows.push(r); last.to = Math.max(last.to, hour(r.end)); }
+    else out.push({ from: hour(r.time), to: hour(r.end), rows: [r] });
+    return out;
+  }, []);
+  const start = hour(shown[0].time), end = Math.max(...shown.map(r => hour(r.end))), hours = end - start;
+  const fit = Math.min(1, 8 / hours);
+  const block = ({ from, to, rows: at }) => {
+    const [first] = at, asks = at.filter(needsCheck), one = new Set(at.map(r => weekNames(r)[0])).size === 1, labs = at.every(r => r.type === 'lab');
+    const names = isBreakEntry(first) ? ['Break'] : one ? weekNames(first)
+      : labs ? [`${at.length} labs`] : [`${weekNames(first)[0]} +${at.length - 1}`, `${at.length} here`];
+    return { from: from - start, to: to - start, rows: at, names, sub: one && labs && (to - from) * fit >= 1.5 ? 'Lab' : '', asks, ask: !!asks.length };
+  };
+  const days = WEEK_DAYS.filter((d, i) => i < 5 || classes.some(r => r.day === d)).map(d => {
+    const here = shown.filter(r => r.day === d);
+    const blocks = runs(here.filter(r => !isBreakEntry(r)), 0).map(block);
+    doubted.filter(r => r.day === d).forEach(r => {
+      // A break inside a class would cover its name, so that class asks for it.
+      const [own] = runs([r], 0).map(block), over = blocks.find(b => b.from < own.to && own.from < b.to);
+      if (over) { over.asks.push(r); over.ask = true; } else if (shown.includes(r)) blocks.push(own);
+    });
+    return { day: d, none: !classes.some(r => r.day === d), blocks: blocks.sort((a, b) => a.from - b.from) };
+  });
+
+  // Times at the side: the start, the end, each start after a gap the whole week
+  // shares, then a class start inside any stretch longer than three hours.
+  const room = 0.6 / fit, marks = [start, end];
+  const add = t => marks.every(m => Math.abs(m - t) >= room) && marks.push(t);
+  runs(shown.filter(r => !isBreakEntry(r)), 0.01).forEach(run => add(run.from));
+  for (let i = 1; i < marks.sort((a, b) => a - b).length; i++) {
+    const [a, b] = [marks[i - 1], marks[i]], middle = (a + b) / 2;
+    const inside = shown.map(r => hour(r.time)).filter(t => t - a >= room && b - t >= room).sort((p, q) => Math.abs(p - middle) - Math.abs(q - middle));
+    if (b - a > 3 && inside.length) { marks.push(inside[0]); i = 0; }
+  }
+  const label = t => {
+    const minutes = Math.round(t * 60), said = formatDisplayTime(`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`);
+    return minutes % 60 ? said.replace(/ [AP]M$/, '') : said.replace(':00', '');
+  };
+  return { days, hours, fit, short: Math.max(0.5, Math.min(...classes.filter(timed).map(r => hour(r.end) - hour(r.time)), 1)),
+    marks: marks.map(t => ({ at: t - start, label: label(t) })) };
+}
+
+// The words and pieces every screen shares.
+const phoneWords = THIS => THIS.replace('this', 'This');
+const dayName = day => WEEK_DAY_NAMES[day] || day;
+// "3:00 to 6:00 PM", "11:00 AM to 1:00 PM"; a time that can't be read stays as it was.
+function timeSpan(row) {
+  const [from, to] = [row.time, row.end].map(t => formatDisplayTime(t || ''));
+  const half = / [AP]M$/.exec(to);
+  return `${half && from.endsWith(half[0]) ? from.slice(0, -3) : from} to ${to}`;
+}
+const actsHtml = (main, quiet = '') => `<div class="ttp-link-acts">${main}${quiet}</div>`;
+const mainButton = (label, call, id = '') => `<button type="button" class="btn-primary"${id && ` id="${id}"`} onclick="${call}">${label}</button>`;
+const quietButton = (label, call, id = '') => `<button type="button" class="ttp-link-quiet"${id && ` id="${id}"`} onclick="${call}">${label}</button>`;
+
+// A piece of the student's own photo. Drawn by drawPhotoPieces once it is on the page.
+const pieceHtml = (page, box, label) => page && box ? `<canvas class="ttp-piece" role="img" aria-label="${label}" data-box="${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}"></canvas>` : '';
+// The photo is kept only with the open sheet: closing it lets the photo go.
+const openPhotos = new WeakMap();
+// Where the writing sits in a piece `w` by `h` (grey pixels, 0 to 255): a word at one
+// end of a wide cell is shown close up, without a table line at the other end or a
+// speck above it.
+function writingIn(gray, w, h) {
+  const sorted = gray.slice().sort(), darkest = sorted[0], paper = sorted[Math.floor(sorted.length * 0.8)];
+  const whole = { x0: 0, x1: w, y0: 0, y1: h }, isInk = (x, y) => gray[y * w + x] < (paper + darkest) / 2;
+  if (paper - darkest < 30) return whole;
+  const parts = [];
+  for (let x = 0; x < w; x++) {
+    let ink = 0;
+    for (let y = 0; y < h; y++) if (isInk(x, y)) ink++;
+    if (ink < 2) continue;
+    const last = parts[parts.length - 1];
+    if (last && x - last.x1 <= h * 1.5) { last.x1 = x + 1; last.ink += ink; } else parts.push({ x0: x, x1: x + 1, ink });
+  }
+  const most = Math.max(0, ...parts.map(p => p.ink)), words = parts.filter(p => p.ink >= most * 0.2 && p.x1 - p.x0 > h * 0.2);
+  if (!words.length) return whole;
+  const x0 = words[0].x0, x1 = words[words.length - 1].x1;
+  const lines = Array.from({ length: h }, (_, y) => { let ink = 0; for (let x = x0; x < x1; x++) if (isInk(x, y)) ink++; return ink; });
+  const least = Math.max(...lines) * 0.1, inked = lines.map(n => n > least);
+  return { x0, x1, y0: inked.indexOf(true), y1: inked.lastIndexOf(true) + 1 };
+}
+
+function drawPhotoPieces(sheet, page) {
+  const canvases = [...sheet.querySelectorAll('canvas.ttp-piece')];
+  if (!page || !canvases.length) return;
+  if (!openPhotos.has(sheet)) openPhotos.set(sheet, new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = page;
+  }));
+  openPhotos.get(sheet).then(image => canvases.filter(c => c.isConnected).forEach(canvas => {
+    const [x0, y0, x1, y1] = canvas.dataset.box.split(',').map(Number), sharp = window.devicePixelRatio || 1;
+    const W = canvas.width = Math.round(canvas.clientWidth * sharp), H = canvas.height = Math.round(canvas.clientHeight * sharp);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    if (canvas.closest('.ttp-cant')) { ctx.drawImage(image, x0, y0, x1 - x0, y1 - y0, 0, 0, W, H); return; }
+    // Only this class, with a little air, on its own paper colour: the boxes around it stay out.
+    const AIR = 4, left = Math.max(0, Math.floor(x0) - AIR), top = Math.max(0, Math.floor(y0) - AIR);
+    const w = Math.min(image.width, Math.ceil(x1) + AIR) - left, h = Math.min(image.height, Math.ceil(y1) + AIR) - top;
+    const cut = document.createElement('canvas');
+    [cut.width, cut.height] = [w, h];
+    const read = cut.getContext('2d', { willReadFrequently: true });
+    read.drawImage(image, left, top, w, h, 0, 0, w, h);
+    const px = read.getImageData(0, 0, w, h).data, gray = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    const middle = gray.indexOf(gray.slice().sort()[Math.floor(gray.length * 0.7)]) * 4;
+    ctx.fillStyle = `rgb(${px[middle]} ${px[middle + 1]} ${px[middle + 2]})`;
+    ctx.fillRect(0, 0, W, H);
+    const at = writingIn(gray, w, h), x = Math.max(0, at.x0 - AIR), y = Math.max(0, at.y0 - AIR);
+    const wide = Math.min(w, at.x1 + AIR) - x, tall = Math.min(h, at.y1 + AIR) - y, edge = tall * 0.2;
+    const size = Math.min(W / (wide + edge), H / (tall + edge), 2.5 * sharp);
+    ctx.drawImage(cut, x, y, wide, tall, (W - wide * size) / 2, (H - tall * size) / 2, wide * size, tall * size);
+  })).catch(() => canvases.forEach(c => c.remove()));   // the check still works without it
+}
+
+function weekHtml(v) {
+  const week = weekShape(v.rows, v.needsCheck);
+  if (!week) return '';
+  const block = (day, b) => {
+    const all = b.rows.map(r => r.subject || 'no name yet');
+    const said = `${dayName(day)}, ${timeSpan({ time: b.rows[0].time, end: b.rows.reduce((a, r) => (timeToMinutes(r.end) > timeToMinutes(a) ? r.end : a), b.rows[0].end) })}, ${all.length > 1 ? `${all.length} classes: ${all.join(', ')}` : all[0]}${b.ask ? ', needs a check' : ''}`;
+    const [best, ...shorter] = b.names;
+    const look = [b.ask && 'ask', v.check && b.asks.includes(v.check.row) && 'cur', b.rows.includes(v.settled) && 'just'].filter(Boolean).join(' ');
+    return `<button type="button" class="ttp-wk-b ${look}" style="--y:${b.from};--h:${b.to - b.from}" aria-label="${escAttr_cd(said)}" onclick="${all.length > 1 ? `openReviewDay('${day}')` : `openReviewClass(${v.indexOf(b.rows[0])})`}">${
+      best ? `<b${shorter.length ? ` data-full="${escAttr_cd(best)}" data-short="${escAttr_cd(JSON.stringify(shorter))}"` : ''}>${escHtml_cd(best)}</b>` : ''}${b.sub ? `<small>${b.sub}</small>` : ''}</button>`;
+  };
+  return `<div class="ttp-wk" role="group" aria-label="Your week" style="--n:${week.days.length};--hours:${week.hours};--fit:${week.fit};--short:${week.short}">
+    <div class="ttp-wk-days">${week.days.map(d => `<span${d.none ? ' class="none"' : ''}>${d.day}</span>`).join('')}</div>
+    <div class="ttp-wk-times" aria-hidden="true">${week.marks.map(m => `<time style="--y:${m.at}">${m.label}</time>`).join('')}</div>
+    <div class="ttp-wk-body">${week.marks.map(m => `<i style="--y:${m.at}"></i>`).join('')}${week.days.map(d => `<div>${d.none ? '<div class="ttp-wk-none">None<br>found</div>' : ''}${d.blocks.map(b => block(d.day, b)).join('')}</div>`).join('')}</div>
+  </div>`;
+}
+
+// One doubtful class: what the scan thinks it is, that piece of the photo, and the
+// two answers. "Yes" is offered only when the class can be saved as it is.
+function checkHtml(v) {
+  if (!v.check) return '';
+  const { row, kind, at, of, same } = v.check, idx = v.indexOf(row);
+  const fix = field => `openReviewClass(${idx}${field ? `, '${field}'` : ''})`, remove = ['Remove it', `removePreviewEntry(${idx})`];
+  const [ask, why, no, yes] = {
+    name: ['What is this class?', '', remove, ['Add the name', fix('subject')]],
+    time: ['When is this class?', '', remove, ['Add the time', fix('time')]],
+    inside: ['Is there a break here?', 'It’s inside a class.', ['Fix it', fix()], remove],
+  }[kind] || ['Is this right?', { joined: 'This may be two names.', guess: 'The name is a guess.', clash: `Same time as ${escHtml_cd(same)}.` }[kind] || '', ['Fix it', fix()], ['Yes', `acceptPreviewRow(${idx})`]];
+  const group = v.allGroups && classRowGroups(row).join(', '), piece = pieceHtml(v.page, row.photo, 'This class in your photo');
+  const button = ([label, call]) => `<button type="button" onclick="${call}">${label}</button>`;
+  return `<div class="ttp-check"><div class="ttp-q"><h3>${ask}</h3>${of > 1 ? `<span>${at} of ${of}</span>` : ''}</div>
+    <div class="ttp-ck${piece ? ' has-piece' : ''}">${piece}<div>${kind === 'name' ? '' : `<b>${escHtml_cd(row.subject || 'Break')}</b>`}<small>${escHtml_cd(`${dayName(row.day)}${kind === 'time' ? '' : `, ${timeSpan(row)}`}`)}${group ? ` · ${escHtml_cd(group)}` : ''}</small>${why ? `<small>${why}</small>` : ''}</div></div>
+    <div class="ttp-yn">${button(no)}${button(yes)}</div></div>`;
+}
+
+const REVIEW_TYPES = [['lecture', 'Lecture'], ['lab', 'Lab'], ['tutorial', 'Tutorial'], ['project', 'Project'], ['off', 'Off']];
+
+// Each screen: { title, note, body }. `v` is what app.js knows (reviewView).
+const reviewScreens = {
+  week: v => ({
+    title: 'Is this your week?',
+    wide: v.hadChecks,
+    body: `${v.groupBar}${v.rows.some(r => !isBreakEntry(r)) ? '' : `<p class="ttp-note">No classes here yet.</p>`}${weekHtml(v)}${checkHtml(v)}${v.offNote}${
+      v.count ? actsHtml(v.saveButton, quietButton(v.allLabel, "openReviewStep('all')"))
+        : v.rows.length ? actsHtml(mainButton('Open the full list', "openReviewStep('all')"), quietButton('Add a class', 'addPreviewEntry()'))
+          : actsHtml(mainButton('Add a class', 'addPreviewEntry()'))}`
+  }),
+  weak: v => ({
+    title: 'This is all it could read',
+    note: 'Take the photo closer and in good light.',
+    body: weekHtml({ ...v, check: null }) + actsHtml(mainButton('Use a different photo', 'scanAnotherPhoto()'),
+      quietButton(v.count === 1 ? 'Check this class' : `Check these ${v.count} classes`, 'checkWeakRead()'))
+  }),
+  all: v => {
+    const row = r => {
+      const kind = REVIEW_TYPES.find(([t]) => t === r.type)?.[1], group = v.allGroups && classRowGroups(r).join(', ');
+      const says = r.type === 'lecture' || r.subject.endsWith(` ${kind}`) ? '' : kind;   // "OS Lab" says it already
+      const sub = [v.needsCheck(r) && '<span>Check</span>', isBreakEntry(r) ? !/^(recess|break|lunch|tea)\b/i.test(r.subject) && 'Not a class' : says, group && escHtml_cd(group)].filter(Boolean).join(' · ');
+      const idx = v.indexOf(r);
+      return `<li class="c2-row"><button type="button" class="c2-face" data-row="${idx}" onclick="openReviewClass(${idx})"><time>${escHtml_cd(formatDisplayTime(r.time || ''))}</time><span class="c2-nm">${c2NameHTML({ ...r, subject: r.subject || 'No name yet' })}${sub ? `<small>${sub}</small>` : ''}</span></button></li>`;
+    };
+    const days = WEEK_DAYS.map((day, i) => {
+      const here = v.rows.filter(r => r.day === day).sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+      const none = !v.link && i < 5 && !here.length && v.count;
+      return here.length || none ? `<h3 tabindex="-1" data-day="${day}">${dayName(day)}</h3>${none ? '<p class="ttp-note">None found</p>' : `<ul class="c2-rows">${here.map(row).join('')}</ul>`}` : '';
+    }).join('');
+    return {
+      body: `<div class="ttp-all">${days || '<p class="ttp-note">No classes here yet.</p>'}</div>${v.offNote}${
+        v.count ? actsHtml(v.saveButton, quietButton('Add a class', 'addPreviewEntry()')) : actsHtml(mainButton('Add a class', 'addPreviewEntry()'))}`
+    };
+  },
+  fix: v => {
+    const r = v.row, idx = v.indexOf(r), val = x => escAttr_cd(x || '');
+    const input = (label, key, value, hint, wide) => `<label${wide ? ' class="ttp-w"' : ''}>${label}<input type="text" class="form-input" id="preview-${key === 'subject' ? 'subject' : key}-${idx}" value="${val(value)}" placeholder="${hint}" onchange="updatePreviewEntry(${idx}, '${key}', this.value)"></label>`;
+    const pick = (label, key, options) => `<label>${label}<select class="form-select" onchange="updatePreviewEntry(${idx}, '${key}', this.value)">${options.map(([value, name]) => `<option value="${value}"${r[key] === value ? ' selected' : ''}>${name}</option>`).join('')}</select></label>`;
+    const piece = pieceHtml(v.page, r.photo, 'This class in your photo'), more = v.isNew || isBreakEntry(r);
+    return {
+      title: v.isNew ? 'Add a class' : escHtml_cd(`${dayName(r.day)}, ${formatDisplayTime(r.time || '')}`),
+      note: piece ? 'From your photo' : '',
+      body: `${piece}<div class="ttp-fix">${input('Subject', 'subject', r.subject, 'Subject name', true)}${input('Starts', 'time', formatDisplayTime(r.time || ''), '10:00 AM')}${input('Ends', 'end', formatDisplayTime(r.end || ''), '11:00 AM')}</div>
+        <p class="ttp-note ttp-fix-note">${fixNote(v)}</p>
+        <div class="ttp-fix" id="ttp-more"${more ? '' : ' hidden'}>${pick('Day', 'day', WEEK_DAYS.slice(0, 6).map(d => [d, dayName(d)]))}${pick('Type', 'type', REVIEW_TYPES)}${input('Room', 'room', r.room, 'Room')}${input('Code', 'code', r.code, 'Code')}${input('Teacher', 'teacher', r.teacher, 'Teacher', true)}</div>
+        ${actsHtml(mainButton('Done', 'finishReviewClass()'), `<div class="ttp-pair">${more ? '' : quietButton('More details', "document.getElementById('ttp-more').hidden = false; this.remove()")}${quietButton('Remove it', `removePreviewEntry(${idx})`)}</div>`)}`
+    };
+  },
+  // A student whose group has no labs on a sheet made for one group.
+  other: v => ({
+    body: `<h3 tabindex="-1">Which lab group are you in?</h3><ul class="c2-rows">${['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2'].filter(g => !v.groups.includes(g))
+      .map(g => `<li class="c2-row"><button type="button" class="c2-face ttp-link-plain" data-group="${g}" onclick="pickLinkGroup(this.dataset.group)"><span class="ttp-link-g">${g}</span></button></li>`).join('')}</ul>`
+  }),
+  term: v => ({ title: 'What are you saving?', note: '', body: `<div class="ttp-term">${semesterQuestion()}</div>${actsHtml(v.saveButton)}` }),
+  // Nothing worth reviewing, and the phone knows why.
+  cantRead: v => {
+    const [title, say, typeFirst] = {
+      unreadable: ['Too small to read', `This is what the ${v.device.replace('this ', '')} saw. Take it closer and in good light, or screenshot the original file.`],
+      across: ['The days run across the top', `${phoneWords(v.device)} can only read sheets with the days down the side.`, true],
+      shared: ['Several classes on one sheet', `${phoneWords(v.device)} can only read one. If yours has its own table, crop the photo to it.`, true],
+    }[v.problem];
+    const button = (type, make) => make(...(type ? ['Type it in instead', 'typeInsteadOfPhoto()', 'tt-error-manual-btn'] : ['Use a different photo', 'scanAnotherPhoto()', 'tt-error-upload-btn']));
+    return { title, body: `<div class="ttp-cant">${pieceHtml(v.page, v.spot, 'Part of your photo')}<p class="ttp-say">${say}</p></div>${actsHtml(button(typeFirst, mainButton), button(!typeFirst, quietButton))}` };
+  },
+};
+function fixNote({ row, inside }) {
+  return inside ? 'This break is inside a class on the same day. Remove it or change its time.'
+    : isBreakEntry(row) && row.subject ? 'Saved as a free slot, not a class. If it is a class, set Type to Lecture.' : '';
+}
+
   return {
     detectSkewAngle, rotateCanvasByAngle, isDarkDominantForInvert,
     preprocessImageForOCR, lightPageArea, bboxOfWords, splitLineByXGap,
@@ -3558,7 +3901,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     parseTimetableFromGrid, parseTimetableFromTextStream,
     looksLikeJunkTimetableRow, classClashes, layoutRuledByLines, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
-    expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText, learnCellShape, splitRuledCell, nameLooksJoined, rowsFromRuledCells,
+    expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText, learnCellShape, splitRuledCell, nameLooksJoined, phoneReadProblem, problemSpot, writingIn, clashesWith, weekShape, reviewScreens, fixNote, drawPhotoPieces, rowsFromRuledCells,
     readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells
   };
 }
