@@ -74,7 +74,8 @@ const bar = (p: Page) => p.evaluate(() => {
 const tap = async (p: Page, key: string) => { const b = (await p.locator(`.bottom-nav-item[data-nav="${key}"]`).boundingBox())!; await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
 const fine = async (p: Bar) => { expect(p.errs).toEqual([]); await p.context().close(); };
 const healthy = (n: any, where: string) => { expect(n.active.length, where).toBe(1); expect(n.inside, `${where}: tabs inside the bar`).toBe(true); expect(n.overlap, `${where}: tabs overlap`).toBe(false); expect(n.cut, `${where}: words cut`).toBe(false); };
-const phoneOnly = () => test.skip(test.info().project.name !== 'chromium-mobile', 'the bottom bar is phone size; run once');
+const onPhone = () => test.info().project.name !== 'chromium-desktop';   // Android size, and Safari's engine at iPhone size
+const phoneOnly = () => test.skip(!onPhone(), 'the bottom bar is phone size');
 const laptopOnly = () => test.skip(test.info().project.name !== 'chromium-desktop', 'the side menu is laptop size; run once');
 const box = (p: Page) => p.locator('#toast-container .toast.toast-show:not(.celebrate-card)');
 
@@ -177,9 +178,10 @@ test.describe('the nav bar keeps working', () => {
     await fine(p);
   });
 
-  test('a long name uses the short words, a long message uses the box', async ({ browser }) => {
+  test('a long name uses the short words, a long message uses the box', async ({ browser, browserName }) => {
     phoneOnly();
-    const p = await open(browser, { w: 320 });
+    // Safari's letters are a little wider: at 320 even the short words go to the box. No current iPhone is under 375.
+    const p = await open(browser, { w: browserName === 'webkit' ? 340 : 320 });
     await send(p, { say: 'Universal Human Values 100.0%', short: 'Now 100.0%' }); await tick(p, 700); expect((await st(p)).t).toBe('Now 100.0%'); healthy(await bar(p), 'long name');
     await clear(p); await send(p, { say: 'Your phone’s storage is full' }, 'Your phone’s storage is full'); await tick(p, 700); expect((await st(p)).phase).toBe(''); await expect(box(p)).toContainText('storage is full'); await fine(p);
   });
@@ -217,7 +219,7 @@ test.describe('the nav bar keeps working', () => {
 
 test.describe('when the tab cannot, the box does', () => {
   test('with the file blocked, tabs work and the box appears', async ({ browser }, info) => {
-    const p = await open(browser, { blocked: true, w: info.project.name === 'chromium-mobile' ? 393 : 1280 });
+    const p = await open(browser, { blocked: true, w: onPhone() ? 393 : 1280 });
     await send(p, TALK.say, 'Marked Present'); await tick(p, 700); await expect(box(p)).toContainText('Marked Present');
     for (const [t] of TABS) { if (w(p) < 768) await tap(p, t); else await p.locator(`.sidebar .nav-item[data-nav="${t}"]`).first().click(); await tick(p, 40); expect((await bar(p)).page).toBe(t); }
     await fine(p);
@@ -267,7 +269,7 @@ test.describe('when the tab cannot, the box does', () => {
 
 test.describe('fair to everyone', () => {
   test('keyboard focus on Undo pauses it, and focus is not lost', async ({ browser }, info) => {
-    const p = await open(browser, { w: info.project.name === 'chromium-mobile' ? 393 : 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000);
+    const p = await open(browser, { w: onPhone() ? 393 : 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000);
     await p.locator('.cd-say').focus(); await tick(p, 20000); expect((await st(p)).phase).toBe('do');
     await p.evaluate(() => (document.activeElement as HTMLElement).blur()); await tick(p, 6500); expect((await st(p)).phase).toBe('do'); await tick(p, 700); expect((await st(p)).phase).toBe('');
     await send(p, TALK.say); await tick(p, 4600); await p.locator('.cd-say').focus(); await p.keyboard.press('Enter'); await tick(p, 50);

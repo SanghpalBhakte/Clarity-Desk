@@ -1,5 +1,12 @@
-name: Install Chromium
-description: Playwright's Chromium with its system packages, retried, falling back to the browser alone.
+name: Install a test browser
+description: Playwright's Chromium (or WebKit) with its system packages, retried, falling back to the browser alone.
+inputs:
+  browser:
+    description: chromium or webkit (Safari's engine)
+    default: chromium
+  seconds:
+    description: How long one try may take. WebKit needs many more system packages than Chromium.
+    default: '60'
 
 # GitHub's runners sometimes cannot reach Ubuntu's apt mirrors, which failed whole runs for
 # reasons that have nothing to do with the code. Retry, then fall back to the browser alone
@@ -10,11 +17,14 @@ runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        BROWSER: ${{ inputs.browser }}
+        SECONDS_PER_TRY: ${{ inputs.seconds }}
       run: |
         for attempt in 1 2; do
-          timeout 60 npx playwright install --with-deps chromium && exit 0
+          timeout "$SECONDS_PER_TRY" npx playwright install --with-deps "$BROWSER" && exit 0
           echo "Install attempt $attempt failed or hung; retrying"
           sleep 15
         done
         echo "apt is unreachable: installing the browser without system packages"
-        npx playwright install chromium
+        npx playwright install "$BROWSER"
