@@ -92,18 +92,18 @@ const redact = (s) => String(s)
 // sample-07 (Dec 2026 SY-AIDS phone photo, three batches per lab cell) has
 // no measurement yet: its AI floor is the goal, every class read in one scan.
 // sample-08 and sample-09 (made-up, 24 classes) must give 22 of 24 online.
-// On the phone (raised 2026-12-25): 42/46, 14/46, 17/43, 43/43, 20/24, 18/24.
+// On the phone (raised 2026-12-26): 42/46, 34/46, 17/43, 43/43, 20/24, 18/24.
 const FLOORS = AI_MODE || REPLAY
   ? { 'sample-01': { recall: 0.85, precision: 0.90 }, 'sample-02': { recall: 0.85, precision: 0.90 }, 'sample-03': { recall: 0.80, precision: 0.70 }, 'sample-07': { recall: 0.90, precision: 0.90 }, 'sample-08': { recall: 0.91, precision: 0.90 }, 'sample-09': { recall: 0.91, precision: 0.90 } }
   : kitIdx !== -1 ? {} // another kit reuses these names
-  : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.25, precision: 0.35 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
+  : { 'sample-01': { recall: 0.85, precision: 0.85 }, 'sample-02': { recall: 0.70, precision: 0.70 }, 'sample-03': { recall: 0.35, precision: 0.40 }, 'sample-07': { recall: 0.95, precision: 0.95 }, 'sample-08': { recall: 0.75, precision: 0.75 }, 'sample-09': { recall: 0.70, precision: 0.70 } };
 
-// The same for what the student sees in the review, on the phone (2026-12-25):
+// The same for what the student sees in the review, on the phone (2026-12-26):
 // [fewest hours with the right class, most wrong classes that look Ready].
 // Lower the second number when a fix makes it possible; never raise it.
 const SEEN = AI_MODE || REPLAY ? {}
-  : kitIdx === -1 ? { 'sample-01': [42, 0], 'sample-02': [3, 3], 'sample-03': [20, 0], 'sample-07': [42, 0], 'sample-08': [23, 0], 'sample-09': [23, 0] }
-  : path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-07': [56, 0], 'sample-08': [0, 0], 'sample-09': [0, 0], 'sample-10': [0, 2], 'sample-11': [55, 0], 'sample-12': [50, 0] }
+  : kitIdx === -1 ? { 'sample-01': [42, 0], 'sample-02': [32, 0], 'sample-03': [20, 0], 'sample-07': [42, 0], 'sample-08': [23, 0], 'sample-09': [23, 0] }
+  : path.basename(KIT) === 'scanner-practice-kit' ? { 'sample-07': [56, 0], 'sample-08': [0, 0], 'sample-09': [0, 0], 'sample-10': [0, 0], 'sample-11': [55, 0], 'sample-12': [50, 0] }
   : {};
 
 // ── Build a page containing the real pipeline slice of app.js ─────────

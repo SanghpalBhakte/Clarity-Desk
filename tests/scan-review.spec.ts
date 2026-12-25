@@ -413,6 +413,23 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 900 
   });
 }
 
+// A weak photo read on the phone (2026-12-26): neither of its reads was good, so
+// every row says Check, breaks too. The student can still save what is right.
+for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 900 }]) {
+  test(`At ${viewport.width} px a scan with a check on every row says so, and can still be saved`, async ({ page }) => {
+    const rows = DEMO_SCAN.slice(0, 7).map(r => ({ ...r, isUncertain: true }));   // six classes and a break
+    const review = await openReview(page, viewport, rows);
+    await expect(review).toContainText(`${rows.length} rows need a check`);
+    for (let i = 0; i < rows.length; i++) await expect(review.locator(`#preview-row-${i}`)).toContainText('Check');
+    await expect(review).not.toContainText('Ready');
+    await review.getByRole('button', { name: /Confirm & Save Schedule/ }).click();
+    await confirmReplace(page);
+    await expect(review).toBeHidden();
+    const saved = Object.values(await savedTimetable(page)).flat();
+    expect(saved).toHaveLength(rows.length);
+  });
+}
+
 // Spec review (PR #661): the break doubt never leaks into class rows.
 test('A doubtful class switched to Off and back still asks for a check', async ({ page }) => {
   const review = await openReview(page, { width: 1280, height: 900 }, SCAN);
