@@ -17,17 +17,27 @@ const CSS = `
 [data-theme="midnight-ink"] .cd-say[data-phase=win]{color:#111214}
 .cd-say .g{position:absolute;inset:0;transform:scaleX(0);transform-origin:0 0;background:color-mix(in srgb,var(--c2-on-bg) 76%,var(--c2-on-ink))}
 .cd-say .w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:pre;font-variant-numeric:tabular-nums}
+.cd-say .w svg{width:1em;height:1em;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1}
+.cd-say .n{line-height:1.3}
+.cd-say .roll{display:inline-block;height:1.3em;overflow:hidden;vertical-align:top;-webkit-mask:linear-gradient(transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(transparent,#000 14%,#000 86%,transparent)}
+.cd-say .roll span,.cd-say .roll i{display:block;font-style:normal}
+.cd-say .roll span{padding-top:.15em}
+.cd-say .roll i{height:1em;line-height:1}
+.cd-say[data-phase=do]:active .w{transform:scale(.95)}
+.cd-was{position:absolute!important;z-index:2;margin:0!important;overflow:hidden;pointer-events:none!important}
 .bottom-nav.cd-on .bottom-nav-item.active{min-width:var(--cd-w)!important;flex-shrink:0!important}
 .bottom-nav.cd-on .bottom-nav-item>span{transition:none!important}
 .bottom-nav.cd-big .bottom-nav-item:not(.active){opacity:.4}
 .sidebar .cd-lab{visibility:hidden!important}
-.sidebar .cd-say{background:transparent;color:var(--c2-ink);border-radius:8px}
+.sidebar .cd-say{background:transparent;color:var(--c2-ink);border-radius:8px;transform-origin:0 50%}
 .sidebar .cd-say[data-phase=win]{background:transparent;color:var(--c2-ok)}
 .sidebar .cd-say .w{justify-content:flex-start}
 .sidebar .cd-say .g{display:none}
 @media(prefers-reduced-motion:reduce){.cd-say{transition:none}}`;
 
 const CALM = 'cubic-bezier(.16,1,.3,1)';
+const ROLL = 1100;     // how long the digits take to reach the new number
+const TICK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="M4 10.8l4.2 4.2L16.5 5.5"/></svg>';
 
 // When each part shows, in ms after the tap. The first 600 ms belong to the page's own reply
 // (tab.lead changes that). Then the words, the whole bar for a rare win, and the held action.
@@ -53,7 +63,7 @@ export function digitSteps(from, to) {
   });
 }
 
-export function createTabAnswer({ toBox, run, pause, resume }) {
+export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
   const nav = document.querySelector('.bottom-nav'), side = document.querySelector('.sidebar');
   const css = document.createElement('style');
   css.textContent = CSS;
@@ -62,7 +72,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
   el.type = 'button';
   el.className = 'cd-say';
   const pen = document.createElement('canvas').getContext('2d');
-  let cur = null, steps = [], step = null, tab = null, timer = 0, guard = 0, shade = null, leaving = null;
+  let cur = null, steps = [], step = null, tab = null, timer = 0, guard = 0, shade = null, leaving = null, landing = 0, hints = 0, touch = null;
 
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const seen = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
@@ -74,7 +84,9 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     || (matchMedia('(pointer: coarse)').matches && !!document.activeElement && document.activeElement.matches('input, textarea, [contenteditable]:not([contenteditable="false"])'));
 
   // The words that go with a part, and the biggest size that fits them. null: they do not fit.
-  const words = (part) => (part === 'do' ? [cur.action.label] : part === 'win' ? [cur.tab.win] : [cur.tab.say, cur.tab.short]).filter(Boolean);
+  // The first three times on a touch screen the held action says how: "Tap to undo".
+  const hint = () => (cur.hint ? 'Tap to undo' : '');
+  const words = (part) => (part === 'do' ? [hint(), cur.action.label] : part === 'win' ? [cur.tab.win] : [cur.tab.say, cur.tab.short]).filter(Boolean);
   function fit(h, part) {
     const css2 = (e) => getComputedStyle(e), rem = parseFloat(css2(document.documentElement).fontSize) / 16;
     // The other tabs at rest, never as they are mid-shrink after a tab change.
@@ -86,7 +98,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     for (const text of words(part)) {
       for (let size = (part === 'do' ? 14 : 18) * rem; size >= 14 * rem - 0.01; size -= 0.5) {
         pen.font = `${part === 'do' ? 700 : 600} ${size}px ${css2(nav).fontFamily}`;
-        const w = Math.ceil(pen.measureText(text).width) + (size > 16 ? 34 : 24);
+        const w = Math.ceil(pen.measureText(text).width + (part === 'say' && cur.tab.tick ? size * 1.35 : 0)) + (size > 16 ? 34 : 24);
         if (w <= max) return { text, size, w: part === 'win' ? max : Math.max(w, part === 'do' ? Math.min(100, max) : 0) };
       }
     }
@@ -147,17 +159,51 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
       el.tabIndex = -1;
       el.setAttribute('aria-hidden', 'true');
     }
-    if (fresh) write(k.text);
+    if (fresh) write(k.text, part);
     tab = a;
     return true;
   }
-  function write(text) {
-    const w = document.createElement('span');
+  function write(text, part) {
+    clearTimeout(landing);
+    const w = document.createElement('span'), move = !still(), { from, to, tick, up } = cur.tab;
     w.className = 'w';
-    w.textContent = text;
+    const rolls = part === 'say' && move && from != null && to != null ? roll(w, text, from.toFixed(1), to.toFixed(1)) : [];
+    if (!rolls.length) w.textContent = text;
+    if (part === 'say' && tick) w.insertAdjacentHTML('afterbegin', TICK);
     el.replaceChildren(w);
     shade = null;
-    if (!still()) w.animate([{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: CALM });
+    if (!move) return;
+    w.animate([{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: CALM });
+    rolls.forEach((e) => e.animate([{ transform: 'none' }, { transform: e.style.transform }], { duration: ROLL, easing: 'cubic-bezier(.3,0,.1,1)' }));
+    const line = w.querySelector('path');
+    if (line) line.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 320, delay: 140, easing: 'ease-out', fill: 'backwards' });
+    if (part === 'say' && up) landing = setTimeout(land, ROLL);
+  }
+  // One clipped column for each digit that changes. The exact words stay in data-t.
+  function roll(w, text, from, to) {
+    const i = text.lastIndexOf(to), n = document.createElement('span'), cols = [];
+    if (i < 0) return cols;
+    n.className = 'n';
+    n.append(text.slice(0, i));
+    for (const list of digitSteps(from, to)) {
+      if (list.length === 1) { n.append(list[0]); continue; }
+      const box = document.createElement('span'), col = document.createElement('span');
+      box.className = 'roll';
+      list.forEach((d) => { const e = document.createElement('i'); e.textContent = d; col.append(e); });
+      col.style.transform = `translateY(${1 - list.length}em)`;
+      box.append(col);
+      n.append(box);
+      cols.push(col);
+    }
+    n.append(text.slice(i + to.length));
+    if (cols.length) w.append(n);
+    return cols;
+  }
+  // The number arrives: one small swell and one short buzz.
+  function land() {
+    if (!el.isConnected || !step || step.phase !== 'say') return;
+    el.animate([{ transform: 'none' }, { transform: 'scale(1.05)' }, { transform: 'none' }], { duration: 260, easing: 'ease-in-out' });
+    if (haptic) haptic(12);
   }
 
   const elapsed = (t) => t.duration - (t.timer ? t.remaining - (Date.now() - t.startedAt) : t.remaining);
@@ -170,6 +216,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     const e = elapsed(t), now = steps.find((s) => e < s.until - 1) || steps[steps.length - 1];
     if (now !== step && e >= now.at - 1) {
       step = now;
+      if (now.phase === 'do' && t.hint === undefined && t.action.label === 'Undo' && host() === nav && matchMedia('(pointer: coarse)').matches) t.hint = hints++ < 3;
       if (!draw(now.phase)) { giveUp(); return; }
       if (now.phase === 'do') guard = performance.now() + 350;
     }
@@ -206,6 +253,7 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
 
   function end() {
     clearTimeout(timer);
+    clearTimeout(landing);
     cur = step = tab = null;
     watcher.disconnect();
     if (!el.isConnected) return;
@@ -240,6 +288,37 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     watcher.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true });
   }
 
+  // Redraws the page once. If the finger was on Today's card, the old card stays on top for a
+  // moment with a hole growing from the finger. The real card is never touched, so it works at once.
+  function spread(render) {
+    let old = null;
+    const at0 = touch;
+    touch = null;
+    try {
+      if (at0 && at0.card && at0.card.isConnected && performance.now() - at0.t < 1000 && !still()) old = at0.card.cloneNode(true);
+    } catch (_) { old = null; }
+    render();
+    if (!old) return;
+    try {
+      const card = document.querySelector('#page-dashboard .c2-card');
+      if (!card || !card.offsetParent) return;
+      const b = card.getBoundingClientRect(), x = at0.x - b.left, y = at0.y - b.top, w = b.width, h = b.height;
+      if (x < 0 || y < 0 || x > w || y > h) return;
+      for (const e of [old, ...old.querySelectorAll('*')]) {
+        for (const a of [...e.attributes]) if (/^(id|onclick|data-|aria-)/.test(a.name)) e.removeAttribute(a.name);
+      }
+      // Its own name, so nothing that looks for the class card can find the copy.
+      old.className = old.matches('.c2-now, .c2-eve') ? 'cd-was cd-was-now' : 'cd-was';
+      old.inert = true;
+      old.setAttribute('aria-hidden', 'true');
+      Object.assign(old.style, { left: `${card.offsetLeft}px`, top: `${card.offsetTop}px`, width: `${w}px`, height: `${h}px` });
+      const hole = (r) => `path(evenodd, "M0 0H${w}V${h}H0Z M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z")`;
+      card.parentNode.append(old);
+      const go = old.animate([{ clipPath: hole(1) }, { clipPath: hole(Math.ceil(Math.hypot(Math.max(x, w - x), Math.max(y, h - y)))) }], { duration: 620, easing: 'cubic-bezier(.4,.2,.4,1)', fill: 'forwards' });
+      go.onfinish = go.oncancel = () => old.remove();
+    } catch (_) { old.remove(); }
+  }
+
   // Anything unexpected in here: the message goes to the box and the bar is left plain.
   function safe(fn, otherwise) {
     return (...args) => {
@@ -253,6 +332,9 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
     };
   }
 
+  document.addEventListener('pointerdown', (e) => {
+    touch = { x: e.clientX, y: e.clientY, t: performance.now(), card: e.target.closest && e.target.closest('#page-dashboard .c2-card') };
+  }, { capture: true, passive: true });
   el.addEventListener('click', safe((e) => {
     e.stopPropagation();
     if (cur && step && step.phase === 'do' && performance.now() >= guard) run(cur);
@@ -262,5 +344,5 @@ export function createTabAnswer({ toBox, run, pause, resume }) {
   window.addEventListener('resize', safe(again));
   document.addEventListener('focusin', safe(look));
 
-  return { show: safe(show, false), hide: safe((t) => { if (cur === t) end(); }), sync: safe(sync) };
+  return { show: safe(show, false), hide: safe((t) => { if (cur === t) end(); }), sync: safe(sync), spread };
 }

@@ -261,7 +261,7 @@ test.describe('when the tab cannot, the box does', () => {
     const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 6000);
     await p.evaluate(() => (window as any).showToast('Couldn’t sync', 'fail')); await tick(p, 100); expect((await st(p)).phase).toBe(''); await expect(box(p)).toContainText('Couldn’t sync');
     await tick(p, 20000); await p.getByRole('button', { name: 'Dismiss notification' }).click(); await tick(p, 100);
-    expect(await st(p)).toEqual({ phase: 'do', t: 'Undo' }); await tick(p, 5000); expect((await st(p)).phase).toBe('do'); await tick(p, 1200); expect((await st(p)).phase).toBe(''); await fine(p);
+    expect((await st(p)).phase).toBe('do'); await tick(p, 5000); expect((await st(p)).phase).toBe('do'); await tick(p, 1200); expect((await st(p)).phase).toBe(''); await fine(p);
   });
 });
 
@@ -375,5 +375,64 @@ test.describe('marks and tasks', () => {
     phoneOnly();
     const p = await open(browser), before = await att(p); await mark(p); await tick(p, 4600); await tap(p, 'subjects'); await tick(p, 600);
     await p.locator('.cd-say').tap(); await tick(p, 300); expect(JSON.parse((await att(p))!)).toEqual(JSON.parse(before!)); expect((await bar(p)).page).toBe('subjects'); await fine(p);
+  });
+});
+
+test.describe('the feel', () => {
+  const buzz = (p: Page) => p.evaluate(() => (window as any).__buzz);
+  const mark = (p: Page, how = 'attended') => p.locator(`.c2-card [data-c2-mark="${how}"]`).first().tap();
+  // The digit each rolling column is showing right now.
+  const digits = (p: Page) => p.evaluate(() => [...document.querySelectorAll('.cd-say .roll')].map((c) => { const b = c.getBoundingClientRect(), mid = b.top + b.height / 2; return [...c.querySelectorAll('i')].find((i) => { const q = i.getBoundingClientRect(); return q.top <= mid && mid < q.bottom; })?.textContent; }).join(''));
+
+  test('the digits roll from the old number and land on the new one', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, { say: 'DEMP 69.7%', from: 68.8, to: 69.7 }); await p.clock.runFor(610);
+    expect((await st(p)).t).toBe('DEMP 69.7%'); expect(await digits(p), 'the places that change, before they move').toBe('88');
+    await p.waitForTimeout(700); const mid = await digits(p); expect(mid).not.toBe('88'); await p.waitForTimeout(1300); expect(await digits(p)).toBe('97');
+    expect(await p.locator('.cd-say .w').evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain('tabular-nums');
+    await clear(p); await send(p, { say: 'DEMP 66.6%', from: 68.8, to: 66.6 }); await p.clock.runFor(610); await p.waitForTimeout(2000); expect(await digits(p)).toBe('66'); await fine(p);
+  });
+
+  test('buzz: a light one on the tap, a firmer one when the number lands; Absent has no landing', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await p.evaluate(() => { (window as any).__buzz = []; });
+    await mark(p); await tick(p, 700); expect(await buzz(p)).toEqual([8]); await tick(p, 2000); expect(await buzz(p)).toEqual([8, 12]);
+    await tick(p, 2000); await p.locator('.cd-say').tap(); await tick(p, 300); await p.evaluate(() => { (window as any).__buzz = []; });
+    await mark(p, 'skipped'); await tick(p, 5000); expect(await buzz(p)).toEqual([8]); await fine(p);
+  });
+
+  test('the first three say Tap to undo, then just Undo', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), seen: string[] = [];
+    for (let i = 0; i < 4; i++) { await clear(p); await send(p, TALK.say); await tick(p, 4600); seen.push((await st(p)).t); healthy(await bar(p), `hint ${i}`); }
+    expect(seen).toEqual(['Tap to undo', 'Tap to undo', 'Tap to undo', 'Undo']); await fine(p);
+  });
+
+  test('a finished task draws a tick beside Done', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, { say: 'Done', tick: true }); await tick(p, 700);
+    await expect(p.locator('.cd-say svg')).toHaveCount(1); healthy(await bar(p), 'tick'); await tick(p, 4000); await expect(p.locator('.cd-say svg')).toHaveCount(0); await fine(p);
+  });
+
+  test('the card changes from the finger outwards and leaves nothing behind', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser), before = await p.locator('#page-dashboard .c2-card').count(); await mark(p);
+    await expect(p.locator('.cd-was')).toHaveCount(1); await expect(p.locator('.cd-was')).toHaveAttribute('aria-hidden', 'true');
+    await expect(p.locator('#page-dashboard .c2-card'), 'only one class card, even now').toHaveCount(before);
+    expect(await p.locator('.cd-was [data-c2-mark], .cd-was [id], .cd-was[data-row]').count()).toBe(0);
+    await tick(p, 800); await expect(p.locator('.cd-was')).toHaveCount(0); await expect(p.locator('#page-dashboard .c2-card')).toHaveCount(before); await fine(p);
+  });
+
+  test('Change works while the card is still changing', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await mark(p); await p.waitForTimeout(100);
+    const b = (await p.locator('.c2-card').getByRole('button', { name: /change/i }).first().boundingBox())!; await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(p.locator('body')).toHaveClass(/c2-sheeted/); await fine(p);
+  });
+
+  test('reduced motion: the card changes at once and the number does not roll', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser, { reduce: true }); await mark(p); await p.clock.runFor(30);
+    await expect(p.locator('.cd-was')).toHaveCount(0); expect(await p.locator('.cd-say .roll').count()).toBe(0); expect((await st(p)).t).toBe('DEMP 69.7%'); await fine(p);
   });
 });

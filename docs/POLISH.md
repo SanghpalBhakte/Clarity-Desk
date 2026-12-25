@@ -51,9 +51,17 @@ Motion shows that something happened or where something went. It never asks for 
   animates layout and older phones stay smooth.
 - Nothing loops forever except a spinner while something loads. A hint moves a few times and then rests.
 - The one bounce is the tab bar tap and ticking a task. Nothing else bounces.
+- An answer that lands (the new percentage after Present) swells by 5% once. Absent has no swell and no landing buzz.
 - Today's card turns with the finger and settles with some weight, without bouncing. One side shows at a time, never mirrored.
 - Reduce Motion: no slides, lifts, turns or loops; changes are instant.
 - Checked by `tests/verify_style_tokens.mjs`: no `transition: all`, and loose transition speeds do not grow.
+
+## Answers in the nav bar
+
+- After a tap, the open tab says the result in two or three words ("DEMP 69.7%"), then holds Undo for 8 seconds.
+  The box above the bar is only for what does not fit there: failures, reasons, and messages while a sheet is open.
+- It never covers another tab, never moves a tab out of reach, and never takes a tap unless it shows Undo.
+- One message at a time. The newest tap is answered at once. No red, no emoji, no course codes.
 
 ## Big screens
 

@@ -15491,7 +15491,7 @@ window.setAttendance = function(dateStr, classKey, status) {
   } else {
     data[dateStr][classKey] = status;
     rememberMarkSubjects(dateStr, classesForMarkKeys(dateStr, [classKey]));
-    haptic();
+    haptic(8);
     const logged = status === 'attended' ? 'Present' : (ATT_STATUS_LABEL[status] || 'Absent');
     const type = status === 'attended' ? 'success' : 'info';
     // Counted before this mark is saved, as before.
@@ -15509,7 +15509,7 @@ window.setAttendance = function(dateStr, classKey, status) {
       // With counts: "DS · 100% · on target" (short enough for a phone; the live row keeps the full line).
       const short = standing.replace(/ to reach \d+%$/, '');
       // Only Present and Absent move the number; "Didn't happen" and OD say their own name.
-      const tab = markTab(cls ? c2Short(cls) : '', logged.replace(/^OD · waiting.*/, 'OD waiting').replace(' ·', ''), pctBefore, status === 'attended' || status === 'skipped' ? standingPct(standing) : null);
+      const tab = markTab(cls ? c2Short(cls) : '', logged.replace(/^OD · waiting.*/, 'OD waiting').replace(' ·', ''), pctBefore, status === 'attended' || status === 'skipped' ? standingPct(standing) : null, status === 'attended');
       showUndoToast(standing ? `${c2Short(cls)} · ${logged} · ${short}${streak >= 3 ? ` · ${streak} in a row` : ''}` : msg, undo, type, { where: true, key: `done:att:${dateStr}:${classKey}`, tab });
     };
   }
@@ -15518,7 +15518,7 @@ window.setAttendance = function(dateStr, classKey, status) {
   if (showToastAfterSave) showToastAfterSave();
   maybeCelebrateAttendanceTarget(wasOnTarget);
   syncToCloud();
-  rerenderAttendancePages();
+  if (window.tabAnswer) window.tabAnswer.spread(rerenderAttendancePages); else rerenderAttendancePages();
 };
 
 function rerenderAttendancePages() {
@@ -18696,8 +18696,8 @@ function standingForClass(c) {
 // The number the standing line opens with, cut to one decimal so 74.96% never reads as 75; null with no figures.
 const standingPct = (line) => { const m = /^(?:Lab )?(\d+(?:\.\d+)?)%/.exec(line); return m ? Math.floor(Number(m[1]) * 10 + 1e-6) / 10 : null; };
 // What the open tab says after a mark: "DEMP 69.7%", rolling from the old number (tab-answer.js).
-function markTab(name, logged, was, now) {
-  return now === null ? { say: logged } : { say: `${name} ${now.toFixed(1)}%`, short: `Now ${now.toFixed(1)}%`, from: was, to: now };
+function markTab(name, logged, was, now, up) {
+  return now === null ? { say: logged } : { say: `${name} ${now.toFixed(1)}%`, short: `Now ${now.toFixed(1)}%`, from: was, to: now, up };
 }
 
 // End of semester, from the ERP's "Total Sessions" (planned count):
@@ -25612,7 +25612,7 @@ function celebrateTaskDone(undo, task) {
     whenCelebrationReady(() => {
       if (pendingCount() === 0) drawCelebration('🎉', 'All caught up', 'Every task is done. Nice work.', () => pendingCount() === 0);
     });
-  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}`, tab: { say: 'Done', lead: 300, sayUntil: 3000 } });
+  } else showUndoToast('is done', undo, 'done', { item: task.title, where: true, key: `done:task:${task.id}`, tab: { say: 'Done', tick: true, lead: 300, sayUntil: 3000 } });
 }
 
 // Undo for a tick or an untick: puts the task's status back to what it was.
@@ -25908,7 +25908,7 @@ function init() {
 
   // Short messages answer in the open tab; without this file they use the box.
   import('./tab-answer.js').then(m => {
-    window.tabAnswer = m.createTabAnswer({ toBox: toastToBox, pause: toastPause, resume: toastResume, run: t => t.el.querySelector('.toast-action')?.click() });
+    window.tabAnswer = m.createTabAnswer({ haptic, toBox: toastToBox, pause: toastPause, resume: toastResume, run: t => t.el.querySelector('.toast-action')?.click() });
   }).catch(() => {});
 
   try { performance.mark('cd-app-ready'); } catch (e) {}
