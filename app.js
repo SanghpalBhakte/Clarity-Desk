@@ -25451,7 +25451,7 @@ function init() {
     navigator.serviceWorker.register('./sw.js').then(reg => {
       // A version left waiting by an earlier visit takes over now (#598).
       askWaitingWorkerToTakeOver(reg);
-      reg.update();
+      reg.update().catch(() => {});   // no network: the saved version stays
 
       // A new SW version can finish installing while this page is still
       // open (common on mobile, where the app is backgrounded rather than

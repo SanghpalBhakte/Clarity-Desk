@@ -216,7 +216,9 @@ test('saving with a problem opens that class at the field to fix', async ({ page
   await save(page);
 });
 
-test('Keyboard open (short screen): the field and Done are both in view', async ({ page }) => {
+test('Keyboard open (short screen): the field and Done are both in view', async ({ page, browserName }) => {
+  // A real iPhone scrolls the tapped field above its keyboard by itself; a script's focus() does not.
+  test.skip(browserName === 'webkit', 'needs a real iPhone keyboard');
   await openReview(page, { width: 390, height: 420 });   // about what is left above a phone keyboard
   await button(page, 'Add the name').click();
   const field = sheet(page).locator('#preview-subject-2');

@@ -199,7 +199,8 @@ test.describe('Today on a phone', () => {
   test('opens at the top, and a Present tap does not replay the greeting animation', async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => (window as any).navigate('settings'));
-    await page.evaluate(() => window.scrollTo(0, 1500));
+    // 'instant': the page glides by default, and Safari's engine has not moved yet when asked straight after.
+    await page.evaluate(() => window.scrollTo({ top: 1500, behavior: 'instant' }));
     expect(await page.evaluate(() => window.scrollY), 'settings scrolled').toBeGreaterThan(0);
     await page.evaluate(() => (window as any).navigate('dashboard'));
     expect(await page.evaluate(() => window.scrollY), 'Today scroll offset').toBe(0);
