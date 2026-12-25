@@ -267,16 +267,11 @@ function preprocessImageForOCR(base64Data, mimeType, report = null) {
         }
       }
 
-      const asTaken = report && document.createElement('canvas');
-      if (report) {
-        asTaken.width = width;
-        asTaken.height = height;
-        asTaken.getContext('2d').drawImage(canvas, 0, 0);
-      }
-
       // 2. Grayscale & contrast enhancement with dynamic range expansion & soft S-curve
       const imageData = ctx.getImageData(0, 0, width, height);
       const data = imageData.data;
+      // The pixels, not a second canvas: Safari can put off copying a canvas until after this one is grey.
+      const asTaken = report && ctx.getImageData(0, 0, width, height);
 
       const grayValues = new Uint8ClampedArray(data.length / 4);
       for (let i = 0, j = 0; i < data.length; i += 4, j++) {
@@ -463,9 +458,8 @@ function preprocessImageForOCR(base64Data, mimeType, report = null) {
       // (see reencodeDataUrl), so its payload is unchanged.
       const resultDataUrl = trimmedCanvas.toDataURL('image/png');
       if (report) {
-        trimmedCtx.drawImage(asTaken, left, top, trimW, trimH, 0, 0, trimW, trimH);
+        trimmedCtx.putImageData(asTaken, -left, -top);
         report.page = trimmedCanvas.toDataURL('image/jpeg', 0.85);
-        asTaken.width = asTaken.height = 1;
       }
 
       // Free buffers immediately to avoid memory leaks

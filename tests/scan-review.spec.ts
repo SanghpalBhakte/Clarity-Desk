@@ -237,7 +237,8 @@ test('a class can be added and removed; one left empty is not kept', async ({ pa
   await sheet(page).getByLabel('Subject').fill('Physics');
   await button(page, 'Done').click();
   await expect(sheet(page).locator('.ttp-all .c2-row')).toHaveCount(3);
-  await button(page, /Database Management Systems/).click();
+  await sheet(page).locator('[data-row="1"]').click();   // by place: a narrow screen shows "DBMS"
+  await expect(sheet(page).getByLabel('Subject')).toHaveValue('Database Management Systems');
   await button(page, 'Remove it').click();
   await save(page);
   const tt = await savedTimetable(page);
