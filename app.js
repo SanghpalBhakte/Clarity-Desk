@@ -5540,7 +5540,7 @@ let _timetableOcrLoad = null;
 function timetableOcrDeps() {
   return {
     AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain, getSubjectList, getTesseractWorker,
-    groupWordsIntoLines, isBreakEntry, mapRawOcrWordsForDetection,
+    groupWordsIntoLines, isBreakEntry, levenshteinDistance, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
     parseSubjectAbbreviationLegend, reencodeDataUrl,
     standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,

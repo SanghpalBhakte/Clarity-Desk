@@ -492,3 +492,35 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     expect(tt[2]).toHaveLength(2);
   });
 }
+
+// A printed box with one class per lab group becomes one row per group (the rows
+// here are what tests/verify_ruled_cell_split.mjs gets from such a box). G is a
+// letter the app's own group list does not have: the scan brings it.
+const row = (day: string, time: string, end: string, subject: string, room: string, group = '') => ({
+  day, time, end, subject, code: '', room, teacher: 'Prof. AB', isUncertain: false, ...(group ? { type: 'lab', batches: [group] } : { type: 'lecture' }) });
+const LAB_GROUPS = ['Mon', 'Tue', 'Wed'].flatMap((d) => [
+  row(d, '10:00', '11:00', 'Algebra', 'W105'), row(d, '11:00', '12:00', 'Robotics Lab', 'W101', 'G1'),
+  row(d, '11:00', '12:00', 'Optics Lab', 'A107', 'G2'), row(d, '12:00', '13:00', 'Ceramics', 'W105')]);
+
+for (const viewport of [{ width: 360, height: 780 }, { width: 1440, height: 900 }]) {
+  for (const { group, labs, others } of [{ group: 'G2', labs: ['Optics'], others: ['Robotics'] }, { group: 'C1', labs: [], others: ['Robotics', 'Optics'] }]) {
+    test(`At ${viewport.width} px a student in ${group} saves the lectures and ${labs.length ? 'only their own lab' : 'nobody else\'s lab'}`, async ({ page }) => {
+      const review = await openReview(page, viewport, LAB_GROUPS, true);
+      const pick = review.locator('#tt-preview-batch-select');
+      await expect(pick.locator('option[value="G1"], option[value="G2"]')).toHaveCount(2);
+      await pick.selectOption(group);
+      await expect(review.getByText('Check', { exact: true })).toHaveCount(0);   // labs at the same time for two groups are no clash
+      await review.locator('.btn-primary[onclick^="confirmSaveExtractedTimetable"]').click();
+      await confirmReplace(page);
+      await expect.poll(async () => ((await savedTimetable(page))[2] || []).map((c: { subject: string }) => c.subject.replace(/ Lab$/, '')))
+        .toEqual(['Algebra', ...labs, 'Ceramics']);
+
+      await page.getByRole('button', { name: 'Keep all' }).click();   // the messy desk's old subjects
+      const today = page.locator('#page-dashboard');
+      // A phone folds the third class, so the count speaks for the lectures.
+      await expect(today).toContainText(`0 of ${2 + labs.length} marked`);
+      for (const name of ['Algebra', ...labs]) await expect(today).toContainText(name);
+      for (const name of others) await expect(today).not.toContainText(name);
+    });
+  }
+}
