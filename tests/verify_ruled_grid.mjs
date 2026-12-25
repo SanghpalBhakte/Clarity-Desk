@@ -19,7 +19,7 @@ globalThis.requestAnimationFrame = () => 0;
 if (!globalThis.addEventListener) globalThis.addEventListener = () => {};
 const app = fs.readFileSync(`${ROOT}/app.js`, 'utf8').replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g,
   'const STUDENT = {}, TIMETABLE = {}, EMPTY_TIMETABLE = {}, ASSIGNMENTS = [], NOTICES = [], QUICK_LINKS = [];');
-const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, expandGridCellsToScheduleRows, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells, lightPageArea, AIService };`)();
+const api = new Function(`${withTimetableOcr(app)}\nreturn { findRuledCells, parseRuledCellText, readRuledLegends, layoutRuledTimetable, layoutRuledByLines, expandGridCellsToScheduleRows, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells, lightPageArea, AIService };`)();
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log(`✓ ${name}`); };
@@ -348,6 +348,117 @@ await test('a cell covers every period column inside it; recess columns have non
   const rows = api.expandGridCellsToScheduleRows(layout.periods, layout.schedule);
   assert.deepStrictEqual(rows.map(r => [r.day, r.time, r.end, r.subject, r.batches || []]),
     [['Mon', '09:00', '11:00', 'WEB', ['A2']], ['Tue', '11:15', '12:15', 'MATH', []]]);
+});
+
+// The drawn table as the phone reads it, cell by cell. `misread` replaces a
+// cell's text: by day name, or by the time printed over a class ("t3").
+function readTable(misread = {}) {
+  return drawTable().filter(c => c.hasInk).map(c => {
+    const x = (c.x0 + c.x1) / 2, y = (c.y0 + c.y1) / 2;
+    const n = CLASS_COL.findIndex((col, i) => i > 0 && x > COLS[col] && x < COLS[col + 1]), day = WEEK.find(d => y > ROW(d) && y < ROW(d) + 60);
+    const col = COLS.findIndex((at, i) => x > at && x < COLS[i + 1]);
+    let text = 'RECESS', key = '';
+    if (!day && n > 0) { text = y < 90 ? TIMES[n - 1].start : TIMES[n - 1].end; key = `t${n}`; }
+    else if (col === 0) { text = day ? { Mon: 'MONDAY', Tue: 'TUESDAY', Wed: 'WEDNESDAY', Thu: 'THURSDAY', Fri: 'FRIDAY', Sat: 'SATURDAY' }[day] : 'DAY'; key = day; }
+    else if (day) text = CLASSES.find(k => k[0] === day && x > COLS[CLASS_COL[k[1]]] && x < COLS[CLASS_COL[k[2]] + 1])[3];
+    return { ...c, confidence: 90, text: misread[key] === undefined ? text : misread[key] };
+  });
+}
+const laidOut = layout => layout.schedule.map(c => `${c.day} ${c.periods.join()} ${c.entries.map(e => e.subject).join('+')}`).sort();
+
+await test('on the phone: a clear table is laid out by its lines, with nothing worked out', () => {
+  const layout = api.layoutRuledByLines(readTable());
+  assert.deepStrictEqual(layout.periods, TIMES);
+  assert.deepStrictEqual(laidOut(layout), FULL);
+  assert.ok(layout.schedule.every(c => !c.filled));
+});
+
+await test('on the phone: unread day names and times come from their neighbours, and only those classes are marked', () => {
+  const layout = api.layoutRuledByLines(readTable({ Mon: 'M0N0Y', Wed: '', Sat: 'SRTUADY', t2: '1l:OO', t4: '' }));
+  assert.deepStrictEqual(layout.periods, TIMES);
+  assert.deepStrictEqual(laidOut(layout), FULL);
+  const marked = layout.schedule.filter(c => c.filled).map(c => `${c.day} ${c.periods.join()}`).sort();
+  const should = CLASSES.filter(([d, a, b]) => ['Mon', 'Wed', 'Sat'].includes(d) || (a <= 2 && b >= 2) || (a <= 4 && b >= 4));
+  assert.deepStrictEqual(marked, should.map(([d, a, b]) => `${d} ${a === b ? a : `${a},${b}`}`).sort());
+});
+
+await test('on the phone: 24-hour times and a class number beside the time are read as printed', () => {
+  const to24 = t => { const [, h, m, half] = t.match(/(\d+):(\d+) (\w)/); return `${+h % 12 + (half === 'P' ? 12 : 0)}:${m}`; };
+  const header = (cells, text) => cells.map(c => { const t = String(c.text).match(/^\d+:\d+ [AP]M$/); return t ? { ...c, text: text(c) } : c; });
+  const clock = api.layoutRuledByLines(header(readTable(), c => to24(c.text)));
+  assert.deepStrictEqual(clock && clock.periods, TIMES);
+  assert.ok(clock.schedule.every(c => !c.filled));
+  // "1 10:00 AM" is class 1 at 10, not 1:10.
+  const top = Math.min(...readTable().filter(c => /^\d+:\d+ [AP]M$/.test(c.text)).map(c => c.y0));
+  let n = 0;
+  const numbered = api.layoutRuledByLines(header(readTable(), c => (c.y0 === top ? `${++n} ${c.text}` : c.text)));
+  assert.deepStrictEqual(numbered && numbered.periods, TIMES);
+  assert.ok(numbered.schedule.every(c => !c.filled));
+});
+
+await test('on the phone: a date or a word in the title over the table is never a class time or a break', () => {
+  // Wider than a column, with its middle over class 3.
+  const cells = readTable(), x0 = COLS[1] + 4, x1 = 1160, y1 = Math.min(...cells.map(c => c.y0)) - 6;
+  for (const text of ['Semester II (w.e.f. 30/12/2025)', 'DIRECTOR, IT']) {
+    const layout = api.layoutRuledByLines([{ x0, x1, y0: y1 - 80, y1, hasInk: true, confidence: 90, text }, ...cells]);
+    assert.deepStrictEqual(layout && layout.periods, TIMES, text);
+    assert.ok(layout.schedule.every(c => !c.filled), text);
+  }
+});
+
+await test('on the phone: a comma read for the dot in a time still counts', () => {
+  const layout = api.layoutRuledByLines(readTable().map(c => ({ ...c, text: /^\d+:\d+ [AP]M$/.test(c.text) ? c.text.replace(':', ',') : c.text })));
+  assert.deepStrictEqual(layout && layout.periods, TIMES);
+  assert.ok(layout.schedule.every(c => !c.filled));
+});
+
+await test('on the phone: classes that end five minutes early keep that gap when a time is worked out', () => {
+  const early = { '11:00 AM': '10:55 AM', '12:00 PM': '11:55 AM', '1:45 PM': '1:40 PM', '2:45 PM': '2:40 PM', '4:00 PM': '3:55 PM' };
+  const cells = readTable({ t6: '' }), top = Math.min(...cells.filter(c => /[AP]M$/.test(c.text)).map(c => c.y0));
+  const layout = api.layoutRuledByLines(cells.map(c => ({ ...c, text: c.y0 !== top && early[c.text] ? early[c.text] : c.text })));
+  assert.deepStrictEqual(layout && layout.periods.slice(-2).map(p => [p.start, p.end]), [['3:00 PM', '3:55 PM'], ['4:00 PM', '4:55 PM']]);
+});
+
+await test('on the phone: a day split into lines of lab groups under one day name is still one day', () => {
+  for (const [parts, name] of [[2, 'TUESDAY'], [2, ''], [3, 'TUESDAY']]) {
+    const cells = readTable({ Tue: name }).flatMap(c => {
+      const y = (c.y0 + c.y1) / 2, height = (c.y1 - c.y0) / parts;
+      if (c.x0 < COLS[1] - 10 || y < ROW('Tue') || y > ROW('Tue') + 60 || c.text === 'RECESS') return [c];
+      return Array.from({ length: parts }, (_, i) => ({ ...c, y0: c.y0 + i * height, y1: c.y0 + (i + 1) * height - 3, text: `${c.text}${i}` }));
+    });
+    const layout = api.layoutRuledByLines(cells), when = l => [...new Set(l.map(t => t.replace(/ \S+$/, '')))];
+    assert.deepStrictEqual(when(laidOut(layout)), when(FULL), `${parts} lines, "${name}"`);
+    assert.strictEqual(layout.schedule.filter(c => c.day === 'Tue').length, parts * CLASSES.filter(c => c[0] === 'Tue').length);
+    assert.ok(layout.schedule.every(c => !!c.filled === (!name && c.day === 'Tue')));
+  }
+});
+
+await test('on the phone: two day names joined in one unread box are still two days', () => {
+  // As on sample-03, where the line between two names is lost: 1.6 days tall.
+  const label = d => readTable().find(c => c.x0 < COLS[1] - 10 && c.y0 > ROW(d) - 10 && c.y0 < ROW(d) + 10);
+  const tue = label('Tue'), wed = label('Wed'), inset = (wed.y1 - tue.y0 - 1.59 * (tue.y1 - tue.y0)) / 2;
+  const cells = readTable().filter(c => !(c.x0 === tue.x0 && (c.y0 === tue.y0 || c.y0 === wed.y0)));
+  const layout = api.layoutRuledByLines([...cells, { ...tue, y0: tue.y0 + inset, y1: wed.y1 - inset, text: 'i' }]);
+  assert.deepStrictEqual(layout && laidOut(layout), FULL);
+  assert.ok(layout.schedule.every(c => !!c.filled === ['Tue', 'Wed'].includes(c.day)));
+});
+
+await test('on the phone: day names that disagree about the rows mean no layout by lines', () => {
+  // Two rows both read as Friday: the lines cannot settle which is right.
+  assert.strictEqual(api.layoutRuledByLines(readTable({ Thu: 'FRIDAY' })), null);
+  // A class that reads like a day name has no say: it is not in the day column.
+  const at = readTable().findIndex(c => c.x0 > COLS[1] && c.y0 > ROW('Mon') && c.text !== 'RECESS');
+  const layout = api.layoutRuledByLines(readTable().map((c, i) => (i === at ? { ...c, text: 'SAT' } : c)));
+  assert.strictEqual(layout && layout.schedule.length, CLASSES.length);
+});
+
+await test('on the phone: too little read, or times that go backwards, means no layout', () => {
+  assert.strictEqual(api.layoutRuledByLines(readTable({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' })), null);
+  assert.strictEqual(api.layoutRuledByLines(readTable({ t1: '', t2: '', t3: '', t4: '', t5: '', t6: '' })), null);
+  assert.strictEqual(api.layoutRuledByLines([{ x0: 0, x1: 100, y0: 0, y1: 20, text: 'Notes' }]), null);
+  // Class 3 read as 8 AM, before classes 1 and 2.
+  const cells = readTable().map(c => ({ ...c, text: c.text === '12:45 PM' ? '8:00 AM' : c.text === '1:45 PM' && c.x0 < 600 ? '9:00 AM' : c.text }));
+  assert.strictEqual(api.layoutRuledByLines(cells), null);
 });
 
 await test('no day column means no layout', () => {

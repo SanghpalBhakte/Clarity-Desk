@@ -1087,7 +1087,8 @@ function mergeAdjacentDuplicatePeriods(schedule) {
         end: item.end,
         endSlot: item.endSlot !== undefined ? item.endSlot : curr.endSlot,
         isUncertain: !!(curr.isUncertain || item.isUncertain || !exact),
-        subjectInferred: !!(curr.subjectInferred || item.subjectInferred)
+        subjectInferred: !!(curr.subjectInferred || item.subjectInferred),
+        ...(curr.filled || item.filled ? { filled: true } : {})
       };
     });
     merged.push(...rows);
@@ -2194,6 +2195,129 @@ async function fitAiCellsToRuledGrid(aiPeriods, aiCells, boxes, report = {}, rea
   }
 }
 
+// "9:00 AM", "9.00", "0900" as minutes. Classes start on a multiple of five
+// minutes, so anything else is a misread. Without AM or PM, 1-6 is afternoon
+// and 13-23 is a 24-hour clock.
+function classMinutes(hour, minute, half) {
+  const h = +hour, m = +minute;
+  if (h < 1 || h > (half ? 12 : 23) || m > 59 || m % 5) return null;
+  if (h > 12) return h * 60 + m;
+  const afternoon = half ? /^p/i.test(half) : h < 7 || h === 12;
+  return (h % 12 + (afternoon ? 12 : 0)) * 60 + m;
+}
+
+// The start and end of each class column, from the header boxes. What the
+// phone could not read is worked out from the next column and the usual class
+// length and gap. Returns [{ from, to, read }] without the break columns, or
+// null.
+function columnTimes(cols, headerBoxes) {
+  const list = cols.map(([x0, x1]) => ({ x0, x1, words: '', times: [], digits: false, from: null, to: null }));
+  headerBoxes.forEach(b => {
+    // A box over several columns is the title: its date is not a class time.
+    const over = list.filter(c => boxMidX(c) > b.x0 && boxMidX(c) < b.x1), col = over[0];
+    if (over.length !== 1) return;
+    col.words += ` ${b.text || ''}`;
+    // A class number printed beside the time ("1 10:00") is not part of it.
+    const at = [...(b.text || '').matchAll(/\b(\d{1,2})(?:\s*[:.,]\s*|\s*(?!\d\d\s*[:.,]))(\d{2})(?!\d)\s*([AaPp]\.?[Mm]?)?/g)]
+      .map(m => classMinutes(m[1], m[2], m[3])).filter(t => t !== null);
+    col.digits = col.digits || /\d/.test(b.text || '');
+    if (at.length) col.times.push({ y: boxMidY(b), at });
+  });
+  // Start and end in one box, or the start in an upper line and the end in a lower one.
+  const ys = list.flatMap(c => c.times.filter(t => t.at.length === 1).map(t => t.y));
+  const high = Math.min(...ys), low = Math.max(...ys), twoLines = low - high > 15;
+  const widths = cols.map(c => c[1] - c[0]).sort((a, b) => a - b), usual = widths[widths.length >> 1];
+  list.forEach(c => {
+    c.isBreak = /rec|break|lunch/i.test(c.words) || (!c.digits && c.x1 - c.x0 < usual * 0.7);
+    c.times.forEach(({ y, at }) => {
+      if (at.length > 1) { c.from ??= at[0]; c.to ??= at[1]; }
+      else if (twoLines && y > (high + low) / 2) c.to ??= at[0];
+      else c.from ??= at[0];
+    });
+    if (c.from !== null && c.to !== null && c.to <= c.from) c.from = c.to = null;
+    c.read = c.from !== null && c.to !== null;
+  });
+  const lengths = [], steps = [], gaps = [];
+  list.forEach((c, i) => {
+    const next = list[i + 1];
+    if (c.read) lengths.push(c.to - c.from);
+    if (!next || c.isBreak || next.isBreak) return;
+    if (c.from !== null && next.from !== null) steps.push(next.from - c.from);
+    if (c.to !== null && next.to !== null) steps.push(next.to - c.to);
+    if (c.to !== null && next.from !== null) gaps.push(next.from - c.to);
+  });
+  const usualOf = (all, least, most) => {
+    const fair = all.filter(n => n >= least && n <= most), times = n => fair.filter(m => m === n).length;
+    return [...fair].sort((a, b) => times(b) - times(a))[0];
+  };
+  // From one class to the next: the gap between them, then the class itself.
+  const gap = usualOf(gaps, 0, 15) || 0, step = usualOf(steps, 30, 120);
+  const length = usualOf(lengths, 30, 120) || (step && step - gap);
+  if (!length) return null;
+  // Each pass can reach one column further from a time that was read.
+  list.forEach(() => list.forEach((c, i) => {
+    if (c.isBreak) return;
+    const prev = list[i - 1], next = list[i + 1];
+    if (c.from === null) c.from = c.to !== null ? c.to - length : prev && !prev.isBreak && prev.to !== null ? prev.to + gap : null;
+    if (c.to === null) c.to = c.from !== null ? c.from + length : next && !next.isBreak && next.from !== null ? next.from - gap : null;
+  }));
+  const classes = list.filter(c => !c.isBreak);
+  const inOrder = classes.every((c, i) => c.from !== null && c.to !== null && (!i || c.from >= classes[i - 1].to));
+  return classes.length >= 2 && inOrder ? classes : null;
+}
+
+// Read on this phone: the whole table laid out from its lines, so a day name
+// or a time the phone could not read is worked out from its neighbours. Needs
+// two day names or more, all agreeing, and enough times to know the class length. Cells
+// that rest on something worked out carry .filled. null = use the plain layout.
+function layoutRuledByLines(cells, facultyLegend = {}) {
+  const flat = straightenBoxes(cells), levels = clusterLines(flat, 'y', 9), longest = Math.max(...levels.map(l => l.weight));
+  const middle = list => list.slice().sort((a, b) => a - b)[list.length >> 1];
+  const tall = b => b.y1 - b.y0;
+  const sameColumn = (a, b) => Math.abs(boxMidX(a) - boxMidX(b)) < 15 && Math.abs((a.x1 - a.x0) - (b.x1 - b.x0)) < 25;
+  const words = flat.map(b => ({ b, day: RULED_DAYS.findIndex(d => ruledDayOf(b).toLowerCase().startsWith(d.toLowerCase())) })).filter(n => n.day >= 0);
+  // The day column is the one with the most day names.
+  const named = words.map(n => words.filter(m => sameColumn(n.b, m.b))).sort((a, b) => b.length - a.length)[0] || [];
+  if (named.length < 2) return null;
+  const dayHeight = middle(named.map(n => tall(n.b)));
+  const isLabel = b => named.some(n => sameColumn(n.b, b));
+  const oneDayTall = b => Math.abs(tall(b) - dayHeight) < dayHeight * 0.4;
+  let rows = bandsBetween(levels.filter(l => l.weight >= longest * 0.3), 14);
+  // A day split into lines of lab groups has one name beside them all: one row.
+  // A taller box with no day read in it may be two days, so it stays split.
+  flat.filter(b => isLabel(b) && (named.some(n => n.b === b) || oneDayTall(b))).forEach(b => {
+    const over = bandsCovered(b.y0, b.y1, rows), from = over[0], to = over[over.length - 1];
+    if (over.length > 1) rows = [...rows.slice(0, from), [rows[from][0], rows[to][1]], ...rows.slice(to + 1)];
+  });
+  // A band much thinner than a day is one line seen twice.
+  rows = rows.filter(r => r[1] - r[0] >= dayHeight * 0.35);
+  const rowOf = b => rows.findIndex(r => boxMidY(b) > r[0] && boxMidY(b) < r[1]);
+  // The row Monday is (or would be) on. Every name read must agree on it.
+  const placed = named.filter(n => rowOf(n.b) >= 0), labels = placed.map(n => n.b), read = new Set(placed.map(n => n.day));
+  if (read.size < 2 || new Set(placed.map(n => rowOf(n.b) - n.day)).size > 1) return null;
+  const monday = rowOf(labels[0]) - placed[0].day;
+  if (monday < 1) return null;
+  let last = Math.max(...read);
+  // Days after the last name read: the same box again, one row down.
+  while (last < 5 && flat.some(b => rowOf(b) === monday + last + 1 && isLabel(b) && b.hasInk && oneDayTall(b))) last++;
+
+  const top = rows[monday][0], bottom = rows[monday + last][1], right = Math.max(...labels.map(b => b.x1));
+  const here = flat.filter(b => boxMidY(b) > rows[Math.max(0, monday - 3)][0] && boxMidY(b) < bottom);
+  const cols = bandsBetween(clusterLines(here, 'x', 14).filter(l => l.n >= 2 && l.weight >= 50), 20).filter(c => (c[0] + c[1]) / 2 > right);
+  const classes = cols.length ? columnTimes(cols, here.filter(b => boxMidY(b) < top && b.x0 > right - 10)) : null;
+  if (!classes) return null;
+  const clock = m => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${m >= 720 ? 'PM' : 'AM'}`;
+  const schedule = [];
+  here.filter(b => boxMidY(b) > top && b.x0 > right - 10 && b.text).forEach(b => {
+    const day = rowOf(b) - monday, periods = classes.map((c, i) => (boxMidX(c) > b.x0 && boxMidX(c) < b.x1 ? i + 1 : 0)).filter(Boolean);
+    const entries = day >= 0 && periods.length ? parseRuledCellText(b.text, facultyLegend) : [];
+    if (!entries.length) return;
+    const filled = !read.has(day) || periods.some(n => !classes[n - 1].read);
+    schedule.push({ day: standardizeTimetableDay(RULED_DAYS[day].toLowerCase()), periods, entries, confidence: b.confidence, filled });
+  });
+  return { periods: classes.map((c, i) => ({ n: i + 1, start: clock(c.from), end: clock(c.to) })), schedule };
+}
+
 // How far the ruling lines still lean after the app's own straightening
 // (which works on a 320 px thumbnail and can leave a degree or two): the
 // angle, in the same convention as detectSkewAngle, at which dark pixels
@@ -2371,7 +2495,10 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
       cropCtx.fillRect(0, 0, crop.width, crop.height);
       cropCtx.imageSmoothingQuality = 'high';
       cropCtx.drawImage(page, left, top, w, h, MARGIN, MARGIN, w * scale, h * scale);
-      const { data } = await worker.recognize(crop.toDataURL('image/png'));
+      // One line of small print reads better when the reader is told it is one line.
+      const oneLine = h < 34 && scale > 2;
+      if (oneLine) await worker.setParameters({ tessedit_pageseg_mode: '7' });
+      const { data } = await worker.recognize(crop.toDataURL('image/png')).finally(() => oneLine && worker.setParameters({ tessedit_pageseg_mode: '6' }));
       if (!c.confidence || data.confidence > c.confidence) {
         c.text = (data.text || '').trim();
         c.confidence = data.confidence || 0;
@@ -2384,7 +2511,7 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
   const faculty = { ...facultyLegend, ...legends.faculty };
   // The whole-page read gets long subject names right more often.
   const subjects = { ...legends.subjects, ...subjectLegend };
-  const layout = layoutRuledTimetable(inked, faculty);
+  const layout = layoutRuledByLines(inked, faculty) || layoutRuledTimetable(inked, faculty);
   if (!layout) return [];
 
   // MDM is a standard course heading that no legend lists (read as "mom").
@@ -2410,7 +2537,8 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
         room: norm.room,
         type: norm.classType,
         batches: e.batch ? [e.batch] : norm.batches,
-        isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70
+        isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70,
+        ...(cell.filled ? { filled: true } : {})
       };
     });
   });
@@ -2808,17 +2936,24 @@ ${ocrResult.data.text || ''}`;
   // than a handful of rows; anything less is itself a strong signal the
   // grid reconstruction missed most of the photo, regardless of whether
   // Tesseract felt confident about the few rows it did produce.
-  // The phone's best rows. When the read above is poor, try the table's own
-  // lines: used only if that passes the same gate and finds more classes. As a
-  // fallback for Read online, two classes at once also count as poor.
+  // The phone's best rows. When the read above is poor or puts two classes at
+  // once, try the table's own lines: used only if that passes the same gate
+  // and finds more classes.
+  let goodByLines = false;
   const bestPhoneRead = async () => {
     const own = deterministicResult.schedule;
     const confident = deterministicPassesConfidenceGate(own);
-    if (!confident || (readOnline && classClashes(own).size)) {
+    if (!confident || classClashes(own).size) {
       try {
         const ruled = await readRuledTimetable(preprocessedDataUrl, worker, existingSubjects, facultyLegend, subjectLegend);
         const classes = rows => (rows || []).filter(r => r.type !== 'off' && !r.isUncertain && !looksLikeJunkTimetableRow(r)).length;
-        if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(own)) return { schedule: ruled, confidence: 70 };
+        if (deterministicPassesConfidenceGate(ruled) && classes(ruled) > classes(own)) {
+          // Judged on how well it was read first; then a day or time worked out
+          // from its neighbours says Check.
+          const schedule = ruled.map(({ filled, ...row }) => ({ ...row, isUncertain: row.isUncertain || !!filled }));
+          goodByLines = true;
+          return { schedule, confidence: 70 };
+        }
       } catch (err) {
         console.warn('[TimetableParser] Ruled-table read failed, keeping the earlier result:', err);
       }
@@ -2840,7 +2975,7 @@ ${ocrResult.data.text || ''}`;
   // row to be checked. A backup AI misreads timetables far more often (kit:
   // 7-11% of classes found vs 66-98%), so a good phone read goes first.
   const phone = await bestPhoneRead();
-  const phoneIsGood = deterministicPassesConfidenceGate(phone.schedule) && !classClashes(phone.schedule).size;
+  const phoneIsGood = (goodByLines || deterministicPassesConfidenceGate(phone.schedule)) && !classClashes(phone.schedule).size;
   if (phoneIsGood || !canAskOnline) return { ...phone, needsReview: true };
   if (online) return { schedule: online.schedule, confidence: 88, needsReview: 'backup-ai' };
 
@@ -3071,7 +3206,8 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
         teacher: e.teacher || '',
         type: e.type || 'lecture',
         ...(e.batches && e.batches.length ? { batches: e.batches } : {}),
-        isUncertain: !!e.isUncertain
+        isUncertain: !!e.isUncertain,
+        ...(e.filled ? { filled: true } : {})
       });
     });
     const b = dayBounds.get(cell.day) || { start: Infinity, end: -Infinity };
@@ -3110,7 +3246,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     reOcrHeaderBandForTimeTokens, isBboxInsideRegion, reOcrCellRegion,
     mergeAdjacentDuplicatePeriods, reconstructTimetable2DGrid,
     parseTimetableFromGrid, parseTimetableFromTextStream,
-    looksLikeJunkTimetableRow, classClashes, extractTimetableFromImage,
+    looksLikeJunkTimetableRow, classClashes, layoutRuledByLines, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
     expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
     readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells
