@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { said, undo } from './helpers/undo';
 
 // Today's day rail (Register, step 2): the day's classes on one time column,
 // every state said in words, marking in place, and the thin-data states
@@ -63,7 +64,8 @@ test('after a class: Present from its sheet, the choice is in words, and Undo ta
   await ds.locator('.c2-face').click();
   await expect(page.locator('.c2-sheet .c2-opt', { hasText: /^Present/ }).locator('.chk')).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await page.locator('.toast', { hasText: 'Present' }).getByRole('button', { name: 'Undo' }).click();
+  expect((await said(page)).line1).toContain('Present');
+  await undo(page, { paused: true });
   await page.clock.runFor(300);
   await expect(ds).toContainText('Not marked');
 });
@@ -217,7 +219,8 @@ test("a class that did not happen: the sheet offers Didn't happen and OD, the ma
   expect(await dsStatus(page)).toBe('cancelled');
   await today.locator('.rail-earlier-toggle').click();
   await expect(ds).toContainText("Didn't happen");
-  await page.locator('.toast', { hasText: "Didn't happen" }).getByRole('button', { name: 'Undo' }).click();
+  expect((await said(page)).line1).toContain("Didn't happen");
+  await undo(page, { paused: true });
   await page.clock.runFor(300);
   await expect(ds).toContainText('Not marked');
 });

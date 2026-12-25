@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fullName } from '../scripts/ship-min.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -34,7 +35,7 @@ const precache = [...sw.slice(listStart, sw.indexOf('];', listStart)).matchAll(/
 const fileOf = (u) => {
   const cdn = u.match(CDN_RE);
   const p = (cdn ? cdn[2] : u).split('?')[0].replace(/^\.\//, '');
-  return p === '' ? 'index.html' : p;
+  return p === '' ? 'index.html' : cdn ? fullName(p) : p;   // app.min.js on jsDelivr is made from app.js here
 };
 const precachedFiles = new Set(precache.map(fileOf));
 

@@ -12,14 +12,14 @@ let slowUntil = 0;
 // URLs are spelled exactly as index.html requests them (with ?v=N, or the
 // jsDelivr copy pinned to the deployed commit), so the install step and the
 // page share one download. scripts/ship.mjs bumps ?v=N and sets the commit.
-// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js and start-link.js (the reel start screen) are precached so Ask Desk, the photo
+// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen) and tab-answer.js (messages in the open tab) are precached so Ask Desk, the photo
 // scans and the first-run tour work offline even though app.js imports them lazily. deadline-import-worker.js (long chats only; the
 // main thread is the fallback) and vendor/jszip.min.js (.zip exports) are cached on first use instead.
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.css',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/app.min.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/style.min.css',
   'firebase-config.js?v=367',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/data.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/desk-assistant.js',
@@ -31,6 +31,7 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/deadline-import.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/welcome-tour.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/start-link.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@87fe36c66172cb501264d01750c3ad23448f95fc/tab-answer.js',
   './manifest.json',
   'favicon.ico?v=367',
   'favicon.svg?v=367',
@@ -52,7 +53,7 @@ const PRECACHE_ASSETS = [
 // The status-bar badge is core too: a version that installs without it shows a
 // generic icon on every reminder until the next version, since nothing else
 // ever asks for it (Android loads it straight from the network).
-const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)\.js$|\/style\.css$/.test(a);
+const isCoreAsset = (a) => a === './index.html' || a === './badge-96.png' || /\/(app|data)(\.min)?\.js$|\/style(\.min)?\.css$/.test(a);
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => Promise.all([

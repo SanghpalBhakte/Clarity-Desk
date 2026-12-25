@@ -33,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-workers.mjs';
 import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
 import { livePin, rulesWarning } from './ship-rules.mjs';
+import { MIN_FILES, minName, fullName, badMinCopy } from './ship-min.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const args = process.argv.slice(2);
@@ -45,11 +46,11 @@ const SITE = 'https://claritydesk.web.app';
 // each one is smoke-tested. SITE stays the one the live version check reads.
 const SITES = [SITE, 'https://campusos-83365.web.app'];
 // app.js, style.css and data.js load from jsDelivr (Cloudflare) pinned to a git
-// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js and start-link.js come along
+// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js, start-link.js and tab-answer.js come along
 // through app.js's import(). See index.html.
 const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';
 const CDN_RE = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@([0-9a-f]{40})\//g;
-const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js'];
+const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js'];
 const CDN_PAGES = ['index.html', '404.html', 'sw.js'];
 
 const step = (s) => console.log(`\n▶ ${s}`);
@@ -81,21 +82,26 @@ const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], 
 
 // jsDelivr must serve exactly the committed files before the pages that use
 // them go live. It reads them from GitHub, so this runs after the push.
-// All files are checked at once; each still gets 3 tries.
+// All files are checked at once; each still gets 3 tries. app.js and style.css go to phones as
+// jsDelivr's smaller copies, which have no committed file to compare with: ship-min.mjs checks them.
+async function tryCdn(sha, name, wrong) {
+  let why = '';
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(`${CDN}${sha}/${name}`, { signal: AbortSignal.timeout(30000) });
+      why = r.ok ? wrong(await r.text()) : `HTTP ${r.status}`;
+      if (!why) return '';
+    } catch (err) { why = err.message; }
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  return `${name} (${why})`;
+}
 async function checkCdn(sha) {
   const bad = await Promise.all(CDN_FILES.map(async (f) => {
     const want = git('show', `${sha}:${f}`);
-    let why = '';
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await fetch(`${CDN}${sha}/${f}`, { signal: AbortSignal.timeout(30000) });
-        const got = await r.text();
-        if (r.ok && got === want) return null;
-        why = r.ok ? 'content differs' : `HTTP ${r.status}`;
-      } catch (err) { why = err.message; }
-      await new Promise((res) => setTimeout(res, 5000));
-    }
-    return `${f} (${why})`;
+    const tries = [tryCdn(sha, f, (got) => (got === want ? '' : 'content differs'))];
+    if (MIN_FILES.includes(f)) tries.push(tryCdn(sha, minName(f), (got) => badMinCopy(f, sha, want, got)));
+    return (await Promise.all(tries)).filter(Boolean).join(', ');
   }));
   const failed = bad.filter(Boolean);
   if (failed.length) fail(`jsDelivr does not serve ${failed.join(', ')} for commit ${sha.slice(0, 7)}.\n` +
@@ -155,7 +161,7 @@ for (const f of ['index.html', '404.html', 'sw.js']) {
 }
 const cdnFrom = cdnCommit();
 const runtime = new Set(['404.html', ...[...(swSrc.match(/PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\]/) || [, ''])[1]
-  .matchAll(/'([^']*)'/g)].map((m) => m[1].replace(/^\.\//, '').replace(new RegExp(CDN_RE.source), '').replace(/\?v=\d+$/, '')).filter(Boolean)]);
+  .matchAll(/'([^']*)'/g)].map((m) => m[1].replace(/^\.\//, '').replace(new RegExp(CDN_RE.source), '').replace(/\?v=\d+$/, '')).filter(Boolean).map(fullName)]);
 const appChanged = changes.some((c) => runtime.has(c.file));
 
 // Changes merged through a pull request are already committed, so the check

@@ -117,6 +117,7 @@
   "tests/verify_attendance_figures_up_to.mjs",
   "tests/verify_ship_workers.mjs",
   "tests/verify_ship_rules.mjs",
+  "tests/verify_ship_min.mjs",
   "tests/verify_ship_live_check.mjs",
   "tests/semester-migration/ordinary-startup.mjs",
   "tests/semester-migration/switch-for-everyone.mjs",
@@ -131,5 +132,6 @@
   "tests/verify_attendance_key_in_backups.mjs",
   "tests/verify_old_backups_restore.mjs",
   "tests/verify_backup_format.mjs",
-  "tests/verify_size_ceiling.mjs"
+  "tests/verify_size_ceiling.mjs",
+  "tests/verify_tab_answer.mjs"
 ]

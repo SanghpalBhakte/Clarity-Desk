@@ -8952,7 +8952,7 @@ html { scroll-padding-top: calc(var(--topbar-h) + 12px); scroll-padding-bottom: 
 /* Focus rings and sheet ticks: the accent, except on light pages, where each Theme sets a deeper shade of it (3:1). */
 :root { --c2-ring: var(--c2-acc); }
 :root[data-theme="midnight-ink"] { --c2-ring: var(--c2-acc); }
-.c2-now { --c2-ring: var(--c2-acc); } /* the now card is dark in every Theme */
+:is(.c2-now, .cd-was-now) { --c2-ring: var(--c2-acc); } /* the now card is dark in every Theme */
 
 /* Shared light values */
 :root, :root[data-theme="paper-slate"] {
@@ -9216,29 +9216,30 @@ html body .bottom-nav, html body .sidebar {
 .c2-row.dr .c2-ul-r { visibility: hidden; }
 
 /* now card: the one card on Today */
-/* Today's card: two sides, one on screen at a time. Swiped or turned with its button (app.js, "The turn"). */
-.c2-card { margin: 14px 0 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+/* Today's card: two sides, one on screen at a time. Swiped or turned with its button (app.js, "The turn").
+   .cd-was: a copy of the card as it was, shown for a moment while the new one opens (tab-answer.js). */
+:is(.c2-card, .cd-was) { margin: 14px 0 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .c2-turner { display: grid; }
 .c2-shade { grid-area: 1 / 1; z-index: 1; border-radius: 24px; background: black; opacity: 0; pointer-events: none; }
 .c2-side { --side-ink: var(--c2-ink); --side-mut: var(--c2-mut); --side-fill: color-mix(in srgb, var(--c2-ink) 9%, transparent); grid-area: 1 / 1; position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 204px; padding: 16px 18px; border-radius: 24px; background: var(--c2-blk-end); color: var(--side-ink); }
 .c2-side[inert] { visibility: hidden; }
-:is(.c2-now, .c2-eve) .c2-side.front { --side-ink: var(--c2-now-ink); --side-mut: var(--c2-now-mut); --side-fill: var(--c2-now-line); background: var(--c2-now); }
+:is(.c2-now, .c2-eve, .cd-was-now) .c2-side.front { --side-ink: var(--c2-now-ink); --side-mut: var(--c2-now-mut); --side-fill: var(--c2-now-line); background: var(--c2-now); }
 .c2-now-k { margin: 0; padding-right: 96px; font-size: var(--c2-fs-14); font-weight: 400; color: var(--side-mut); }
-.c2-card h2 { font-size: 24px; line-height: 1.16; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.015em; color: inherit; overflow-wrap: anywhere; }
+:is(.c2-card, .cd-was) h2 { font-size: 24px; line-height: 1.16; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.015em; color: inherit; overflow-wrap: anywhere; }
 .c2-now-m { font-size: var(--c2-fs-14); color: var(--side-mut); margin: 0; }
 .c2-turn { position: absolute; top: 2px; right: 2px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 24px; background: none; font: inherit; font-size: var(--c2-fs-14); font-weight: 500; color: var(--side-ink); cursor: pointer; }
 /* The time gone fills the card itself, in place of a bar */
 .c2-prog { position: absolute; inset: 0; z-index: -1; }
 .c2-prog i { display: block; height: 100%; background: rgba(0, 0, 0, 0.2); }
-.c2-card .c2-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 18px; }
-.c2-card .c2-acts button:not(.c2-skipq) { min-height: 44px; padding: 0 12px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 500; font-size: var(--c2-fs-14); color: var(--side-ink); cursor: pointer; }
-.c2-card .c2-acts .c2-pill.c2-pill { margin: 0; padding: 0 18px; text-decoration: none; background: var(--side-fill); }
-.c2-card .c2-acts button:active { opacity: 0.7; }
+:is(.c2-card, .cd-was) .c2-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 18px; }
+:is(.c2-card, .cd-was) .c2-acts button:not(.c2-skipq) { min-height: 44px; padding: 0 12px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 500; font-size: var(--c2-fs-14); color: var(--side-ink); cursor: pointer; }
+:is(.c2-card, .cd-was) .c2-acts .c2-pill.c2-pill { margin: 0; padding: 0 18px; text-decoration: none; background: var(--side-fill); }
+:is(.c2-card, .cd-was) .c2-acts button:active { opacity: 0.7; }
 /* The class name opens its details; the padding is the 44px tap and moves nothing */
 .c2-card-name { display: block; width: 100%; margin: -9px 0; padding: 9px 0; border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; overflow-wrap: inherit; cursor: pointer; }
-.c2-card button:focus-visible { outline: 2.5px solid var(--side-ink); outline-offset: -3px; }
-.c2-card :is(.c2-skipq, .c2-card-plan) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
-.c2-card .c2-skipq { color: var(--side-mut); }
+:is(.c2-card, .cd-was) button:focus-visible { outline: 2.5px solid var(--side-ink); outline-offset: -3px; }
+:is(.c2-card, .cd-was) :is(.c2-skipq, .c2-card-plan) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+:is(.c2-card, .cd-was) .c2-skipq { color: var(--side-mut); }
 .c2-big { margin: 8px 0 6px; font-size: var(--c2-fs-14); color: var(--side-mut); }
 .c2-big b { margin-right: 6px; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; color: var(--side-ink); font-variant-numeric: tabular-nums; }
 .c2-card-line { margin: 0; font-size: var(--c2-fs-16); }
@@ -9258,8 +9259,8 @@ html body .bottom-nav, html body .sidebar {
 .c2-done { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; margin-right: auto; }
 .c2-done .ok { color: var(--c2-ok); }
 .c2-done .no { color: var(--c2-bad); }
-.c2-now .c2-done .ok { color: var(--c2-now-ok); }
-.c2-now .c2-done .no { color: var(--c2-now-bad); }
+:is(.c2-now, .cd-was-now) .c2-done .ok { color: var(--c2-now-ok); }
+:is(.c2-now, .cd-was-now) .c2-done .no { color: var(--c2-now-bad); }
 .c2-done svg { width: 18px; height: 18px; }
 .c2-fx { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
 .c2-fx-t { font-size: 16px; }
@@ -9519,7 +9520,7 @@ body:not(.c2-pinned) .c2-lt-title { white-space: nowrap; } /* Today's title: c2S
 :root[data-accent="terracotta"] { --th-tw: 700; --th-tls: -0.03em; }
 :root[data-accent="lavender"] { --th-tw: 650; --th-tls: -0.022em; }
 :root[data-accent="apricot"] { --th-tw: 500; --th-tls: -0.01em; }
-.c2-lt-title, :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle, .c2-card h2 { font-weight: var(--th-tw); letter-spacing: var(--th-tls); }
+.c2-lt-title, :is(#page-dashboard, .today-preview) .desk-masthead-top > div:first-child:has(> .c2-smart) > .c2-dtitle, :is(.c2-card, .cd-was) h2 { font-weight: var(--th-tw); letter-spacing: var(--th-tls); }
 
 .c2-gaprow .c2-face-static { background: none; }
 

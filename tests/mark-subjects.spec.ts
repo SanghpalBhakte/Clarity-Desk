@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MESSY_FLAGS } from './messy-desk.mjs';
+import { undo } from './helpers/undo';
 
 // Marks remember their subject (#542): after a Replace the old subject keeps
 // its dated history and the new one starts at nothing, the same on Subjects,
@@ -89,7 +90,7 @@ test('Undo of a mark still works and leaves the subject with no marks', async ({
   await addClass(page, 'Optics', 'QA101');
   await go(page, 'timetable');
   await present(page, 'Optics').click();
-  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await undo(page);
   await expect(present(page, 'Optics')).toHaveAttribute('aria-pressed', 'false');
   const optics = await hub(page, 'Optics');
   await expect(optics).toContainText('No Optics classes marked yet');

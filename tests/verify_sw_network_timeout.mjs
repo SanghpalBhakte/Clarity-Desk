@@ -162,9 +162,9 @@ async function install() {
   listeners.install({ waitUntil: (x) => { p = x; } });
   return p.then(() => 'ok', () => 'failed');
 }
-await check('Install fails (old version keeps serving) when a core file (index.html, app.js, style.css, data.js) cannot be cached', async () => {
+await check('Install fails (old version keeps serving) when a core file (index.html, app.min.js, style.min.css, data.js) cannot be cached', async () => {
   const out = [];
-  for (const core of ['index.html', 'app.js', 'style.css', 'data.js']) {
+  for (const core of ['index.html', 'app.min.js', 'style.min.css', 'data.js']) {
     addImpl = async (u) => { if (String(u).endsWith(core)) throw new Error('offline'); };
     out.push(await install());
   }

@@ -13,11 +13,12 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { fullName } from '../scripts/ship-min.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const RUNTIME_FILES = [
   '404.html', 'index.html', 'class.html', 'app.js', 'data.js', 'style.css', 'sw.js', 'manifest.json',
-  'firebase-config.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
+  'firebase-config.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
   'favicon.ico', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png',
   'icon-192.png', 'icon-192-maskable.png', 'icon-512.png', 'icon-512-maskable.png', 'badge-96.png',
   'og-image.png', 'og-class.png', 'robots.txt', 'screenshot-phone.png', 'screenshot-wide.png',
@@ -117,7 +118,7 @@ scenario('Lazy modules app.js imports (Ask Desk, scanners, timetable reader, fir
   const list = sw.slice(sw.indexOf('PRECACHE_ASSETS = ['), sw.indexOf('];', sw.indexOf('PRECACHE_ASSETS = [')));
   const cdn = (ship.match(/CDN_FILES = \[([^\]]*)\]/) || [, ''])[1];
   const bad = [];
-  for (const f of ['desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js']) {
+  for (const f of ['desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js']) {
     if (!app.includes(`import('./${f}')`)) bad.push(`app.js does not import ${f}`);
     if (!list.includes(`/${f}'`)) bad.push(`sw.js does not precache ${f} (offline)`);
     if (!cdn.includes(`'${f}'`)) bad.push(`ship.mjs CDN_FILES is missing ${f}`);
@@ -130,7 +131,7 @@ scenario('Every precached service-worker file is published', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const list = sw.slice(sw.indexOf('['), sw.indexOf(']') + 1);
   // jsDelivr copies must also be published here: they are the fallback.
-  const files = [...list.matchAll(/'\.?\/?([^']*)'/g)].map(m => m[1].replace(CDN_PREFIX, '').replace(/\?v=\d+$/, '')).filter(Boolean);
+  const files = [...list.matchAll(/'\.?\/?([^']*)'/g)].map(m => m[1].replace(CDN_PREFIX, '').replace(/\?v=\d+$/, '')).filter(Boolean).map(fullName);
   const missing = [...new Set(files)].filter(f => !published.includes(f));
   return files.length && missing.length === 0 ? true : `precached but not published: ${missing.join(', ') || '(no precache list found)'}`;
 });
@@ -152,8 +153,16 @@ scenario("Every ?v= in the precache list matches CACHE_NAME's version", () => {
   const versioned = urls.filter(u => /\?v=/.test(u));
   const bad = versioned.filter(u => !u.endsWith(`?v=${cur}`));
   if (!cur) return 'CACHE_NAME version not found';
-  if (!urls.some(u => u === `app.js?v=${cur}` || (CDN_PREFIX.test(u) && u.endsWith('/app.js')))) return 'app.js (?v=N or the jsDelivr copy) is not in the precache list';
+  if (!urls.some(u => u === `app.js?v=${cur}` || (CDN_PREFIX.test(u) && u.endsWith('/app.min.js')))) return 'app.js (?v=N or the jsDelivr copy) is not in the precache list';
   return bad.length === 0 ? true : `wrong version: ${bad.join(', ')}`;
+});
+
+scenario('A new version installs only when app.js, style.css, data.js and the page are all saved', () => {
+  const { sw, urls } = precacheUrls();
+  const core = new Function(`return ${(sw.match(/const isCoreAsset = (.+);/) || [, '() => false'])[1]}`)();
+  const need = ['/app.min.js', '/style.min.css', '/data.js'].map(f => urls.find(u => u.endsWith(f)) || f).concat('./index.html');
+  const bad = need.filter(u => !core(u));
+  return bad.length === 0 ? true : `saved only if it happens to work: ${bad.join(', ')}`;
 });
 
 scenario('modulepreload links match the URLs the app really loads (no double download)', () => {
@@ -163,7 +172,7 @@ scenario('modulepreload links match the URLs the app really loads (no double dow
     const pre = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]);
     const app = (html.match(/<script type="module" src="([^"]+)"/) || [])[1];
     if (!app || !pre.includes(app)) bad.push(`${f}: app.js preload ${pre.join(', ') || 'missing'} vs script ${app}`);
-    const data = app ? app.replace(/app\.js(\?v=\d+)?$/, 'data.js') : 'data.js';
+    const data = app ? app.replace(/app\.min\.js$/, 'data.js') : 'data.js';
     if (!pre.includes(data)) bad.push(`${f}: ${data} not preloaded`);
     if (!/from '\.\/data\.js'/.test(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'))) bad.push("app.js no longer imports './data.js'");
     if (html.indexOf('rel="modulepreload"') > html.indexOf('</head>')) bad.push(`${f}: preload is not in <head>`);
@@ -181,10 +190,10 @@ scenario('App files load from one jsDelivr commit, with this site as the fallbac
   const bad = [];
   for (const f of ['index.html', '404.html']) {
     const html = read(f);
-    if (!html.includes(`<link rel="stylesheet" href="${cdn}style.css" onerror="this.onerror=null;this.href='style.css?v=${ver}'" />`)) bad.push(`${f}: style.css from jsDelivr with fallback to style.css?v=${ver}`);
-    if (!html.includes(`<script type="module" src="${cdn}app.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=${ver}';document.body.appendChild(s)"></script>`)) bad.push(`${f}: app.js from jsDelivr with fallback to app.js?v=${ver}`);
+    if (!html.includes(`<link rel="stylesheet" href="${cdn}style.min.css" onerror="this.onerror=null;this.href='style.css?v=${ver}'" />`)) bad.push(`${f}: style.css from jsDelivr with fallback to style.css?v=${ver}`);
+    if (!html.includes(`<script type="module" src="${cdn}app.min.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=${ver}';document.body.appendChild(s)"></script>`)) bad.push(`${f}: app.js from jsDelivr with fallback to app.js?v=${ver}`);
   }
-  for (const u of ['app.js', 'style.css', 'data.js']) if (!sw.includes(`'${cdn}${u}'`)) bad.push(`sw.js does not precache the jsDelivr ${u}`);
+  for (const u of ['app.min.js', 'style.min.css', 'data.js']) if (!sw.includes(`'${cdn}${u}'`)) bad.push(`sw.js does not precache the jsDelivr ${u}`);
   // Local tests must run the working tree, not the last deployed commit.
   if (!read('tests/serve.mjs').includes('Clarity-Desk@[0-9a-f]{40}')) bad.push('tests/serve.mjs does not rewrite jsDelivr URLs');
   if (!read('scripts/ship.mjs').includes("const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';")) bad.push('scripts/ship.mjs uses a different jsDelivr address');

@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { thisPhone } from './helpers/this-phone';
+import { said, undo } from './helpers/undo';
 // @ts-ignore -- plain .mjs fixture shared with node tests
 import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
 
@@ -438,9 +439,9 @@ test.describe('toast queue', () => {
     expect(await taskStatus(page, 't1')).toBe('submitted');
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     expect(await taskStatus(page, 't1')).toBe('pending');
-    await expect(page.locator('#toast-container .toast')).toHaveCount(1);
-    expect(await visibleLine1(page)).toBe('Lab record is back on your list');
-    await page.getByRole('button', { name: 'Undo' }).click();
+    expect((await said(page)).line1).toBe('Lab record is back on your list');
+    expect(await page.evaluate(() => (window as any).toastState.ordinaryQueue.length)).toBe(0);
+    await undo(page, { paused: true });
     expect(await taskStatus(page, 't1')).toBe('submitted');
     await page.evaluate(() => { (window as any).navigate('assignments'); (window as any).navigate('dashboard'); });
     expect(await taskStatus(page, 't1')).toBe('submitted');
@@ -450,7 +451,7 @@ test.describe('toast queue', () => {
     await seedTasks(page);
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     await page.evaluate(() => { const w = window as any; w.navigate('assignments'); w.navigate('dashboard'); w.navigate('dashboard'); });
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page, { paused: true });
     expect(await taskStatus(page, 't1')).toBe('pending');
   });
 
@@ -459,7 +460,7 @@ test.describe('toast queue', () => {
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     await show(page, 'Couldn’t sync', 'fail', { key: 'fail:sync:push' });
     await dismiss(page);
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page, { paused: true });
     expect(await taskStatus(page, 't1')).toBe('pending');
   });
 
@@ -472,7 +473,7 @@ test.describe('toast queue', () => {
       t.dueDate = '2026-12-01';
       localStorage.setItem('cos_custom_tasks', JSON.stringify(w.state.customTasks));
     });
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page, { paused: true });
     const t = await page.evaluate(() => (JSON.parse(localStorage.getItem('cos_custom_tasks') || '[]') as any[]).find((x) => x.id === 't1'));
     expect([t.status, t.dueDate]).toEqual(['pending', '2026-12-01']);
   });
@@ -485,7 +486,7 @@ test.describe('toast queue', () => {
       w.state.customTasks = w.state.customTasks.filter((x: any) => x.id !== 't1');
       localStorage.setItem('cos_custom_tasks', JSON.stringify(w.state.customTasks));
     });
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await undo(page, { paused: true });
     expect(await visibleLine1(page)).toBe('Couldn’t undo: that task was removed');
     expect(await taskStatus(page, 't1')).toBeUndefined();
   });
@@ -721,9 +722,9 @@ test.describe('celebrations during class', () => {
       }), selector).toBe(true);
     }
     await present(page).tap();
-    await page.clock.runFor(400);
+    await page.clock.runFor(700);
     await expect(cards(page)).toContainText('7 days to End-Sem');
-    await expect(page.locator('.toast-show:not(.celebrate-card)')).toContainText('Present');
+    await expect(page.locator('.cd-say')).toHaveAttribute('data-t', /^DEMP \d+\.\d%$/);
   });
 
   test('the minute tick releases the countdown when the unmarked class ends', async ({ page }) => {
@@ -1204,13 +1205,13 @@ test.describe('task tick says where', () => {
     await run(page, `showToast('x', 'note')`);   // keeps the celebration away: a task is still pending anyway
     await page.evaluate(() => { const w = window as any; if (w.toastState.visible) w.closeToast(w.toastState.visible, true); });
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
-    expect(await visibleLine1(page)).toBe('Lab record is done');
-    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
-    await page.getByRole('button', { name: 'Undo' }).click();
+    expect((await said(page)).line1).toBe('Lab record is done');
+    expect((await said(page)).line2).toBe(`On ${await thisPhone(page)} only`);
+    await undo(page, { paused: true });
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
     await page.evaluate(() => (window as any).toggleAssignment('t1'));
-    expect(await visibleLine1(page)).toBe('Lab record is back on your list');
-    expect(await visibleLine2(page)).toBe(`On ${await thisPhone(page)} only`);
+    expect((await said(page)).line1).toBe('Lab record is back on your list');
+    expect((await said(page)).line2).toBe(`On ${await thisPhone(page)} only`);
   });
 });
 
