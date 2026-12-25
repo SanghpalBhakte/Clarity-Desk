@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { localPort } from './helpers/port.cjs';
+import { MIN_FILES, minName } from '../scripts/ship-min.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,9 +46,9 @@ const server = http.createServer((req, res) => {
     });
     // index.html, 404.html and sw.js load app files from a jsDelivr copy
     // pinned to the last deployed commit. Tests must run the working tree,
-    // so point those URLs back at this server.
+    // so point those URLs back at this server (app.min.js exists only on jsDelivr: app.js here).
     if (ext === '.html' || reqPath === '/sw.js') {
-      res.end(fs.readFileSync(filePath, 'utf8').replace(CDN_RE, ''));
+      res.end(MIN_FILES.reduce((s, f) => s.split(`/${minName(f)}`).join(`/${f}`), fs.readFileSync(filePath, 'utf8')).replace(CDN_RE, ''));
     } else {
       fs.createReadStream(filePath).pipe(res);
     }

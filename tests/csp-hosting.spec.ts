@@ -105,7 +105,7 @@ test('the enforcing policy blocks nothing a student uses, and app files still co
   await expect.poll(() => page.evaluate(async () => {
     const names = await caches.keys();
     const urls = (await Promise.all(names.map(async (n) => (await (await caches.open(n)).keys()).map((r) => r.url)))).flat();
-    return ['app.js', 'style.css', 'data.js'].every((f) => urls.some((u) => u.startsWith('https://cdn.jsdelivr.net/') && u.endsWith(`/${f}`)));
+    return ['app.min.js', 'style.min.css', 'data.js'].every((f) => urls.some((u) => u.startsWith('https://cdn.jsdelivr.net/') && u.endsWith(`/${f}`)));
   }), { timeout: 30_000, message: 'the service worker should save the jsDelivr copies of app.js, style.css and data.js' }).toBe(true);
 
   // Firebase loaded and started; then Tasks, Vault, Settings.
