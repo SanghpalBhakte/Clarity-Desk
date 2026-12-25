@@ -26,7 +26,8 @@ const CSS = `
 .cd-say[data-phase=do]:active .w{transform:scale(.95)}
 .cd-was{position:absolute!important;z-index:2;margin:0!important;overflow:hidden;pointer-events:none!important}
 .bottom-nav.cd-on .bottom-nav-item.active{min-width:var(--cd-w)!important;flex-shrink:0!important}
-.bottom-nav.cd-on .bottom-nav-item>span{transition:none!important}
+.bottom-nav .cd-pill{position:absolute;inset:0;z-index:-1;background:var(--c2-on-bg);pointer-events:none}
+.bottom-nav.cd-glide .bottom-nav-item.active{background:none!important}
 .bottom-nav.cd-big .bottom-nav-item:not(.active){opacity:.4}
 .sidebar .cd-lab{visibility:hidden!important}
 .sidebar .cd-say{background:transparent;color:var(--c2-ink);border-radius:8px;transform-origin:0 50%}
@@ -105,9 +106,39 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     return null;
   }
 
+  // A tab tap: the dark pill travels from the old tab to the new one and the icons slide into place.
+  // Only transform, opacity and clip-path move, so the page never waits for the bar. While it
+  // travels the pill is a layer of its own; at rest the bar is plain CSS again.
+  let tapped = null, pill = null;
+  const spot = (e) => { const r = e.getBoundingClientRect(); return r.left - nav.getBoundingClientRect().left - nav.clientLeft - (e.offsetWidth - r.width) / 2; };
+  const cutTo = (e, left) => `inset(${e.offsetTop}px ${nav.clientWidth - left - e.offsetWidth}px ${nav.clientHeight - e.offsetTop - e.offsetHeight}px ${left}px round ${e.offsetHeight / 2}px)`;
+  const tabs = () => [...nav.querySelectorAll('.bottom-nav-item')];
+  function settled() { if (pill) pill.remove(); pill = null; nav.classList.remove('cd-glide'); }
+  nav.addEventListener('click', safe((e) => {
+    const a = e.target.closest('.bottom-nav-item') && openTab(nav);
+    tapped = !a || still() || !seen(nav) ? null : { a, at: tabs().map(spot), clip: pill ? getComputedStyle(pill).clipPath : cutTo(a, spot(a)) };
+  }), true);
+  nav.addEventListener('click', safe(() => {
+    const f = tapped, a = openTab(nav);
+    tapped = null;
+    if (!f || !a || a === f.a) return;
+    settled();
+    if (cur) return;   // the message moves with the tab, and slides the others itself
+    const o = { duration: 280, easing: 'cubic-bezier(.32,.72,0,1)' };
+    tabs().forEach((e, i) => { const d = f.at[i] - e.offsetLeft; if (Math.abs(d) > 0.5) e.animate([{ transform: `translateX(${d}px)` }, { transform: 'none' }], o); });
+    const name = nameOf(a);
+    if (name) name.animate([{ opacity: 0 }, { opacity: 1 }], o);
+    const p = pill = document.createElement('i');
+    p.className = 'cd-pill';
+    p.setAttribute('aria-hidden', 'true');
+    nav.append(p);
+    nav.classList.add('cd-glide');
+    p.animate([{ clipPath: f.clip }, { clipPath: cutTo(a, a.offsetLeft) }], { ...o, fill: 'forwards' }).onfinish = () => { if (pill === p) settled(); };
+  }));
+
   // Changes the bar, then slides the other tabs from where they were.
   function settle(change) {
-    const items = [...nav.querySelectorAll('.bottom-nav-item')], was = items.map((e) => e.offsetLeft);
+    const items = tabs(), was = tapped ? tapped.at : items.map((e) => e.offsetLeft);
     change();
     if (still()) return;
     items.forEach((e, i) => {

@@ -4530,6 +4530,10 @@ const ROOM_PATTERN = /\b(?:Room|LT|CR|LH|Cabin|Hall|SF|FF|GF|WS)[-.\s]*(?:\d+[A-
 
 function getCanonicalSubjectName(rawText) {
   if (!rawText || typeof rawText !== 'string') return '';
+  // Same words in, same name out: one screen asks for the same few names hundreds of times.
+  const seen = getCanonicalSubjectName.seen || (getCanonicalSubjectName.seen = new Map());
+  if (seen.has(rawText)) return seen.get(rawText);
+  if (seen.size > 500) seen.clear();
   let text = rawText.trim().replace(/\r\n|\r/g, '\n');
 
   // 1. Remove bracketed expressions (e.g. "(AI-A2, B2)", "(Lab)", "(Theory)", "[Batch 1]")
@@ -4617,9 +4621,9 @@ function getCanonicalSubjectName(rawText) {
     'oe-2': 'Open Elective 2'
   };
 
-  const lower = clean.toLowerCase();
-  if (CANONICAL_MAP[lower]) return CANONICAL_MAP[lower];
-  return clean || rawText.trim();
+  const name = CANONICAL_MAP[clean.toLowerCase()] || clean || rawText.trim();
+  seen.set(rawText, name);
+  return name;
 }
 
 // Timetable slots that are real periods but not academic subjects. Used
@@ -11893,8 +11897,7 @@ function navigate(page, isBack = false, keepActiveSubject = false) {
   });
   markBriefingUnderToday();
 
-  updateBackButtonUI();
-  if (typeof window.c2SyncShell === 'function') window.c2SyncShell();
+  updateBackButtonUI();   // also syncs the title
   if (page !== current) dashboardSettled = false;   // arriving: greeting settles in once
   renderPage(page);
   // A new page starts at the top. Without this, Today opened at whatever
@@ -13636,18 +13639,14 @@ function c2NameHTML(c) {
 }
 // Swaps a class name that would be cut for the longest shorter name that fits, at the width it has now. Display only.
 function c2FitNames() {
-  document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]').forEach(b => {
-    let names;
-    try { names = [b.dataset.full, ...JSON.parse(b.dataset.short)]; } catch (e) { return; }
-    for (const n of names) {
-      b.textContent = n;
-      if (!b.clientWidth) break;
-      // Measure the text itself: scrollWidth rounds, so a name 0.3px too wide passed and showed "…".
-      const r = document.createRange();
-      r.selectNodeContents(b);
-      if (r.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5) break;
-    }
-  });
+  // All names are written, then all are measured: one at a time made the browser lay out the page once per name.
+  let left = [...document.querySelectorAll('#page-dashboard .c2-nm b[data-short], #page-timetable .tt-nm b[data-short], #page-subjects .sj-nm b[data-short], #page-resources .bf-class-name b[data-short], .ttp-link .c2-nm b[data-short]')].flatMap(b => { try { return [{ b, names: [b.dataset.full, ...JSON.parse(b.dataset.short)] }]; } catch (e) { return []; } });
+  for (let i = 0; left.length; i++) {
+    left = left.filter(x => i < x.names.length);
+    left.forEach(x => { x.b.textContent = x.names[i]; });
+    // Measure the text itself: scrollWidth rounds, so a name 0.3px too wide passed and showed "…".
+    left = left.filter(({ b }) => { const r = document.createRange(); r.selectNodeContents(b); return b.clientWidth && r.getBoundingClientRect().width > b.getBoundingClientRect().width + 0.5; });
+  }
 }
 
 function c2RowHTML(x, { currentMin, sameTime }) {
