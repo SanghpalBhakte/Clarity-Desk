@@ -419,6 +419,39 @@ await test('on the phone: classes that end five minutes early keep that gap when
   assert.deepStrictEqual(layout && layout.periods.slice(-2).map(p => [p.start, p.end]), [['3:00 PM', '3:55 PM'], ['4:00 PM', '4:55 PM']]);
 });
 
+await test('on the phone: a day split into lines of lab groups under one day name is still one day', () => {
+  for (const [parts, name] of [[2, 'TUESDAY'], [2, ''], [3, 'TUESDAY']]) {
+    const cells = readTable({ Tue: name }).flatMap(c => {
+      const y = (c.y0 + c.y1) / 2, height = (c.y1 - c.y0) / parts;
+      if (c.x0 < COLS[1] - 10 || y < ROW('Tue') || y > ROW('Tue') + 60 || c.text === 'RECESS') return [c];
+      return Array.from({ length: parts }, (_, i) => ({ ...c, y0: c.y0 + i * height, y1: c.y0 + (i + 1) * height - 3, text: `${c.text}${i}` }));
+    });
+    const layout = api.layoutRuledByLines(cells), when = l => [...new Set(l.map(t => t.replace(/ \S+$/, '')))];
+    assert.deepStrictEqual(when(laidOut(layout)), when(FULL), `${parts} lines, "${name}"`);
+    assert.strictEqual(layout.schedule.filter(c => c.day === 'Tue').length, parts * CLASSES.filter(c => c[0] === 'Tue').length);
+    assert.ok(layout.schedule.every(c => !!c.filled === (!name && c.day === 'Tue')));
+  }
+});
+
+await test('on the phone: two day names joined in one unread box are still two days', () => {
+  // As on sample-03, where the line between two names is lost: 1.6 days tall.
+  const label = d => readTable().find(c => c.x0 < COLS[1] - 10 && c.y0 > ROW(d) - 10 && c.y0 < ROW(d) + 10);
+  const tue = label('Tue'), wed = label('Wed'), inset = (wed.y1 - tue.y0 - 1.59 * (tue.y1 - tue.y0)) / 2;
+  const cells = readTable().filter(c => !(c.x0 === tue.x0 && (c.y0 === tue.y0 || c.y0 === wed.y0)));
+  const layout = api.layoutRuledByLines([...cells, { ...tue, y0: tue.y0 + inset, y1: wed.y1 - inset, text: 'i' }]);
+  assert.deepStrictEqual(layout && laidOut(layout), FULL);
+  assert.ok(layout.schedule.every(c => !!c.filled === ['Tue', 'Wed'].includes(c.day)));
+});
+
+await test('on the phone: day names that disagree about the rows mean no layout by lines', () => {
+  // Two rows both read as Friday: the lines cannot settle which is right.
+  assert.strictEqual(api.layoutRuledByLines(readTable({ Thu: 'FRIDAY' })), null);
+  // A class that reads like a day name has no say: it is not in the day column.
+  const at = readTable().findIndex(c => c.x0 > COLS[1] && c.y0 > ROW('Mon') && c.text !== 'RECESS');
+  const layout = api.layoutRuledByLines(readTable().map((c, i) => (i === at ? { ...c, text: 'SAT' } : c)));
+  assert.strictEqual(layout && layout.schedule.length, CLASSES.length);
+});
+
 await test('on the phone: too little read, or times that go backwards, means no layout', () => {
   assert.strictEqual(api.layoutRuledByLines(readTable({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' })), null);
   assert.strictEqual(api.layoutRuledByLines(readTable({ t1: '', t2: '', t3: '', t4: '', t5: '', t6: '' })), null);

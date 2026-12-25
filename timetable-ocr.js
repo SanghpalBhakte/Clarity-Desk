@@ -2268,29 +2268,38 @@ function columnTimes(cols, headerBoxes) {
 
 // Read on this phone: the whole table laid out from its lines, so a day name
 // or a time the phone could not read is worked out from its neighbours. Needs
-// two day names that agree and enough times to know the class length. Cells
+// two day names or more, all agreeing, and enough times to know the class length. Cells
 // that rest on something worked out carry .filled. null = use the plain layout.
 function layoutRuledByLines(cells, facultyLegend = {}) {
   const flat = straightenBoxes(cells), levels = clusterLines(flat, 'y', 9), longest = Math.max(...levels.map(l => l.weight));
   const middle = list => list.slice().sort((a, b) => a - b)[list.length >> 1];
   const tall = b => b.y1 - b.y0;
-  const named = flat.map(b => ({ b, day: RULED_DAYS.findIndex(d => ruledDayOf(b).toLowerCase().startsWith(d.toLowerCase())) })).filter(n => n.day >= 0);
+  const sameColumn = (a, b) => Math.abs(boxMidX(a) - boxMidX(b)) < 15 && Math.abs((a.x1 - a.x0) - (b.x1 - b.x0)) < 25;
+  const words = flat.map(b => ({ b, day: RULED_DAYS.findIndex(d => ruledDayOf(b).toLowerCase().startsWith(d.toLowerCase())) })).filter(n => n.day >= 0);
+  // The day column is the one with the most day names.
+  const named = words.map(n => words.filter(m => sameColumn(n.b, m.b))).sort((a, b) => b.length - a.length)[0] || [];
   if (named.length < 2) return null;
   const dayHeight = middle(named.map(n => tall(n.b)));
+  const isLabel = b => named.some(n => sameColumn(n.b, b));
+  const oneDayTall = b => Math.abs(tall(b) - dayHeight) < dayHeight * 0.4;
+  let rows = bandsBetween(levels.filter(l => l.weight >= longest * 0.3), 14);
+  // A day split into lines of lab groups has one name beside them all: one row.
+  // A taller box with no day read in it may be two days, so it stays split.
+  flat.filter(b => isLabel(b) && (named.some(n => n.b === b) || oneDayTall(b))).forEach(b => {
+    const over = bandsCovered(b.y0, b.y1, rows), from = over[0], to = over[over.length - 1];
+    if (over.length > 1) rows = [...rows.slice(0, from), [rows[from][0], rows[to][1]], ...rows.slice(to + 1)];
+  });
   // A band much thinner than a day is one line seen twice.
-  const rows = bandsBetween(levels.filter(l => l.weight >= longest * 0.3), 14).filter(r => r[1] - r[0] >= dayHeight * 0.35);
+  rows = rows.filter(r => r[1] - r[0] >= dayHeight * 0.35);
   const rowOf = b => rows.findIndex(r => boxMidY(b) > r[0] && boxMidY(b) < r[1]);
-  // The row Monday is (or would be) on, as most of the names have it.
-  const votes = {};
-  named.forEach(n => { const row = rowOf(n.b); if (row >= 0) (votes[row - n.day] = votes[row - n.day] || []).push(n); });
-  const [most, second] = Object.values(votes).sort((a, b) => b.length - a.length);
-  if (!most || most.length < 2 || (second && second.length >= most.length)) return null;
-  const monday = rowOf(most[0].b) - most[0].day, labels = most.map(n => n.b), read = new Set(most.map(n => n.day));
+  // The row Monday is (or would be) on. Every name read must agree on it.
+  const placed = named.filter(n => rowOf(n.b) >= 0), labels = placed.map(n => n.b), read = new Set(placed.map(n => n.day));
+  if (read.size < 2 || new Set(placed.map(n => rowOf(n.b) - n.day)).size > 1) return null;
+  const monday = rowOf(labels[0]) - placed[0].day;
   if (monday < 1) return null;
-  const isLabel = b => labels.some(l => Math.abs(boxMidX(l) - boxMidX(b)) < 15 && Math.abs((l.x1 - l.x0) - (b.x1 - b.x0)) < 25);
   let last = Math.max(...read);
   // Days after the last name read: the same box again, one row down.
-  while (last < 5 && flat.some(b => rowOf(b) === monday + last + 1 && isLabel(b) && b.hasInk && Math.abs(tall(b) - dayHeight) < dayHeight * 0.4)) last++;
+  while (last < 5 && flat.some(b => rowOf(b) === monday + last + 1 && isLabel(b) && b.hasInk && oneDayTall(b))) last++;
 
   const top = rows[monday][0], bottom = rows[monday + last][1], right = Math.max(...labels.map(b => b.x1));
   const here = flat.filter(b => boxMidY(b) > rows[Math.max(0, monday - 3)][0] && boxMidY(b) < bottom);
