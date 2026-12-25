@@ -16,7 +16,7 @@ export function createTimetableOcr(deps) {
   const {
     AIService, classRowGroups, classRowsOverlap, cleanupTimetableDomain,
     getSubjectList, getTesseractWorker,
-    groupWordsIntoLines, isBreakEntry, mapRawOcrWordsForDetection,
+    groupWordsIntoLines, isBreakEntry, levenshteinDistance, mapRawOcrWordsForDetection,
     normalizeSubjectIdentity, normalizeTimetableTime, parseFacultyLegend,
     parseSubjectAbbreviationLegend, reencodeDataUrl,
     standardizeTimetableDay, TIMETABLE_JUNK_TOKENS, timeToMinutes,
@@ -1753,6 +1753,299 @@ function parseRuledCellText(text, facultyLegend = {}) {
   return [{ subject: tokens.join(' '), batch: '', teacher: hasTeacher ? last : '' }];
 }
 
+// ── One printed box, several classes ─────────────────────────
+// parseRuledCellText knows "SUB - A2 (XYZ)". Many colleges print one line per
+// lab group instead: name, group, room and teacher, in any order after the name.
+//   Maths II D1 W101 AB
+//   Physics D2 A107 CD
+// "WS" is how a workshop is printed where the others have a room.
+const RULED_ROOM = /^(?:(?:[A-Z]{1,3}-?)?\d{3,4}[A-Z]{0,2}|[A-Z]{2}-\d{2,3}|(?:CR|LH|LT|TR|LAB)-\d|WS)$/;
+const RULED_INITIALS = /^[A-Z][A-Za-z]?[A-Z]{1,2}$/;
+const RULED_KIND = /^(?:lab|laboratory|practical|pract|pr|tutorial|tut|lecture|lect|lec|theory|th)$/i;
+const RULED_LAB = /^(?:labs?|laboratory|practicals?|pract|pr|tutorials?|tut)\.?$/i;
+const RULED_TAG = /^[A-Z][1-9]$/;
+const RULED_STAFF = /^(?:[A-Z]{2,4}(?:[/,&+ ]+[A-Z]{2,4})*|[A-Z][a-z]+ [A-Z]\.?|(?:[A-Z]\. ?)+[A-Z][a-z]+)$/;   // inside brackets
+const RULED_CODE = /^[A-Z]{2,4}-?\d{3}[A-Z]?$/;
+const RULED_TITLE = /^(?:Dr|Prof|Mr|Mrs|Ms|Adv|Er)\.?$/;
+const ruledLines = text => String(text || '').split('\n')
+  .map(l => l.replace(/[|_[\]{}]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(l => /[A-Za-z0-9]/.test(l));
+const ruledWord = w => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+.]+$/g, '').replace(/(\d)\.$/, '$1');
+
+// How this table is printed, learned from all its boxes:
+// - groupLetters: A-D are always lab groups; another letter is one when two
+//   boxes list several of its numbers.
+// - tagRooms: most boxes are no lab and have "C4" on a line of its own, so it is a
+//   room; it could still be a lab group, so those classes say Check.
+// - roomLetters: "L1" printed beside a lab group ("B1 L1") is a room.
+// - roomLine / teacherLine: what the classes usually have under their name.
+function learnCellShape(cells) {
+  const boxes = cells.map(c => ruledLines(c.text));
+  const seen = {}, beside = {};
+  boxes.forEach(lines => {
+    const tags = lines.map(l => l.split(/[ ,/&]+/).map(ruledWord).filter(w => RULED_TAG.test(w)));
+    tags.filter(l => l.some(t => /[A-D]/.test(t))).flat().filter(t => !/[A-D]/.test(t)).forEach(t => { beside[t[0]] = (beside[t[0]] || 0) + 1; });
+    new Set(tags.flat().map(t => t[0])).forEach(k => {
+      const its = tags.map(l => l.filter(t => t[0] === k)).filter(l => l.length);
+      if (its.length > 1 && new Set(its.flat()).size > 1) seen[k] = (seen[k] || 0) + 1;
+    });
+  });
+  const single = boxes.filter(l => l.length >= 2 && l.length <= 3 && /[A-Za-z]{2}/.test(l[0]) && !/\d\s*[:.]\s*\d\d/.test(l.join(' ')));
+  const usual = (least, test, of = single) => of.length >= 5 && of.filter(test).length >= of.length * least;
+  return {
+    groupLetters: Object.keys(seen).filter(k => seen[k] > 1 && !(beside[k] > 1)),
+    roomLetters: Object.keys(beside).filter(k => beside[k] > 1),
+    tagRooms: usual(0.6, l => !l.some(x => x.split(' ').some(w => RULED_LAB.test(ruledWord(w)))) && l.slice(1).some(x => RULED_TAG.test(ruledWord(x)))),
+    roomLine: usual(0.3, l => l.slice(1).some(x => x.split(' ').some(w => RULED_ROOM.test(ruledWord(w))))),
+    teacherLine: usual(0.4, l => /^[A-Z]{2,4}$/.test(ruledWord(l[1])), single.filter(l => l.length === 2))
+  };
+}
+
+// The words of one class -> its name, groups, rooms and teacher. `mixed`: name
+// words came back after the room or group, so two classes may be run together.
+function ruledClassOf(words, isGroup, isRoom, named = false) {
+  const c = { name: [], groups: [], rooms: [], teacher: '', mixed: false };
+  const rest = words.slice(1).map(ruledWord);
+  // "CS301" on top is the subject's code when its room, or only a group and a teacher, follows.
+  const roomFirst = words.length > 1 && isRoom(ruledWord(words[0]));
+  const codeFirst = roomFirst && /^(?!(?:CR|LH|LT|TR|LAB)-?\d)[A-Z]{2,}-?\d/.test(ruledWord(words[0]))
+    && (rest.some(isRoom) || rest.every(w => RULED_INITIALS.test(w) || isGroup(w)));
+  let titled = 0;
+  words.forEach((raw, i) => {
+    const w = ruledWord(raw), inside = (raw.match(/^\((.+?)\)?$/) || [])[1] || '';
+    const after = named || (c.name.length > 0 && (codeFirst || c.groups.length > 0 || c.rooms.length > 0));
+    // "Dr. A. Rao": every word up to the group, the room or a bracket.
+    // A second title without "&", or a long tail, is another class run together.
+    if (i && !c.teacher && RULED_TITLE.test(raw)) { c.teacher = raw; titled = 1; return; }
+    if (titled && (w || raw === '&') && !inside && !isGroup(w) && !isRoom(w)) {
+      const second = RULED_TITLE.test(raw), joined = /[&,/]$/.test(words[i - 1]);
+      titled = second && joined ? 1 : titled + 1;
+      if ((second && !joined) || titled > 5) c.mixed = true;
+      c.teacher += ` ${raw}`;
+      return;
+    }
+    titled = 0;
+    if (inside && !RULED_KIND.test(inside) && RULED_STAFF.test(inside)) {
+      if (c.teacher && c.teacher !== inside) c.mixed = true;
+      c.teacher ||= inside;
+    }
+    else if (inside) c.name.push(raw);
+    else if (!w) { if (/^[&/]$/.test(raw) && c.name.length && !after) c.name.push(raw); }
+    else if (i === 0 && codeFirst) c.name.push(w);
+    else if (isGroup(w)) {
+      if (c.groups.length && (c.rooms.length || c.teacher)) c.mixed = true;   // "B1 W101 B2 W102"
+      c.groups.push(w);
+    }
+    else if (isRoom(w)) c.rooms.push(w);
+    else if (/^(?:room|rm|hall|venue)\.?$/i.test(w) && isRoom(rest[i] || '')) return;
+    else if (/^(?:batch|group|grp|gr)\.?$/i.test(w) && isGroup(rest[i] || '')) return;
+    else if (RULED_KIND.test(w)) c.name.push(w);
+    // "W101 DBMS Lab": what stands before "Lab" is a subject.
+    else if (after && RULED_INITIALS.test(w) && !RULED_KIND.test(rest[i] || '')) {
+      if (c.teacher && c.teacher !== w) c.mixed = true;
+      c.teacher ||= w;
+    }
+    else {
+      if (after && (c.groups.length || c.rooms.length)) c.mixed = true;
+      c.name.push(/^A[l1]$/.test(w) ? 'AI' : w);
+    }
+  });
+  while (/^[&/]$/.test(c.name[c.name.length - 1])) c.name.pop();
+  // "W101 B1 AB": is AB the subject or the teacher?
+  if (roomFirst && !codeFirst && c.name.length === 1 && RULED_INITIALS.test(c.name[0])) c.mixed = true;
+  // "CSE-301 CSE-302" is two subjects' codes, not a code and a room.
+  if (codeFirst && c.rooms.some(r => r.replace(/[^A-Z].*/, '') === c.name[0].replace(/[^A-Z].*/, ''))) c.mixed = true;
+  return c;
+}
+
+// "DSA B1 W101 AB OS B2 W102 CD": the line break between two lab groups was lost.
+// A new class starts at a name whose own group comes next, or at the next group
+// when the groups stand first.
+function splitRunOnLine(line, isGroup, isRoom) {
+  const parts = [[]];
+  line.forEach((raw, i) => {
+    const now = parts[parts.length - 1], w = ruledWord(raw), c = ruledClassOf(now, isGroup, isRoom);
+    const full = c.name.length && c.groups.length && (c.rooms.length || c.teacher);
+    const next = line.slice(i + 1).map(ruledWord).find(x => isGroup(x) || isRoom(x));
+    const starts = isGroup(w) ? isGroup(ruledWord(now[0] || ''))
+      : /^[A-Za-z]{2}/.test(raw) && !isRoom(w) && !RULED_KIND.test(w) && !RULED_TITLE.test(raw) && !RULED_TITLE.test(c.teacher.split(' ')[0])
+        && (c.teacher || !RULED_INITIALS.test(w)) && !!next && isGroup(next);
+    if (full && starts) parts.push([raw]);
+    else now.push(raw);
+  });
+  return parts;
+}
+
+// A break's name written downwards: "L U N C H", one or two letters a line.
+function isDownwardBreak(lines) {
+  if (lines.length < 3) return false;
+  if (lines.length > 3 && lines.filter(l => l.length === 1).length >= lines.length * 0.7) return true;
+  const word = lines.join('').toLowerCase().replace(/[^a-z]/g, '');
+  return ['lunch', 'recess', 'break', 'lunchbreak', 'shortbreak', 'teabreak'].some(b => levenshteinDistance(word, b) <= b.length / 4);
+}
+
+// Every class in one box, in the shape parseRuledCellText gives, plus the room.
+// Several groups of one class are "B1, B2". `doubt`: read well enough, but what it
+// means was worked out, so the review says Check.
+function splitRuledCell(text, facultyLegend = {}, shape = learnCellShape([])) {
+  text = String(text || '').replace(/([A-Za-z]{2})\s+-\s+(?=(?:I{1,3}|IV|V)\b)/g, '$1-');   // "Maths - II"
+  const lines = ruledLines(text);
+  if (isDownwardBreak(lines)) return [];
+  // "SUB-C2,D2 (XYZ)" is one class: the older parser reads it by its first group.
+  const lists = {};
+  const known = parseRuledCellText(text.replace(/\b([A-D][1-4])(?:\s*[,/&]\s*[A-D][1-4]\b)+/g, (all, first) => {
+    lists[first] = all.match(/[A-D][1-4]/g).join(', ');
+    return first;
+  }), facultyLegend);
+  if (!known.length || known[0].batch) return known.map(e => ({ ...e, batch: lists[e.batch] || e.batch }));
+
+  const isGroup = w => !shape.tagRooms && (/^[A-D][1-4]$/.test(w) || (RULED_TAG.test(w) && shape.groupLetters.includes(w[0])));
+  const isRoom = w => RULED_ROOM.test(w) || (RULED_TAG.test(w) && (shape.tagRooms || shape.roomLetters.includes(w[0])));
+  // "CS 301": a code when the room is printed elsewhere, else it could be either.
+  const code = lines[0].match(/^([A-Z]{2,3}) (?=\d{3}(?:\s|$))/);
+  const isCode = code && (shape.roomLine || lines.join(' ').slice(code[0].length + 3).split(' ').some(w => isRoom(ruledWord(w))));
+  if (isCode) lines[0] = lines[0].replace(' ', '\u00a0');
+  const printed = lines.map(l => l
+    .replace(/\(([^()]{1,15})\)?/g, (_, inside) => ` (${inside.replace(/\s+/g, '\u00a0')}) `)   // "(Asha K)" is one word
+    .replace(/([A-Za-z0-9])[:;]/g, '$1 ')
+    .replace(/([A-Za-z]{2})-([A-Z][1-9])(?![A-Za-z0-9])/g, '$1 $2')
+    .replace(/([A-Z][1-9])\s*[,/]\s*(?=[A-Z][1-9]\b)/g, '$1 ')   // "B1/B2"
+    .replace(/(^|\s)([A-Z][1-9])(?=[A-Z]{1,2}\d{2,3}\b)/g, '$1$2 ')   // "A1A110"
+    .replace(/(^|\s)([A-Z][1-9] [A-Z]) (?=\d{3,4}[A-Z]{0,2}\b)/g, '$1$2')   // "C3 W 104"
+    .replace(/\b([A-Z]\d{3}) ([A-D])(?=\s|$)/g, '$1$2')   // "D214 A"
+    .replace(/(^|\s)([A-Z])[IilO](\d{2})\b/g, (_, gap, block, n) => `${gap}${block}1${n}`)   // "Wi01"
+    .split(' ').filter(Boolean).map(w => w.replace(/\u00a0/g, ' ')));
+  const runOn = new Set();
+  const words = printed.flatMap(l => {
+    const parts = splitRunOnLine(l, isGroup, isRoom);
+    if (parts.length > 1) parts.forEach(p => runOn.add(p));
+    return parts;
+  });
+  const tagged = words.map(l => l.some(w => isGroup(ruledWord(w))));
+  const taken = new Set(words.flat().map(ruledWord).filter(isGroup));
+  const letters = new Set([...taken].map(g => g[0]));
+  // "Bl" on a line with no group, beside lines tagged B2 and B3, is B1.
+  words.forEach((line, i) => {
+    if (tagged[i]) return;
+    for (let k = line.length - 1; k >= 0; k--) {
+      const m = ruledWord(line[k]).match(/^([A-Z])([IlLZ])$/), group = m && m[1] + (m[2] === 'Z' ? 2 : 1);
+      if (!group || !letters.has(m[1]) || taken.has(group)) continue;
+      line[k] = group;
+      taken.add(group);
+      tagged[i] = true;
+      return;
+    }
+  });
+  const entry = (c, doubt) => ({
+    subject: c.name.join(' '), batch: c.groups.join(', '), teacher: c.teacher, room: c.rooms.join(', '),
+    ...(doubt || c.mixed || (shape.tagRooms && c.rooms.some(w => /^[A-D][1-4]$/.test(w))) ? { doubt: true } : {})
+  });
+
+  if (tagged.filter(Boolean).length > 1) {
+    // "DSA Lab" once, with only groups, rooms and initials on the lines under it.
+    const heading = tagged[0] || words[0].some(w => isRoom(ruledWord(w))) ? null : ruledClassOf(words[0], isGroup, isRoom);
+    const shared = heading && words.slice(1).every(l => l.every(w => !ruledWord(w) || isGroup(ruledWord(w)) || isRoom(ruledWord(w)) || RULED_INITIALS.test(ruledWord(w))));
+    const parts = [], doubts = [];
+    words.forEach((line, i) => {
+      if (shared && !i) return;
+      const above = parts[parts.length - 1], own = ruledClassOf(line, isGroup, isRoom, shared);
+      const aboveIs = above && ruledClassOf(above, isGroup, isRoom, shared);
+      if (tagged[i] || !above || (own.name.length && (own.rooms.length || own.teacher) && (aboveIs.rooms.length || aboveIs.teacher))) { parts.push([...line]); doubts.push(runOn.has(line)); }
+      else above.push(...line);
+    });
+    return parts.map((l, i) => ({ ...ruledClassOf(l, isGroup, isRoom, shared), ...(shared ? { name: heading.name } : {}), unsure: doubts[i] }))
+      .filter(c => c.name.length).map(c => entry(c, c.unsure || !c.groups.length));
+  }
+
+  // One short word under a subject's code, in a table that prints teachers there.
+  const under = lines.slice(1).join(' ').split(' ').map(ruledWord).filter(Boolean), second = under[0] || '';
+  const name = lines.length > 1 ? ruledClassOf(words[0], isGroup, isRoom).name.join(' ') : '';
+  if (shape.teacherLine && !shape.roomLine && lines.length === 2 && under.length === 1
+    && /^[A-Z]{2,6}$/.test(name) && /^[A-Za-z0-9]{2,4}$/.test(second) && !/^[A-Z]+$/.test(second)) {
+    const teacher = facultyLegend[second.toUpperCase()] ? second.toUpperCase() : '';
+    return [{ subject: name, batch: '', teacher, room: '', ...(teacher ? {} : { doubt: true }) }];
+  }
+
+  const flat = words.flat(), rooms = flat.filter(w => isRoom(ruledWord(w))).length;
+  if (rooms > 1) {
+    // Electives in one box: another name starts after a room.
+    const parts = [[]];
+    flat.forEach(w => {
+      const now = parts[parts.length - 1], t = ruledWord(w);
+      const starts = /[A-Za-z]{3}/.test(t) && !isRoom(t) && !RULED_INITIALS.test(t) && !RULED_KIND.test(t) && !/^(?:and|room|hall)$/i.test(t);
+      if (starts && now.some((x, i) => i && isRoom(ruledWord(x)))) parts.push([w]);
+      else now.push(w);
+    });
+    if (parts.length > 1) return parts.map(l => entry(ruledClassOf(l, isGroup, isRoom), true)).filter(e => e.subject);
+  }
+  const c = ruledClassOf(flat, isGroup, isRoom);
+  if (c.groups.length || c.rooms.length || c.teacher) {
+    // Only a room was read, or a group with nothing beside it to show it is one ("Unit B2").
+    if (!c.name.length) return known.map(e => (RULED_CODE.test(e.subject) ? e : { ...e, doubt: true }));
+    return [entry(c, (code && !isCode) || (c.groups.length > 0 && !c.rooms.length && !c.teacher))];
+  }
+
+  // The room was not read clearly, but the other boxes show one belongs here.
+  if (shape.roomLine && second.length > 1 && second.length <= 6 && under.length <= 2) {
+    const digits = second.replace(/[Iil|]/g, '1').replace(/[oO]/g, '0').replace(/[^0-9]/g, '').length;
+    const teacher = RULED_INITIALS.test(under[1] || '') ? under[1] : '';
+    if (digits > 1 || teacher) return [{ subject: name, batch: '', teacher, room: '', ...(digits > 1 ? {} : { doubt: true }) }];
+  }
+  return known;
+}
+
+// Is a second class, a group or a room still inside this name? A number may be
+// part of it ("OE-1", "Maths 3"), and a subject's code may stand in front.
+function nameLooksJoined(name) {
+  const words = String(name || '').replace(/^([A-Z]{2,3}) (?=\d{3}(?:\s|$))/, '$1-').split(/\s+/).filter(Boolean);
+  return words.length > 7 || words.some((w, i) => (i ? /[A-Za-z]\d|\d{2}/.test(w) && !/^[A-Z]{2,5}-?\d$/.test(w) : words.length > 1 && /^\d{3}/.test(w)));
+}
+
+// The same subject is printed many times a week, so one table shows how its own
+// small print was misread. Everything changed here is marked for checking.
+function tidyRuledNames(schedule) {
+  const entries = schedule.flatMap(c => c.entries);
+  // "Maths ll", "Maths Ill", "Maths lI": a stroke is lost more often than one is
+  // added, so an unclear numeral takes the longest reading. Nobody prints "Maths 11";
+  // "Elective 1" is left alone, and "IT" is a numeral only beside a clear "II".
+  const numerals = {};
+  entries.forEach(e => {
+    const m = e.subject.match(/^(.*[A-Za-z]{2}.*?[\s-])([IilL1!T]{1,4})$/);
+    if (m) (numerals[m[1].toLowerCase()] ||= []).push({ e, name: m[1], strokes: m[2] });
+  });
+  Object.values(numerals).forEach(all => {
+    const list = all.some(x => /^I+$/.test(x.strokes)) ? all : all.filter(x => !x.strokes.includes('T'));
+    if (list.every(x => /^I+$/.test(x.strokes)) || list.every(x => x.strokes === '1')) return;
+    const strokes = Math.min(3, Math.max(...list.map(x => x.strokes.length)));
+    const best = strokes === 1 && list.some(x => x.strokes === '1') ? '1' : 'I'.repeat(strokes);
+    list.forEach(x => {
+      if (!/^I+$/.test(x.strokes)) x.e.subject = x.name + best;
+      x.e.doubt = true;
+    });
+  });
+  // "COl": a small l at the end of capitals is an I.
+  const printed = new Set(entries.map(e => e.subject));
+  entries.forEach(e => {
+    if (!/^[A-Z]{2,}l$/.test(e.subject)) return;
+    e.subject = e.subject.slice(0, -1) + 'I';
+    if (!printed.has(e.subject)) e.doubt = true;
+  });
+  // "Chemlstry" once beside "Chemistry" six times. Only look-alike letters may
+  // differ (thin strokes, round ones), and never the number or letter at the end:
+  // "Organic" and "Inorganic Chemistry" are two subjects.
+  const plain = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), count = {};
+  entries.forEach(e => { const n = count[plain(e.subject)] ||= { times: 0, name: e.subject }; n.times++; });
+  const shapeOf = s => s.replace(/[il1tjfr]/g, '').replace(/[aceou0]/g, 'o') + '|' + s.replace(/\D/g, '');
+  const ending = s => (s.match(/(?:I+|IV|V|\d+|[\s-][A-Za-z0-9]{1,3})$/) || [''])[0];
+  entries.forEach(e => {
+    const own = plain(e.subject);
+    if (own.length < 6) return;
+    const common = Object.entries(count).filter(([k, n]) => k !== own && n.times >= count[own].times * 2
+      && levenshteinDistance(k, own) <= (own.length >= 9 ? 2 : 1) && shapeOf(k) === shapeOf(own) && ending(n.name) === ending(e.subject))
+      .sort((a, b) => b[1].times - a[1].times)[0];
+    if (common) { e.subject = common[1].name; e.doubt = true; }
+  });
+}
+
 function ruledDayOf(cell) {
   const word = (cell.text || '').replace(/[^A-Za-z]/g, '');
   return word.length >= 3 && word.length <= 10 ? standardizeTimetableDay(word.toLowerCase()) : '';
@@ -1786,6 +2079,7 @@ function readRuledLegends(cells) {
 // shape expandGridCellsToScheduleRows takes. null when this isn't a days-
 // down, periods-across table.
 function layoutRuledTimetable(cells, facultyLegend = {}) {
+  const shape = learnCellShape(cells);
   const midX = c => (c.x0 + c.x1) / 2, midY = c => (c.y0 + c.y1) / 2;
   const found = cells.map(c => ({ cell: c, day: ruledDayOf(c) })).filter(d => d.day);
   // The day labels share one column.
@@ -1816,7 +2110,7 @@ function layoutRuledTimetable(cells, facultyLegend = {}) {
       .sort((a, b) => Math.abs(midY(a.cell) - midY(c)) - Math.abs(midY(b.cell) - midY(c)))[0];
     if (!row) return;
     const covered = columns.map((k, i) => (midX(k) > c.x0 && midX(k) < c.x1 ? i + 1 : 0)).filter(Boolean);
-    const entries = covered.length ? parseRuledCellText(c.text, facultyLegend) : [];
+    const entries = covered.length ? splitRuledCell(c.text, facultyLegend, shape) : [];
     if (entries.length) schedule.push({ day: row.day, periods: covered, entries, confidence: c.confidence });
   });
   return { periods, schedule };
@@ -2307,10 +2601,10 @@ function layoutRuledByLines(cells, facultyLegend = {}) {
   const classes = cols.length ? columnTimes(cols, here.filter(b => boxMidY(b) < top && b.x0 > right - 10)) : null;
   if (!classes) return null;
   const clock = m => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${m >= 720 ? 'PM' : 'AM'}`;
-  const schedule = [];
+  const schedule = [], shape = learnCellShape(cells);
   here.filter(b => boxMidY(b) > top && b.x0 > right - 10 && b.text).forEach(b => {
     const day = rowOf(b) - monday, periods = classes.map((c, i) => (boxMidX(c) > b.x0 && boxMidX(c) < b.x1 ? i + 1 : 0)).filter(Boolean);
-    const entries = day >= 0 && periods.length ? parseRuledCellText(b.text, facultyLegend) : [];
+    const entries = day >= 0 && periods.length ? splitRuledCell(b.text, facultyLegend, shape) : [];
     if (!entries.length) return;
     const filled = !read.has(day) || periods.some(n => !classes[n - 1].read);
     schedule.push({ day: standardizeTimetableDay(RULED_DAYS[day].toLowerCase()), periods, entries, confidence: b.confidence, filled });
@@ -2507,12 +2801,18 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
     }
   }
 
-  const legends = readRuledLegends(inked);
+  return rowsFromRuledCells(inked, existingSubjects, facultyLegend, subjectLegend);
+}
+
+// The table's boxes, with their text, as the review's rows.
+function rowsFromRuledCells(cells, existingSubjects, facultyLegend, subjectLegend) {
+  const legends = readRuledLegends(cells);
   const faculty = { ...facultyLegend, ...legends.faculty };
   // The whole-page read gets long subject names right more often.
   const subjects = { ...legends.subjects, ...subjectLegend };
-  const layout = layoutRuledByLines(inked, faculty) || layoutRuledTimetable(inked, faculty);
+  const layout = layoutRuledByLines(cells, faculty) || layoutRuledTimetable(cells, faculty);
   if (!layout) return [];
+  tidyRuledNames(layout.schedule);
 
   // MDM is a standard course heading that no legend lists (read as "mom").
   const codes = [...new Set(['MDM', ...Object.keys(subjects), ...layout.schedule.flatMap(c => c.entries.map(e => e.subject))])]
@@ -2533,12 +2833,14 @@ async function readRuledTimetable(preprocessedDataUrl, worker, existingSubjects 
       return {
         subject: norm.canonicalName,
         code: norm.canonicalCode || (/^[A-Z][A-Z0-9-]{1,5}$/.test(e.subject) ? e.subject : ''),
-        teacher: faculty[e.teacher] || (e.teacher ? `Prof. ${e.teacher}` : norm.teacher),
-        room: norm.room,
+        teacher: faculty[e.teacher] || (RULED_TITLE.test((e.teacher || '').split(' ')[0]) ? e.teacher : e.teacher ? `Prof. ${e.teacher}` : norm.teacher),
+        room: e.room || norm.room,
         type: norm.classType,
-        batches: e.batch ? [e.batch] : norm.batches,
+        batches: e.batch ? e.batch.split(', ') : norm.batches,
         isUncertain: !!e.guessed || !!norm.fuzzyMatchApplied || cell.confidence < 70,
-        ...(cell.filled ? { filled: true } : {})
+        // Says Check in the review, without counting against how well the photo was read.
+        ...(cell.filled || e.doubt || nameLooksJoined(e.subject)
+          || (!RULED_CODE.test(e.subject) && looksLikeJunkTimetableRow({ subject: norm.canonicalName })) ? { filled: true } : {})
       };
     });
   });
@@ -3248,7 +3550,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     parseTimetableFromGrid, parseTimetableFromTextStream,
     looksLikeJunkTimetableRow, classClashes, layoutRuledByLines, extractTimetableFromImage,
     sanitizeAiScheduleRows, VISION_GRID_INSTRUCTION,
-    expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText,
+    expandGridCellsToScheduleRows, findRuledCells, parseRuledCellText, learnCellShape, splitRuledCell, nameLooksJoined, rowsFromRuledCells,
     readRuledLegends, layoutRuledTimetable, readRuledTimetable, fitAiCellsToRuledGrid, estimateRuledSkew, readMissedCells
   };
 }
