@@ -366,6 +366,19 @@ test.describe('marks and tasks', () => {
   // A changed desk: set some keys and start again.
   const reopen = async (p: Page, set: Record<string, any>) => { await p.evaluate((o) => { for (const [k, v] of Object.entries(o)) localStorage.setItem(k, JSON.stringify(v)); }, set); await p.reload({ waitUntil: 'load' }); await p.waitForFunction(() => !!(window as any).tabAnswer); await p.clock.runFor(1500); await clear(p); };
 
+  test('one mark builds the subject list a few times, not once for every class in the week', async ({ browser }) => {
+    const p = await open(browser);
+    // Every build of the list reads the hidden subjects once. Counted, not timed, so a slow computer cannot fail it.
+    const reads = await p.evaluate(() => {
+      const get = Storage.prototype.getItem; let n = 0;
+      Storage.prototype.getItem = function (k: string) { if (k === 'cos_hidden_subjects') n++; return get.call(this, k); };
+      try { (document.querySelector('#page-dashboard .c2-pill[data-c2-mark="attended"]') as HTMLElement).click(); } finally { Storage.prototype.getItem = get; }
+      return n;
+    });
+    expect(await p.evaluate(() => JSON.parse(localStorage.getItem('cos_attendance')!)['2026-11-24'].EC303_1000)).toBe('attended');
+    expect(reads).toBeGreaterThan(0); expect(reads).toBeLessThanOrEqual(12); await fine(p);   // was 57: once more for each of the week's 45 classes
+  });
+
   test('during a break it says Present; a first mark ever has nothing to roll from', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser);
