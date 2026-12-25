@@ -32,6 +32,9 @@ async function open(browser: Browser, o: any = {}): Promise<Bar> {
   await p.goto('/', { waitUntil: 'load' });
   if (!o.blocked) await p.waitForFunction(() => !!(window as any).tabAnswer);
   await p.clock.runFor(1500);
+  // From here only tick() and runFor() move time. Left running, a slow computer's own seconds ended
+  // messages early (CI, 2026-12-26).
+  await p.clock.pauseAt(await p.evaluate(() => Date.now() + 5000));
   // An iPhone's scroll bar floats over the page. On Linux, Safari's engine gives it 6 px, which moves the tabs.
   if (browser.browserType().name() === 'webkit') await p.addStyleTag({ content: '::-webkit-scrollbar{display:none}' });
   if (o.root) await p.addStyleTag({ content: `html{font-size:${o.root}px!important}` });
@@ -136,7 +139,6 @@ test.describe('the nav bar keeps working', () => {
   test('a tap as Undo arrives is ignored, the next one works', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser); await clear(p);
-    await p.clock.pauseAt(await p.evaluate(() => Date.now() + 1000));   // or a slow computer uses up the 0.35 s by itself
     await send(p, TALK.say); await tick(p, 3950); await p.clock.runFor(100); await tap(p, 'dashboard'); expect(await acted(p)).toBe(0);
     await tick(p, 500); await p.locator('.cd-say').tap(); expect(await acted(p)).toBe(1); await tick(p, 200); expect((await st(p)).phase).toBe(''); await fine(p);
   });
@@ -394,11 +396,15 @@ test.describe('the feel', () => {
 
   test('the digits roll from the old number and land on the new one', async ({ browser }) => {
     phoneOnly();
-    const p = await open(browser); await clear(p); await send(p, { say: 'DEMP 69.7%', from: 68.8, to: 69.7 }); await p.clock.runFor(610);
+    const p = await open(browser); await clear(p);
+    // The roll is a browser animation, which the clock does not hold: keep each one, and step it by hand.
+    await p.evaluate(() => { const w = window as any, animate = Element.prototype.animate; w.__rolls = []; Element.prototype.animate = function (...a: any) { const x = animate.apply(this, a); if (this.closest('.roll')) { x.pause(); w.__rolls.push(x); } return x; }; });
+    const rollTo = (part: number) => p.evaluate((n) => (window as any).__rolls.forEach((a: Animation) => { if (n === 1) a.finish(); else a.currentTime = Number(a.effect!.getComputedTiming().endTime) * n; }), part);
+    await send(p, { say: 'DEMP 69.7%', from: 68.8, to: 69.7 }); await p.clock.runFor(610);
     expect((await st(p)).t).toBe('DEMP 69.7%'); expect(await digits(p), 'the places that change, before they move').toBe('88');
-    await p.waitForTimeout(700); const mid = await digits(p); expect(mid).not.toBe('88'); await p.waitForTimeout(1300); expect(await digits(p)).toBe('97');
+    await rollTo(0.6); expect(await digits(p)).not.toBe('88'); await rollTo(1); expect(await digits(p)).toBe('97');
     expect(await p.locator('.cd-say .w').evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain('tabular-nums');
-    await clear(p); await send(p, { say: 'DEMP 66.6%', from: 68.8, to: 66.6 }); await p.clock.runFor(610); await p.waitForTimeout(2000); expect(await digits(p)).toBe('66'); await fine(p);
+    await clear(p); await send(p, { say: 'DEMP 66.6%', from: 68.8, to: 66.6 }); await p.clock.runFor(610); await rollTo(1); expect(await digits(p)).toBe('66'); await fine(p);
   });
 
   test('buzz: a light one on the tap, a firmer one when the number lands; Absent has no landing', async ({ browser }) => {
@@ -495,7 +501,7 @@ test.describe('Undo is always the newest thing done', () => {
   test('a tap that lands as Undo arrives does not hold it there', async ({ browser }) => {
     phoneOnly();
     const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 3500);
-    const b = (await p.locator('.bottom-nav-item.active').boundingBox())!; await p.clock.pauseAt(new Date(await p.evaluate(() => Date.now()) + 600)); expect((await st(p)).phase).toBe('do');
+    const b = (await p.locator('.bottom-nav-item.active').boundingBox())!; await p.clock.runFor(600); expect((await st(p)).phase).toBe('do');
     await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); expect(await acted(p)).toBe(0); expect(await p.evaluate(() => document.activeElement!.className)).toBe('cd-say');
     await tick(p, 9000); expect((await st(p)).phase).toBe(''); await fine(p);
   });
