@@ -192,6 +192,18 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u632",
+    date: "2026-12-26",
+    title: "Marking a class on Today is quicker: less of a freeze after you tap Present or Absent",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Today worked out the whole subject list again for every class in the week, 57 times for one tap.",
+    points: [
+      "Now it does it once for that loop."
+    ]
+  },
+  {
     id: "u631",
     date: "2026-12-26",
     title: "A timetable photo with only things like NCC in it still lets you open the list and count them",
