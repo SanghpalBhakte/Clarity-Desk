@@ -55,8 +55,9 @@ test.describe('Clarity Desk Post-Deploy / Target URL Smoke Suite', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    // The laptop has no top bar switch: the theme is chosen in Settings.
+    // The laptop has no top bar switch: the theme is chosen in Settings, under Look.
     await page.locator('#sidebar-settings').click();
+    await page.getByRole('button', { name: /^Look/ }).click();
     const initialTheme = await page.locator('html').getAttribute('data-theme');
     const other = page.locator('.theme-swatch:not(.palette-swatch)', { has: page.locator('.swatch-name', { hasText: initialTheme === 'midnight-ink' ? /^(Light|Paper Slate)$/ : /^(Dark|Midnight Ink)$/ }) });
     await expect(other).toBeVisible({ timeout: 5000 });
