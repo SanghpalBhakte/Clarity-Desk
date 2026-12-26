@@ -186,7 +186,7 @@ The first pictures (extra lines in the old review) were sent back on 2026-12-26:
 - [x] Ask, week with checks, fix, all classes, semester question; the old review comes out.
 - [x] Can't-read and weak-read screens.
 - [x] Specs, docs, line limits, both kits.
-- [ ] `npm run test:visual`, Linux screenshots.
+- [x] `npm run test:visual`, Linux screenshots.
 
 **Seen on the way, not done here:** on pictures 01 and 02 the reader's local contrast step turns plain paper beside a word into a dark block, and those are the cells it misreads ("DEMP" became "Moe"). Worth its own small change with both kits.
 
@@ -257,6 +257,22 @@ See the next section. Build it last, after at least three real attendance screen
 | p-12 WhatsApp copy | 40 of 56, 6 | 52, 0 |
 
 Only p-07 meets the rule, so PR 3 does not suggest Read online and the online gap gets its own plan. The worst fault: a short name is filled out by guess and says Ready ("Cont. India" became "Constitution of India", and the sheet never prints the full name). Two-hour labs were also cut to one hour.
+
+**Online fixes, 2026-12-26 [M].** Approved by the owner: names filled in by guess, and labs cut short. The same 6 saved answers read again, no new online reads. Right + untidy hours, then wrong but Ready:
+
+| Picture | Before | After |
+|---|---|---|
+| p-07 | 48+10, 0 | 48+10, 0 |
+| p-08 | 50+10, 2 | 50+10, 0 |
+| p-09 | 33+0, 4 | 33+0, 2 |
+| p-10 | 12+0, 1 | 12+0, 1 |
+| p-11 | 28+17, 5 | 33+17, 0 |
+| p-12 | 27+13, 6 | 31+13, 2 |
+
+- A full name that does not fit the printed short name is replaced by the printed one (`printedOrFullName`). Initials, "Maths", "Stats" and "Engg" keep the full name.
+- A one-period lab says Check when most labs on the sheet are longer (`doubtShortLabs`); its time is not changed. Tutorials are left alone.
+- One "Cont. India" on p-12 now has the right name but still sits at the wrong hour, so it still counts as wrong but Ready.
+- The rules were drawn from these same pictures, so expect less on real photos.
 
 ## What not to do
 

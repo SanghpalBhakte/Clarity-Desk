@@ -2980,7 +2980,7 @@ async function visionAnswerToRows(visionResult, preprocessedDataUrl, onSecondLoo
     }
   }
   const visionRows = isGridCells
-    ? expandGridCellsToScheduleRows(visionResult.periods, gridCells, visionResult.columns)
+    ? expandGridCellsToScheduleRows(visionResult.periods, gridCells, visionResult.columns, true)
     : visionResult.schedule;
   // Same back-to-back duplicate merge the on-device grid path already
   // applies (v156) -- e.g. two printed PBST periods become one 2-hour
@@ -3563,6 +3563,34 @@ function applyColumnCheck(header, cells, columns) {
   return out;
 }
 
+// The online reader is asked for full names, so it fills one in even when the
+// sheet prints none ("Cont. India" became "Constitution of India"). When a word
+// of the printed short name does not start any word of the full name, the full
+// name is a guess and the printed one is used. Initials (FoPS, MDM) can't be
+// compared this way and keep their full name.
+function printedOrFullName(e) {
+  const full = String(e.subject || '').trim(), code = String(e.code || '').trim();
+  const words = code.match(/[A-Za-z]+/g) || [];
+  if (!full || words.length < 2 || !/[a-z]{3}/.test(code)) return full || code;
+  const fullWords = full.toLowerCase().match(/[a-z]+/g) || [];
+  const fits = w => !/^[A-Za-z][a-z]{2,}$/.test(w) || /^(lab|lect|tut|prac|theory)/i.test(w)
+    || fullWords.some(x => x.startsWith(w.toLowerCase().replace(/s$|(?<=g)g$/, '')));   // Maths, Stats, Engg
+  return words.every(fits) ? full : code;
+}
+
+// The online reader sometimes cuts a two-hour lab to its first hour. When most
+// labs on the sheet cover several periods, a shorter one-period lab says Check.
+// Its time is not changed. A tutorial is often one period, so it is left alone.
+function doubtShortLabs(rows, header) {
+  const labs = rows.filter(r => r.type === 'lab' && !/\btut/i.test(`${r.subject} ${r.code}`));
+  const length = r => timeToMinutes(r.end) - timeToMinutes(r.time);
+  const long = labs.filter(r => header.filter(p => timeToMinutes(p.time) < timeToMinutes(r.end)
+    && timeToMinutes(p.end) > timeToMinutes(r.time)).length > 1);
+  if (long.length * 2 <= labs.length) return;
+  const usual = Math.min(...long.map(length));
+  labs.forEach(r => { if (!long.includes(r) && length(r) < usual) r.isUncertain = true; });
+}
+
 // Converts the grid-cell vision response into the flat rows the rest of the
 // app uses. Each cell's time is derived from the header: start of its first
 // covered period, end of its last -- so a merged cell always gets its full
@@ -3570,7 +3598,9 @@ function applyColumnCheck(header, cells, columns) {
 // that fall inside a day's classes (the flat format used to return these as
 // rows too). The batch is appended in brackets so the existing batch filter
 // (extractBatchTags) picks it up exactly as it does for on-device scans.
-function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
+// `online` is set for the online reader's cells only: its names and lab lengths
+// are checked, which the phone's own table reading does not need.
+function expandGridCellsToScheduleRows(periodsHeader, cells, columns, online = false) {
   const header = (periodsHeader || [])
     .map(p => {
       const n = parseInt(p && p.n, 10);
@@ -3586,7 +3616,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
   if (byNum.size === 0) return [];
   if (columns && typeof columns === 'object') cells = applyColumnCheck(header, cells, columns);
 
-  const rows = [];
+  let rows = [];
   const dayBounds = new Map();
   (cells || []).forEach(cell => {
     const nums = (Array.isArray(cell && cell.periods) ? cell.periods : [])
@@ -3602,7 +3632,7 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
         day: cell.day,
         time: first.time,
         end: last.end,
-        subject: `${(e.subject || e.code || '').trim()}${batch ? ` (${batch})` : ''}`,
+        subject: `${online ? printedOrFullName(e) : (e.subject || e.code || '').trim()}${batch ? ` (${batch})` : ''}`,
         code: e.code || '',
         room: e.room || '',
         teacher: e.teacher || '',
@@ -3618,6 +3648,11 @@ function expandGridCellsToScheduleRows(periodsHeader, cells, columns) {
     b.end = Math.max(b.end, timeToMinutes(last.end));
     dayBounds.set(cell.day, b);
   });
+
+  if (online) {
+    rows = mergeAdjacentDuplicatePeriods(rows);   // two halves of one lab are not two short labs
+    doubtShortLabs(rows, [...byNum.values()]);
+  }
 
   const gaps = [];
   for (let i = 0; i + 1 < header.length; i++) {

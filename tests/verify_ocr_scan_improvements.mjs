@@ -514,6 +514,54 @@ check('Grid read: a column check never joins cells across a recess or pulls in a
   return JSON.stringify(got) === JSON.stringify(want) || `got ${got.join(', ')}`;
 });
 
+// The online reader fills in a full name even when the sheet prints none
+// ("Cont. India" came back as "Constitution of India", marked Ready).
+const HOURS = [9, 10, 11, 12].map((h, i) => ({ n: i + 1, start: `${h}:00`, end: `${h + 1}:00` }));
+const readOnline = (cells, periods = HOURS) => expandGridCellsToScheduleRows(periods, cells, undefined, true).filter(r => r.type !== 'off');
+const nameFor = (code, subject, online = true) => expandGridCellsToScheduleRows(HOURS, [{ day: 'Mon', periods: [1], entries: [{ subject, code }] }], undefined, online)[0].subject;
+
+check('Online read: a full name that does not fit the printed short name gives way to the printed one', () => {
+  const got = [nameFor('Hert. Studies', 'Heritage Studies'), nameFor('Modn. Poetry', 'Modernist Poetry')];
+  return JSON.stringify(got) === JSON.stringify(['Hert. Studies', 'Modn. Poetry']) || got.join(' | ');
+});
+
+check('Online read: a full name that fits, initials and class words keep the full name', () => {
+  const wrong = [
+    ['Marine Bio', 'Marine Biology'], ['MB', 'Marine Biology'], ['Biology', 'Marine Life'],
+    ['OE-1 FoMB', 'Foundations of Marine Biology'], ['Open (DS) PoRK', 'Open Elective Principles of Rock Kinetics'],
+    ['Marine Bio Lab', 'Marine Biology'], ['Marine Bio Tutorial', 'Marine Biology'], ['', 'Marine Biology'],
+    ['Maths II', 'Mathematics II'], ['Marine Stats', 'Marine Statistics'], ['Engg. Drawing', 'Engineering Drawing'],
+  ].filter(([code, full]) => nameFor(code, full) !== full);
+  return !wrong.length || `changed: ${wrong.map(w => w[0]).join(', ')}`;
+});
+
+check('Online read: the printed name keeps its lab group; the phone\'s own read is left alone', () => {
+  const [row] = readOnline([{ day: 'Mon', periods: [1], entries: [{ subject: 'Heritage Studies', code: 'Hert. Studies', batch: 'A1' }] }]);
+  const phone = nameFor('Hert. Studies', 'Heritage Studies', false);
+  return (row.subject === 'Hert. Studies (A1)' && phone === 'Heritage Studies') || `${row.subject} | ${phone}`;
+});
+
+const lab = (day, periods, more = {}) => ({ day, periods, entries: [{ subject: 'Marine Biology Lab', code: 'MBL', type: 'lab', ...more }] });
+const doubted = rows => rows.filter(r => r.isUncertain).map(r => `${r.day} ${r.time}-${r.end}`).join(', ');
+const LONG = [lab('Mon', [1, 2]), lab('Tue', [1, 2])];
+
+check('Online read: a one-period lab says Check when most labs are longer, and keeps its time', () => {
+  const cells = [...LONG, lab('Wed', [3]), { day: 'Wed', periods: [1], entries: [{ subject: 'Marine Biology', code: 'MB', type: 'lecture' }] }];
+  const online = doubted(readOnline(cells)), phone = doubted(expandGridCellsToScheduleRows(HOURS, cells));
+  return (online === 'Wed 11:00-12:00' && phone === '') || `online: ${online}; phone: ${phone}`;
+});
+
+check('Online read: short labs are not doubted when they are usual, a tutorial, in a long column, or two halves of one lab', () => {
+  const longColumn = [{ n: 1, start: '9:00', end: '11:00' }, ...HOURS.slice(2)];
+  const got = {
+    usual: doubted(readOnline([lab('Mon', [1, 2]), lab('Tue', [1]), lab('Wed', [3])])),
+    tutorial: doubted(readOnline([...LONG, lab('Wed', [3], { subject: 'Marine Biology Tutorial', code: 'MB Tut.' })])),
+    longColumn: doubted(readOnline([lab('Mon', [3, 4]), lab('Tue', [3, 4]), lab('Wed', [1])], longColumn)),
+    halves: doubted(readOnline([...LONG, lab('Wed', [3]), lab('Wed', [4])])),
+  };
+  return !Object.values(got).some(Boolean) || JSON.stringify(got);
+});
+
 console.log('\n========================================');
 console.log(`TOTAL SCENARIOS CHECKED: ${total}`);
 console.log(`PASSED: ${passed}`);
