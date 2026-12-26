@@ -7858,7 +7858,16 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
   .tk-pane-when { margin: 0; font-size: 1rem; }
   .tk-pane-more { margin-top: 8px; padding-left: 0; }
   /* The row shown in the sheet: a soft tint that reaches past the row, so nothing in it moves. */
-  #page-assignments .tk-card.is-paned, #page-subjects .sj-row.is-paned { border-radius: 10px; background: color-mix(in srgb, var(--text-primary) 5%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--text-primary) 5%, transparent); }
+  #page-assignments .tk-card.is-paned { border-radius: 10px; background: color-mix(in srgb, var(--text-primary) 5%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--text-primary) 5%, transparent); }
+  /* Hover and the open subject: one shade that stays inside its own row, so nothing spills onto the next. */
+  #page-subjects .has-pane .sj-row { margin-inline: -12px; padding-inline: 16px; transition: background-color var(--motion-fast); }
+  #page-subjects .has-pane .sj-row:hover { border-radius: 10px; background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+  #page-subjects .has-pane .sj-row.is-paned { border-radius: 10px; background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+  #page-subjects .has-pane .sj-row:is(:hover, .is-paned), #page-subjects .has-pane .sj-row:has(+ .sj-row:is(:hover, .is-paned)) { border-bottom-color: transparent; }
+  #page-subjects .has-pane .sj-row:is(:hover, .is-paned) .sj-chev { border-color: var(--text-primary); }
+  /* Two lines for the name, so the facts below stay put between short and long names. */
+  #page-subjects .sj-pane h2 { min-height: 2.5em; }
+  @media (prefers-reduced-motion: no-preference) { #page-subjects :is(.sj-pane, .sj-week).is-new > * { animation: fadeIn var(--motion-fast) ease-out; } }
   #page-subjects .sj-body.has-pane { display: grid; grid-template-columns: minmax(0, 760px) minmax(300px, 380px); column-gap: 48px; align-items: start; }
   .sj-pane-pct { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 0; font-size: 1rem; }
   .sj-pane-pct .n { font-size: 2.375rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }

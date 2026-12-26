@@ -20838,6 +20838,8 @@ window.openSubjectRow = (name) => {
   const was = subjectPaneName;
   subjectPaneName = was === name ? null : name;
   renderSubjects();
+  // Only a pick fades the sheet in, not every redraw.
+  document.querySelectorAll('#page-subjects :is(.sj-pane, .sj-week)').forEach(el => el.classList.add('is-new'));
   focusSubjectPaneOrRow(subjectPaneName ? null : was);
 };
 
@@ -21466,7 +21468,7 @@ function subjectPaneHTML(subj, att) {
     .sort((x, y) => (x.dueDate || '9').localeCompare(y.dueDate || '9'));
   const next = due.find(t => t.dueDate);
   const nextDays = next ? dueDaysLeft(next.dueDate) : null;
-  const nextWhen = nextDays === null ? '' : nextDays < 0 ? `${-nextDays} ${nextDays === -1 ? 'day' : 'days'} late` : `next ${formatRelativeDueDate(next.dueDate).label}`;
+  const nextWhen = nextDays === null ? '' : nextDays < 0 ? `${-nextDays} ${nextDays === -1 ? 'day' : 'days'} late` : `next ${formatRelativeDueDate(next.dueDate).label.replace(/^Due /, 'due ')}`;
   const tasksLine = due.length ? `${due.length} to do${nextWhen ? ` · ${nextWhen}` : ''}` : 'Nothing due';
   const facts = [
     ['Attended', att.pct !== null ? `${att.attended} of ${att.total}` : '—'],
