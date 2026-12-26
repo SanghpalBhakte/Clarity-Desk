@@ -15022,7 +15022,8 @@ function weekCloseBefore(o) {
 function weekCloseLabel() {
   const n = weekCloseOpen().length, o = getOverallAttendance();
   if (n) return `${n} class${n !== 1 ? 'es' : ''} to mark →`;
-  return o.hasAnyData && o.isSafe ? `Week marked · can miss ${o.guidance.safeSkips} →` : 'Week marked →';
+  if (!o.hasAnyData) return 'Weekly Review →';
+  return o.isSafe ? `Week marked · can miss ${o.guidance.safeSkips} →` : 'Week marked →';
 }
 
 function weekCloseSheetHTML() {
