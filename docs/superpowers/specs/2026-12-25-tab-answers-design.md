@@ -38,13 +38,13 @@ The open tab now answers instead. It says one short thing where the thumb alread
 | Mark Absent | the same, rolling down; no landing buzz, no red | Undo, 8 s |
 | Finish a task | Done | Undo, 8 s |
 | Overall climbs back over the target (rare) | the whole bar turns the app's green: "Back above 75%" (the student's own target) | Undo, 8 s |
-| New version | New version | Switch, 10 s; if missed, a dot on More |
+| New version | New version | Switch, 10 s; a dot and a row in More until it switches |
 | Sync fails | Not synced | Retry |
 | Offline | Offline | back to the tab name |
 
 **A mark, second by second.** Tap: 8 ms buzz, and the change spreads from the finger (620 ms). 0.6 s: the tab grows and the other tabs dim to 40%. 1.0 s: the digits roll for 1.1 s and land with a 12 ms buzz and one soft swell. 4 s: it shrinks to Undo, with a shade filling as the time goes. 12 s: back to "Today". The first three times it reads "Tap to undo" where that fits.
 
-**If it is missed.** The class card keeps "Change". Finished tasks stay under Done. A waiting version keeps its dot on More and still takes over on the next start, as today. Retry holds for a minute, then becomes the dot on More; Settings keeps showing the sync problem.
+**If it is missed.** The class card keeps "Change". Finished tasks stay under Done. A waiting version keeps its dot on More and still takes over on the next start, as today. Retry holds for a minute; the dot on More is there for as long as sync is failing (2026-12-26: the dot follows the facts, not whether the message was missed); Settings keeps showing the sync problem.
 
 **Exam countdown.** It takes the greeting line above "Today" ("7 days to End-Sem · Tue 24 Nov") instead of the pop-up card.
 

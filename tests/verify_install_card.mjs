@@ -3,9 +3,7 @@
 // ==================================================================
 // Locked down here:
 //  - the card waits for the 3rd open and a saved deadline or class;
-//  - "Not now" snoozes it for 14 days and keeps the open count;
-//  - the "New version ready" strip removes the card and holds it back
-//    while the strip is up; it comes back once the strip is gone.
+//  - "Not now" snoozes it for 14 days and keeps the open count.
 // Runs the real app.js code with a tiny fake DOM and a fake
 // beforeinstallprompt event. Timers run only when the test says so.
 // ==================================================================
@@ -68,7 +66,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const app = new Function(`${code}\n return { bumpInstallOpens, scheduleInstallBanner, dismissInstallBanner, showUpdateAvailableBanner, INSTALL_SNOOZE_MS };`)();
+const app = new Function(`${code}\n return { bumpInstallOpens, scheduleInstallBanner, dismissInstallBanner, INSTALL_SNOOZE_MS };`)();
 
 // Android Chrome offers its install prompt (the app keeps it, so the card says "Install").
 (winListeners.beforeinstallprompt || []).forEach(fn => fn({ preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) }));
@@ -80,7 +78,6 @@ globalThis.Date = class extends RealDate {
   static now() { return nowMs; }
 };
 const card = () => document.getElementById('install-banner');
-const strip = () => document.getElementById('update-available-banner');
 const prompt = () => JSON.parse(store.cos_install_prompt || '{}');
 function open() {   // what init() does on every app start
   app.bumpInstallOpens();
@@ -151,30 +148,6 @@ check('"Not now" keeps the open count and hides the card for 14 days', () => {
   nowMs += 13 * 86400000; open(); const day13 = !!card();
   nowMs += 2 * 86400000; open(); const day15 = !!card();
   return kept && !day13 && day15 && prompt().opens === 5 ? true : JSON.stringify({ kept, day13, day15, p: prompt() });
-});
-
-check('The update strip removes the card and holds it back while it is up', () => {
-  reset();
-  saveDeadline();
-  open(); open(); open();
-  const before = !!card();
-  app.showUpdateAvailableBanner();
-  const gone = !card() && !!strip();
-  runTimers(); runTimers();                // re-checks while the strip stays up
-  const held = !card();
-  strip().remove();                        // "Later"
-  runTimers();
-  const back = !!card();
-  return before && gone && held && back ? true : JSON.stringify({ before, gone, held, back });
-});
-
-check('With the update strip already up on the 3rd open, the card waits', () => {
-  reset();
-  saveDeadline();
-  open(); open();
-  app.showUpdateAvailableBanner();
-  open();
-  return !card() && !!strip() ? true : JSON.stringify({ card: !!card(), strip: !!strip() });
 });
 
 console.log('\n========================================');

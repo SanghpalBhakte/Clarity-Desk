@@ -6885,7 +6885,7 @@ body.holiday-mode .holiday-banner {
    Welcome is left out: the in-app browser card sits above it on purpose. */
 body:has(#tour-root, #onboarding-backdrop) #install-banner,
 .more-sheet-open .install-banner,
-body.st-open :is(.install-banner, #update-available-banner),
+body.st-open .install-banner,
 body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility: hidden; pointer-events: none; }
 @keyframes install-banner-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
