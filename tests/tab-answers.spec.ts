@@ -624,6 +624,14 @@ test.describe('news', () => {
     await expect(dot(p)).toBeVisible(); await tick(p, 13000); expect((await st(p)).phase, 'it does not come back').toBe(''); await fine(p);
   });
 
+  test('a full line of waiting Undos keeps them all; the news steps out and the dot stays', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p);
+    await p.evaluate(() => { const w = window as any; w.showToast('Couldn’t make the backup file', 'fail', { key: 'fail:x' }); for (const n of ['One', 'Two']) w.showToast(n, 'done', { key: `done:${n}`, action: { label: 'Undo', fn: () => {} } }); });
+    await version(p); expect(await p.evaluate(() => (window as any).toastState.ordinaryQueue.map((x: any) => x.msg))).toEqual(['One', 'Two']);
+    await expect(dot(p)).toBeVisible(); await expect(p.locator('#more-version')).toHaveCount(1); await fine(p);
+  });
+
   test('Offline, then Online: short, then the tab name', async ({ browser }) => {
     const p = await open(browser, { w: onPhone() ? 393 : 1280 }); await clear(p);
     for (const [how, say] of [['offline', 'Offline'], ['online', 'Online']] as const) { await net(p, how); await tick(p, 100); expect((await st(p)).t).toBe(say); await expect(box(p)).toHaveCount(0); }

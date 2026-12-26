@@ -2942,9 +2942,9 @@ function showToast(msg, type = 'note', opts = {}) {
   if (toastState.visible || toastState.failQueue.length) {
     if (t.news) toastState.ordinaryQueue = toastState.ordinaryQueue.filter((x) => !x.news);   // only the newest news waits
     toastState.ordinaryQueue.push(t);
-    // At most two wait; the oldest waiting one without an Undo goes first.
+    // At most two wait; news goes first (More keeps it), then the oldest without an Undo.
     while (toastState.ordinaryQueue.length > 2) {
-      const i = toastState.ordinaryQueue.findIndex((x) => !x.action);
+      const news = toastState.ordinaryQueue.findIndex((x) => x.news), i = news >= 0 ? news : toastState.ordinaryQueue.findIndex((x) => !x.action);
       const [dropped] = toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
       if (dropped.afterClose) Promise.resolve().then(dropped.afterClose);
     }
