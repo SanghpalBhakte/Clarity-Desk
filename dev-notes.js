@@ -192,6 +192,18 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u640",
+    date: "2026-12-26",
+    title: "Read online keeps the name printed on your timetable instead of guessing a longer one, and asks you to check a lab that looks cut short",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Read online keeps the name printed on your timetable instead of guessing a longer one, and asks you to check a lab that looks cut short",
+    points: [
+
+    ]
+  },
+  {
     id: "u639",
     date: "2026-12-26",
     title: "fix: A new version message never pushes a waiting Undo out of line",
