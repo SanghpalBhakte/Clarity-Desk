@@ -1842,7 +1842,7 @@ function holdDeskConflict(uid, active) {
 function deskConflictChanged() {
   try { if (['dashboard', 'settings'].includes(state.currentPage)) renderPage(state.currentPage); } catch { /* the next render shows it */ }
 }
-// The line on Today and in Settings › Sync, until the student chooses.
+// The line on Today and in Settings (the card, and Data and privacy), until the student chooses.
 // Today opens it through its own row listener (data-c2-open); Settings by onclick.
 function deskConflictLineHTML(onclick = false) {
   const uid = signedInUid();
@@ -9743,9 +9743,9 @@ function loadNotifPrefs() {
 // The evening mark reminder is not one of the five, so turning it on never
 // makes a preset read as Custom; only Off also switches it off.
 const NOTIF_PRESETS = {
-  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'off',      classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: 'Tasks the day before, no overdue reminders, classes an hour ahead, attendance weekly, no nudges.' },
-  balanced: { label: 'Balanced', taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '15_min', attendanceAlerts: 'instant', ongoingNudges: 'off', note: 'Tasks the day before, one overdue reminder a day, classes 15 minutes ahead, attendance as it drops.' },
-  off:      { label: 'Off',      taskUpcoming: 'off',        taskOverdue: 'off',      classReminders: 'off',    attendanceAlerts: 'off',     ongoingNudges: 'off', markReminder: 'off', note: 'No reminders. You can still switch single ones back on below.' }
+  calm:     { label: 'Calm',     taskUpcoming: 'day_before', taskOverdue: 'off',      classReminders: '1_hour', attendanceAlerts: 'weekly',  ongoingNudges: 'off', note: '1 hour before class, tasks the day before, attendance once a week.' },
+  balanced: { label: 'Balanced', taskUpcoming: 'day_before', taskOverdue: 'same_day', classReminders: '15_min', attendanceAlerts: 'instant', ongoingNudges: 'off', note: '15 min before class, tasks the day before, late tasks once a day.' },
+  off:      { label: 'Off',      taskUpcoming: 'off',        taskOverdue: 'off',      classReminders: 'off',    attendanceAlerts: 'off',     ongoingNudges: 'off', markReminder: 'off', note: 'No reminders. You can still turn single ones on below.' }
 };
 const NOTIF_PRESET_FIELDS = { taskUpcoming: 'np-task-upcoming', taskOverdue: 'np-task-overdue', classReminders: 'np-class-reminders', attendanceAlerts: 'np-attendance-alerts', ongoingNudges: 'np-ongoing-nudges' };
 function notifPresetOf(vals) {
@@ -9753,9 +9753,9 @@ function notifPresetOf(vals) {
 }
 function notifPresetsHtml(prefs) {
   const cur = notifPresetOf(prefs);
-  return `<div class="np-presets" role="group" aria-label="Reminder presets">
-          <div class="np-presets-row">${Object.keys(NOTIF_PRESETS).map(k => `<button type="button" class="np-preset" data-preset="${k}" aria-pressed="${cur === k}" onclick="npApplyPreset('${k}')">${NOTIF_PRESETS[k].label}</button>`).join('')}<span class="np-custom" id="np-custom" ${cur === 'custom' ? '' : 'hidden'}>Custom</span></div>
-          <div class="np-presets-note" id="np-preset-note" role="status"></div>
+  return `<div class="np-presets" role="group" aria-label="How many reminders">
+          <div class="st-seg">${Object.keys(NOTIF_PRESETS).map(k => `<button type="button" class="np-preset" data-preset="${k}" aria-pressed="${cur === k}" onclick="npApplyPreset('${k}')">${NOTIF_PRESETS[k].label}</button>`).join('')}</div>
+          <p class="st-note"><b id="np-custom" ${cur === 'custom' ? '' : 'hidden'}>Custom: your own mix.</b><span id="np-preset-note" role="status">${NOTIF_PRESETS[cur]?.note || ''}</span></p>
         </div>`;
 }
 function npReadFields() {
@@ -9769,6 +9769,7 @@ function npSyncPresets() {
   const cur = notifPresetOf(npReadFields());
   document.querySelectorAll('.np-preset').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === cur)));
   const c = document.getElementById('np-custom'); if (c) c.hidden = cur !== 'custom';
+  const note = document.getElementById('np-preset-note'); if (note) note.textContent = NOTIF_PRESETS[cur]?.note || '';
 }
 function npSetFields(vals) {
   let first = null;
@@ -11242,12 +11243,13 @@ const ACCENT_LABELS = {
   'apricot':    'Lo-fi'
 };
 
-// Settings preview colours: page, ink, now-card colour; acc is the Theme's accent dot. Order as on the #458 board.
+// Settings' Theme pictures: page, ink, now card and accent in Light and in Dark (the --c2-* values in style.css; a test
+// compares them), the Theme's title weight and its own mark for "now". Order as on the #458 board.
 const PALETTE_SWATCHES = [
-  { accent: 'terracotta', note: 'Charcoal · marigold',  colors: ['#F3F1EA', '#1D2024', '#25292F'], acc: '#E9A00C' },
-  { accent: 'rose',       note: 'Wine · olive',         colors: ['#EEF0E4', '#2E3428', '#802626'], acc: '#A6A159' },
-  { accent: 'lavender',   note: 'Blue · pink',          colors: ['#EAEEF2', '#1D3346', '#1C4286'], acc: '#F37F94' },
-  { accent: 'apricot',    note: 'Plum · lavender',      colors: ['#EEEBF1', '#2B1F30', '#501345'], acc: '#B5B1D8' }
+  { accent: 'terracotta', weight: 700, mark: 'dot',  colors: ['#f3f1ea', '#1d2024', '#25292f', '#e9a00c'], dark: ['#0d0e10', '#f1f2f4', '#1e2126', '#f2b13a'] },
+  { accent: 'rose',       weight: 600, mark: 'dot',  colors: ['#eef0e4', '#2e3428', '#802626', '#a6a159'], dark: ['#140c0c', '#f1f2f4', '#301a1a', '#bdb86c'] },
+  { accent: 'lavender',   weight: 650, mark: 'sun',  colors: ['#eaeef2', '#1d3346', '#1c4286', '#f37f94'], dark: ['#0a0f1c', '#f1f2f4', '#142d5c', '#f79aab'] },
+  { accent: 'apricot',    weight: 500, mark: 'tape', colors: ['#eeebf1', '#2b1f30', '#501345', '#b5b1d8'], dark: ['#120a11', '#f1f2f4', '#3a1033', '#c9c5e6'] }
 ];
 
 // Retired flat 5-theme names (each baked mode+accent into one value)
@@ -16437,7 +16439,7 @@ window.handleAssistantQuestion = function() {
 // is what made the top of Today look like it kept refreshing.
 let dashboardSettled = false;
 
-function renderDashboard(opts) {
+function renderDashboard() {
   const el       = document.getElementById('page-dashboard');
   if (!el) return;
   // Evening and night: a still, warm corner behind Today (no layer, no motion).
@@ -16446,10 +16448,8 @@ function renderDashboard(opts) {
   if ((c2Drag && c2Drag.moved) || (c2Turn && c2Turn.moved)) { c2RerenderPending = true; return; }
   c2DrawnPhone = c2Phone();
   liveProfile    = loadProfile();
-  // quiet: drawn only for the Settings picture (#479), so no usage count and no countdown card.
-  const quiet = !!(opts && opts.quiet === true);
-  if (!quiet && usageActive() && hasAnyTimetable()) trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref);
-  if (!quiet) maybeShowCountdownCelebration();
+  if (usageActive() && hasAnyTimetable()) trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref);
+  maybeShowCountdownCelebration();
   const now      = new Date();
   const dateStr  = todayStr();
   const currentMin = currentTimeMinutes();
@@ -21887,14 +21887,14 @@ window.toggleTaskRow = (id) => {
   if (paneWide()) focusTaskPaneOrRow(taskOpenId ? null : id);
 };
 
-// Laptops (1280px+): Tasks (#477) and Subjects (#478) show the open item beside the list; Settings (#479) a picture of Today.
-// Below that width a task opens under its row and a subject opens its own page instead.
+// Laptops (1280px+): Tasks (#477) and Subjects (#478) show the open item beside the list, and Settings the open section.
+// Below that width a task opens under its row, a subject opens its own page and a section is a sheet.
 const PANE_MQ = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1280px)') : null;
 function paneWide() { return !!(PANE_MQ && PANE_MQ.matches); }
 if (PANE_MQ && PANE_MQ.addEventListener) PANE_MQ.addEventListener('change', () => {
   if (state.currentPage === 'assignments') renderAssignments();
   else if (state.currentPage === 'subjects' && !state.activeSubject) renderSubjects();
-  else if (state.currentPage === 'settings') renderSettings();
+  else if (state.currentPage === 'settings') { settingsFlush(); renderSettings(); }
 });
 
 // Focus the row with this id (after a close), else the sheet's title.
@@ -23304,6 +23304,36 @@ function settingsSubjects() {
   return getSubjectList().filter(sj => { const k = aimKeyFor(sj); if (!k || seen.has(k)) return false; seen.add(k); return true; });
 }
 
+// Where the student stands against a line. Subjects with no marks are left out of both numbers.
+function attendanceLineNote(line) {
+  const own = loadAims().subjects;
+  let any = false, total = 0, above = 0;
+  settingsSubjects().forEach(sj => {
+    const mine = subjectOwnLine(sj, own), { pct } = getSubjectAttendance(sj);
+    if (typeof pct !== 'number') return;
+    total++; any = any || !!mine;
+    if (pct >= (mine || line)) above++;
+  });
+  return total ? `${above} of ${total} subject${total === 1 ? ' is' : 's are'} above ${any ? 'their line' : 'this'} now` : 'Mark a few classes to see where you stand';
+}
+// The note and the two buttons follow the box. Drawn only while Attendance is open: counting is the slow part.
+function syncAttendanceLine() {
+  const box = document.querySelector('#st-attendance.is-open #s-att-target');
+  if (!box) return;
+  const line = aimPct(box.value) ?? getAttendanceTarget(), note = document.getElementById('s-att-note'), text = attendanceLineNote(line);
+  if (note.textContent !== text) note.textContent = text;
+  const [less, more] = box.closest('.st-step').querySelectorAll('button');
+  less.disabled = line <= 50; more.disabled = line >= 100;
+}
+// Sent as typing, so it saves once the taps stop: saving every step would clear a subject's own line on the way past it.
+function stepAttendanceLine(by) {
+  const box = document.getElementById('s-att-target');
+  if (!box) return;
+  box.value = Math.min(100, Math.max(50, (aimPct(box.value) ?? getAttendanceTarget()) + by));
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+}
+window.stepAttendanceLine = stepAttendanceLine;
+
 function renderSettings() {
   const el = document.getElementById('page-settings');
   if (!el) return;
@@ -23362,7 +23392,7 @@ function renderSettings() {
       ${stChoice('np-task-upcoming', 'Due tasks', nPrefs.taskUpcoming, [['day_before', 'Day before'], ['same_day', 'Same day'], ['off', 'Off']])}
       ${stChoice('np-task-overdue', 'Late tasks', nPrefs.taskOverdue, [['same_day', 'Once a day'], ['instant', 'At once'], ['off', 'Off']])}
       ${stChoice('np-attendance-alerts', 'Low attendance', nPrefs.attendanceAlerts, [['instant', 'At once'], ['weekly', 'Weekly'], ['off', 'Off']])}
-      ${stChoice('np-ongoing-nudges', 'Gentle nudges', nPrefs.ongoingNudges, [['off', 'Off'], ['daily', 'Every day'], ['every_2_days', 'Every 2 days'], ['weekly', 'Once a week']], 'For one task with no deadline', `onchange="document.getElementById('np-nudge-time-row').style.display = this.value === 'off' ? 'none' : 'flex'"`)}
+      ${stChoice('np-ongoing-nudges', 'Gentle nudges', nPrefs.ongoingNudges, [['off', 'Off'], ['daily', 'Every day'], ['every_2_days', 'Every 2 days'], ['weekly', 'Once a week']], 'Tasks with no deadline', `onchange="document.getElementById('np-nudge-time-row').style.display = this.value === 'off' ? 'none' : 'flex'"`)}
       <div class="st-row" id="np-nudge-time-row" style="display:${nPrefs.ongoingNudges === 'off' ? 'none' : 'flex'}">${stTime('np-nudge-time', 'Nudge time', nPrefs.ongoingNudgeTime || '18:00', 'Around this time')}</div>
       ${stChoice('np-mark-reminder', "Mark today's classes", nPrefs.markReminder === 'evening' ? 'evening' : 'off', [['off', 'Off'], ['evening', 'Evening']], 'After your last class')}
       <div class="st-row">${stTime('np-summary-time', 'Daily briefing', nPrefs.dailySummaryTime || '08:00', 'Each morning, at this time')}</div>
@@ -23371,8 +23401,8 @@ function renderSettings() {
       ${closedApp ? stGo('Make sure they arrive', "showReminderSheet('tips')") : ''}` : ''}
       ${permission === 'granted' ? stGo('Send a test', 'requestNotificationPermission()') : ''}`)}
     ${sec('attendance', `
-      ${stField('s-att-target', 'Attendance line (%)', getAttendanceTarget(), 'type="number" min="50" max="100" step="1" inputmode="numeric"')}
-      ${stNote('The % you want to stay above. Set it to what your college asks for.')}
+      <div class="st-step"><button type="button" onclick="stepAttendanceLine(-1)" aria-label="Lower the line">−</button><label for="s-att-target">Stay above</label><span><input id="s-att-target" value="${getAttendanceTarget()}" type="number" min="50" max="100" step="1" inputmode="numeric" aria-label="Attendance line, in %">%</span><button type="button" onclick="stepAttendanceLine(1)" aria-label="Raise the line">+</button></div>
+      <p class="st-note st-step-note" id="s-att-note" role="status"></p>
       ${subs.length ? `<details class="st-aim-subjects"${linesSet ? ' open' : ''}>
         <summary>A different line for one subject${linesSet ? ` (${linesSet} set)` : ''}</summary>
         <p class="st-aim-hint">Leave a box empty to use your ${aims.line}% line.</p>
@@ -23406,15 +23436,11 @@ function renderSettings() {
       <div class="look-themes" role="group" aria-label="Theme">
         ${PALETTE_SWATCHES.map(sw => {
           const on = (safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT) === sw.accent;
-          const [bg, ink, now] = sw.colors;
-          return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${sw.accent}" onclick="setAccent('${sw.accent}', event)" aria-pressed="${on}">
-          <span class="look-sw" aria-hidden="true" style="background:${bg}"><u style="background:${ink}"></u><s style="background:${ink}"></s><i style="background:${now};box-shadow:5px -5px 0 -2px ${sw.acc}"></i></span>
-          <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[sw.accent]}</span> <small>${sw.note}</small></span>
-          <span class="look-tick" aria-hidden="true">${icons.check()}</span>
-        </button>`;
+          const vars = ['p', 'i', 'n', 'a'].map((v, k) => `--${v}l:${sw.colors[k]};--${v}d:${sw.dark[k]}`).join(';');
+          return `<button type="button" class="theme-swatch palette-swatch look-pic ${on ? 'active' : ''}" data-accent="${sw.accent}" onclick="setAccent('${sw.accent}', event)" aria-pressed="${on}" style="${vars}"><span class="swatch-name" style="font-weight:${sw.weight}">${ACCENT_LABELS[sw.accent]}</span><span class="look-now is-${sw.mark}" aria-hidden="true"><small><i></i>In class</small>DSA</span></button>`;
         }).join('')}
       </div>
-      <div class="look-modes" role="group" aria-label="Light, Dark or Auto">
+      <div class="look-modes st-seg" role="group" aria-label="Light, Dark or Auto">
         ${[['paper-slate', 'Light', 'Light: for the day'], ['midnight-ink', 'Dark', 'Dark: for night study'], ['auto', 'Auto', `Auto: follows ${THIS_PHONE}`]].map(([v, name, label]) => {
           const on = normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === v;
           return `<button type="button" class="theme-swatch look-mode ${on ? 'active' : ''}" onclick="setTheme('${v}', event)" aria-pressed="${on}" aria-label="${label}"><span class="swatch-name">${name}</span></button>`;
@@ -23466,8 +23492,9 @@ function renderSettings() {
   `;
   settingsWire(el);
   syncSettingsHome();
+  syncAttendanceLine();
+  settingsSheet(!!state.settingsOpen);
   if (state.settingsOpen) {
-    settingsSheet(true);
     const now = el.querySelector('.st-sec.is-open');
     now.scrollTop = wasTop;
     if (hadFocus) now.querySelector('.st-title').focus({ preventScroll: true });
@@ -23517,10 +23544,15 @@ let settingsPendingSave = null;
 function settingsAutoSave(e) {
   const t = e.target;
   if (t && t.id && t.id.startsWith('np-') && e.type === 'change') npSyncPresets();
+  if (t && t.id === 's-att-target') {
+    // A line that can't be used goes back to 75, on screen as well as in what is saved.
+    if (e.type === 'change' && aimPct(t.value) === null) t.value = 75;
+    syncAttendanceLine();
+  }
   if (!t || !(SETTINGS_AUTOSAVE_IDS.has(t.id) || (t.classList && t.classList.contains('s-aim-subj')))) return;
   clearTimeout(settingsTypingTimer);
   settingsTypingTimer = null;
-  const save = () => { settingsTypingTimer = null; settingsPendingSave = null; saveSettings({ quiet: true, from: t }); };
+  const save = () => { settingsTypingTimer = null; settingsPendingSave = null; saveSettings({ quiet: true, from: t }); syncAttendanceLine(); };
   if (e.type === 'input') { settingsPendingSave = save; settingsTypingTimer = setTimeout(save, 900); }
   else save();
 }
@@ -23568,6 +23600,7 @@ function openSettingsSection(name, focusId) {
   el.querySelectorAll('.st-sec').forEach(s => s.classList.toggle('is-open', s === sec));
   el.querySelectorAll('.st-item').forEach(b => { if (b.dataset.st === key) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
   sec.scrollTop = 0;
+  syncAttendanceLine();
   settingsSheet(true);
   (document.getElementById(focusId) || sec.querySelector('.st-title')).focus({ preventScroll: !focusId });
 }
@@ -23836,7 +23869,7 @@ function saveSettings(opts = {}) {
   // Every save writes the whole record, so a field that is not on the page keeps what is saved. Only a box the student emptied saves empty.
   const val = (id, saved) => { const f = document.getElementById(id); return f ? f.value : saved; };
   const typed = (id, saved) => String(val(id, saved) || '').trim();
-  // Settings → About → Privacy: how photos are read (kept on this device only).
+  // Settings → Data and privacy: how photos are read (kept on this device only).
   const photoSel = document.getElementById('s-photo-reading');
   if (photoSel && (photoSel.value === 'device' || photoSel.value === 'online') && photoSel.value !== photoReading()) {
     setPhotoReading(photoSel.value);

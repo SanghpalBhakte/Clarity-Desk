@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { MESSY_DESK, MESSY_FLAGS, MESSY_AT } from './messy-desk.mjs';
 
 // Settings: one short list, each row opens its own section, and no save can clear a setting it did not show.
 
@@ -220,5 +221,159 @@ test.describe('Sections on a phone', () => {
       await expect(page.locator(`#st-${now}`)).toBeVisible();
       await expect(page.locator('.st-sec:visible')).toHaveCount(1);
     }
+  });
+});
+
+// ── Reminders and Attendance ──────────────────────────────────────────
+const permission = (page: Page, value: string) => page.addInitScript((v) => { Object.defineProperty(Notification, 'permission', { configurable: true, get: () => v }); }, value);
+
+test.describe('Reminders and Attendance', () => {
+  test.use({ viewport: PHONE });
+
+  test('the line moves by one, saves, and stops at 50 and 100', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'attendance');
+    const sec = page.locator('#st-attendance');
+    for (let i = 0; i < 6; i++) await sec.getByRole('button', { name: 'Raise the line' }).click();
+    await expect(page.locator('#s-att-target')).toHaveValue('81');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('cos_att_target'))).toBe('81');
+    await expect(row(page, 'attendance').locator('.st-val')).toHaveText('Above 81%');
+    await page.evaluate(() => (window as any).stepAttendanceLine(99));
+    await expect(page.locator('#s-att-target')).toHaveValue('100');
+    await expect(sec.getByRole('button', { name: 'Raise the line' })).toBeDisabled();
+    await page.evaluate(() => (window as any).stepAttendanceLine(-99));
+    await expect(page.locator('#s-att-target')).toHaveValue('50');
+    await expect(sec.getByRole('button', { name: 'Lower the line' })).toBeDisabled();
+    expect(await stored(page, 'cos_profile')).toMatchObject(PROFILE);
+  });
+
+  test('typing a line still works, and a line out of range goes back to 75 on screen too', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'attendance');
+    const line = page.locator('#s-att-target');
+    await line.fill('80'); await line.blur();
+    expect(await page.evaluate(() => localStorage.getItem('cos_att_target'))).toBe('80');
+    await line.fill('20'); await line.blur();
+    expect(await page.evaluate(() => localStorage.getItem('cos_att_target'))).toBe('75');
+    await expect(line).toHaveValue('75');
+  });
+
+  test('the note counts the subjects above the line, and follows it', async ({ page }) => {
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await openSettings(page, { ...MESSY_DESK, ...MESSY_FLAGS });
+    const note = page.locator('#s-att-note');
+    await openRow(page, 'attendance');
+    // The Subjects page calls four of the nine Safe at 75%.
+    await expect(note).toHaveText('4 of 9 subjects are above this now');
+    await page.evaluate(() => (window as any).stepAttendanceLine(99));
+    await expect(note).toHaveText('0 of 9 subjects are above this now');
+    // One subject with its own line of 60%, which it is above.
+    await page.locator('#st-attendance summary').click();
+    const own = page.locator('.s-aim-subj').first();
+    await own.fill('60'); await own.blur();
+    await expect(note).toHaveText('1 of 9 subjects are above their line now');
+  });
+
+  test('stepping past a subject’s own line never clears it', async ({ page }) => {
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await openSettings(page, { ...MESSY_DESK, ...MESSY_FLAGS, cos_att_target: '75' });
+    await openRow(page, 'attendance');
+    await page.locator('#st-attendance summary').click();
+    const box = page.locator('.s-aim-subj').first();
+    await box.fill('80'); await box.blur();
+    const own = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('cos_aims') || '{}').subjects || {}));
+    await expect.poll(own).toContain(80);
+    for (let i = 0; i < 6; i++) await page.locator('#st-attendance').getByRole('button', { name: 'Raise the line' }).click();
+    // Redrawn on the way (a sync arriving), then saved.
+    await page.evaluate(() => (window as any).closeSettingsSection());
+    expect(await page.evaluate(() => localStorage.getItem('cos_att_target'))).toBe('81');
+    expect(await own()).toContain(80);
+  });
+
+  test('no marks yet: the note says what to do', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'attendance');
+    await expect(page.locator('#s-att-note')).toHaveText('Mark a few classes to see where you stand');
+  });
+
+  for (const [value, words] of [['denied', 'Blocked'], ['default', 'Not on yet'], ['granted', 'Balanced']] as const) {
+    test(`reminders that are ${value} read "${words}" on the home`, async ({ page }) => {
+      await permission(page, value);
+      await openSettings(page, { cos_profile: PROFILE });
+      await expect(row(page, 'reminders').locator('.st-val')).toHaveText(words);
+      const hint = page.locator('#st-notif-hint');
+      if (value === 'granted') {
+        await expect(hint).toHaveCount(0);
+        await openRow(page, 'reminders');
+        await page.locator('#np-class-reminders').selectOption('30_min');
+        await expect(row(page, 'reminders').locator('.st-val')).toHaveText('Custom');
+      } else {
+        await expect(hint).toContainText(value === 'denied' ? 'Your browser is blocking reminders' : 'Reminders aren’t on yet');
+        await expect(hint.locator('button')).toHaveText(value === 'denied' ? 'Check again' : 'Turn on');
+      }
+    });
+  }
+});
+
+// ── Themes ────────────────────────────────────────────────────────────
+test.describe('Themes', () => {
+  test.use({ viewport: PHONE });
+  const NAMES = { terracotta: 'Highlighter', rose: 'Old Campus', lavender: 'Campus Sunset', apricot: 'Lo-fi' };
+
+  for (const mode of ['Light', 'Dark']) test(`each picture has its Theme's real ${mode} colours`, async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'look');
+    await page.locator('#st-look .look-mode', { hasText: mode }).click();
+    const rgb = (s: string) => page.evaluate((c) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v; }, s);
+    for (const [accent, name] of Object.entries(NAMES)) {
+      const pic = page.getByRole('button', { name, exact: true });
+      await pic.click();
+      await expect(pic).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('html')).toHaveAttribute('data-accent', accent);
+      await expect(row(page, 'look').locator('.st-val')).toHaveText(name);
+      const real = await page.evaluate(() => { const s = getComputedStyle(document.body); return ['--c2-bg', '--c2-ink', '--c2-now', '--c2-acc'].map((v) => s.getPropertyValue(v).trim()); });
+      const shown = await pic.evaluate((b) => { const s = getComputedStyle(b); return ['--p', '--i', '--n', '--a'].map((v) => s.getPropertyValue(v).trim()); });
+      for (let i = 0; i < 4; i++) expect(await rgb(shown[i]), `${name} ${['page', 'ink', 'now', 'accent'][i]}`).toBe(await rgb(real[i]));
+      expect((await pic.evaluate((b) => getComputedStyle(b.querySelector('.swatch-name')!).fontWeight))).toBe({ terracotta: '700', rose: '600', lavender: '650', apricot: '500' }[accent]);
+    }
+  });
+
+  test('each picture says DSA, and Auto follows the phone', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE, cos_theme: 'paper-slate' });
+    await openRow(page, 'look');
+    await expect(page.locator('#st-look .palette-swatch .look-now')).toHaveCount(4);
+    for (const t of await page.locator('#st-look .palette-swatch .look-now').allTextContents()) expect(t).toMatch(/In class\s*DSA/);
+    await page.locator('#st-look .look-mode', { hasText: 'Auto' }).click();
+    await expect(page.locator('#st-look .look-mode', { hasText: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+    const bg = () => page.locator('#st-look .palette-swatch').first().evaluate((b) => getComputedStyle(b).backgroundColor);
+    await page.emulateMedia({ colorScheme: 'light' });
+    const light = await bg();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(bg).not.toBe(light);
+  });
+});
+
+test.describe('Words and names', () => {
+  test.use({ viewport: PHONE });
+
+  // Was a source-text check (verify_settings_labels.mjs); this reads what a screen reader gets.
+  test('every control has a name', async ({ page }) => {
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await openSettings(page, { ...MESSY_DESK, ...MESSY_FLAGS });
+    const nameless = await page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('#page-settings :is(input:not([hidden]), select, textarea, button)')]
+      .filter((e) => !(e.getAttribute('aria-label') || [...(e.labels || [])].map((l) => l.textContent).join('') || (e.tagName === 'BUTTON' && e.textContent))?.trim())
+      .map((e) => e.id || e.outerHTML.slice(0, 80)));
+    expect(nameless).toEqual([]);
+    for (const [name, id] of [['Exam date', 's-exam-date'], ['Classes', 'np-class-reminders'], ['Due tasks', 'np-task-upcoming'], ['Late tasks', 'np-task-overdue'], ['Low attendance', 'np-attendance-alerts'], ['Gentle nudges', 'np-ongoing-nudges'], ['Daily briefing', 'np-summary-time']]) {
+      await expect(page.locator(`#page-settings label[for="${id}"]`)).toHaveText(name);
+    }
+  });
+
+  test('each Clear row says what it removes, and reminders say when they start', async ({ page }) => {
+    await permission(page, 'default');
+    await openSettings(page, { cos_profile: PROFILE });
+    await expect(page.locator('#st-subjects .is-danger')).toHaveText('Clear timetableAsks first. Attendance marks and tasks stay.');
+    await expect(page.locator('#st-data .is-danger')).toHaveText('Clear my tasksAsks first. This can’t be undone.');
+    await expect(page.locator('#st-notif-hint')).toContainText('They start once you turn them on.');
   });
 });

@@ -104,7 +104,7 @@ check('an app that never opened counts once, but not in a hidden tab or when it 
   const out = [{ ready: false }, { ready: true }, { ready: false, hidden: true }].map((o) => { const p = phone(o); if (p.timers.length !== 1 || p.timers[0][1] < 20000) return 'no timer'; p.timers[0][0](); return p.paths().join(); });
   return out.join('|') === 'app_crash/v367/start/not_open||' ? true : out.join('|');
 });
-check('Settings says crashes are counted', () => (app.match(/where in the app’s code/g) || []).length === 1 && /We count anonymous visits, crashes and steps/.test(app) ? true : 'the wording is missing');
+check('Settings says crashes are counted', () => /Visits, crashes, page speed and steps/.test(app) && /where the app’s code broke, never what was on your screen/.test(app) ? true : 'the wording is missing');
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log('All crash count checks passed.');

@@ -57,9 +57,9 @@ check('palette names', app.ACCENT_LABELS.apricot === 'Lo-fi' && app.ACCENT_LABEL
 check('mode words are Light and Dark', app.THEME_LABELS['paper-slate'] === 'Light' && app.THEME_LABELS['midnight-ink'] === 'Dark');
 check('every Theme has a name and a swatch', app.ALL_ACCENTS.every(a => app.ACCENT_LABELS[a] && app.PALETTE_SWATCHES.some(p => p.accent === a)));
 check('old flat theme values still map to a Theme', Object.values(app.LEGACY_ACCENT_THEME_MAP).every(a => app.ALL_ACCENTS.includes(a)) && app.normalizeThemeSetting('honeyed-lavender') === 'paper-slate');
-const note = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.note]));
-check('palette notes', note.terracotta === 'Charcoal · marigold' && note.rose === 'Wine · olive' && note.lavender === 'Blue · pink' && note.apricot === 'Plum · lavender');
+// Page, ink, now card and accent. tests/settings-home.spec.ts compares them with the real tokens in a browser.
 const sw = Object.fromEntries(app.PALETTE_SWATCHES.map(p => [p.accent, p.colors.join(',').toLowerCase()]));
-check('swatch colours (page, ink, now card)', sw.terracotta === '#f3f1ea,#1d2024,#25292f' && sw.rose === '#eef0e4,#2e3428,#802626' && sw.lavender === '#eaeef2,#1d3346,#1c4286' && sw.apricot === '#eeebf1,#2b1f30,#501345');
+check('Theme picture colours', sw.terracotta === '#f3f1ea,#1d2024,#25292f,#e9a00c' && sw.rose === '#eef0e4,#2e3428,#802626,#a6a159' && sw.lavender === '#eaeef2,#1d3346,#1c4286,#f37f94' && sw.apricot === '#eeebf1,#2b1f30,#501345,#b5b1d8');
+check('every picture has Dark colours, a title weight and a mark', app.PALETTE_SWATCHES.every(p => p.dark.length === 4 && p.weight >= 500 && ['dot', 'sun', 'tape'].includes(p.mark)));
 if (fails) { console.error(`${fails} theme check(s) failed`); process.exit(1); }
 console.log('All theme auto checks passed.');
