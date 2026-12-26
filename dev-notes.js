@@ -192,6 +192,18 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u641",
+    date: "2026-12-26",
+    title: "Subjects on a laptop: the chosen subject stays inside its own row, and switching is smoother",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Subjects on a laptop: the chosen subject stays inside its own row, and switching is smoother",
+    points: [
+
+    ]
+  },
+  {
     id: "u640",
     date: "2026-12-26",
     title: "Read online keeps the name printed on your timetable instead of guessing a longer one, and asks you to check a lab that looks cut short",
