@@ -24132,6 +24132,9 @@ async function flushFeedbackQueue() {
 }
 
 function saveSettings(opts = {}) {
+  // Every save writes the whole record, so a field that is not on the page keeps what is saved. Only a box the student emptied saves empty.
+  const val = (id, saved) => { const f = document.getElementById(id); return f ? f.value : saved; };
+  const typed = (id, saved) => String(val(id, saved) || '').trim();
   // Settings → About → Privacy: how photos are read (kept on this device only).
   const photoSel = document.getElementById('s-photo-reading');
   if (photoSel && (photoSel.value === 'device' || photoSel.value === 'online') && photoSel.value !== photoReading()) {
@@ -24140,12 +24143,8 @@ function saveSettings(opts = {}) {
     const sub = document.getElementById('s-photo-reading-sub');
     if (sub) sub.textContent = photoReadingNote();
   }
-  const nameToSave = (document.getElementById('s-name')?.value || '').trim();
-  const rawCollege = (document.getElementById('s-college')?.value || '').trim();
-  const rawBranch  = (document.getElementById('s-branch')?.value || '').trim();
-  const rawYear    = (document.getElementById('s-year')?.value || '').trim();
-  const rawRoll    = (document.getElementById('s-roll')?.value || '').trim();
-  const rawBatch   = (document.getElementById('s-batch')?.value || '').trim();
+  const [nameToSave, rawCollege, rawBranch, rawYear, rawRoll, rawBatch] = [['s-name', 'name'], ['s-college', 'college'],
+    ['s-branch', 'branch'], ['s-year', 'year'], ['s-roll', 'rollNo'], ['s-batch', 'batch']].map(([id, k]) => typed(id, liveProfile[k]));
 
   const profile = {
     name:     nameToSave,
@@ -24154,15 +24153,15 @@ function saveSettings(opts = {}) {
     year:     (rawYear.toLowerCase() === 'your year' || rawYear.toLowerCase() === 'your semester' || rawYear.toLowerCase() === 'your term') ? '' : rawYear,
     rollNo:   (rawRoll.toLowerCase() === 'your roll no.' || rawRoll.toLowerCase() === 'your roll number' || rawRoll.toLowerCase() === 'your student id') ? '' : rawRoll,
     batch:    (rawBatch.toLowerCase() === 'your batch' || rawBatch.toLowerCase() === 'batch') ? '' : rawBatch,
-    examDate: document.getElementById('s-exam-date')?.value || '',
-    examLabel: (document.getElementById('s-exam-label')?.value || '').trim().slice(0, 30),
+    examDate: val('s-exam-date', liveProfile.examDate) || '',
+    examLabel: typed('s-exam-label', liveProfile.examLabel).slice(0, 30),
     studyMode: (() => { const cb = document.getElementById('s-self-study'); return cb ? (cb.checked ? 'self' : '') : (liveProfile.studyMode || ''); })(),
   };
   safeSetStorage(KEY_PROFILE, profile);
   Object.assign(liveProfile, profile);
 
   // Save attendance target separately (not part of profile)
-  const attTargetRaw = parseInt(document.getElementById('s-att-target')?.value || '75', 10);
+  const attTargetRaw = parseInt(val('s-att-target', getAttendanceTarget()) || '75', 10);
   const attTargetSafe = (isNaN(attTargetRaw) || attTargetRaw < 50 || attTargetRaw > 100) ? 75 : attTargetRaw;
   // The line and any subject lines save together (saveAims keeps cos_att_target in step).
   const aimSubjects = { ...loadAims().subjects };
@@ -24180,18 +24179,18 @@ function saveSettings(opts = {}) {
     by: aimDate(document.getElementById('s-aim-by')?.value) || prevAims.by,
     scope: document.getElementById('s-aim-scope') ? document.getElementById('s-aim-scope').value : prevAims.scope });
 
+  const savedPrefs = loadNotifPrefs();
   const nPrefs = {
-    taskUpcoming: document.getElementById('np-task-upcoming')?.value || 'day_before',
-    taskOverdue: document.getElementById('np-task-overdue')?.value || 'same_day',
-    classReminders: document.getElementById('np-class-reminders')?.value || '15_min',
-    attendanceAlerts: document.getElementById('np-attendance-alerts')?.value || 'instant',
+    taskUpcoming: val('np-task-upcoming', savedPrefs.taskUpcoming) || 'day_before',
+    taskOverdue: val('np-task-overdue', savedPrefs.taskOverdue) || 'same_day',
+    classReminders: val('np-class-reminders', savedPrefs.classReminders) || '15_min',
+    attendanceAlerts: val('np-attendance-alerts', savedPrefs.attendanceAlerts) || 'instant',
     // No Notices page any more; keep whatever is already saved so old backups stay intact.
-    newNotices: loadNotifPrefs().newNotices,
-    dailySummaryTime: document.getElementById('np-summary-time')?.value || '08:00',
-    // Opt-in settings keep their saved value if a field is missing, never reset to off.
-    ongoingNudges: document.getElementById('np-ongoing-nudges')?.value || loadNotifPrefs().ongoingNudges,
-    ongoingNudgeTime: document.getElementById('np-nudge-time')?.value || loadNotifPrefs().ongoingNudgeTime,
-    markReminder: document.getElementById('np-mark-reminder')?.value || loadNotifPrefs().markReminder,
+    newNotices: savedPrefs.newNotices,
+    dailySummaryTime: val('np-summary-time', savedPrefs.dailySummaryTime) || '08:00',
+    ongoingNudges: val('np-ongoing-nudges', savedPrefs.ongoingNudges) || savedPrefs.ongoingNudges,
+    ongoingNudgeTime: val('np-nudge-time', savedPrefs.ongoingNudgeTime) || savedPrefs.ongoingNudgeTime,
+    markReminder: val('np-mark-reminder', savedPrefs.markReminder) || savedPrefs.markReminder,
   };
   saveNotifPrefs(nPrefs);
 
