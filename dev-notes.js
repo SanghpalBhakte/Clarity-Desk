@@ -192,6 +192,90 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u639",
+    date: "2026-12-26",
+    title: "fix: A new version message never pushes a waiting Undo out of line",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "fix: A new version message never pushes a waiting Undo out of line",
+    points: [
+
+    ]
+  },
+  {
+    id: "u638",
+    date: "2026-12-26",
+    title: "New versions, sync problems and offline now show in the nav bar",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "The open tab says \"New version\" with Switch, \"Not synced\" with Retry, \"Offline\" and \"Online\".",
+    points: [
+      "More keeps a dot, and a \"New version\" row, until it is sorted. A mark or an Undo always comes first."
+    ]
+  },
+  {
+    id: "u637",
+    date: "2026-12-26",
+    title: "fix: A new message in the nav bar no longer vanishes as the last one fades out",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "fix: A new message in the nav bar no longer vanishes as the last one fades out",
+    points: [
+
+    ]
+  },
+  {
+    id: "u636",
+    date: "2026-12-26",
+    title: "fix: An open Settings page can never lock the app or cover a message",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "Leaving while Today asks for a date, a class sheet or Past semesters over a section, and install or update offers under one.",
+    points: [
+      "Moving the attendance line onto a subject's own line no longer clears it."
+    ]
+  },
+  {
+    id: "u635",
+    date: "2026-12-26",
+    title: "Reminders, attendance line and Themes are quicker to change in Settings",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "On a laptop, Settings shows the list and the open page side by side.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u634",
+    date: "2026-12-26",
+    title: "Settings opens as one short list, and each row opens its own page",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Settings opens as one short list, and each row opens its own page",
+    points: [
+
+    ]
+  },
+  {
+    id: "u633",
+    date: "2026-12-26",
+    title: "fix: Changing one setting can never clear another",
+    category: "Fix",
+    tag: "Fix",
+    tagColor: "var(--red)",
+    summary: "fix: Changing one setting can never clear another",
+    points: [
+
+    ]
+  },
+  {
     id: "u632",
     date: "2026-12-26",
     title: "Marking a class on Today is quicker: less of a freeze after you tap Present or Absent",
