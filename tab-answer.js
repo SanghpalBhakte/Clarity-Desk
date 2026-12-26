@@ -296,8 +296,9 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     uncover();
     if (hadFocus) { const a = openTab(host()); if (a) a.focus({ preventScroll: true }); }
     if (still() || el.parentNode === side) { el.remove(); return; }
-    leaving = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
-    leaving.onfinish = () => { leaving = null; el.remove(); };
+    // Only the fade still running may remove it: "finished" can arrive after the next message is drawn.
+    const bye = leaving = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+    bye.onfinish = () => { if (leaving !== bye) return; leaving = null; el.remove(); };
   }
   function giveUp() { const t = cur; end(); if (t) toBox(t); }
 
