@@ -95,13 +95,13 @@
        reach Firebase Hosting's CDN very slowly. If jsDelivr fails, the same
        file loads from this site instead. scripts/ship.mjs sets the commit.
        app.min.js and style.min.css are jsDelivr's own smaller copies of app.js and style.css. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@1146de6fea37d4f5f9085927cd641cd36d4207b6/style.min.css" onerror="this.onerror=null;this.href='style.css?v=372'" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/style.min.css" onerror="this.onerror=null;this.href='style.css?v=372'" />
 
   <!-- Start downloading the app and its data now, in parallel, instead of
        after the scripts at the end of <body> (data.js is only found once
        app.js has arrived). Same URLs as the module script below. -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@1146de6fea37d4f5f9085927cd641cd36d4207b6/app.min.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@1146de6fea37d4f5f9085927cd641cd36d4207b6/data.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/app.min.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/data.js" />
 </head>
 <body>
 
@@ -559,7 +559,7 @@
   setTimeout(function () { if (!started() && document.visibilityState === 'visible') count('not_open'); }, 30000);
 })();
 </script>
-<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@1146de6fea37d4f5f9085927cd641cd36d4207b6/app.min.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=372';document.body.appendChild(s)"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/app.min.js" onerror="var s=document.createElement('script');s.type='module';s.src='app.js?v=372';document.body.appendChild(s)"></script>
 
 <!-- Cloudflare Web Analytics. Only loads on the live site, and not in automated browsers (the post-ship
      smoke test, Playwright), so local runs and tests aren't counted. -->
