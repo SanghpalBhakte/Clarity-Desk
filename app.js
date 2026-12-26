@@ -13854,6 +13854,7 @@ function c2PaintSheet() {
     sheet.innerHTML = deskPickSheetHTML();
     return;
   }
+  if (c2SheetKey === 'week-close') { sheet.innerHTML = weekCloseSheetHTML(); return; }
   if (c2SheetKey.startsWith('weeks:')) {
     const subj = c2WeeksSubject(c2SheetKey);
     if (!subj) { closeSheet(true); return; }
@@ -13885,7 +13886,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key, slot = c2SheetSlot) {
   const tid = c2TaskId(key);
-  if (key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
+  if (key === 'week-close' ? false : key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2SheetSlot = slot;
@@ -14993,6 +14994,58 @@ window.completeWeeklyReset = function() {
   showToast('Weekly review done', 'done');
   navigateTo('dashboard');
 };
+
+// Close the week (the weekend line on Today): this week's unmarked classes one at
+// a time, then what the overall count now allows. Marks go through setAttendance.
+function weekCloseOpen() {
+  const today = todayStr(), now = currentTimeMinutes(), tt = loadTimetable() || {};
+  const marks = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  return getWeekDays(0).flatMap(d => {
+    const date = localDateKey(d);
+    if (date > today || isHolidayActive(date)) return [];
+    return (tt[d.getDay()] || []).filter(c => isTeachingClass(c) && (date < today || (c.end && now >= timeToMinutes(c.end))))
+      .map(c => ({ c, date, key: attendanceKeyFor(c), day: DAY_NAMES[d.getDay()] }));
+  }).filter((x, i, all) => !marks[x.date]?.[x.key] && all.findIndex(y => y.date === x.date && y.key === x.key) === i);
+}
+
+// What could be missed before this week's marks. Null when portal figures
+// already include part of the week: the earlier number can't be known.
+function weekCloseBefore(o) {
+  const d = getAttendanceV2Derived(), from = localDateKey(getWeekDays(0)[0]);
+  const hidden = new Set(safeGetStorage(KEY_HIDDEN_SUBJECTS, []) || []);
+  const week = Object.values(d.store.sessions).filter(s => s.date >= from && !hidden.has(s.subjectId.replace(/__lab$/, '')));
+  if (week.some(s => attV2SnapshotCovers(attV2ActiveSnapshot(d.store.snapshots[s.subjectId] || []), s))) return null;
+  const w = tallyAttendanceSessions(week);
+  return w.held ? computeNowGuidance(o.attended - w.attended, o.total - w.held) : null;
+}
+
+function weekCloseLabel() {
+  const n = weekCloseOpen().length, o = getOverallAttendance();
+  if (n) return `${n} class${n !== 1 ? 'es' : ''} to mark →`;
+  return o.hasAnyData && o.isSafe ? `Week marked · can miss ${o.guidance.safeSkips} →` : 'Week marked →';
+}
+
+function weekCloseSheetHTML() {
+  const left = weekCloseOpen(), x = left[0];
+  const head = `<div class="c2-grab" aria-hidden="true"></div><button type="button" class="c2-x" data-c2-close aria-label="Close">${icons.x()}</button>`;
+  if (x) {
+    const btn = (v, word, cls) => `<button type="button" class="${cls}" onclick="weekCloseMark('${x.date}', ${jsArg_cd(x.key)}, '${v}')">${word}</button>`;
+    return `${head}<div class="wk"><p class="c2-sheet-m">${x.day}, ${formatDisplayTimeRange(x.c.time, x.c.end)} · ${left.length} left</p><h3 id="c2-sheet-title">${escHtml_cd(x.c.subject)}</h3>
+      <div class="wk-two">${btn('attended', 'Present', 'btn att-week-btn is-present')}${btn('skipped', 'Absent', 'btn att-week-btn is-absent')}</div>
+      <div class="wk-two">${btn('od_pending', 'OD', 'wk-link')}${btn('cancelled', "Didn't happen", 'wk-link')}</div></div>`;
+  }
+  const o = getOverallAttendance(), was = o.hasAnyData ? weekCloseBefore(o) : null, miss = o.guidance.safeSkips, aim = getAttendanceTarget();
+  const low = getSubjectList().map(s => getSubjectAttendance(s)).filter(a => a.pct !== null && !a.isSafe).length;
+  const big = !o.hasAnyData ? '<h3 id="c2-sheet-title">Week marked.</h3>'
+    : o.isSafe ? `<p class="wk-big">${miss}</p><h3 id="c2-sheet-title">class${miss !== 1 ? 'es' : ''} you can miss</h3><div class="wk-blocks" aria-hidden="true">${Array.from({ length: Math.min(miss, 30) }, (_, i) => `<i${was && i >= was.safeSkips ? ' class="is-new"' : ''}></i>`).join('')}</div>`
+      : `<p class="wk-big">${o.guidance.classesToAttend}</p><h3 id="c2-sheet-title">to attend in a row to reach ${aim}%</h3>`;
+  const then = !was ? '' : `<p class="c2-sheet-m">${was.isSafe ? `It was ${was.safeSkips} on Monday.` : `It was under ${aim}% on Monday.`}</p>`;
+  return `${head}<div class="wk">${big}${then}
+    ${low ? `<button type="button" class="wk-link" onclick="weekCloseGo('subjects')">${low} subject${low !== 1 ? 's' : ''} under ${aim}% →</button>` : ''}
+    <button type="button" class="wk-link" onclick="weekCloseGo('review')">See the full week →</button></div>`;
+}
+window.weekCloseMark = (date, key, status) => { setAttendance(date, key, status); c2PaintSheet(); };
+window.weekCloseGo = (page) => { closeSheet(true); navigateTo(page); };
 
 function renderReview() {
   const el = document.getElementById('page-review');
@@ -16940,8 +16993,8 @@ function renderDashboard() {
         </div>
         ${(dayIdx === 0 || dayIdx === 6) && !onHoliday ? `
         <div style="display:flex;align-items:center;gap:8px;align-self:flex-end">
-          <button class="btn btn-sm btn-secondary weekly-review-link" onclick="navigateTo('review')" title="Open the Weekly Review" style="font-size:var(--text-sm);padding:5px 12px;white-space:nowrap;flex-shrink:0">
-            Weekly Review →
+          <button class="btn btn-sm btn-secondary weekly-review-link" onclick="openClassSheet('week-close')" style="font-size:var(--text-sm);padding:5px 12px;white-space:nowrap;flex-shrink:0">
+            ${weekCloseLabel()}
           </button>
         </div>` : ''}
       </div>

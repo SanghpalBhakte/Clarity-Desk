@@ -9593,3 +9593,16 @@ body:has(section[data-page="dashboard"].c2-lamp.active)::before {
 @media (prefers-reduced-motion: reduce) {
   .tt-needle, .tt-blk, .tt-blk.is-live::before, .tt-mk { transition: none; }
 }
+
+/* Close the week: the sheet behind Today's weekend line. */
+.wk-two { display: flex; gap: 8px; margin-top: 16px; }
+.wk-two > * { flex: 1; min-height: 48px; }
+.wk-link { display: block; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text-primary); text-align: left; cursor: pointer; }
+.wk-big { margin: 0; font-size: var(--text-2xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.wk-blocks { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0 8px; }
+.wk-blocks i { width: 16px; height: 28px; border-radius: 4px; background: var(--text-muted); opacity: .35; }
+.wk-blocks i.is-new { background: var(--green); opacity: 1; }
+@media (min-width: 900px) {
+  #c2-sheet:has(.wk) { inset: 50% auto auto 50%; width: 420px; height: auto; transform: translate(-50%, -50%); padding-top: 24px; border-radius: 24px; }
+  #c2-sheet[aria-hidden="true"]:has(.wk) { visibility: hidden; }
+}
