@@ -144,8 +144,9 @@ for (const busy of [false, true]) test(`an update leaves only the new version's 
 });
 
 // #598: Chrome can leave a new version waiting after its own skipWaiting(), and a
-// plain reload does not wake it. The app asks it again on start and on Refresh.
-for (const via of ['the Refresh button', 'the next start'] as const) test(`a version left waiting takes over on ${via}`, async ({ page }) => {
+// plain reload does not wake it. The app asks it again on start and on Switch.
+for (const via of ['Switch', 'the More row', 'the next start'] as const) test(`a version left waiting takes over on ${via}`, async ({ page }) => {
+  if (via === 'the More row') await page.setViewportSize({ width: 393, height: 852 });
   next = false;
   hold = false;
   await page.addInitScript(() => {
@@ -165,10 +166,14 @@ for (const via of ['the Refresh button', 'the next start'] as const) test(`a ver
   expect(await waiting()).toBe('installed');   // the hold works: nothing else wakes it
 
   const reloaded = page.waitForEvent('load');
-  if (via === 'the Refresh button') {
-    const banner = page.locator('#update-available-banner');
-    await expect(banner).toBeVisible();
-    await banner.getByRole('button', { name: 'Refresh' }).click();
+  if (via === 'Switch') {
+    const change = page.getByRole('button', { name: 'Switch: New version ready' });
+    await expect(change).toBeVisible();
+    await page.waitForTimeout(400);   // it ignores a tap that lands as it arrives
+    await change.click();
+  } else if (via === 'the More row') {
+    await page.locator('#bnav-more').click();
+    await page.locator('#more-version').click();
   } else {
     await page.reload();
   }

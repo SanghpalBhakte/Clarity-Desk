@@ -87,14 +87,18 @@ test('on a stalled network the app opens from the saved copy', async ({ page }) 
   expect(Date.now() - from, 'about 3 s after it is opened').toBeLessThan(8000);
 });
 
-test('Refresh brings the new version, and it opens with no network straight after', async ({ page }) => {
+test('Switch brings the new version, and it opens with no network straight after', async ({ page }) => {
   await visited(page);
   next = true;
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => { void r!.update(); }));
-  const refresh = page.locator('#update-available-banner').getByRole('button', { name: 'Refresh' });
-  await expect(refresh).toBeVisible();
+  const change = page.getByRole('button', { name: 'Switch: New version ready' });
+  await expect(page.locator('.cd-say')).toHaveAttribute('data-t', 'New version');
+  // The clock stands still here: move it to Switch, then past the moment it ignores a stray tap.
+  await page.clock.setFixedTime(new Date(new Date(MESSY_AT).getTime() + 5000));
+  await expect(change).toBeVisible();
+  await page.clock.setFixedTime(new Date(new Date(MESSY_AT).getTime() + 6000));
   const reloaded = page.waitForEvent('load');   // the app reloads itself once the new version is in charge
-  await refresh.click();
+  await change.click();
   await reloaded;
   await expect.poll(() => page.evaluate(() => caches.keys()).catch(() => []), { timeout: 10_000 }).toEqual([`clarity-desk-v${N + 1}`]);
   await started(page);

@@ -573,3 +573,96 @@ test.describe('Undo is always the newest thing done', () => {
     expect(await p.evaluate(() => [...(window as any).toastState.visible.pauses])).toEqual([]); await tick(p, 12000); await expect(box(p)).toHaveCount(0); await fine(p);
   });
 });
+
+// New version, offline and back: they arrive unasked, so they wait their turn and give way.
+test.describe('news', () => {
+  const version = (p: Page) => p.evaluate(() => (window as any).showUpdateAvailableBanner());
+  const net = (p: Page, how: 'online' | 'offline') => p.evaluate((e) => { window.dispatchEvent(new Event(e)); }, how);
+  const more = (p: Page) => p.locator('#bnav-more');
+  const dot = (p: Page) => p.locator('#bnav-more .bnav-dot');
+  // Reloading would end the test: note the ask instead.
+  const noReload = (p: Page) => p.evaluate(() => { const w = window as any; w.__reg = 0; Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { controller: {}, addEventListener: () => {}, getRegistration: () => { w.__reg++; return new Promise(() => {}); } } }); });
+  const asked = (p: Page) => p.evaluate(() => (window as any).__reg);
+  const mark = (p: Page) => p.evaluate(() => { const d = new Date(); (window as any).setAttendance(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, 'EC303_1000', 'attended'); });
+
+  test('New version, then Switch, on phone and laptop', async ({ browser }) => {
+    const p = await open(browser, { w: onPhone() ? 393 : 1280 }); await clear(p); await noReload(p); await version(p); await tick(p, 100);
+    expect(await st(p)).toEqual({ phase: 'say', t: 'New version' }); await tick(p, 4000); expect(await st(p)).toEqual({ phase: 'do', t: 'Switch' });
+    await expect(p.locator('.cd-say')).toHaveAttribute('aria-label', 'Switch: New version ready'); await p.clock.runFor(400);
+    await p.locator('.cd-say').click(); await tick(p, 100); expect(await asked(p)).toBe(1); expect((await st(p)).phase).toBe(''); await fine(p);
+  });
+
+  test('missed: a dot on More, and a row that switches; asked again, nothing repeats', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await noReload(p); await expect(more(p)).toHaveAccessibleName('More'); await expect(dot(p)).toBeHidden();
+    const tasks = await p.locator('[data-nav="assignments"] .bnav-dot').first().isVisible();
+    await version(p); await tick(p, 14500); expect((await st(p)).phase).toBe('');
+    await expect(dot(p)).toBeVisible(); await expect(more(p)).toHaveAccessibleName('More, needs a look'); expect(await p.locator('[data-nav="assignments"] .bnav-dot').first().isVisible()).toBe(tasks);
+    await version(p); await tick(p, 100); expect((await st(p)).phase).toBe(''); await expect(p.locator('#more-version')).toHaveCount(1);
+    await more(p).tap(); await tick(p, 400); await expect(p.locator('#more-version')).toContainText('New version'); await p.locator('#more-version').tap(); expect(await asked(p)).toBe(1); await fine(p);
+  });
+
+  test('it waits for Undo to finish, and never takes it away', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 5000);
+    await net(p, 'offline'); await version(p); await tick(p, 6500); expect((await st(p)).t).toMatch(/undo/i);
+    await tick(p, 700); expect((await st(p)).t).toBe('New version'); await fine(p);
+  });
+
+  test('an ordinary message goes before waiting news, and only the newest news waits', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, null, 'Holds the box'); await version(p); await net(p, 'offline'); await p.evaluate(() => (window as any).showToast('Copied', 'note'));
+    expect(await p.evaluate(() => (window as any).toastState.ordinaryQueue.map((x: any) => x.msg))).toEqual(['You’re offline', 'Copied']);
+    await tick(p, 7100); await tick(p, 300); await expect(box(p)).toContainText('Copied'); await tick(p, 4500); await tick(p, 300); expect((await st(p)).t).toBe('Offline');
+    await tick(p, 3100); expect(await p.evaluate(() => { const s = (window as any).toastState; return [s.visible, s.ordinaryQueue.length]; })).toEqual([null, 0]); await expect(dot(p)).toBeVisible(); await fine(p);
+  });
+
+  test('a mark during Switch is answered at once and saved; the dot stays', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await version(p); await tick(p, 5000); expect((await st(p)).t).toBe('Switch');
+    await mark(p); await tick(p, 200); expect((await st(p)).t).toMatch(/%$/); expect(await p.evaluate(() => localStorage.getItem('cos_attendance'))).toContain('EC303_1000');
+    await expect(dot(p)).toBeVisible(); await tick(p, 13000); expect((await st(p)).phase, 'it does not come back').toBe(''); await fine(p);
+  });
+
+  test('a full line of waiting Undos keeps them all; the news steps out and the dot stays', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p);
+    await p.evaluate(() => { const w = window as any; w.showToast('Couldn’t make the backup file', 'fail', { key: 'fail:x' }); for (const n of ['One', 'Two']) w.showToast(n, 'done', { key: `done:${n}`, action: { label: 'Undo', fn: () => {} } }); });
+    await version(p); expect(await p.evaluate(() => (window as any).toastState.ordinaryQueue.map((x: any) => x.msg))).toEqual(['One', 'Two']);
+    await expect(dot(p)).toBeVisible(); await expect(p.locator('#more-version')).toHaveCount(1); await fine(p);
+  });
+
+  test('Offline, then Online: short, then the tab name', async ({ browser }) => {
+    const p = await open(browser, { w: onPhone() ? 393 : 1280 }); await clear(p);
+    for (const [how, say] of [['offline', 'Offline'], ['online', 'Online']] as const) { await net(p, how); await tick(p, 100); expect((await st(p)).t).toBe(say); await expect(box(p)).toHaveCount(0); }
+    await tick(p, 3100); expect((await st(p)).phase).toBe(''); await fine(p);
+  });
+
+  test('with a sheet open or while typing it uses the box; the row is still there', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await noReload(p); await p.evaluate(() => (window as any).openMoreSheet()); await version(p); await tick(p, 200);
+    expect((await st(p)).phase).toBe(''); await expect(box(p)).toContainText('New version ready'); await expect(p.locator('#more-version')).toBeVisible();
+    await box(p).locator('.toast-action').tap(); expect(await asked(p)).toBe(1); await fine(p);
+  });
+
+  test('with the file blocked, the box shows it and Switch works', async ({ browser }) => {
+    const p = await open(browser, { blocked: true, w: onPhone() ? 393 : 1280 }); await noReload(p); await version(p); await tick(p, 200);
+    await expect(box(p)).toContainText('New version ready'); await box(p).locator('.toast-action').click(); expect(await asked(p)).toBe(1); await fine(p);
+  });
+
+  test('a hidden app: it waits to be seen', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p);
+    const hide = (h: boolean) => p.evaluate((x) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+    await hide(true); await version(p); await tick(p, 60000); await hide(false); await tick(p, 200); expect((await st(p)).t).toBe('New version'); await fine(p);
+  });
+
+  test('the words fit at every size and Theme, and nothing moves with reduced motion', async ({ browser }) => {
+    phoneOnly();
+    for (const o of [{ w: 320 }, { w: 360, root: 24 }, { w: 393, accent: 'apricot', dark: true }, { w: 393, accent: 'terracotta', reduce: true }]) {
+      const p = await open(browser, o); await clear(p); await version(p); await tick(p, 200);
+      if ((await st(p)).phase) { healthy(await bar(p), JSON.stringify(o)); await tick(p, 4200); healthy(await bar(p), JSON.stringify(o)); } else await expect(box(p)).toContainText('New version ready');
+      await fine(p);
+    }
+  });
+});

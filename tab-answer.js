@@ -190,6 +190,7 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     } else {   // already read out by the announcer
       el.tabIndex = -1;
       el.setAttribute('aria-hidden', 'true');
+      if (document.activeElement === el) a.focus({ preventScroll: true });   // Retry became "Syncing…"
     }
     if (fresh) write(k.text, part);
     tab = a;

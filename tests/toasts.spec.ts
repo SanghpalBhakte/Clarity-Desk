@@ -526,7 +526,9 @@ const SYNC_FIREBASE = `
 })();
 `;
 
-async function openSignedIn(page: Page) {
+// These check the box. The open tab's own answers: 'sync answers in the open tab' below.
+async function openSignedIn(page: Page, inTab = false) {
+  if (!inTab) await page.route('**/tab-answer.js', (r) => r.abort());
   await page.route(/gstatic\.com\/firebasejs\/.*\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
   await page.route(/gstatic\.com\/firebasejs\/.*firebase-app-compat\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: SYNC_FIREBASE }));
   await page.addInitScript(() => {
@@ -569,6 +571,8 @@ const pushWaiting = async (page: Page) => {
   await page.clock.runFor(2600);
   await page.waitForFunction(() => (window as any).__pushes.length > 0);
 };
+// A sync failure waits for the message on screen ("added") to finish.
+const closeShown = (page: Page) => page.evaluate(() => { const w = window as any; if (w.toastState.visible) w.closeToast(w.toastState.visible, true); });
 const settlePush = (page: Page, ok: boolean) =>
   page.evaluate((good) => {
     const p = (window as any).__pushes.shift();
@@ -1207,6 +1211,114 @@ test.describe('sync failure retry', () => {
   });
 });
 
+test.describe('sync answers in the open tab', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
+  const tab = (page: Page) => page.evaluate(() => (document.querySelector('.cd-say') as HTMLElement | null)?.dataset.t || '');
+  const dot = (page: Page) => page.locator('#bnav-more .bnav-dot');
+  const after = async (page: Page, ms: number) => { await page.clock.runFor(ms); await page.waitForTimeout(30); };
+  const failed = async (page: Page) => {
+    await openSignedIn(page, true);
+    await page.waitForFunction(() => !!(window as any).tabAnswer);
+    await page.evaluate(() => (window as any).syncToCloud());
+    await pushWaiting(page);
+    await settlePush(page, false);
+    await after(page, 100);
+    expect(await tab(page)).toBe('Not synced');
+    await expect(dot(page)).toBeVisible();
+  };
+  const retry = async (page: Page) => {
+    await after(page, 4000);
+    expect(await tab(page)).toBe('Retry');
+    await page.clock.runFor(400);   // it ignores a tap that lands as it arrives
+    await page.locator('.cd-say').click();
+    await after(page, 50);
+    expect(await tab(page)).toBe('Syncing…');
+    await page.waitForFunction(() => (window as any).__pushes.length > 0);
+  };
+
+  test('Not synced, Retry, Syncing…, Synced, and the dot goes', async ({ page }) => {
+    await failed(page);
+    await retry(page);
+    await settlePush(page, true);
+    await after(page, 100);
+    expect(await tab(page)).toBe('Synced');
+    await expect(dot(page)).toBeHidden();
+    await after(page, 2600);
+    expect(await tab(page)).toBe('');
+  });
+
+  test('Retry fails again, then works', async ({ page }) => {
+    await failed(page);
+    await retry(page);
+    await settlePush(page, false);
+    await after(page, 100);
+    expect(await tab(page)).toBe('Not synced');
+    await expect(dot(page)).toBeVisible();
+    await retry(page);
+    await settlePush(page, true);
+    await after(page, 100);
+    expect(await tab(page)).toBe('Synced');
+  });
+
+  test('keyboard: Retry becomes Syncing… and focus goes to the open tab', async ({ page }) => {
+    await failed(page);
+    await after(page, 4400);
+    await page.locator('.cd-say').focus();
+    await page.keyboard.press('Enter');
+    await after(page, 50);
+    expect(await tab(page)).toBe('Syncing…');
+    expect(await page.evaluate(() => document.activeElement!.classList.contains('bottom-nav-item'))).toBe(true);
+  });
+
+  test('ignored for a minute: the tab is itself again, and the dot stays until sync works', async ({ page }) => {
+    await failed(page);
+    await page.evaluate(() => { (window as any).pushLocalDataToCloud = () => {}; });
+    await after(page, 65000);
+    expect(await tab(page)).toBe('');
+    await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+    await expect(dot(page)).toBeVisible();
+    await page.evaluate(() => (window as any).syncToCloud());
+    await after(page, 2600);
+    while (await page.evaluate(() => (window as any).__pushes.length)) await settlePush(page, true);
+    await after(page, 100);
+    await expect(dot(page)).toBeHidden();
+  });
+
+  for (const during of ['Retry', 'Syncing…']) test(`a mark during ${during} is answered at once; nothing is left behind`, async ({ page }) => {
+    await failed(page);
+    if (during === 'Retry') await after(page, 4000); else await retry(page);
+    expect(await tab(page)).toBe(during);
+    await page.evaluate(() => (window as any).showToast('DEMP, Present', 'done', { key: 'done:x', tab: { say: 'DEMP 80%' }, action: { label: 'Undo', fn: () => {} } }));
+    await after(page, 100);
+    expect(await tab(page)).toBe('DEMP 80%');
+    await expect(dot(page)).toBeVisible({ visible: during === 'Retry' });
+    if (during !== 'Retry') { await settlePush(page, false); await after(page, 100); expect(await tab(page)).toBe('DEMP 80%'); await expect(dot(page)).toBeVisible(); }
+    await after(page, 13000);
+    expect(await tab(page)).toBe('');
+  });
+
+  test('losing the network during Retry or Syncing… says Offline and leaves nothing stuck', async ({ page, context }) => {
+    await failed(page);
+    await retry(page);
+    await context.setOffline(true);
+    await settlePush(page, false);
+    await after(page, 100);
+    expect(await tab(page)).toBe('Offline');
+    await after(page, 3200);
+    expect(await tab(page)).toBe('');
+    await expect(page.locator('#sync-text')).toHaveText('Waiting to sync');
+    await expect(dot(page)).toBeHidden();   // waiting for the network is not trouble
+  });
+
+  for (const waiting of [false, true]) test(`signing out clears the sync dot${waiting ? ', not a waiting version' : ''}`, async ({ page }) => {
+    await failed(page);
+    if (waiting) await page.evaluate(() => (window as any).showUpdateAvailableBanner());
+    await page.evaluate(() => (window as any).__authCb(null));
+    await after(page, 100);
+    await expect(dot(page)).toBeVisible({ visible: waiting });
+  });
+});
+
 test.describe('task tick says where', () => {
   test('ticking and unticking a task show the saved-location line', async ({ page }) => {
     await openApp(page);
@@ -1446,6 +1558,7 @@ test.describe('review round 2: sync truth', () => {
   });
 
   test('signed out, Back online says where the data is', async ({ page }) => {
+    await page.route('**/tab-answer.js', (r) => r.abort());   // the box, not the open tab
     await openApp(page);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     expect(await visibleLine1(page)).toBe('Back online');
@@ -1585,6 +1698,7 @@ test.describe('review round 3: confirmations and the waiting mark', () => {
     await pushWaiting(page);
     await settlePush(page, false);
     expect(await mark(page)).not.toBeNull();
+    await closeShown(page);
     await page.getByRole('button', { name: 'Retry' }).click();
     await page.waitForFunction(() => (window as any).__pushes.length > 0);
     await settlePush(page, true);
@@ -1633,7 +1747,8 @@ test.describe('review round 3: confirmations and the waiting mark', () => {
     await openSignedIn(page);
     await quickAdd(page, 'Lab report due tomorrow');
     await pushWaiting(page);
-    await settlePush(page, false);                    // failure toast with Retry
+    await settlePush(page, false);
+    await closeShown(page);                           // failure toast with Retry
     await quickAdd(page, 'Viva on Friday');
     await pushWaiting(page);                          // an older push on its way
     await quickAdd(page, 'Seminar slides due Monday'); // a newer change, not sent yet

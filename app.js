@@ -1393,7 +1393,7 @@ function finishRestoredWelcome() {
   if (!welcome) return;
   welcome.remove();
   setAppBehindWelcomeInert(false);
-  if (updateBannerWaiting) { updateBannerWaiting=false;showUpdateAvailableBanner(); }
+  if (updateBannerWaiting) showUpdateAvailableBanner();
   if (inAppBannerWaiting) { inAppBannerWaiting=false;showInAppBanner(); }
 }
 function migrationQuestion(copy) {
@@ -2469,7 +2469,7 @@ function toastResume(t, why) {
 }
 
 function toastRun(t) {
-  if (t.sticky || t.closed || t.pauses.size || t.timer) return;
+  if ((t.sticky && !t.inTab) || t.closed || t.pauses.size || t.timer) return;   // in the tab a failure leaves too: More's dot keeps it
   t.startedAt = Date.now();
   t.timer = setTimeout(() => { t.timer = null; closeToast(t); }, t.remaining);
   if (t.el) t.el.style.setProperty('--toast-play', 'running');
@@ -2671,10 +2671,11 @@ function failureShowing() {
   return !!((v && (v.kind === 'fail' || v.retrying)) || toastState.failQueue.length);
 }
 
-// Failures first (newest first), then ordinary toasts in arrival order.
+// Failures first (newest first), then ordinary toasts in arrival order, then news.
 function showNextToast() {
   if (!toastState.visible) {
-    const next = toastState.failQueue.shift() || toastState.ordinaryQueue.shift();
+    const q = toastState.ordinaryQueue;
+    const next = toastState.failQueue.shift() || q.splice(Math.max(0, q.findIndex((x) => !x.news)), 1)[0];
     if (next) presentToast(next);
   }
   releaseWaitingCelebration();
@@ -2857,18 +2858,24 @@ function dismissToast(key) {
 async function retryToast(key, run) {
   const gen = syncAuthGen;
   const t = toastState.visible && toastState.visible.key === key ? toastState.visible : null;
-  const saved = t && { kind: t.kind, msg: t.msg, item: t.item, detail: t.detail, action: t.action };
+  const saved = t && { kind: t.kind, msg: t.msg, item: t.item, detail: t.detail, action: t.action, tab: t.tab };
+  // Draws the changed message where it is: in the tab, or in the box.
+  const redraw = () => {
+    fillToastEl(t);
+    if (t.inTab) { seatToast(t); toastRestart(t); } else t.el.classList.add('toast-show');
+  };
   if (t) {
     // Still sticky, so it cannot time out while the retry runs.
     Object.assign(t, { kind: 'wait', msg: 'Trying again…', item: '', detail: '', action: null, retrying: true });
-    fillToastEl(t);
-    t.el.classList.add('toast-show');
+    if (t.inTab) t.tab = { say: saved.tab.trying, sayUntil: 60000 };
+    redraw();
     announceToast('Trying again…', false);
   }
   let ok;
   try { ok = !!(await run()); } catch (_) { ok = false; }
   if (!t) return;
   t.retrying = false;
+  if (ok && t.inTab && t.closed && !toastState.visible && gen === syncAuthGen) showToast(saved.tab.done, 'done', { news: true, tab: { say: saved.tab.done, tick: true, lead: 0, sayUntil: 2500 } });
   if (key === 'fail:sync:push' && (gen !== syncAuthGen || !cloudPushFailed)) return;
   if (ok) {
     if (toastState.visible === t) closeToast(t);
@@ -2879,13 +2886,14 @@ async function retryToast(key, run) {
   t.sticky = true;
   if (toastState.visible === t) {
     t.more = toastState.failQueue.length;
-    fillToastEl(t);
-    t.el.classList.add('toast-show');
+    redraw();
     announceToast(toastSpoken(t), true);
   }
 }
 
-// msg is line 1; opts: { detail, action: { label, fn }, sticky, key, item, where }.
+// msg is line 1; opts: { detail, action: { label, fn }, sticky, key, item, where, tab, news }.
+// news: it arrives unasked (new version, sync, offline). It waits its turn, never takes an Undo
+// away, and in the open tab it gives way to anything newer.
 function showToast(msg, type = 'note', opts = {}) {
   getToastContainer();
   const kind = TOAST_KINDS[type] || 'note';
@@ -2894,7 +2902,7 @@ function showToast(msg, type = 'note', opts = {}) {
     kind, key, msg: String(msg), item: opts.item ? String(opts.item) : '',
     detail: opts.detail ? String(opts.detail) : '', action: opts.action || null,
     sticky: opts.sticky != null ? !!opts.sticky : kind === 'fail', where: !!opts.where,
-    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null, fromTab: false,
+    whereText: opts.where ? whereSavedLine() : '', gen: toastAuthGen, tab: opts.tab || null, fromTab: false, news: !!opts.news,
   };
 
   const cur = toastState.visible;
@@ -2920,20 +2928,23 @@ function showToast(msg, type = 'note', opts = {}) {
   }
 
   const t = { id: ++toastSeq, ...fields, pauses: new Set(), timer: null, prevFocus: null, closed: false, el: null };
-  if (kind === 'fail') {
+  const old = toastState.visible;
+  if (old && old.news && (old.inTab || (t.tab && !t.news))) { toastState.visible = null; closeToastQuietly(old); }
+  if (kind === 'fail' && !t.news) {
     toastMakeRoomForFailure();
     presentToast(t);
     return t.el;
   }
-  if (t.tab || t.action) dropOlderAnswers();
+  if (!t.news && (t.tab || t.action)) dropOlderAnswers();
   // A tab answer does not wait for a plain message either (only for a failure, a retry, or a box holding an action).
   const up = toastState.visible;
-  if (t.tab && up && up.kind !== 'fail' && !up.retrying && !up.action) { toastState.visible = null; closeToastQuietly(up); }
+  if (t.tab && !t.news && up && up.kind !== 'fail' && !up.retrying && !up.action) { toastState.visible = null; closeToastQuietly(up); }
   if (toastState.visible || toastState.failQueue.length) {
+    if (t.news) toastState.ordinaryQueue = toastState.ordinaryQueue.filter((x) => !x.news);   // only the newest news waits
     toastState.ordinaryQueue.push(t);
-    // At most two wait; the oldest waiting one without an Undo goes first.
+    // At most two wait; news goes first (More keeps it), then the oldest without an Undo.
     while (toastState.ordinaryQueue.length > 2) {
-      const i = toastState.ordinaryQueue.findIndex((x) => !x.action);
+      const news = toastState.ordinaryQueue.findIndex((x) => x.news), i = news >= 0 ? news : toastState.ordinaryQueue.findIndex((x) => !x.action);
       const [dropped] = toastState.ordinaryQueue.splice(i === -1 ? 0 : i, 1);
       if (dropped.afterClose) Promise.resolve().then(dropped.afterClose);
     }
@@ -3164,30 +3175,29 @@ function maybeCelebrateAttendanceTarget(wasOnTarget) {
   });
 }
 
-// One-tap "a new version is ready" banner, shown when the service worker
-// detects an update -- unlike showToast() this does not auto-dismiss,
-// since the user should decide when it's a good moment to reload.
+// "New version", once per visit, when the service worker has one ready. If it is missed, More
+// keeps a dot and a row, and the version takes over on the next start anyway.
 // A refresh while the welcome is open would throw away what the student
-// typed, so the strip waits and dismissOnboarding shows it once it closes.
+// typed, so it waits and dismissOnboarding shows it once the welcome closes.
 let updateBannerWaiting = false;
 function showUpdateAvailableBanner() {
-  if (document.getElementById('update-available-banner')) return;
-  if (document.getElementById('onboarding-backdrop')) { updateBannerWaiting = true; return; }
-  // One strip at a time: the update wins; the install card returns after it.
-  document.getElementById('install-banner')?.remove();
-  scheduleInstallBanner(10000);
-  const banner = document.createElement('div');
-  banner.id = 'update-available-banner';
-  banner.setAttribute('role', 'status');
-  banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h, 60px) + 12px);z-index:9999;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:6px 8px 6px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 18px rgba(0,0,0,0.18);font-size:0.875rem;color:var(--text-primary)';
-  banner.innerHTML = `
-    <span>New version ready</span>
-    <div style="display:flex;gap:6px;flex-shrink:0">
-      <button type="button" onclick="document.getElementById('update-available-banner')?.remove()" style="background:none;border:none;color:var(--text-muted);font-size:0.875rem;padding:4px 8px;cursor:pointer">Later</button>
-      <button type="button" onclick="applyUpdateAndReload()" style="background:none;color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-weight:600;padding:6px 14px;font-size:0.875rem;cursor:pointer">Refresh</button>
-    </div>
-  `;
-  document.body.appendChild(banner);
+  if (updateReady && !updateBannerWaiting) return;
+  updateReady = true;
+  syncMoreDot();
+  updateBannerWaiting = !!document.getElementById('onboarding-backdrop');
+  if (updateBannerWaiting) return;
+  showToast('New version ready', 'note', { key: 'note:version', news: true, tab: { say: 'New version', short: 'Update', lead: 0, hold: 10000 }, action: { label: 'Switch', fn: applyUpdateAndReload } });
+}
+// More's dot comes from the facts, not from the messages, so one that was missed or replaced
+// loses nothing: a version is waiting, or the sync row in More says sync is in trouble.
+let updateReady = false, syncTrouble = false;
+function syncMoreDot() {
+  const more = document.getElementById('bnav-more'), dot = more?.querySelector?.('.bnav-dot'), slots = document.getElementById('more-sheet-slots');
+  if (!dot || !slots) return;
+  const on = updateReady || syncTrouble;
+  dot.style.display = on ? 'block' : 'none';
+  more.setAttribute('aria-label', on ? 'More, needs a look' : 'More');
+  if (updateReady && !document.getElementById('more-version')) slots.insertAdjacentHTML('afterbegin', `<button type="button" id="more-version" onclick="applyUpdateAndReload()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>New version<span class="theme-toggle-label">Switch</span></button>`);
 }
 window.showUpdateAvailableBanner = showUpdateAvailableBanner;
 
@@ -3202,7 +3212,7 @@ function askWaitingWorkerToTakeOver(reg) {
   return waiting;
 }
 
-// Refresh in the "New version ready" banner: let the waiting version take over,
+// Switch in the "New version" message and in More: let the waiting version take over,
 // then reload once (on the switch, or after 2 s if nothing switches).
 function applyUpdateAndReload() {
   let reloading = false;
@@ -3441,7 +3451,7 @@ function onCloudPushError(err, sent) {
       showToast('Couldn’t sync: your desk is too big for one save', 'fail', { key: 'fail:sync:push', detail: `Everything is still saved on ${THIS_PHONE}. Remove large vault files to fix it.` });
     } else {
       showToast('Couldn’t sync to your account', 'fail', {
-        key: 'fail:sync:push',
+        key: 'fail:sync:push', news: true, tab: { say: 'Not synced', lead: 0, hold: 60000, trying: 'Syncing…', done: 'Synced' },
         detail: `Everything is still saved on ${THIS_PHONE}. Sync will retry automatically.`,
         action: { label: 'Retry', fn: () => retryToast('fail:sync:push', retryCloudPush) },
       });
@@ -3458,7 +3468,8 @@ function updateSyncUI(status = null) {
 
   const isOnline = typeof navigator !== 'undefined' && ('onLine' in navigator) ? navigator.onLine : true;
   // The coloured dot and the words carry the state (no emoji).
-  const set = (label, colour, title, aria) => {
+  const set = (label, colour, title, aria, trouble = false) => {
+    syncTrouble = trouble;
     if (text) text.textContent = label;
     if (dot) dot.style.background = colour;
     if (btn) { btn.title = title; btn.setAttribute('aria-label', `${aria}. Opens Settings`); }
@@ -3470,11 +3481,11 @@ function updateSyncUI(status = null) {
   if (accountPaused || signinHold?.later) {
     set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
   } else if (status === 'denied' || cloudReadFailed === 'permission-denied' || cloudPushFailed === 'permission-denied') {
-    set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`);
+    set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`, true);
   } else if (isOnline && pushRetryWaiters.length) {
     set('Syncing…', 'var(--yellow)', 'Retrying sync', 'Retrying sync');
   } else if (currentUser && (cloudReadFailed || status === 'failed' || (cloudPushFailed && (isOnline || !isTransientOfflineError({code:cloudPushFailed}))))) {
-    set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`);
+    set('Couldn’t sync · saved here', 'var(--yellow)', `Your last change didn’t reach your account. Everything is saved on ${THIS_PHONE}; it tries again on your next change.`, `Couldn’t sync, saved on ${THIS_PHONE}`, true);
   } else if (phoneStorageFull) {
     set(`Storage full · saved here`, 'var(--yellow)', `${THIS_PHONE_CAP} is too full to keep changes from your other devices. Everything on ${THIS_PHONE} is safe. Remove a big vault file to make room.`, `Storage full, saved on ${THIS_PHONE}`);
   } else if (currentUser && (recoveringSync || syncLooksPending())) {
@@ -3487,6 +3498,7 @@ function updateSyncUI(status = null) {
   } else {
     set(`On ${THIS_PHONE} only`, 'var(--green)', `On ${THIS_PHONE} only · every change is saved here automatically`, `Saved on ${THIS_PHONE} only. Backup is in Settings`);
   }
+  syncMoreDot();
   // The save status shows in Settings (the topbar badge is hidden).
   const settingsText = document.getElementById('settings-sync-text');
   if (settingsText && text) settingsText.textContent = text.textContent;
@@ -10541,7 +10553,7 @@ function scheduleInstallBanner(delay = 4000, tries = 6) {
     if (!kind) return;
     if (!hasSavedInstallWork()) return;
     // A guided tour has its own overlay, separate from the modal backdrops.
-    if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root') || document.getElementById('update-available-banner')) {
+    if (document.querySelector('.modal-backdrop') || document.getElementById('tour-root')) {
       if (tries > 0) scheduleInstallBanner(10000, tries - 1);
       return;
     }
@@ -16077,9 +16089,8 @@ function setAppBehindWelcomeInert(on) {
 window.showOnboardingModal = function() {
   if (window.cdLocalApp && termMeta()) return;
   if (document.getElementById('onboarding-backdrop')) return;
-  // An update strip already up waits too, instead of covering the welcome.
-  const strip = document.getElementById('update-available-banner');
-  if (strip) { strip.remove(); updateBannerWaiting = true; }
+  // A "New version" message already up waits too, instead of covering the welcome.
+  if ([toastState.visible, ...toastState.ordinaryQueue].some(t => t?.key === 'note:version')) { updateBannerWaiting = true; dismissToast('note:version'); }
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop ob-full';
@@ -16272,7 +16283,7 @@ window.dismissOnboarding = function() {
   document.getElementById('onboarding-backdrop')?.remove();
   setAppBehindWelcomeInert(false);
   renderPage(state.currentPage);
-  if (updateBannerWaiting) { updateBannerWaiting = false; showUpdateAvailableBanner(); }
+  if (updateBannerWaiting) showUpdateAvailableBanner();
   if (inAppBannerWaiting) { inAppBannerWaiting = false; showInAppBanner(); }
 };
 
@@ -25204,7 +25215,7 @@ function init() {
       // open (common on mobile, where the app is backgrounded rather than
       // fully closed for long stretches) -- without this, the update just
       // sits ready-but-inactive until the user happens to fully close and
-      // reopen the app. Surface a one-tap "Refresh" banner instead, so a
+      // reopen the app. Surface a one-tap "Switch" message instead, so a
       // fresh deploy never requires an uninstall/reinstall.
       reg.addEventListener('updatefound', () => {
         const newWorker = reg.installing;
@@ -25222,14 +25233,14 @@ function init() {
 
   // Network connectivity status listeners
   window.addEventListener('online', () => {
-    showToast('Back online', 'note', { key: 'note:online', where: true });
+    showToast('Back online', 'note', { key: 'note:online', where: true, news: true, tab: { say: 'Online', lead: 0, sayUntil: 3000 } });
     flushPendingSync();
     updateSyncUI();
     flushFeedbackQueue();
     flushUsageQueue();
   });
   window.addEventListener('offline', () => {
-    showToast('You’re offline', 'note', { key: 'note:online', detail: `Changes stay on ${THIS_PHONE} until you’re back` });
+    showToast('You’re offline', 'note', { key: 'note:online', news: true, tab: { say: 'Offline', lead: 0, sayUntil: 3000 }, detail: `Changes stay on ${THIS_PHONE} until you’re back` });
     updateSyncUI('offline');
   });
 

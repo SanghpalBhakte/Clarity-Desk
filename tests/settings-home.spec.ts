@@ -452,15 +452,15 @@ test.describe('Nothing stays locked', () => {
     await expect(page.locator('.st-sec:visible')).toHaveCount(0);
   });
 
-  test('install and update offers wait while a section is open; the Instagram card comes forward when asked for', async ({ page }) => {
+  test('the install offer waits while a section is open; the Instagram card comes forward when asked for', async ({ page }) => {
     await openSettings(page, { cos_profile: PROFILE });
     await page.evaluate(() => {
-      for (const [id, cls] of [['install-banner', 'install-banner'], ['update-available-banner', '']]) { const e = document.createElement('div'); e.id = id; e.className = cls; e.innerHTML = '<button>Not now</button>'; if (!cls) e.style.cssText = 'position:fixed;bottom:80px;left:10px;z-index:9999'; document.body.append(e); }
+      const e = document.createElement('div'); e.id = e.className = 'install-banner'; e.innerHTML = '<button>Not now</button>'; document.body.append(e);
       (window as any).showInAppBanner();
     });
-    for (const id of ['install-banner', 'update-available-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeVisible();
+    for (const id of ['install-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeVisible();
     await page.evaluate(() => (window as any).openSettingsSection('data'));
-    for (const id of ['install-banner', 'update-available-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeHidden();
+    for (const id of ['install-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeHidden();
     await page.evaluate(() => (window as any).askForBrowser());
     await expect(page.locator('#inapp-banner')).toBeVisible();
     await expect(page.locator('.st-sec:visible')).toHaveCount(0);
