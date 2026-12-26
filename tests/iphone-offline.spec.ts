@@ -92,8 +92,11 @@ test('Switch brings the new version, and it opens with no network straight after
   next = true;
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => { void r!.update(); }));
   const change = page.getByRole('button', { name: 'Switch: New version ready' });
+  await expect(page.locator('.cd-say')).toHaveAttribute('data-t', 'New version');
+  // The clock stands still here: move it to Switch, then past the moment it ignores a stray tap.
+  await page.clock.setFixedTime(new Date(new Date(MESSY_AT).getTime() + 5000));
   await expect(change).toBeVisible();
-  await page.waitForTimeout(400);   // it ignores a tap that lands as it arrives
+  await page.clock.setFixedTime(new Date(new Date(MESSY_AT).getTime() + 6000));
   const reloaded = page.waitForEvent('load');   // the app reloads itself once the new version is in charge
   await change.click();
   await reloaded;
