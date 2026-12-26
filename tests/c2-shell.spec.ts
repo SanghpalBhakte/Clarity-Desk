@@ -224,6 +224,7 @@ test.describe('laptop: no top bar', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#assistant-toggle-btn')).toHaveAttribute('aria-expanded', 'false');
     await page.click('#sidebar-settings');
+    await page.evaluate(() => (window as any).openSettingsSection('look'));
     const before = await page.locator('html').getAttribute('data-theme');
     await page.locator('.theme-swatch:not(.palette-swatch) .swatch-name', { hasText: before === 'midnight-ink' ? /^Light$/ : /^Dark$/ }).click();
     await expect.poll(() => page.locator('html').getAttribute('data-theme')).not.toBe(before);

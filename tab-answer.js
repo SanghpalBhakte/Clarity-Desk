@@ -82,7 +82,7 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
   const openTab = (h) => { const a = h && h.querySelector('.active'); return seen(a) ? a : null; };
   const nameOf = (a) => [...a.querySelectorAll('span')].find((s) => (seen(s) || s.classList.contains('cd-lab')) && s.textContent.trim());
   // A sheet, the welcome, or typing on a touch screen: the bar is covered or not being looked at.
-  const busy = () => !!document.querySelector('.modal-backdrop, #onboarding-backdrop, html.more-sheet-open, body.c2-sheeted')
+  const busy = () => !!document.querySelector('.modal-backdrop, #onboarding-backdrop, html.more-sheet-open, body.c2-sheeted, body.st-open')
     || (matchMedia('(pointer: coarse)').matches && !!document.activeElement && document.activeElement.matches('input, textarea, [contenteditable]:not([contenteditable="false"])'));
 
   // The words that go with a part, and the biggest size that fits them. null: they do not fit.

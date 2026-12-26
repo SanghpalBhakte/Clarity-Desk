@@ -411,10 +411,11 @@ test.describe('Tasks: empty page quick add', () => {
 test.describe('Settings: sections that save as you go', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('a field saves on its own, the jump list stays on screen, and clearing lives in the danger zone', async ({ page }) => {
+  test('a field saves on its own, and each clearing button is last in its own section', async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => (window as any).navigate('settings'));
     await expect(page.getByRole('button', { name: /Save Changes/ })).toHaveCount(0);
+    await page.locator('.st-me-edit').click();
     const roll = page.locator('#s-roll');
     await roll.fill('2026/AI/042');
     await roll.blur();
@@ -424,14 +425,15 @@ test.describe('Settings: sections that save as you go', () => {
     await page.locator('#s-batch').pressSequentially('A2');
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_profile') || '{}').batch)).toBe('A2');
+    await page.evaluate(() => (window as any).openSettingsSection('reminders'));
     await page.locator('#np-class-reminders').selectOption('30_min');
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cos_notif_prefs') || '{}').classReminders)).toBe('30_min');
 
-    await page.locator('.st-nav-btn[data-st="danger"]').click();
-    await expect(page.locator('.st-nav')).toBeInViewport();
-    const danger = page.locator('#st-danger');
-    await expect(danger.getByRole('button', { name: 'Clear…' })).toHaveCount(2);
-    await expect(page.locator('#st-data').getByRole('button', { name: /Clear/ })).toHaveCount(0);
+    for (const [section, name] of [['data', /Clear my tasks/], ['subjects', /Clear timetable/]] as const) {
+      await page.evaluate((k) => (window as any).openSettingsSection(k), section);
+      await expect(page.locator(`#st-${section} button`).last()).toHaveText(name);
+      await expect(page.locator(`#st-${section}`).getByRole('button', { name: /^Clear/ })).toHaveCount(1);
+    }
     expect((await horizontalOverflow(page)).wide).toEqual([]);
   });
 });

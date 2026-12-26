@@ -28,7 +28,7 @@ Title "Settings", then a dark card, then seven rows. It fits an 800 px tall phon
 | Two desks to choose from | the existing `deskConflictLineHTML(true)` | none |
 | Signed in | the existing sync text ("Synced · 2 min ago", "Sync paused") | none |
 | Not signed in, never backed up | "Only on this phone" ("this computer" on a laptop) | Back up |
-| Not signed in, backed up | "Backed up 20 December 2026" (`formatDate`) | Back up |
+| Not signed in, backed up | "Backed up 20 Dec 2026" (`formatDate`) | Back up |
 | No name yet | the name reads "Add your name" | as above |
 
 **Rows:** icon, name, current choice, small arrow.

@@ -7,6 +7,7 @@ test('presets fill the fields, save the flat prefs, show Custom and undo', async
   await page.addInitScript(() => localStorage.setItem('cos_onboarding_dismissed', 'true'));
   await page.goto('/');
   await page.evaluate(() => (window as any).navigate('settings'));
+  await page.evaluate(() => (window as any).openSettingsSection('reminders'));
   const get = (id: string) => page.locator('#' + id);
   await expect(page.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true');
   expect((await page.getByRole('button', { name: 'Calm' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -36,6 +37,7 @@ test('the evening mark reminder is off by default, saves, keeps the preset, and 
   await page.addInitScript(() => localStorage.setItem('cos_onboarding_dismissed', 'true'));
   await page.goto('/');
   await page.evaluate(() => (window as any).navigate('settings'));
+  await page.evaluate(() => (window as any).openSettingsSection('reminders'));
   const mark = page.getByLabel("Mark today's classes");
   const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem('cos_notif_prefs') || '{}'));
   await expect(mark).toHaveValue('off');
@@ -46,6 +48,7 @@ test('the evening mark reminder is off by default, saves, keeps the preset, and 
 
   await page.reload();
   await page.evaluate(() => (window as any).navigate('settings'));
+  await page.evaluate(() => (window as any).openSettingsSection('reminders'));
   await expect(mark).toHaveValue('evening');
 
   await page.getByRole('button', { name: 'Off', exact: true }).first().click();

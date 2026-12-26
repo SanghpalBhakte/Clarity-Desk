@@ -290,8 +290,9 @@ for (const [size, viewport] of [['phone', { width: 393, height: 852 }], ['laptop
 
       // ── 5. Backup → wipe → restore ───────────────────────────────────
       await page.evaluate(() => (window as any).navigate('settings'));
+      await page.evaluate(() => (window as any).openSettingsSection('data'));
       const download = page.waitForEvent('download');
-      await page.getByRole('button', { name: /Export Desk Backup/ }).click();
+      await page.locator('#st-data').getByRole('button', { name: /^Back up/ }).click();
       const file = await (await download).path();
       await page.evaluate((d) => { localStorage.clear(); for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string); }, {
         cos_onboarding_dismissed: 'true', cos_onboarding_done: '1', cos_push_device: J({ prompted: true }),

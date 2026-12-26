@@ -2710,7 +2710,7 @@ function placeToasts() {
   const vv = window.visualViewport;
   const short = !!(vv && vv.height < window.innerHeight * 0.75);
   // An open bottom sheet (class, Earlier weeks, ...) counts as a sheet too, so nothing lands on its title or buttons.
-  const sheet = document.querySelector('.modal-backdrop') || (document.body?.classList?.contains('c2-sheeted') ? document.getElementById('c2-sheet') : null);
+  const sheet = document.querySelector('.modal-backdrop') || (document.body?.classList?.contains('c2-sheeted') ? document.getElementById('c2-sheet') : document.querySelector('body.st-open .st-sec.is-open'));
   const top = !!sheet || (coarse && (typing || short));
   c.classList.toggle('toast-at-top', top);
   const cards = typeof c.querySelectorAll === 'function' ? [...c.querySelectorAll('.toast')] : [];
@@ -3494,6 +3494,7 @@ function updateSyncUI(status = null) {
   if (sizeLine) { sizeLine.textContent = syncSizeNote(); sizeLine.hidden = !sizeLine.textContent; }
   const backupLine = document.getElementById('settings-last-backup');
   if (backupLine) backupLine.textContent = lastBackupLine();
+  syncSettingsHome();
 }
 
 // ── Vision AI Service (Groq primary → Gemini fallback) ────────
@@ -5661,7 +5662,7 @@ function handleTimetableImageUpload(event) {
 // only the photo. Offline is the one case known for sure.
 function scanFoundNothingMessage(isRetry) {
   if (photoReading() !== 'online') {
-    return `Reading on ${THIS_PHONE} found no classes in this photo. Try a straight-on photo in good light with the whole timetable in view, or switch to Read online in Settings → About → Privacy.`;
+    return `Reading on ${THIS_PHONE} found no classes in this photo. Try a straight-on photo in good light with the whole timetable in view, or switch to Read online in Settings → Data and privacy.`;
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'You’re offline, so your phone read this photo on its own and found no classes. Try again when you’re online, or type it in.';
@@ -9049,7 +9050,7 @@ function openCollegePortal() {
   }
   navigateTo('settings');
   showToast('Add your college portal link', 'info');
-  setTimeout(() => settingsJump('profile'), 0);
+  setTimeout(() => openSettingsSection('profile', 'nc-wa-url'), 0);
 }
 
 // ── Custom Quick Links / Resources ───────────────────────────
@@ -10201,7 +10202,7 @@ function showMoveDeskModal() {
     ? `<div style="font-size:var(--text-base);line-height:1.45">You are signed in, so your desk is already saved to your account. Open the new address and sign in with the same ${escHtml_cd(signInMethodLabel(currentUser))} account.</div>`
     : `<div style="font-size:var(--text-base);line-height:1.45"><strong>Easiest:</strong> sign in here first. Then open the new address and sign in with the same account. Your desk comes with you.</div>
        <button class="btn-secondary" onclick="${close};navigateTo('settings')">Sign in here</button>
-       <div style="border-top:1px solid var(--border);padding-top:12px;font-size:var(--text-base);line-height:1.45"><strong>No account?</strong> Download a backup, open the new address, then go to Settings → Restore Backup.</div>
+       <div style="border-top:1px solid var(--border);padding-top:12px;font-size:var(--text-base);line-height:1.45"><strong>No account?</strong> Download a backup, open the new address, then go to Settings → Data and privacy → Restore a backup.</div>
        <button class="btn-secondary" onclick="exportData()">Download backup</button>`;
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -10662,7 +10663,7 @@ function offerRemindersAfterLink() {
   const d = loadPushDevice();
   if (!d.offerAfter || d.prompted || todayStr() <= d.offerAfter) return;
   // Never on top of another sheet; inside Instagram its own card already asks.
-  if (document.querySelector('.modal-backdrop, body.c2-sheeted') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
+  if (document.querySelector('.modal-backdrop, body.c2-sheeted, body.st-open') || document.getElementById('tour-root') || document.getElementById('install-banner') || detectDevice().inApp) return;
   const now = currentTimeMinutes();
   if (isHolidayActive() || !reminderClassesFor(new Date().getDay()).some(c => timeToMinutes(c.time) > now)) return;
   const mode = isClosedAppPushActive() ? null : reminderSheetMode();
@@ -11425,6 +11426,7 @@ function setAccent(accent, originEvent) {
     sw.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   });
 
+  syncSettingsHome();
   syncPreference('accent', accent);
 }
 
@@ -11832,6 +11834,7 @@ function flushDeferredRender() {
 function renderPage(page) {
   if (isDatePromptOpen(page)) { __renderDeferred = page; return; }
   if (page !== 'dashboard' && c2SheetKey) closeSheet(true);   // a class sheet never stays up over another page
+  if (page !== 'settings' && state.settingsOpen) closeSettingsSection(true);
   // Coalesce accidental duplicate calls: a second call for the same screen within 50 ms is not
   // drawn at once, so a double-fire (a nav item that once ran navigate() twice per click) can't
   // tear the page down and rebuild it twice in a row ("popping in and out").
@@ -16322,10 +16325,7 @@ window.setSelfStudyMode = function() {
 
 window.openCountdownSettings = function() {
   navigateTo('settings');
-  setTimeout(() => {
-    const el = document.getElementById('s-exam-label');
-    if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'center' }); el.focus(); }
-  }, 200);
+  setTimeout(() => openSettingsSection('exams', 's-exam-label'), 0);
 };
 
 window.onboardingLookAround = function() {
@@ -19726,7 +19726,7 @@ function photoChoiceHTML(fn = 'pickPhotoReading', manualTitle = 'Type the number
     ${opt('device', `Read on ${THIS_PHONE}`, PHOTO_READ_DEVICE_COPY)}
     ${opt('online', 'Read online', `More accurate. ${PHOTO_READ_ONLINE_COPY}`)}
     ${opt('manual', manualTitle, manualSub)}
-    <div class="photo-choice-foot">You can change this in Settings → About → Privacy.</div>
+    <div class="photo-choice-foot">You can change this in Settings → Data and privacy.</div>
   </div>`;
 }
 
@@ -23276,545 +23276,234 @@ function briefingNumbersHTML({ late, due, ongoing, dueText, said = '' }) {
 }
 
 // ── Settings ────────────────────────────────────────────────
+// ── Settings ──────────────────────────────────────────────────
+// A short home (the student's card and seven rows) and one section per row. Every field stays on the page, open or
+// not; CSS shows the open section as a sheet (phone), a side panel (tablet) or beside the list (1280px+).
+const ST_TITLES = { profile: 'You', reminders: 'Reminders', attendance: 'Attendance', exams: 'Exams and holidays', look: 'Look',
+  subjects: 'Subjects', data: 'Data and privacy', help: 'Help and what’s new' };
+// Two-tone, drawn for this list: .s is the soft half.
+const ST_ICONS = {
+  reminders: '<path class="s" d="M12 3a6.5 6.5 0 0 0-6.5 6.5V14L4 17h16l-1.5-3V9.5A6.5 6.5 0 0 0 12 3z"/><path d="M4 15.5h16V18H4zM9 19.5h6a3 3 0 0 1-6 0z"/>',
+  attendance: '<rect class="s" x="3" y="3" width="18" height="18" rx="4"/><path d="M10.6 16.8 6 12.2l1.9-1.9 2.7 2.7 5.6-5.6 1.9 1.9z"/>',
+  exams: '<rect class="s" x="3" y="4" width="18" height="17" rx="4"/><path d="M7 4h10a4 4 0 0 1 4 4v2H3V8a4 4 0 0 1 4-4z"/><rect x="13" y="13" width="5" height="5" rx="1.5"/>',
+  look: '<circle class="s" cx="12" cy="12" r="9.5"/><path d="M12 2.5a9.5 9.5 0 0 1 0 19z"/>',
+  subjects: '<rect x="3" y="4" width="5" height="17" rx="1.5"/><rect class="s" x="9.5" y="7" width="5" height="14" rx="1.5"/><rect x="16" y="3" width="5" height="18" rx="1.5"/>',
+  data: '<path class="s" d="M7 11V8a5 5 0 0 1 10 0v3h-2.5V8a2.5 2.5 0 0 0-5 0v3z"/><rect x="4" y="10.5" width="16" height="11" rx="3.5"/>',
+  help: '<path class="s" d="M7 3h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-4l-5 4v-4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><circle cx="8" cy="10.5" r="1.5"/><circle cx="12" cy="10.5" r="1.5"/><circle cx="16" cy="10.5" r="1.5"/>'
+};
+const ST_ARROW = '<svg class="st-arrow" viewBox="0 0 8 12" aria-hidden="true"><path d="m1.5 1.5 4.5 4.5-4.5 4.5"/></svg>';
+const stNote = (html) => `<p class="st-note">${html}</p>`;
+const stField = (id, label, value, attrs = 'type="text"') => `<div class="st-f"><label class="form-label" for="${id}">${label}</label><input class="form-input" id="${id}" value="${escAttr_cd(value || '')}" ${attrs}></div>`;
+const stOptions = (options, now) => options.map(([v, name]) => `<option value="${escAttr_cd(v)}"${v === now ? ' selected' : ''}>${escHtml_cd(name)}</option>`).join('');
+const stChoice = (id, label, now, options, hint = '', attrs = '') => `<div class="st-row"><span><label for="${id}">${label}</label>${hint ? `<small>${hint}</small>` : ''}</span><select class="form-select" id="${id}" ${attrs}>${stOptions(options, now)}</select></div>`;
+const stTime = (id, label, value, hint) => `<span><label for="${id}">${label}</label><small>${hint}</small></span><input type="time" class="form-input" id="${id}" value="${escAttr_cd(value)}">`;
+const stGo = (title, onclick, { sub = '', val = '', cls = '' } = {}) => `<button type="button" class="st-row st-go ${cls}" onclick="${onclick}"><span>${title}${sub ? `<small>${sub}</small>` : ''}</span><i>${val}</i>${ST_ARROW}</button>`;
+// The subjects the student sees, each once.
+function settingsSubjects() {
+  const seen = new Set();
+  return getSubjectList().filter(sj => { const k = aimKeyFor(sj); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+}
+
 function renderSettings() {
   const el = document.getElementById('page-settings');
   if (!el) return;
   warmFirebaseSdk(); // the sign-in buttons live here
-  const p  = liveProfile || loadProfile() || {};
+  const p = liveProfile || loadProfile() || {};
   const nPrefs = loadNotifPrefs() || {};
   const channels = loadNoticeChannels() || {};
-  const notifPermission = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
-  const isGranted = notifPermission === 'granted';
-  const isDenied  = notifPermission === 'denied';
+  const permission = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
+  const aims = loadAims(), subs = settingsSubjects(), holiday = loadHoliday();
+  const goals = (state.customTasks || []).filter(t => t.status !== 'submitted' && (t.noDeadline || (t.taskType === 'mission' && !t.dueDate)));
+  const linesSet = subs.filter(sj => subjectOwnLine(sj, aims.subjects)).length;
+  const was = el.querySelector('.st-sec.is-open'), wasTop = was ? was.scrollTop : 0, hadFocus = !!was && was.contains(document.activeElement);
+  const open = state.settingsOpen || (paneWide() ? 'reminders' : '');
+  const sec = (key, body) => `
+    <section class="st-sec${open === key ? ' is-open' : ''}" id="st-${key}" aria-labelledby="st-${key}-h">
+      <div class="c2-grab" aria-hidden="true"></div>
+      <div class="st-head"><h2 class="st-title" id="st-${key}-h" tabindex="-1">${ST_TITLES[key]}</h2><span class="st-saved" role="status"></span><button type="button" class="st-done" onclick="closeSettingsSection()">Done</button></div>
+      ${body}
+    </section>`;
+  const aimRow = (kind, body) => `<div class="st-aim-more" id="s-aim-${kind}-row"${aims.kind === kind ? '' : ' hidden'}>${body}</div>`;
+  const closedApp = isClosedAppPushActive(), sheetMode = reminderSheetMode();
 
   el.innerHTML = `
-    <div class="page-header">
-      <div>
-        <div class="page-title">Settings</div>
-        <div class="page-subtitle">Changes save as you go.</div>
-      </div>
-    </div>
-
     <div class="st-layout">
-    <nav class="st-nav" aria-label="Settings sections">
-      <button type="button" class="st-nav-btn" data-st="profile" onclick="settingsJump('profile')"><span class="st-nav-long">Profile</span><span class="st-nav-short">Profile</span></button>
-      <button type="button" class="st-nav-btn" data-st="classes" onclick="settingsJump('classes')"><span class="st-nav-long">Classes &amp; attendance</span><span class="st-nav-short">Classes</span></button>
-      <button type="button" class="st-nav-btn" data-st="reminders" onclick="settingsJump('reminders')"><span class="st-nav-long">Reminders</span><span class="st-nav-short">Reminders</span></button>
-      <button type="button" class="st-nav-btn" data-st="look" onclick="settingsJump('look')"><span class="st-nav-long">Look</span><span class="st-nav-short">Look</span></button>
-      <button type="button" class="st-nav-btn" data-st="data" onclick="settingsJump('data')"><span class="st-nav-long">Data &amp; account</span><span class="st-nav-short">Data</span></button>
-      <button type="button" class="st-nav-btn" data-st="about" onclick="settingsJump('about')"><span class="st-nav-long">About</span><span class="st-nav-short">About</span></button>
-      <button type="button" class="st-nav-btn is-danger" data-st="danger" onclick="settingsJump('danger')"><span class="st-nav-long">Danger zone</span><span class="st-nav-short">Danger zone</span></button>
-    </nav>
-    <div class="st-body">
-    <section class="st-sec" id="st-profile" aria-labelledby="st-profile-h">
-      <div class="st-head"><h2 class="st-title" id="st-profile-h">Profile</h2><span class="st-saved" role="status"></span></div>
-    <div class="card" style="padding:20px;margin-bottom:16px">
-      <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:14px">Used to personalize your dashboard greeting, timetable headers, and course schedule.</div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label" for="s-name">Name</label>
-          <input type="text" class="form-input" id="s-name" value="${(p.name || '').replace(/"/g, '&quot;')}" placeholder="Your name">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="s-roll">Roll no.</label>
-          <input type="text" class="form-input" id="s-roll" value="${(p.rollNo || '').replace(/"/g, '&quot;')}" placeholder="e.g. 42">
-        </div>
+    <div class="st-home">
+      <h1 class="page-title">Settings</h1>
+      <div class="st-me">
+        <button type="button" class="st-me-edit" data-st="profile" onclick="openSettingsSection('profile')"><span><b class="st-me-name"></b><small class="st-me-sub"></small></span><i>Edit</i></button>
+        <div class="st-me-foot"><span class="st-me-where"></span><button type="button" class="st-me-backup" onclick="exportData()">Back up</button></div>
       </div>
-      <div class="form-group">
-        <label class="form-label" for="s-college">College</label>
-        <input type="text" class="form-input" id="s-college" value="${(p.college || '').replace(/"/g, '&quot;')}" placeholder="College or University name">
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label" for="s-branch">Branch</label>
-          <input type="text" class="form-input" id="s-branch" value="${(p.branch || '').replace(/"/g, '&quot;')}" placeholder="e.g. Mechanical">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="s-year">Year</label>
-          <input type="text" class="form-input" id="s-year" value="${(p.year || '').replace(/"/g, '&quot;')}" placeholder="e.g. 2nd year">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="s-batch">Batch</label>
-          <input type="text" class="form-input" id="s-batch" value="${(p.batch || '').replace(/"/g, '&quot;')}" placeholder="e.g. A1, A2, B2, D1">
-        </div>
-      </div>
+      <nav class="st-list" aria-label="Settings sections">${Object.keys(ST_ICONS).map(k => `
+        <button type="button" class="st-item" data-st="${k}" onclick="openSettingsSection('${k}')"${open === k ? ' aria-current="true"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ST_ICONS[k]}</svg><b>${ST_TITLES[k]}</b><i class="st-val"></i>${ST_ARROW}</button>`).join('')}
+      </nav>
     </div>
-
-    <h3 class="st-sub">College portal link</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:14px">
-        ${ON_COMPUTER ? 'Opens from College portal in the sidebar.' : 'Opens from the More menu.'}
+    <div class="st-scrim" onclick="closeSettingsSection()"></div>
+    ${sec('profile', `
+      ${stField('s-name', 'Name', p.name, 'type="text" placeholder="Your name"')}
+      <div class="st-two">
+        ${stField('s-roll', 'Roll no.', p.rollNo, 'type="text" placeholder="e.g. 42"')}
+        ${stField('s-batch', 'Batch', p.batch, 'type="text" placeholder="e.g. A1"')}
+        ${stField('s-branch', 'Branch', p.branch, 'type="text" placeholder="e.g. Mechanical"')}
+        ${stField('s-year', 'Year', p.year, 'type="text" placeholder="e.g. 2nd year"')}
       </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label" for="nc-wa-title">ERP Portal Card Title</label>
-          <input type="text" class="form-input" id="nc-wa-title" value="${(channels.whatsappTitle || 'ERP Portal').replace(/"/g, '&quot;')}" placeholder="e.g. ERP Portal">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="nc-wa-url">ERP Portal Link / URL</label>
-          <input type="url" class="form-input" id="nc-wa-url" value="${(channels.whatsappUrl || '').replace(/"/g, '&quot;')}" placeholder="https://erp.college.edu">
-        </div>
+      ${stField('s-college', 'College', p.college, 'type="text" placeholder="College or University name"')}
+      ${stField('nc-wa-url', 'College portal link', channels.whatsappUrl, 'type="url" placeholder="https://erp.college.edu"')}
+      ${stField('nc-wa-title', 'Name for the link', channels.whatsappTitle || 'ERP Portal', 'type="text" placeholder="e.g. ERP Portal"')}
+      ${stNote(`${ON_COMPUTER ? 'Opens from College portal in the sidebar.' : 'Opens from the More menu.'} You sign in there as usual.`)}
+      <label class="st-row"><span>I study on my own<small>No class timetable</small></span><input type="checkbox" id="s-self-study"${p.studyMode === 'self' ? ' checked' : ''}></label>`)}
+    ${sec('reminders', `
+      ${permission === 'granted' ? '' : `<div class="st-notice" id="st-notif-hint"><span>${permission === 'denied'
+        ? '<b>Your browser is blocking reminders.</b> Tap the lock or tune icon near the address bar, set Notifications to Allow, then check again.'
+        : '<b>Reminders aren’t on yet.</b> Pick what you want below. They start once you turn them on.'}</span>
+        <button type="button" class="btn-secondary" onclick="requestNotificationPermission()">${permission === 'denied' ? 'Check again' : 'Turn on'}</button></div>`}
+      ${notifPresetsHtml(nPrefs)}
+      ${stChoice('np-class-reminders', 'Classes', nPrefs.classReminders, [['15_min', '15 min before'], ['30_min', '30 min before'], ['1_hour', '1 hour before'], ['off', 'Off']])}
+      ${stChoice('np-task-upcoming', 'Due tasks', nPrefs.taskUpcoming, [['day_before', 'Day before'], ['same_day', 'Same day'], ['off', 'Off']])}
+      ${stChoice('np-task-overdue', 'Late tasks', nPrefs.taskOverdue, [['same_day', 'Once a day'], ['instant', 'At once'], ['off', 'Off']])}
+      ${stChoice('np-attendance-alerts', 'Low attendance', nPrefs.attendanceAlerts, [['instant', 'At once'], ['weekly', 'Weekly'], ['off', 'Off']])}
+      ${stChoice('np-ongoing-nudges', 'Gentle nudges', nPrefs.ongoingNudges, [['off', 'Off'], ['daily', 'Every day'], ['every_2_days', 'Every 2 days'], ['weekly', 'Once a week']], 'For one task with no deadline', `onchange="document.getElementById('np-nudge-time-row').style.display = this.value === 'off' ? 'none' : 'flex'"`)}
+      <div class="st-row" id="np-nudge-time-row" style="display:${nPrefs.ongoingNudges === 'off' ? 'none' : 'flex'}">${stTime('np-nudge-time', 'Nudge time', nPrefs.ongoingNudgeTime || '18:00', 'Around this time')}</div>
+      ${stChoice('np-mark-reminder', "Mark today's classes", nPrefs.markReminder === 'evening' ? 'evening' : 'off', [['off', 'Off'], ['evening', 'Evening']], 'After your last class')}
+      <div class="st-row">${stTime('np-summary-time', 'Daily briefing', nPrefs.dailySummaryTime || '08:00', 'Each morning, at this time')}</div>
+      ${closedAppPushSupported() || sheetMode === 'ios-install' || sheetMode === 'inapp' ? `
+      ${stGo('When the app is closed', closedApp ? 'disableClosedAppPush()' : 'showReminderSheet()', { sub: 'No sign-in needed', val: closedApp ? 'Turn off' : 'Turn on' })}
+      ${closedApp ? stGo('Make sure they arrive', "showReminderSheet('tips')") : ''}` : ''}
+      ${permission === 'granted' ? stGo('Send a test', 'requestNotificationPermission()') : ''}`)}
+    ${sec('attendance', `
+      ${stField('s-att-target', 'Attendance line (%)', getAttendanceTarget(), 'type="number" min="50" max="100" step="1" inputmode="numeric"')}
+      ${stNote('The % you want to stay above. Set it to what your college asks for.')}
+      ${subs.length ? `<details class="st-aim-subjects"${linesSet ? ' open' : ''}>
+        <summary>A different line for one subject${linesSet ? ` (${linesSet} set)` : ''}</summary>
+        <p class="st-aim-hint">Leave a box empty to use your ${aims.line}% line.</p>
+        ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
+      </details>` : ''}
+      <div class="st-f"><label class="form-label" for="s-aim-kind">Your aim</label>
+      <select class="form-input" id="s-aim-kind" onchange="['count', 'finish', 'rhythm'].forEach(k => { const r = document.getElementById('s-aim-' + k + '-row'); if (r) r.hidden = this.value !== k; })">
+        ${stOptions([['line', 'Stay above my attendance line'], ['count', 'Show up to a number of classes each week'], ...(goals.length ? [['rhythm', 'Keep a rhythm on an ongoing goal']] : []), ['finish', 'Finish my syllabus and tasks by a date']], aims.kind)}
+      </select></div>
+      ${aimRow('finish', `${stField('s-aim-by', 'Finish by', aims.by || sylValidDate(p.examDate), 'type="date"')}
+        <div class="st-f"><label class="form-label" for="s-aim-scope">What</label><select class="form-input" id="s-aim-scope">${stOptions([['', 'Every subject'], ...visibleSyllabusEntries().map(e => [e.subjectKey, e.subjectName])], aims.scope)}</select></div>
+        ${stNote('Counts the topics you haven’t ticked in Subjects and the tasks due by then. Today shows what’s left and the pace.')}`)}
+      ${aimRow('count', stField('s-aim-count', 'Classes each week', aims.count, 'type="number" min="1" max="60" step="1" inputmode="numeric"'))}
+      ${goals.length ? aimRow('rhythm', `<div class="st-f"><label class="form-label" for="s-aim-goal">Goal</label><select class="form-input" id="s-aim-goal">${stOptions(goals.map(g => [g.id, g.title]), aims.goal)}</select></div>
+        ${stField('s-aim-times', 'Times each week', aims.times, 'type="number" min="1" max="14" step="1" inputmode="numeric"')}
+        ${stNote('Tap the goal in Tasks and choose "Did it today" each time.')}`) : ''}
+      ${stGo('Enter starting counts', 'showBaselineModal()', { sub: 'Joined mid-semester? Copy your counts from the college portal once.' })}
+      ${attUnmatchedMarksHTML()}`)}
+    ${sec('exams', `
+      <div class="st-two">
+        ${stField('s-exam-label', 'Counting down to', p.examLabel, 'type="text" maxlength="30" placeholder="End-Sem"')}
+        ${stField('s-exam-date', 'Exam date', p.examDate, 'type="date"')}
       </div>
-      <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px;line-height:1.4">
-        💡 The ERP link just opens your portal in a new tab. You sign in there as usual.
+      ${stNote('Today shows the days left.')}
+      ${!holiday && (!hasAnyTimetable() || p.studyMode === 'self') ? '' : isHolidayActive()
+        ? `<div class="st-row"><span>On holiday<small>${holidayLabel()}</small></span></div>${stGo('Change dates', 'showHolidayModal()')}${stGo('End it early', 'endHolidayEarly()')}`
+        : isHolidayScheduled()
+          ? `<div class="st-row"><span>Holiday planned<small>${holidayDayLabel(holiday.since, true)}${holiday.until ? ` to ${holidayDayLabel(holiday.until)}` : ''}</small></span></div>${stGo('Change dates', 'showHolidayModal()')}${stGo('Cancel the holiday', 'cancelPlannedHoliday()')}`
+          : stGo('Plan a holiday', 'showHolidayModal()', { sub: 'Classes and class reminders rest. Deadlines stay.' })}`)}
+    ${sec('look', `
+      <div class="look-themes" role="group" aria-label="Theme">
+        ${PALETTE_SWATCHES.map(sw => {
+          const on = (safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT) === sw.accent;
+          const [bg, ink, now] = sw.colors;
+          return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${sw.accent}" onclick="setAccent('${sw.accent}', event)" aria-pressed="${on}">
+          <span class="look-sw" aria-hidden="true" style="background:${bg}"><u style="background:${ink}"></u><s style="background:${ink}"></s><i style="background:${now};box-shadow:5px -5px 0 -2px ${sw.acc}"></i></span>
+          <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[sw.accent]}</span> <small>${sw.note}</small></span>
+          <span class="look-tick" aria-hidden="true">${icons.check()}</span>
+        </button>`;
+        }).join('')}
       </div>
-    </div>
-
-    </section>
-
-    <section class="st-sec" id="st-classes" aria-labelledby="st-classes-h">
-      <div class="st-head"><h2 class="st-title" id="st-classes-h">Classes &amp; attendance</h2><span class="st-saved" role="status"></span></div>
-    <div class="st-row">
-      <div><div class="st-row-title">Timetable</div><div class="st-row-sub">Add, scan or edit your classes</div></div>
-      <button type="button" class="st-link" onclick="navigateTo('timetable')">Open →</button>
-    </div>
-    <h3 class="st-sub">Exam countdown and your aim</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Counting down to</label>
-          <input type="text" class="form-input" id="s-exam-label" maxlength="30" value="${(p.examLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. End-Sem" style="max-width:280px;margin-bottom:8px">
-          <label class="form-label">Date</label>
-          <input type="date" class="form-input" id="s-exam-date" aria-label="Exam date" value="${p.examDate || ''}" style="max-width:240px">
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">
-            Shows a daily countdown with a short cheer on Today once set. Leave the first box empty for End-Sem exams.
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:var(--text-base);cursor:pointer">
-            <input type="checkbox" id="s-self-study" ${p.studyMode === 'self' ? 'checked' : ''} style="accent-color:var(--accent)">
-            <span>I study on my own (no class timetable)</span>
-          </label>
-        </div>
-        <div class="form-group">
-          ${(() => {
-            const aims = loadAims();
-            const goals = (state.customTasks || []).filter(t => t.status !== 'submitted' && (t.noDeadline || (t.taskType === 'mission' && !t.dueDate)));
-            return `<label class="form-label" for="s-aim-kind">Your aim</label>
-          <select class="form-input" id="s-aim-kind" style="max-width:340px" onchange="document.getElementById('s-aim-count-row').hidden = this.value !== 'count'; document.getElementById('s-aim-finish-row').hidden = this.value !== 'finish'; const r = document.getElementById('s-aim-rhythm-row'); if (r) r.hidden = this.value !== 'rhythm'">
-            <option value="line"${aims.kind === 'line' ? ' selected' : ''}>Stay above my attendance line</option>
-            <option value="count"${aims.kind === 'count' ? ' selected' : ''}>Show up to a number of classes each week</option>
-            ${goals.length ? `<option value="rhythm"${aims.kind === 'rhythm' ? ' selected' : ''}>Keep a rhythm on an ongoing goal</option>` : ''}
-            <option value="finish"${aims.kind === 'finish' ? ' selected' : ''}>Finish my syllabus and tasks by a date</option>
-          </select>
-          <div id="s-aim-finish-row" style="margin-top:10px"${aims.kind === 'finish' ? '' : ' hidden'}>
-            <label class="form-label" for="s-aim-by">Finish by</label>
-            <input type="date" class="form-input" id="s-aim-by" value="${aims.by || sylValidDate(p.examDate) || ''}" style="max-width:240px">
-            <label class="form-label" for="s-aim-scope" style="margin-top:10px">What</label>
-            <select class="form-input" id="s-aim-scope" style="max-width:340px">
-              <option value="">Every subject</option>
-              ${visibleSyllabusEntries().map(e => `<option value="${escAttr_cd(e.subjectKey)}"${e.subjectKey === aims.scope ? ' selected' : ''}>${escHtml_cd(e.subjectName)}</option>`).join('')}
-            </select>
-            <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">Counts the topics you haven't ticked in Subjects and the tasks due by then. Today shows what's left and the pace.</div>
-          </div>
-          <div id="s-aim-count-row" style="margin-top:10px"${aims.kind === 'count' ? '' : ' hidden'}>
-            <label class="form-label" for="s-aim-count">Classes each week</label>
-            <input type="number" class="form-input" id="s-aim-count" value="${aims.count}" min="1" max="60" step="1" inputmode="numeric" style="max-width:120px">
-          </div>
-          ${goals.length ? `<div id="s-aim-rhythm-row" style="margin-top:10px"${aims.kind === 'rhythm' ? '' : ' hidden'}>
-            <label class="form-label" for="s-aim-goal">Goal</label>
-            <select class="form-input" id="s-aim-goal" style="max-width:340px">${goals.map(g => `<option value="${escAttr_cd(g.id)}"${g.id === aims.goal ? ' selected' : ''}>${escHtml_cd(g.title)}</option>`).join('')}</select>
-            <label class="form-label" for="s-aim-times" style="margin-top:10px">Times each week</label>
-            <input type="number" class="form-input" id="s-aim-times" value="${aims.times}" min="1" max="14" step="1" inputmode="numeric" style="max-width:120px">
-            <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">Tap the goal in Tasks and choose "Did it today" each time.</div>
-          </div>` : ''}`;
-          })()}
-          <label class="form-label" for="s-att-target" style="margin-top:14px">Attendance line (%)</label>
-          <input type="number" class="form-input" id="s-att-target" value="${getAttendanceTarget()}" min="50" max="100" step="1" style="max-width:120px">
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:6px">
-            The attendance % you want to stay above. Starts at 75%; set it to what your college or course asks for.
-          </div>
-          ${(() => {
-            // A different line for one subject (a lab that needs 80%, say).
-            const aims = loadAims();
-            const seen = new Set();
-            const subs = getSubjectList().filter(sj => { const k = aimKeyFor(sj); if (!k || seen.has(k)) return false; seen.add(k); return true; });
-            if (!subs.length) return '';
-            const setN = subs.filter(sj => subjectOwnLine(sj, aims.subjects)).length;
-            return `<details class="st-aim-subjects"${setN ? ' open' : ''}>
-              <summary>A different line for one subject${setN ? ` (${setN} set)` : ''}</summary>
-              <p class="st-aim-hint">Leave a box empty to use your ${aims.line}% line.</p>
-              ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
-            </details>`;
-          })()}
-        </div>
+      <div class="look-modes" role="group" aria-label="Light, Dark or Auto">
+        ${[['paper-slate', 'Light', 'Light: for the day'], ['midnight-ink', 'Dark', 'Dark: for night study'], ['auto', 'Auto', `Auto: follows ${THIS_PHONE}`]].map(([v, name, label]) => {
+          const on = normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === v;
+          return `<button type="button" class="theme-swatch look-mode ${on ? 'active' : ''}" onclick="setTheme('${v}', event)" aria-pressed="${on}" aria-label="${label}"><span class="swatch-name">${name}</span></button>`;
+        }).join('')}
       </div>
-    </div>
-
-    ${(() => {
-      const h = loadHoliday();
-      if (!h && (!hasAnyTimetable() || p.studyMode === 'self')) return '';
-      return `
-    <h3 class="st-sub">Holiday mode</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div style="font-size:var(--text-base);color:var(--text-primary);min-width:0;flex:1 1 220px">
-        ${isHolidayActive() ? `On · ${holidayLabel()}` : isHolidayScheduled() ? `Planned · ${holidayDayLabel(h.since, true)}${h.until ? ` to ${holidayDayLabel(h.until)}` : ''}` : 'Off'}
-        <span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Pick your dates. Classes, class reminders and ongoing tasks rest; real deadlines stay. Nothing is deleted.</span>
+      ${stNote(`Auto follows ${THIS_PHONE}.`)}`)}
+    ${sec('subjects', `
+      ${stGo('Open timetable', "navigateTo('timetable')", { sub: 'Add, scan or edit your classes' })}
+      ${stGo('Tidy my subjects', 'showDeclutterDeskModal()', { sub: 'Same subject twice, or another batch’s labs? You see every change first.' })}
+      ${loadDeclutterBackup()?.timestamp ? stGo('Undo the last tidy', 'showRestoreDeskModal()', { val: new Date(loadDeclutterBackup().timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }) : ''}
+      ${termMeta()?.history.length ? stGo('Past semesters', 'showSemesterHistory()') : ''}
+      ${stGo('Clear timetable', 'resetTimetableToDefault()', { sub: 'Asks first. Attendance marks and tasks stay.', cls: 'is-danger' })}`)}
+    ${sec('data', `
+      <div class="st-account">
+        <b>${escHtml_cd(currentUser ? (currentUser.displayName || currentUser.email || 'Signed in') : 'Not signed in')}</b>
+        <small>${accountPaused ? 'Sync paused · This desk belongs to another account' : currentUser ? `Signed in with ${signInMethodLabel(currentUser)}` : `Your desk stays on ${THIS_PHONE}. Sign in to sync it across your devices.`}</small>
+        <small>Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></small>
+        <small id="settings-cloud-size" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</small>
+        ${(() => { const u = !signinHold && loadSyncUndo(); return u ? `<small>The sync on ${escHtml_cd(syncUndoWhen(u.at))} replaced or removed items here. <button type="button" class="btn-secondary" onclick="showSyncUndoReview()">Review &amp; undo</button></small>` : ''; })()}
+        ${deskConflictLineHTML() ? `<small>${deskConflictLineHTML(true)}</small>` : ''}
+        <div class="st-btns">${currentUser ? '<button class="btn-secondary" onclick="logoutUser()">Sign out</button>' : `
+          ${detectDevice().inApp
+            ? '<button class="btn-primary" onclick="showInAppBanner()" title="Google blocks sign-in inside Instagram, Facebook and other apps">Google: open in browser first</button>'
+            : '<button class="btn-primary" onclick="loginWithGoogle()">Sign in with Google</button>'}
+          <button class="btn-secondary" onclick="showEmailSignInModal()">Sign in with email</button>`}</div>
+        ${currentUser ? '' : '<small>Google lists the accounts this browser is signed into. No list? Enter your Google email, or use email sign-in.</small>'}
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${isHolidayActive()
-          ? `<button class="btn btn-sm btn-secondary" onclick="showHolidayModal()">Change dates</button><button class="btn btn-sm btn-secondary" onclick="endHolidayEarly()">End early</button>`
-          : isHolidayScheduled()
-            ? `<button class="btn btn-sm btn-secondary" onclick="showHolidayModal()">Change dates</button><button class="btn btn-sm btn-secondary" onclick="cancelPlannedHoliday()">Cancel</button>`
-            : `<button class="btn btn-sm btn-primary" id="s-holiday" onclick="showHolidayModal()">Plan a holiday</button>`}
-      </div>
-    </div>`;
-    })()}
-
-    <h3 class="st-sub">Starting attendance counts</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
-        Started mid-semester? Copy each subject's attended and total classes from your college portal once. Everything you mark from now on adds to those counts.
-      </div>
-      <button class="btn-secondary" onclick="showBaselineModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:7px 14px">
-        ${icons.chartLine()} Enter starting counts →
-      </button>
-      ${termMeta()?.history.length ? '<button class="btn-secondary" onclick="showSemesterHistory()">Past semesters</button>' : ''}
-      ${attUnmatchedMarksHTML()}
-    </div>
-
-    <h3 class="st-sub">Tidy duplicate subjects</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
-        Seeing the same subject twice, or another batch's labs, after a scan or import? Tidy them up to match your batch. You see every change before it's made, and you can undo it.
-      </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <button class="btn-primary" onclick="showDeclutterDeskModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:8px 16px">
-          ${icons.declutter()} Tidy my subjects →
-        </button>
-        ${(() => {
-          const b = loadDeclutterBackup();
-          if (b && b.timestamp) {
-            return `
-              <button class="btn-secondary" onclick="showRestoreDeskModal()" style="display:inline-flex;align-items:center;gap:6px;font-size:var(--text-base);padding:8px 16px;color:var(--text-secondary)">
-                ↩ Undo the last tidy (${new Date(b.timestamp).toLocaleDateString()})
-              </button>
-            `;
-          }
-          return '';
-        })()}
-      </div>
-    </div>
-
-    </section>
-
-    <section class="st-sec" id="st-reminders" aria-labelledby="st-reminders-h">
-      <div class="st-head"><h2 class="st-title" id="st-reminders-h">Reminders</h2><span class="st-saved" role="status"></span></div>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--border)">
-        <div>
-          <div style="font-weight:600;font-size:var(--text-md);color:var(--text-primary)">Browser Notification Permission</div>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            Status: <strong style="color:${isGranted ? 'var(--green)' : isDenied ? 'var(--red)' : 'var(--yellow)'}">
-              ${isGranted ? 'Granted ✓' : isDenied ? 'Blocked ✕' : 'Not Requested'}
-            </strong>
-          </div>
-        </div>
-        <button class="btn btn-sm ${isGranted ? 'btn-secondary' : 'btn-primary'}" onclick="requestNotificationPermission()">
-          ${isGranted ? 'Test Notification' : isDenied ? 'Re-check Permission' : 'Enable Notifications'}
-        </button>
-      </div>
-
-      ${!isGranted && !isDenied ? `<div id="st-notif-hint" style="margin:-4px 0 16px;font-size:var(--text-sm);color:var(--text-muted)">Choose when you want reminders below. They start arriving once notifications are on.</div>` : ''}
-
-      ${isDenied ? `
-      <div style="margin-bottom:16px;font-size:var(--text-sm);color:var(--text-primary);background:color-mix(in srgb, var(--status-error) 8%, var(--bg-surface));padding:10px 12px;border-radius:var(--radius-xs,6px);border:1px solid color-mix(in srgb, var(--status-error) 25%, transparent);line-height:1.5;display:flex;align-items:flex-start;gap:8px">
-        <span style="font-size:var(--text-md)">🔒</span>
-        <div>
-          <strong>Notifications are blocked by your browser.</strong> To receive alerts, click the lock or tune icon (🔒) near your browser address bar, set <strong>Notifications</strong> to <strong>Allow</strong>, and click <strong>Re-check Permission</strong>.
-        </div>
-      </div>` : ''}
-
-      ${closedAppPushSupported() || reminderSheetMode() === 'ios-install' || reminderSheetMode() === 'inapp' ? `
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--border)">
-        <div>
-          <div style="font-weight:600;font-size:var(--text-md);color:var(--text-primary)">Reminders when the app is closed</div>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            Status: <strong style="color:${isClosedAppPushActive() ? 'var(--green)' : 'var(--text-muted)'}">
-              ${isClosedAppPushActive() ? 'On for this device ✓' : 'Off'}
-            </strong> · No sign-in needed
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${isClosedAppPushActive() ? `<button class="btn btn-sm btn-secondary" onclick="showReminderSheet('tips')">Make sure they arrive</button>` : ''}
-          <button class="btn btn-sm ${isClosedAppPushActive() ? 'btn-secondary' : 'btn-primary'}" onclick="${isClosedAppPushActive() ? 'disableClosedAppPush()' : 'showReminderSheet()'}">
-            ${isClosedAppPushActive() ? 'Turn Off' : 'Turn On'}
-          </button>
-        </div>
-      </div>
-      ` : ''}
-
-      <div style="display:flex;flex-direction:column;gap:14px">
-        ${notifPresetsHtml(nPrefs)}
-        <div style="font-weight:700;font-size:var(--text-sm);text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted)">Task Deadlines</div>
-        
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Upcoming Tasks</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Remind about pending assignments</div>
-          </div>
-          <select class="form-select" id="np-task-upcoming" aria-label="Upcoming tasks reminder" style="width:170px;padding:5px 8px;font-size:var(--text-base)">
-            <option value="day_before" ${nPrefs.taskUpcoming === 'day_before' ? 'selected' : ''}>Day Before (Morning)</option>
-            <option value="same_day" ${nPrefs.taskUpcoming === 'same_day' ? 'selected' : ''}>Same Day (Morning)</option>
-            <option value="off" ${nPrefs.taskUpcoming === 'off' ? 'selected' : ''}>Off</option>
-          </select>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Overdue Tasks</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Alert when tasks pass due date</div>
-          </div>
-          <select class="form-select" id="np-task-overdue" aria-label="Overdue tasks reminder" style="width:170px;padding:5px 8px;font-size:var(--text-base)">
-            <option value="same_day" ${nPrefs.taskOverdue === 'same_day' ? 'selected' : ''}>Daily Reminder</option>
-            <option value="instant" ${nPrefs.taskOverdue === 'instant' ? 'selected' : ''}>Instant Alert</option>
-            <option value="off" ${nPrefs.taskOverdue === 'off' ? 'selected' : ''}>Off</option>
-          </select>
-        </div>
-
-        <div style="font-weight:700;font-size:var(--text-sm);text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-top:6px">Classes & Attendance</div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Class Reminders</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Notify before upcoming classes</div>
-          </div>
-          <select class="form-select" id="np-class-reminders" aria-label="Class reminders" style="width:170px;padding:5px 8px;font-size:var(--text-base)">
-            <option value="15_min" ${nPrefs.classReminders === '15_min' ? 'selected' : ''}>15 Minutes Before</option>
-            <option value="30_min" ${nPrefs.classReminders === '30_min' ? 'selected' : ''}>30 Minutes Before</option>
-            <option value="1_hour" ${nPrefs.classReminders === '1_hour' ? 'selected' : ''}>1 Hour Before</option>
-            <option value="off" ${nPrefs.classReminders === 'off' ? 'selected' : ''}>Off</option>
-          </select>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Mark Today's Classes</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">One reminder after your last class</div>
-          </div>
-          <select class="form-select" id="np-mark-reminder" aria-label="Mark today's classes" style="width:170px;padding:5px 8px;font-size:var(--text-base)">
-            <option value="off" ${nPrefs.markReminder !== 'evening' ? 'selected' : ''}>Off</option>
-            <option value="evening" ${nPrefs.markReminder === 'evening' ? 'selected' : ''}>In the Evening</option>
-          </select>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Low-Attendance Alerts</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Alert if attendance drops below target (${getAttendanceTarget()}%)</div>
-          </div>
-          <select class="form-select" id="np-attendance-alerts" aria-label="Low-attendance alerts" style="width:170px;padding:5px 8px;font-size:var(--text-base)">
-            <option value="instant" ${nPrefs.attendanceAlerts === 'instant' ? 'selected' : ''}>Instant Alert (&lt; ${getAttendanceTarget()}%)</option>
-            <option value="weekly" ${nPrefs.attendanceAlerts === 'weekly' ? 'selected' : ''}>Weekly Summary Only</option>
-            <option value="off" ${nPrefs.attendanceAlerts === 'off' ? 'selected' : ''}>Off</option>
-          </select>
-        </div>
-
-        <div style="font-weight:700;font-size:var(--text-sm);text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-top:6px">Summaries</div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Daily Briefing Time</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Preferred morning notification time</div>
-          </div>
-          <input type="time" class="form-input" id="np-summary-time" aria-label="Daily briefing time" value="${nPrefs.dailySummaryTime || '08:00'}" style="width:130px;padding:4px 8px;font-size:var(--text-base)">
-        </div>
-
-        <div style="font-weight:700;font-size:var(--text-sm);text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-top:6px">Motivation</div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:180px">
-            <span style="font-weight:500;color:var(--text-primary)">Gentle Nudges</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">A friendly nudge for tasks with no deadline. One task at a time, never more than once a day.</div>
-          </div>
-          <select class="form-select" id="np-ongoing-nudges" aria-label="Gentle nudges" style="width:170px;padding:5px 8px;font-size:var(--text-base)" onchange="document.getElementById('np-nudge-time-row').style.display = this.value === 'off' ? 'none' : 'flex'">
-            <option value="off" ${nPrefs.ongoingNudges === 'off' ? 'selected' : ''}>Off</option>
-            <option value="daily" ${nPrefs.ongoingNudges === 'daily' ? 'selected' : ''}>Every Day</option>
-            <option value="every_2_days" ${nPrefs.ongoingNudges === 'every_2_days' ? 'selected' : ''}>Every 2 Days</option>
-            <option value="weekly" ${nPrefs.ongoingNudges === 'weekly' ? 'selected' : ''}>Once a Week</option>
-          </select>
-        </div>
-
-        <div id="np-nudge-time-row" style="display:${nPrefs.ongoingNudges === 'off' ? 'none' : 'flex'};align-items:center;justify-content:space-between;font-size:var(--text-md);gap:12px;flex-wrap:wrap">
-          <div>
-            <span style="font-weight:500;color:var(--text-primary)">Nudge Time</span>
-            <div style="font-size:var(--text-sm);color:var(--text-muted)">Sent around this time, only while it is still a good moment</div>
-          </div>
-          <input type="time" class="form-input" id="np-nudge-time" aria-label="Nudge time" value="${nPrefs.ongoingNudgeTime || '18:00'}" style="width:130px;padding:4px 8px;font-size:var(--text-base)">
-        </div>
-      </div>
-    </div>
-
-    </section>
-
-    <section class="st-sec" id="st-look" aria-labelledby="st-look-h">
-      <div class="st-head"><h2 class="st-title" id="st-look-h">Look</h2><span class="st-saved" role="status"></span></div>
-    <h3 class="st-sub">Theme</h3>
-    <div class="look-themes" role="group" aria-label="Theme">
-      ${PALETTE_SWATCHES.map(p => {
-        const on = (safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT) === p.accent;
-        const [bg, ink, now] = p.colors;
-        return `<button type="button" class="theme-swatch palette-swatch look-row ${on ? 'active' : ''}" data-accent="${p.accent}" onclick="setAccent('${p.accent}', event)" aria-pressed="${on}">
-        <span class="look-sw" aria-hidden="true" style="background:${bg}"><u style="background:${ink}"></u><s style="background:${ink}"></s><i style="background:${now};box-shadow:5px -5px 0 -2px ${p.acc}"></i></span>
-        <span class="look-name"><span class="swatch-name">${ACCENT_LABELS[p.accent]}</span> <small>${p.note}</small></span>
-        <span class="look-tick" aria-hidden="true">${icons.check()}</span>
-      </button>`;
-      }).join('')}
-    </div>
-    <h3 class="st-sub">Light / Dark / Auto</h3>
-    <div class="look-modes" role="group" aria-label="Light, Dark or Auto">
-      ${[['paper-slate', 'Light', 'Light: for the day'], ['midnight-ink', 'Dark', 'Dark: for night study'], ['auto', 'Auto', 'Auto: follows your phone']].map(([v, name, label]) => {
-        const on = normalizeThemeSetting(safeGetStorage(KEY_THEME, '')) === v;
-        return `<button type="button" class="theme-swatch look-mode ${on ? 'active' : ''}" onclick="setTheme('${v}', event)" aria-pressed="${on}" aria-label="${label}"><span class="swatch-name">${name}</span></button>`;
-      }).join('')}
-    </div>
-    <p class="look-hint">Auto follows your phone. Every Theme works in both.</p>
-
-    </section>
-
-    <section class="st-sec" id="st-data" aria-labelledby="st-data-h">
-      <div class="st-head"><h2 class="st-title" id="st-data-h">Data &amp; account</h2><span class="st-saved" role="status"></span></div>
-    <h3 class="st-sub">Account and sync</h3>
-    <div class="card" style="padding:20px;margin-bottom:16px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <div>
-          <div style="font-weight:600;font-size:var(--text-md)">${currentUser ? (currentUser.displayName || currentUser.email || 'Cloud User') : 'Local Desk Mode'}</div>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px">
-            ${accountPaused ? `Sync paused · This desk belongs to another account` : currentUser ? `Cross-device sync active · Signed in via ${signInMethodLabel(currentUser)}` : 'Your data stays in this browser. Sign in to sync it across your devices.'}
-          </div>
-          <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px">Status: <span id="settings-sync-text">${escHtml_cd(document.getElementById('sync-text')?.textContent || `On ${THIS_PHONE} only`)}</span></div>
-          <div id="settings-cloud-size" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:2px" ${syncSizeNote() ? '' : 'hidden'}>${escHtml_cd(syncSizeNote())}</div>
-          ${(() => { const u = !signinHold && loadSyncUndo(); return u ? `<div style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:8px">The sync on ${escHtml_cd(syncUndoWhen(u.at))} replaced or removed items here. <button type="button" class="btn btn-sm btn-secondary" onclick="showSyncUndoReview()" style="margin-left:4px">Review &amp; undo</button></div>` : ''; })()}
-          ${deskConflictLineHTML() ? `<div style="font-size:var(--text-sm);color:var(--text-secondary);margin-top:8px">${deskConflictLineHTML(true)}</div>` : ''}
-        </div>
-        <div>
-          ${currentUser ? 
-            `<button class="btn btn-sm btn-secondary" onclick="logoutUser()" style="color:var(--status-error);border-color:color-mix(in srgb, var(--status-error) 35%, transparent)">Sign Out</button>` : 
-            `<div style="display:flex;flex-wrap:wrap;gap:8px">
-              ${detectDevice().inApp
-                ? `<button class="btn btn-primary" onclick="showInAppBanner()" style="display:flex;align-items:center;gap:6px" title="Google blocks sign-in inside Instagram, Facebook and other apps">Google: open in browser first</button>`
-                : `<button class="btn btn-primary" onclick="loginWithGoogle()" style="display:flex;align-items:center;gap:6px">Sign In with Google</button>`}
-              <button class="btn btn-secondary" onclick="showEmailSignInModal()" style="display:flex;align-items:center;gap:6px">Sign In with Email</button>
-              <div style="flex-basis:100%;font-size:var(--text-xs);color:var(--text-muted)">Google lists the accounts this browser is signed into. No list? Enter your Google email, or use email sign-in.</div>
-            </div>`
-          }
-        </div>
-      </div>
-    </div>
-
-    ${GOATCOUNTER_CODE ? `
-    <h3 class="st-sub">Usage counts</h3>
-    <div class="card" style="padding:20px;margin-bottom:20px">
-      <label style="display:flex;align-items:flex-start;gap:8px;font-size:var(--text-base);color:var(--text-primary);cursor:pointer">
-        <input type="checkbox" id="s-usage" ${loadUsage().optOut ? '' : 'checked'} onchange="onUsageToggle(this)" style="margin-top:3px;accent-color:var(--accent)">
-        <span>Share anonymous usage counts<span style="display:block;font-size:var(--text-sm);color:var(--text-muted)">Counts steps like "scanned a timetable" or "came back the next day" so we can fix where students get stuck, and where in the app’s code something broke (never what was on your screen). Also covers the plain page-visit count and page-speed timings (takes effect the next time you open the app). No names, no email, no timetable or attendance, no cookies.</span></span>
-      </label>
-    </div>` : ''}
-
-    <h3 class="st-sub">Backup</h3>
-    <div class="card" style="padding:18px">
-      <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:14px;line-height:1.6">
-        Your desk data (profile, custom schedule, tasks, attendance records, notice sources) stays private and stored locally in this browser.
-        You can export a portable JSON backup anytime.
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-secondary" onclick="exportData()" style="display:flex;align-items:center;gap:6px">
-          Export Desk Backup (.json)
-        </button>
-        <button class="btn-secondary" onclick="document.getElementById('import-file-input').click()" style="display:flex;align-items:center;gap:6px">
-          Restore Backup (.json)
-        </button>
-        <input type="file" id="import-file-input" accept=".json" style="display:none" onchange="importData(event)">
-      </div>
-      <div id="settings-last-backup" style="font-size:var(--text-sm);color:var(--text-muted);margin-top:10px">${lastBackupLine()}</div>${corruptCopiesHTML()}
-    </div>
-
-    </section>
-
-    <section class="st-sec" id="st-about" aria-labelledby="st-about-h">
-      <div class="st-head"><h2 class="st-title" id="st-about-h">About</h2><span class="st-saved" role="status"></span></div>
-    <h3 class="st-sub">What's new</h3>
-    <div class="card" style="padding:18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div style="font-size:var(--text-base);color:var(--text-secondary)">Dev Notes: what changed in each update.</div>
-      <button class="btn-secondary" onclick="showDevNotesModal()">See what's new</button>
-    </div>
-
-    <h3 class="st-sub">Show me around</h3>
-    <div class="card" style="padding:18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div style="font-size:var(--text-base);color:var(--text-secondary)">A short walk through the app. Skip it any time.</div>
-      <button class="btn-secondary" onclick="replayTour()">Start the tour</button>
-    </div>
-
-    <h3 class="st-sub">Privacy</h3>
-    <div style="margin-bottom:20px">
-      <div class="st-row"><div><div class="st-row-title">On your device</div><div class="st-row-sub">Your timetable, attendance, tasks and Vault files are stored in this browser and work offline. Nothing is sold, and there are no ads.</div></div></div>
-      <div class="st-row"><div><div class="st-row-title">If you sign in</div><div class="st-row-sub">Signing in is optional. It copies your desk to your own private cloud space so your devices match. Only you can read it.</div></div></div>
-      <div class="st-row"><div><label class="st-row-title" for="s-photo-reading">Reading photos</label><div class="st-row-sub"><span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first photo scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.</div>
-        <select class="form-input" id="s-photo-reading" style="max-width:260px;margin-top:8px">
-          ${photoReading() ? '' : '<option value="" selected>Ask on my first scan</option>'}
-          <option value="device"${photoReading() === 'device' ? ' selected' : ''}>Read on ${THIS_PHONE}</option>
-          <option value="online"${photoReading() === 'online' ? ' selected' : ''}>Read online</option>
-        </select></div></div>
-      <div class="st-row"><div><div class="st-row-title">Visit counts</div><div class="st-row-sub">We count anonymous visits, crashes and steps like "scanned a timetable", and how fast pages load, with no cookies and no names. ${GOATCOUNTER_CODE ? 'Turn it off with "Share anonymous usage counts" in Settings above.' : ''}</div></div></div>
-    </div>
-
-    <h3 class="st-sub">Tell me what breaks</h3>
-    <div class="card" style="padding:18px">
-      <div style="font-size:var(--text-base);color:var(--text-secondary);margin-bottom:14px;line-height:1.6">
-        Made by a student. Something wrong or confusing? Tell me and I’ll fix it.
-        Only the app version and device type are filled in for you, never your data.
-      </div>
-      ${FEEDBACK_URL
-        ? `<button class="btn-primary" onclick="openFeedbackForm()" style="display:inline-flex;align-items:center;gap:6px">Report a problem</button>`
-        : `<a class="btn-primary" href="${bugReportUrl()}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none">Report a problem</a>`}
-    </div>    </section>
-
-    <section class="st-sec st-danger" id="st-danger" aria-labelledby="st-danger-h">
-      <div class="st-head"><h2 class="st-title" id="st-danger-h">Danger zone</h2><span class="st-head-note">asks before it clears anything</span></div>
-      <div class="st-row">
-        <div><div class="st-row-title">Clear timetable</div><div class="st-row-sub">Empties your weekly schedule, then add or scan your classes. Attendance marks and tasks stay.</div></div>
-        <button type="button" class="st-link is-danger" onclick="resetTimetableToDefault()">Clear…</button>
-      </div>
-      <div class="st-row">
-        <div><div class="st-row-title">Clear my tasks</div><div class="st-row-sub">Deletes every task you added. This can’t be undone.</div></div>
-        <button type="button" class="st-link is-danger" onclick="confirmClearTasks()">Clear…</button>
-      </div>
-    </section>
-    </div>
-    ${paneWide() ? '<aside class="st-preview" data-testid="today-preview" aria-hidden="true" inert></aside>' : ''}
+      ${stGo('Back up', 'exportData()', { sub: `<span id="settings-last-backup">${lastBackupLine()}</span>` })}
+      ${stGo('Restore a backup', "document.getElementById('import-file-input').click()", { sub: 'From a backup file you saved' })}
+      <input type="file" id="import-file-input" accept=".json" hidden onchange="importData(event)">
+      ${corruptCopiesHTML()}
+      <div class="st-f st-photo"><label class="form-label" for="s-photo-reading">Reading photos</label>
+        <select class="form-input" id="s-photo-reading">${stOptions([...(photoReading() ? [] : [['', 'Ask on my first scan']]), ['device', `Read on ${THIS_PHONE}`], ['online', 'Read online']], photoReading() || '')}</select>
+        ${stNote(`<span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first photo scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.`)}</div>
+      ${GOATCOUNTER_CODE ? `<label class="st-row"><span>Share anonymous usage counts<small>Visits, crashes, page speed and steps like "scanned a timetable". No names, no timetable or attendance, no cookies.</small></span><input type="checkbox" id="s-usage"${loadUsage().optOut ? '' : ' checked'} onchange="onUsageToggle(this)"></label>` : ''}
+      <details class="st-aim-subjects"><summary>What is stored, and where</summary>
+        ${stNote(`Your timetable, attendance, tasks and Vault files are stored on ${THIS_PHONE} and work offline. Nothing is sold, and there are no ads.`)}
+        ${stNote('Signing in is optional. It copies your desk to your own private cloud space so your devices match. Only you can read it.')}
+        ${GOATCOUNTER_CODE ? stNote('Usage counts show where students get stuck and where the app’s code broke, never what was on your screen. Turning them off takes effect the next time you open the app.') : ''}
+      </details>
+      ${stGo('Clear my tasks', 'confirmClearTasks()', { sub: 'Asks first. This can’t be undone.', cls: 'is-danger' })}`)}
+    ${sec('help', `
+      ${FEEDBACK_URL ? stGo('Report a problem', 'openFeedbackForm()', { sub: 'Made by a student. Tell me what breaks and I’ll fix it.' })
+        : `<a class="st-row st-go" href="${bugReportUrl()}" target="_blank" rel="noopener"><span>Report a problem</span>${ST_ARROW}</a>`}
+      ${stGo('See what’s new', 'showDevNotesModal()', { sub: 'What changed in each update' })}
+      ${stGo('Show me around', 'replayTour()', { sub: 'A short walk through the app' })}
+      ${stNote('A report sends only what you write, a screenshot if you add one, the app version and your device type.')}`)}
     </div>
   `;
   settingsWire(el);
-  paintTodayPreview(el);
+  syncSettingsHome();
+  if (state.settingsOpen) {
+    settingsSheet(true);
+    const now = el.querySelector('.st-sec.is-open');
+    now.scrollTop = wasTop;
+    if (hadFocus) now.querySelector('.st-title').focus({ preventScroll: true });
+  }
 }
 
-// Laptop Settings (#479): a picture of Today beside the form, in the chosen Theme and Light / Dark. It is a copy
-// of the real Today with every id and test id taken out and nothing reachable, so it never drifts from Today; a
-// Theme or Light / Dark pick is page-wide CSS, so the picture follows it at once.
-function paintTodayPreview(el) {
-  const slot = el.querySelector('.st-preview');
-  if (!slot) return;
-  const today = document.getElementById('page-dashboard');
-  if (today && !today.children.length) { try { renderDashboard({ quiet: true }); } catch (_) { /* no picture then */ } }
-  if (!today || !today.children.length) { slot.remove(); return; }
-  const copy = today.cloneNode(true);
-  copy.removeAttribute('id');
-  copy.classList.add('today-preview');
-  const DROP = ['id', 'data-testid', 'name', 'for', 'data-beacon', 'data-beacon-bar', 'data-beacon-count'];
-  [copy, ...copy.querySelectorAll('*')].forEach(n => DROP.forEach(a => n.removeAttribute(a)));
-  copy.removeAttribute('data-page');
-  copy.removeAttribute('aria-label');
-  // Today's own width and the content area's padding, scaled down to the side column.
-  const area = getComputedStyle(document.getElementById('main-content') || document.body);
-  copy.style.padding = `${area.paddingTop} ${area.paddingRight} ${area.paddingBottom} ${area.paddingLeft}`;
-  slot.replaceChildren(copy);
-  // Settings is drawn before it is shown, so measure on the next frame.
-  requestAnimationFrame(() => {
-    const w = el.getBoundingClientRect().width;
-    if (!w || !slot.isConnected) return;
-    copy.style.width = `${w}px`;
-    const scale = slot.clientWidth / w;
-    copy.style.transform = `scale(${scale})`;
-    slot.style.height = `${Math.min(copy.offsetHeight * scale, 560)}px`;
-  });
+// The current choice for each row. A row whose reminders can't arrive says so instead of naming the choice.
+function settingsHomeValues() {
+  const p = liveProfile || {}, preset = notifPresetOf(loadNotifPrefs()), permission = typeof Notification === 'undefined' ? '' : Notification.permission;
+  const days = p.examDate ? Math.round((new Date(p.examDate + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 86400000) : -1;
+  // A long exam name would push the days off a small phone, so then only the days show.
+  const label = p.examLabel || 'End-Sem', left = days > 0 ? `${days} day${days === 1 ? '' : 's'}` : 'today';
+  return {
+    reminders: preset === 'off' ? 'Off' : permission === 'denied' ? 'Blocked' : permission !== 'granted' ? 'Not on yet' : NOTIF_PRESETS[preset]?.label || 'Custom',
+    attendance: `Above ${getAttendanceTarget()}%`,
+    exams: isHolidayActive() ? 'On holiday' : days >= 0 ? (label.length > 12 ? left[0].toUpperCase() + left.slice(1) : `${label}, ${left}`) : '',
+    look: ACCENT_LABELS[safeGetStorage(KEY_ACCENT, '') || DEFAULT_ACCENT] || '',
+    subjects: String(settingsSubjects().length || ''),
+    data: currentUser ? 'Signed in' : safeGetStorage(KEY_LAST_BACKUP, null) ? 'Backed up' : 'No backup',
+    help: ''
+  };
+}
+// Fills the card and the rows in place, so a save, a sync or a Theme pick never redraws the screen.
+function syncSettingsHome() {
+  const home = state.currentPage === 'settings' && document.querySelector('#page-settings .st-home');
+  if (!home) return;
+  const p = liveProfile || {}, put = (sel, text) => { const n = home.querySelector(sel); if (n.textContent !== text) n.textContent = text; };
+  put('.st-me-name', p.name || 'Add your name');
+  put('.st-me-sub', [[p.branch, p.year].filter(Boolean).join(', '), p.rollNo ? `Roll no. ${p.rollNo}` : ''].filter(Boolean).join(' · '));
+  const account = currentUser || accountPaused || signinHold, conflict = deskConflictLineHTML(true), backedUp = safeGetStorage(KEY_LAST_BACKUP, null);
+  const where = home.querySelector('.st-me-where');
+  if (conflict) { if (!where.firstElementChild) where.innerHTML = conflict; }
+  else put('.st-me-where', account ? document.getElementById('sync-text')?.textContent || '' : backedUp ? `Backed up ${formatDate(backedUp)}` : `Only on ${THIS_PHONE}`);
+  home.querySelector('.st-me-backup').hidden = !!(account || conflict);
+  const values = settingsHomeValues();
+  for (const key in values) put(`.st-item[data-st="${key}"] .st-val`, values[key]);
 }
 
 // Settings save as you go: a field saves when it changes (text fields
@@ -23835,53 +23524,65 @@ function settingsAutoSave(e) {
   if (e.type === 'input') { settingsPendingSave = save; settingsTypingTimer = setTimeout(save, 900); }
   else save();
 }
+// Leaving within the typing pause (Done, another tab, closing the app) still saves what was typed.
+function settingsFlush() {
+  if (!settingsTypingTimer) return;
+  clearTimeout(settingsTypingTimer);
+  settingsTypingTimer = null;
+  if (settingsPendingSave) settingsPendingSave();
+}
 function settingsWire(el) {
-  if (!el.dataset.autosave) {
-    el.dataset.autosave = '1';
-    el.addEventListener('change', settingsAutoSave);
-    el.addEventListener('input', settingsAutoSave);
-    // Leaving within the typing pause (closing the app, switching apps)
-    // still saves what was typed.
-    const flush = () => { if (settingsTypingTimer) { clearTimeout(settingsTypingTimer); settingsTypingTimer = null; settingsPendingSave && settingsPendingSave(); } };
-    window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  }
-  // Phones: the jump list fades only the edge that has tabs hidden past it.
-  const stNav = el.querySelector('.st-nav');
-  if (stNav) {
-    const edges = () => {
-      if (!stNav.clientWidth) return;   // drawn while hidden: nothing to measure yet
-      stNav.classList.toggle('is-scrolled', stNav.scrollLeft > 2);
-      stNav.classList.toggle('is-end', stNav.scrollLeft + stNav.clientWidth >= stNav.scrollWidth - 2);
-    };
-    stNav.addEventListener('scroll', edges, { passive: true });
-    edges();
-  }
-  // The jump list follows the section in view.
-  if (window.__stObserver) window.__stObserver.disconnect();
-  if (!('IntersectionObserver' in window)) return;
-  window.__stObserver = new IntersectionObserver((entries) => {
-    entries.forEach(en => {
-      if (!en.isIntersecting) return;
-      const key = en.target.id.replace('st-', '');
-      el.querySelectorAll('.st-nav-btn').forEach(b => b.toggleAttribute('aria-current', b.dataset.st === key));
-      const cur = el.querySelector('.st-nav-btn[aria-current]');
-      const nav = cur && cur.parentElement;
-      // Centred, so tabs stay in view on both sides (at 320 px, lining it up at the left edge hid Profile and Classes).
-      if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2, behavior: 'smooth' });
+  if (el.dataset.autosave) return;
+  el.dataset.autosave = '1';
+  el.addEventListener('change', settingsAutoSave);
+  el.addEventListener('input', settingsAutoSave);
+  window.addEventListener('pagehide', settingsFlush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') settingsFlush(); });
+  // Capture: runs before a pop-up or class sheet on top closes itself, so one Escape closes one thing.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || c2SheetKey || !document.body.classList.contains('st-open') || document.querySelector('.modal-backdrop')) return;
+    e.preventDefault();
+    closeSettingsSection();
+  }, true);
+}
+
+// Below 1280px the open section is a sheet: everything behind it is inert, except messages and pop-ups.
+const settingsInerted = [];
+function settingsSheet(on) {
+  settingsInerted.splice(0).forEach(n => { n.inert = false; });
+  const sec = on && !paneWide() && document.querySelector('#page-settings .st-sec.is-open');
+  document.body.classList.toggle('st-open', !!sec);
+  for (let n = sec; n && n !== document.body; n = n.parentElement) {
+    [...n.parentElement.children].forEach(o => {
+      if (o !== n && !o.inert && !o.matches('.st-sec, .st-scrim, #toast-container, .modal-backdrop')) { o.inert = true; settingsInerted.push(o); }
     });
-  }, { rootMargin: '-30% 0px -60% 0px' });
-  el.querySelectorAll('.st-sec').forEach(sec => window.__stObserver.observe(sec));
+  }
+  placeToasts();
 }
-function settingsJump(key) {
-  const sec = document.getElementById('st-' + key);
+const ST_OLD_KEYS = { classes: 'attendance', about: 'help', danger: 'data' };
+function openSettingsSection(name, focusId) {
+  const key = ST_OLD_KEYS[name] || name, el = document.getElementById('page-settings'), sec = document.getElementById('st-' + key);
   if (!sec) return;
-  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-  const h = sec.querySelector('h2');
-  if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  settingsFlush();
+  state.settingsOpen = key;
+  el.querySelectorAll('.st-sec').forEach(s => s.classList.toggle('is-open', s === sec));
+  el.querySelectorAll('.st-item').forEach(b => { if (b.dataset.st === key) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+  sec.scrollTop = 0;
+  settingsSheet(true);
+  (document.getElementById(focusId) || sec.querySelector('.st-title')).focus({ preventScroll: !focusId });
 }
-window.settingsJump = settingsJump;
+// quiet: the student is leaving Settings, so focus is not sent back to the row.
+function closeSettingsSection(quiet) {
+  const key = state.settingsOpen;
+  if (!key) return;
+  settingsFlush();
+  state.settingsOpen = null;
+  document.querySelectorAll('#page-settings .st-sec.is-open, #page-settings .st-item[aria-current]').forEach(n => { n.classList.remove('is-open'); n.removeAttribute('aria-current'); });
+  settingsSheet(false);
+  if (!quiet) document.querySelector(`#page-settings .st-home [data-st="${key}"]`)?.focus({ preventScroll: true });
+}
+const settingsJump = (key) => openSettingsSection(key);
+Object.assign(window, { settingsJump, openSettingsSection, closeSettingsSection });
 
 // "Tell me what breaks": the report goes to a small Cloudflare Worker
 // (workers/feedback/) that forwards it to a private Telegram chat. Only what
@@ -24221,6 +23922,7 @@ function saveSettings(opts = {}) {
 
   // Refresh topbar avatar / name
   updateTopbarProfile();
+  syncSettingsHome();
   // It adds listeners each call, so not on every auto-save.
   if (!opts.quiet) setupFABDrag();
   syncToCloud();
@@ -24629,6 +24331,7 @@ function downloadBackupFile(data) {
   safeSetStorage(KEY_LAST_BACKUP, todayStr());
   const line = document.getElementById('settings-last-backup');
   if (line) line.textContent = lastBackupLine();
+  syncSettingsHome();
   showToast('Backup file downloaded', 'done');
 }
 

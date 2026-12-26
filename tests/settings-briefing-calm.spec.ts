@@ -28,6 +28,7 @@ test('Settings: short labels, no section numbers, no course codes', async ({ pag
   await expect(st).not.toContainText(/\b0[1-6]\b/);
   for (const code of ['MGM51OEL115', 'CS301', 'EC303', 'CS305L']) await expect(st).not.toContainText(code);
   // The fields still save as before.
+  await page.evaluate(() => (window as any).openSettingsSection('profile'));
   await st.locator('#s-college').fill('New College');
   await st.locator('#s-college').blur();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('cos_profile') || '{}').college)).toBe('New College');

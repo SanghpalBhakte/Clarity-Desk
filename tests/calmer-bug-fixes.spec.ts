@@ -23,62 +23,6 @@ async function openDesk(page: Page, at = '2026-11-24T15:30:00+05:30', over: Reco
 }
 const go = (page: Page, where: string) => page.evaluate((w) => (window as any).navigateTo(w), where);
 
-test('Settings tabs sit in the middle of their bar', async ({ page }) => {
-  await openDesk(page);
-  await go(page, 'settings');
-  // Bar and labels measured in one go: the page slides in by 8 px, so separate measurements
-  // taken mid-slide disagreed by up to 4 px (a 1-in-5 flake).
-  const gaps = await page.evaluate(() => {
-    const mid = (el: Element) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
-    const nav = document.querySelector('#page-settings .st-nav')!;
-    const labels = [...document.querySelectorAll('#page-settings .st-nav-btn .st-nav-short')];
-    return ['Profile', 'Classes', 'Reminders'].map((name) => {
-      const label = labels.find((l) => l.textContent!.trim() === name)!;
-      return Math.abs(mid(label) - mid(nav));
-    });
-  });
-  for (const gap of gaps) expect(gap).toBeLessThan(3);
-});
-
-test('Settings tabs fade at the edge, and the last tab clears the fade when scrolled to the end', async ({ page }) => {
-  await openDesk(page);
-  await go(page, 'settings');
-  const nav = page.locator('#page-settings .st-nav');
-  expect(await nav.evaluate((e) => getComputedStyle(e).maskImage)).toContain('linear-gradient');
-  const gap = await nav.evaluate(async (e) => {
-    e.scrollLeft = e.scrollWidth;
-    await new Promise((r) => requestAnimationFrame(r));
-    const last = [...e.querySelectorAll('.st-nav-btn')].pop()!;
-    return e.getBoundingClientRect().right - last.getBoundingClientRect().right;
-  });
-  expect(gap, 'last tab ends before the 40 px fade').toBeGreaterThanOrEqual(39);
-});
-
-test.describe('320 px phone', () => {
-  test.use({ viewport: { width: 320, height: 640 } });
-  // #578: jumping to Data scrolled the tabs to their very end, so Look sat on a hard left edge
-  // and nothing showed that Profile, Classes and Reminders were still there.
-  test('Settings: jumping to Data keeps a tab in view on each side, and the hidden side fades', async ({ page }) => {
-    await openDesk(page);
-    await go(page, 'settings');
-    const nav = page.locator('#page-settings .st-nav');
-    await expect(nav).not.toHaveClass(/is-scrolled/);
-    await page.locator('#page-settings .st-nav-btn[data-st="data"]').click();
-    await expect(page.locator('#page-settings .st-nav-btn[data-st="data"]')).toHaveAttribute('aria-current', '');
-    await expect(nav).toHaveClass(/is-scrolled/);
-    await expect(nav).not.toHaveClass(/is-end/);
-    const pos = await nav.evaluate((e) => {
-      const n = e.getBoundingClientRect();
-      const at = (k: string) => { const r = e.querySelector(`[data-st="${k}"]`)!.getBoundingClientRect(); return { l: r.left - n.left, r: r.right - n.left }; };
-      return { width: n.width, look: at('look'), data: at('data'), about: at('about') };
-    });
-    expect(pos.look.l, 'Look is clear of the left fade').toBeGreaterThanOrEqual(40);
-    expect(pos.about.r, 'About is fully in view').toBeLessThanOrEqual(pos.width);
-    expect(Math.abs((pos.data.l + pos.data.r) / 2 - pos.width / 2), 'Data sits near the middle').toBeLessThan(24);
-    expect(await nav.evaluate((e) => getComputedStyle(e).getPropertyValue('--st-fade-l').trim())).toBe('40px');
-  });
-});
-
 test('Subject Hub ring: the line marker shows only while short of the line', async ({ page }) => {
   await openDesk(page);
   await go(page, 'subjects');
