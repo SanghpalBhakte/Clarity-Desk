@@ -1,5 +1,5 @@
 {
-  "app.js": { "lines": 25720, "raised": [
+  "app.js": { "lines": 25766, "raised": [
     { "date": "2026-12-22", "from": 26222, "to": 26242, "why": "Bug fix in place: a countdown card and a message no longer stack over an open sheet" },
     { "date": "2026-12-22", "from": 26242, "to": 26264, "why": "Timetable opens on today and shows due tasks under their class: a few lines inside navigate() and the Timetable page itself, too small for a file of its own" },
     { "date": "2026-12-23", "from": 26264, "to": 26279, "why": "The Tasks add bar grows and says when its limit is near, and Today names the late tasks: a few lines in the two pages that draw them" },
@@ -8,7 +8,8 @@
     { "date": "2026-12-25", "from": 26332, "to": 26388, "why": "Messages answer in the open tab: the drawing is its own lazy file, these are the hooks inside the message code that keep one queue, one clock and one Undo. The well-done card they replace goes later and lowers this again" },
     { "date": "2026-12-25", "from": 26388, "to": 26226, "why": "Lowered: the Dev Notes window moved to dev-notes.js" },
     { "date": "2026-12-26", "from": 26226, "to": 25952, "why": "Lowered: the photo review's table, list and drop-down are gone; its new screens are in timetable-ocr.js" },
-    { "date": "2026-12-26", "from": 25952, "to": 25720, "why": "Lowered: Settings is one short list with a section behind each row; the picture of Today and the jump list are gone" }
+    { "date": "2026-12-26", "from": 25952, "to": 25720, "why": "Lowered: Settings is one short list with a section behind each row; the picture of Today and the jump list are gone" },
+    { "date": "2026-12-27", "from": 25720, "to": 25766, "why": "Close the week: one more view of the shared class sheet, opened by the weekend line that replaces the Weekly Review button. It uses the sheet, mark and attendance code directly, so a separate file would mostly be wiring" }
   ] },
   "style.css": { "lines": 9700, "raised": [
     { "date": "2026-12-22", "from": 9872, "to": 9877, "why": "Timetable opens on today and shows due tasks under their class: a few lines inside navigate() and the Timetable page itself, too small for a file of its own" },

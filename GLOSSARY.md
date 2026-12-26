@@ -118,7 +118,7 @@ Picking or pasting a class-group chat or message so the app lists the deadlines 
 _Avoid_: Deadline Catcher
 
 **Weekly Review**
-A look back over the last 7 days: tasks **Done**, classes left to **Mark**, and attendance this week next to **Your count** overall.
+A look back over the last 7 days: tasks **Done**, classes left to **Mark**, and attendance this week next to **Your count** overall. At the weekend, **Today** has one line that marks the week's unmarked classes and then says how many can be missed.
 _Avoid_: weekly summary
 
 **Subject Hub**
