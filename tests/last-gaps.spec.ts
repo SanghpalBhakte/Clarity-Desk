@@ -81,7 +81,8 @@ test('Empty Subject Hubs offers three plain ways to start', async ({ page }) => 
 test('The weekend line on Today marks the week, then says where it stands', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-29T10:00:00'));
   const cls = { subject: 'Data Structures', code: 'DS', time: '09:00', end: '10:00', type: 'lecture', batches: [] };
-  await seed(page, { cos_custom_timetable: { 1: [cls], 2: [cls] } });
+  const other = { ...cls, subject: 'Other Group Lab', code: 'OGL', time: '11:00', end: '12:00', type: 'lab', batches: ['B2'] };
+  await seed(page, { cos_profile: { name: 'Test', batch: 'A2' }, cos_custom_timetable: { 1: [cls, other], 2: [cls] } });
   await page.getByRole('button', { name: '2 classes to mark' }).click();
   const sheet = page.locator('#c2-sheet');
   await sheet.getByRole('button', { name: 'Present' }).click();

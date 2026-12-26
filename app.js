@@ -14998,12 +14998,12 @@ window.completeWeeklyReset = function() {
 // Close the week (the weekend line on Today): this week's unmarked classes one at
 // a time, then what the overall count now allows. Marks go through setAttendance.
 function weekCloseOpen() {
-  const today = todayStr(), now = currentTimeMinutes(), tt = loadTimetable() || {};
+  const today = todayStr(), now = currentTimeMinutes();
   const marks = safeGetStorage(KEY_ATTENDANCE, {}) || {};
   return getWeekDays(0).flatMap(d => {
     const date = localDateKey(d);
     if (date > today || isHolidayActive(date)) return [];
-    return (tt[d.getDay()] || []).filter(c => isTeachingClass(c) && (date < today || (c.end && now >= timeToMinutes(c.end))))
+    return reminderClassesFor(d.getDay()).filter(c => date < today || (c.end && now >= timeToMinutes(c.end)))
       .map(c => ({ c, date, key: attendanceKeyFor(c), day: DAY_NAMES[d.getDay()] }));
   }).filter((x, i, all) => !marks[x.date]?.[x.key] && all.findIndex(y => y.date === x.date && y.key === x.key) === i);
 }
@@ -15039,6 +15039,7 @@ function weekCloseSheetHTML() {
   const low = getSubjectList().map(s => getSubjectAttendance(s)).filter(a => a.pct !== null && !a.isSafe).length;
   const big = !o.hasAnyData ? '<h3 id="c2-sheet-title">Week marked.</h3>'
     : o.isSafe ? `<p class="wk-big">${miss}</p><h3 id="c2-sheet-title">class${miss !== 1 ? 'es' : ''} you can miss</h3><div class="wk-blocks" aria-hidden="true">${Array.from({ length: Math.min(miss, 30) }, (_, i) => `<i${was && i >= was.safeSkips ? ' class="is-new"' : ''}></i>`).join('')}</div>`
+      : !o.guidance.classesToAttend ? `<h3 id="c2-sheet-title">${aim}% can't be reached by attending more classes.</h3>`
       : `<p class="wk-big">${o.guidance.classesToAttend}</p><h3 id="c2-sheet-title">to attend in a row to reach ${aim}%</h3>`;
   const then = !was ? '' : `<p class="c2-sheet-m">${was.isSafe ? `It was ${was.safeSkips} on Monday.` : `It was under ${aim}% on Monday.`}</p>`;
   return `${head}<div class="wk">${big}${then}
