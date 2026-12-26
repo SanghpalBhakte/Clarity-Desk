@@ -15,7 +15,7 @@
 // computer's network can't reach the site quickly
 // -> point index.html/404.html/sw.js at the jsDelivr copy of HEAD's app files
 // (own "chore:" commit, only if they changed) -> push -> check jsDelivr serves
-// exactly those files -> firebase deploy of Hosting, not firestore.rules: it only warns when those changed (+ each Cloudflare Worker whose folder changed since
+// exactly those files (a 404 it saved is purged and asked for again) -> firebase deploy of Hosting, not firestore.rules: it only warns when those changed (+ each Cloudflare Worker whose folder changed since
 // the commit it was last deployed from: scripts/ship-workers.mjs) -> wait until each
 // of SITES serves the new index.html and sw.js -> live smoke test (the 4 boot checks here while GitHub runs npm run test:smoke; the whole test here only if GitHub gives no result; against
 // each of SITES, output also in .ship-smoke.log; a failure warns in red and exits 1,
@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WORKERS, deployedSha, deployReason, deployMessage } from './ship-workers.mjs';
 import { startLiveCheck, liveCheckResult } from './ship-live-check.mjs';
 import { livePin, rulesWarning } from './ship-rules.mjs';
-import { MIN_FILES, minName, fullName, badMinCopy } from './ship-min.mjs';
+import { MIN_FILES, minName, fullName, cdnProblem } from './ship-min.mjs';
 import { withFileIds, withoutPins, wrongIds } from './ship-files.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
@@ -84,30 +84,10 @@ const sameAppFiles = (sha) => run('git', ['cat-file', '-e', `${sha}^{commit}`], 
 
 // jsDelivr must serve exactly the committed files before the pages that use
 // them go live. It reads them from GitHub, so this runs after the push.
-// All files are checked at once; each still gets 3 tries. app.js and style.css go to phones as
-// jsDelivr's smaller copies, which have no committed file to compare with: ship-min.mjs checks them.
-async function tryCdn(sha, name, wrong) {
-  let why = '';
-  for (let i = 0; i < 3; i++) {
-    try {
-      const r = await fetch(`${CDN}${sha}/${name}`, { signal: AbortSignal.timeout(30000) });
-      why = r.ok ? wrong(await r.text()) : `HTTP ${r.status}`;
-      if (!why) return '';
-    } catch (err) { why = err.message; }
-    await new Promise((res) => setTimeout(res, 5000));
-  }
-  return `${name} (${why})`;
-}
+// The tries, the purge of a saved 404 and the message are in ship-min.mjs (tested with a fake fetch).
 async function checkCdn(sha) {
-  const bad = await Promise.all(CDN_FILES.map(async (f) => {
-    const want = git('show', `${sha}:${f}`);
-    const tries = [tryCdn(sha, f, (got) => (got === want ? '' : 'content differs'))];
-    if (MIN_FILES.includes(f)) tries.push(tryCdn(sha, minName(f), (got) => badMinCopy(f, sha, want, got)));
-    return (await Promise.all(tries)).filter(Boolean).join(', ');
-  }));
-  const failed = bad.filter(Boolean);
-  if (failed.length) fail(`jsDelivr does not serve ${failed.join(', ')} for commit ${sha.slice(0, 7)}.\n` +
-    '  The commit is pushed but NOT deployed; the live site is unchanged. Run npm run ship again in a few minutes.');
+  const problem = await cdnProblem(CDN, sha, CDN_FILES, (f) => git('show', `${sha}:${f}`));
+  if (problem) fail(problem);
 }
 
 // Runs .github/workflows/live-check.yml (smoke test of both sites) on GitHub's
