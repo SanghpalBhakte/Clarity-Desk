@@ -377,3 +377,131 @@ test.describe('Words and names', () => {
     await expect(page.locator('#st-notif-hint')).toContainText('They start once you turn them on.');
   });
 });
+
+// ── Never a frozen app or a dead button ───────────────────────────────
+test.describe('Nothing stays locked', () => {
+  test.use({ viewport: PHONE });
+  const locked = (page: Page) => page.evaluate(() => document.body.classList.contains('st-open') || !!document.querySelector('.bottom-nav[inert], #page-dashboard[inert]'));
+  const hit = (page: Page, sel: string) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); });
+
+  test('leaving for Today while it asks for a date unlocks Today', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await page.evaluate(() => { (window as any).navigate('dashboard'); });
+    await page.waitForTimeout(80);
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'date'; i.id = 'quick-add-date'; document.getElementById('page-dashboard')!.append(i); (window as any).navigate('settings'); });
+    await openRow(page, 'exams');
+    expect(await locked(page)).toBe(true);
+    await page.evaluate(() => (window as any).navigate('dashboard'));
+    expect(await locked(page)).toBe(false);
+  });
+
+  test('a held redraw of Today does not close the section being used', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await page.evaluate(() => (window as any).navigate('dashboard'));
+    await page.waitForTimeout(80);
+    // Today is asking for a date, so its next redraw is held until a field is left.
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'date'; i.id = 'quick-add-date'; document.getElementById('page-dashboard')!.append(i); (window as any).navigate('dashboard'); (window as any).navigate('settings'); });
+    await openRow(page, 'reminders');
+    await page.evaluate(() => document.getElementById('quick-add-date')!.remove());
+    await page.locator('#np-summary-time').focus();
+    await page.locator('#np-summary-time').blur();
+    await page.waitForTimeout(600);
+    await expect(page.locator('#st-reminders')).toBeVisible();
+    expect(await locked(page)).toBe(true);
+  });
+
+  test('the class sheet opened over a section works, and Escape closes one thing at a time', async ({ page }) => {
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await openSettings(page, { ...MESSY_DESK, ...MESSY_FLAGS });
+    await page.evaluate(() => (window as any).navigate('dashboard'));
+    const open = page.locator('#page-dashboard [data-c2-open]').first();
+    const key = await open.evaluate((e) => (e as HTMLElement).dataset.c2Open || e.closest('[data-row]')?.getAttribute('data-row'));
+    await page.evaluate((k) => (window as any).openClassSheet(k), key);
+    await expect(page.locator('#c2-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as any).navigate('settings'));
+    await openRow(page, 'data');
+    await page.evaluate((k) => (window as any).openClassSheet(k), key);
+    await page.waitForTimeout(450);
+    expect(await page.locator('#c2-sheet').evaluate((e) => (e as HTMLElement).inert)).toBe(false);
+    expect(await hit(page, '#c2-sheet .c2-x')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/c2-sheeted/);
+    await expect(page.locator('#st-data')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.st-sec:visible')).toHaveCount(0);
+    expect(await locked(page)).toBe(false);
+  });
+
+  test('Past semesters stays usable through a redraw, and Escape closes it before the section', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'subjects');
+    await page.evaluate(() => (window as any).showSemesterHistory());
+    const dlg = page.locator('dialog.semester-history');
+    await page.evaluate(() => (window as any).navigate('settings'));
+    await page.waitForTimeout(120);
+    expect(await dlg.evaluate((e) => (e as HTMLElement).inert)).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+    await expect(page.locator('#st-subjects')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.st-sec:visible')).toHaveCount(0);
+  });
+
+  test('install and update offers wait while a section is open; the Instagram card comes forward when asked for', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await page.evaluate(() => {
+      for (const [id, cls] of [['install-banner', 'install-banner'], ['update-available-banner', '']]) { const e = document.createElement('div'); e.id = id; e.className = cls; e.innerHTML = '<button>Not now</button>'; if (!cls) e.style.cssText = 'position:fixed;bottom:80px;left:10px;z-index:9999'; document.body.append(e); }
+      (window as any).showInAppBanner();
+    });
+    for (const id of ['install-banner', 'update-available-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeVisible();
+    await page.evaluate(() => (window as any).openSettingsSection('data'));
+    for (const id of ['install-banner', 'update-available-banner', 'inapp-banner']) await expect(page.locator('#' + id)).toBeHidden();
+    await page.evaluate(() => (window as any).askForBrowser());
+    await expect(page.locator('#inapp-banner')).toBeVisible();
+    await expect(page.locator('.st-sec:visible')).toHaveCount(0);
+    await page.locator('#inapp-banner').getByRole('button', { name: 'Not now' }).click();
+    await expect(page.locator('#inapp-banner')).toHaveCount(0);
+  });
+
+  test('100% shows all three digits', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await openRow(page, 'attendance');
+    await page.evaluate(() => (window as any).stepAttendanceLine(99));
+    const box = await page.locator('#s-att-target').evaluate((e: HTMLInputElement) => { const c = document.createElement('canvas').getContext('2d')!; const s = getComputedStyle(e); c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; return { has: e.clientWidth, needs: c.measureText('100').width + 3 * parseFloat(s.letterSpacing) }; });
+    expect(box.has).toBeGreaterThanOrEqual(Math.floor(box.needs) - 1);
+  });
+
+  test('the hints beside each subject follow the line, and resting on a subject’s own line keeps it', async ({ page }) => {
+    await page.clock.install({ time: new Date(MESSY_AT) });
+    await openSettings(page, { ...MESSY_DESK, ...MESSY_FLAGS, cos_att_target: '75' });
+    await openRow(page, 'attendance');
+    await page.locator('#st-attendance summary').click();
+    const subj = page.locator('.s-aim-subj');
+    await subj.first().fill('80'); await subj.first().blur();
+    await page.evaluate(() => (window as any).stepAttendanceLine(5));
+    await expect(subj.nth(1)).toHaveAttribute('placeholder', '80');
+    await expect(page.locator('#st-attendance .st-aim-hint')).toContainText('your 80% line');
+    await page.evaluate(() => (window as any).closeSettingsSection());
+    expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('cos_aims')!).subjects))).toContain(80);
+  });
+
+  test('"Sign in here" opens the section with the sign-in buttons', async ({ page }) => {
+    await openSettings(page, { cos_profile: PROFILE });
+    await page.evaluate(() => { (window as any).navigate('dashboard'); (window as any).showMoveDeskModal(); });
+    await page.getByRole('button', { name: 'Sign in here' }).click();
+    await expect(page.locator('#st-data').getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    await page.waitForTimeout(200);
+    expect(await page.locator('#st-data').evaluate((e) => (e as HTMLElement).inert)).toBe(false);
+  });
+});
+
+test('on a tablet, a message sits beside the open panel, not on it', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await openSettings(page, { cos_profile: PROFILE });
+  await openRow(page, 'data');
+  await page.evaluate(() => (window as any).showToast('Backup file downloaded', 'done'));
+  await page.waitForTimeout(400);
+  const toast = (await page.locator('#toast-container .toast').first().boundingBox())!, sec = (await page.locator('#st-data').boundingBox())!;
+  expect(toast.x + toast.width).toBeLessThanOrEqual(sec.x + 1);
+});

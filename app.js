@@ -2721,7 +2721,7 @@ function placeToasts() {
   // Present / More buttons (marking is the main job between lectures). Replies to a tap stay put.
   const celebrating = cards.some((t) => t.classList && t.classList.contains('celebrate-card'));
   const markButtons = !sheet && celebrating ? document.querySelectorAll('[data-c2-mark], [data-c2-open]') : [];
-  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title, #c2-sheet-title, .c2-x') : []), ...markButtons];
+  const avoid = [typing ? ae : null, ...(sheet ? sheet.querySelectorAll('.btn-primary, [type="submit"], .modal-title, #c2-sheet-title, .c2-x, .st-title, .st-done') : []), ...markButtons];
   const dy = sheetSlide(sheet);
   const covers = () => cards.some((t) => { const r = t.getBoundingClientRect(); return avoid.some((x) => toastHits(r, x, sheet && x && sheet.contains(x) ? dy : 0)); });
   if (!covers()) return;
@@ -6904,7 +6904,7 @@ const SIGNIN_DOWN_MSG = "Sign-in isn't working right now. That's on our side, no
 
 function loginWithGoogle(sdkTried = false) {
   // Google refuses sign-in inside Instagram/Facebook browsers.
-  if (detectDevice().inApp) { showInAppBanner(); return; }
+  if (detectDevice().inApp) { askForBrowser(); return; }
   // SDK not here yet (signed-out phones skip it): fetch it, then go on. If the
   // wait cost the popup its tap, handleAuthError offers the redirect.
   if (!auth && !sdkTried && typeof firebase === 'undefined') {
@@ -7065,7 +7065,7 @@ function showEmailSignInModal(step = 'email', sdkTried = false) {
     body = `
       <div style="font-size:var(--text-base);line-height:1.45">You opened a sign-in link in a browser that did not ask for it. Type the email it was sent to, to sign in here.</div>
       ${emailField}
-      <div style="${note}">Using Clarity Desk from your iPhone home screen? It cannot see sign-ins made in Safari. Copy the link instead, open Clarity Desk from your home screen, and paste it in Settings → Sign in with email.</div>`;
+      <div style="${note}">Using Clarity Desk from your iPhone home screen? It cannot see sign-ins made in Safari. Copy the link instead, open Clarity Desk from your home screen, and paste it in Settings → Data and privacy → Sign in with email.</div>`;
     footer = `
       <button class="btn-secondary" onclick="copyIncomingEmailLink()">Copy link for my home-screen app</button>
       <button class="btn-primary" onclick="confirmIncomingEmailLink()">Sign in in this browser</button>`;
@@ -7222,7 +7222,7 @@ function confirmIncomingEmailLink() {
 function copyIncomingEmailLink() {
   const link = incomingEmailLink;
   if (!link) return;
-  const done = () => showToast('Link copied. Open Clarity Desk from your home screen and paste it in Settings → Sign in with email.', 'success');
+  const done = () => showToast('Link copied. Open Clarity Desk from your home screen and paste it in Settings → Data and privacy → Sign in with email.', 'success');
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(link).then(done).catch(() => {
       appConfirm('Copy this sign-in link (press and hold to select it):\n\n' + link, 'Done');
@@ -10202,7 +10202,7 @@ function showMoveDeskModal() {
     : currentUser
     ? `<div style="font-size:var(--text-base);line-height:1.45">You are signed in, so your desk is already saved to your account. Open the new address and sign in with the same ${escHtml_cd(signInMethodLabel(currentUser))} account.</div>`
     : `<div style="font-size:var(--text-base);line-height:1.45"><strong>Easiest:</strong> sign in here first. Then open the new address and sign in with the same account. Your desk comes with you.</div>
-       <button class="btn-secondary" onclick="${close};navigateTo('settings')">Sign in here</button>
+       <button class="btn-secondary" onclick="${close};navigateTo('settings');settingsJump('data')">Sign in here</button>
        <div style="border-top:1px solid var(--border);padding-top:12px;font-size:var(--text-base);line-height:1.45"><strong>No account?</strong> Download a backup, open the new address, then go to Settings → Data and privacy → Restore a backup.</div>
        <button class="btn-secondary" onclick="exportData()">Download backup</button>`;
   const backdrop = document.createElement('div');
@@ -10287,6 +10287,13 @@ function showInAppBanner() {
   el.innerHTML = inAppBannerHtml();
   document.body.appendChild(el);
 }
+
+// Asked for from a Settings section: the card waits behind an open sheet, so the sheet closes first.
+function askForBrowser() {
+  if (document.body?.classList?.contains('st-open')) closeSettingsSection();
+  showInAppBanner();
+}
+window.askForBrowser = askForBrowser;
 
 async function copyInAppLink() {
   const url = inAppOpenUrl();
@@ -11834,9 +11841,10 @@ function flushDeferredRender() {
 }
 
 function renderPage(page) {
+  // By the screen the student is on, not the one being drawn: Today can hold its redraw, or run a held one while Settings is open.
+  if (state.currentPage !== 'settings' && state.settingsOpen) closeSettingsSection(true);
   if (isDatePromptOpen(page)) { __renderDeferred = page; return; }
   if (page !== 'dashboard' && c2SheetKey) closeSheet(true);   // a class sheet never stays up over another page
-  if (page !== 'settings' && state.settingsOpen) closeSettingsSection(true);
   // Coalesce accidental duplicate calls: a second call for the same screen within 50 ms is not
   // drawn at once, so a double-fire (a nav item that once ran navigate() twice per click) can't
   // tear the page down and rebuild it twice in a row ("popping in and out").
@@ -16268,7 +16276,7 @@ window.dismissOnboarding = function() {
   if (inAppBannerWaiting) { inAppBannerWaiting = false; showInAppBanner(); }
 };
 
-// Settings > About: the same tour again, without touching first-run state.
+// Settings → Help and updates: the same tour again, without touching first-run state.
 window.replayTour = async function() {
   navigateTo('dashboard');
   try {
@@ -23275,7 +23283,6 @@ function briefingNumbersHTML({ late, due, ongoing, dueText, said = '' }) {
   return `<section class="bf-nums bf-section" aria-label="Your numbers">${rows.join('')}${quiet}</section>`;
 }
 
-// ── Settings ────────────────────────────────────────────────
 // ── Settings ──────────────────────────────────────────────────
 // A short home (the student's card and seven rows) and one section per row. Every field stays on the page, open or
 // not; CSS shows the open section as a sheet (phone), a side panel (tablet) or beside the list (1280px+).
@@ -23322,6 +23329,9 @@ function syncAttendanceLine() {
   if (!box) return;
   const line = aimPct(box.value) ?? getAttendanceTarget(), note = document.getElementById('s-att-note'), text = attendanceLineNote(line);
   if (note.textContent !== text) note.textContent = text;
+  const hint = document.querySelector('.st-aim-hint');
+  if (hint) hint.textContent = `Leave a box empty to use your ${line}% line.`;
+  document.querySelectorAll('.s-aim-subj').forEach(b => { b.placeholder = line; });
   const [less, more] = box.closest('.st-step').querySelectorAll('button');
   less.disabled = line <= 50; more.disabled = line >= 100;
 }
@@ -23463,7 +23473,7 @@ function renderSettings() {
         ${deskConflictLineHTML() ? `<small>${deskConflictLineHTML(true)}</small>` : ''}
         <div class="st-btns">${currentUser ? '<button class="btn-secondary" onclick="logoutUser()">Sign out</button>' : `
           ${detectDevice().inApp
-            ? '<button class="btn-primary" onclick="showInAppBanner()" title="Google blocks sign-in inside Instagram, Facebook and other apps">Google: open in browser first</button>'
+            ? '<button class="btn-primary" onclick="askForBrowser()" title="Google blocks sign-in inside Instagram, Facebook and other apps">Google: open in browser first</button>'
             : '<button class="btn-primary" onclick="loginWithGoogle()">Sign in with Google</button>'}
           <button class="btn-secondary" onclick="showEmailSignInModal()">Sign in with email</button>`}</div>
         ${currentUser ? '' : '<small>Google lists the accounts this browser is signed into. No list? Enter your Google email, or use email sign-in.</small>'}
@@ -23572,13 +23582,13 @@ function settingsWire(el) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') settingsFlush(); });
   // Capture: runs before a pop-up or class sheet on top closes itself, so one Escape closes one thing.
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || c2SheetKey || !document.body.classList.contains('st-open') || document.querySelector('.modal-backdrop')) return;
+    if (e.key !== 'Escape' || c2SheetKey || !document.body.classList.contains('st-open') || document.querySelector('.modal-backdrop, dialog[open]')) return;
     e.preventDefault();
     closeSettingsSection();
   }, true);
 }
 
-// Below 1280px the open section is a sheet: everything behind it is inert, except messages and pop-ups.
+// Below 1280px the open section is a sheet: everything behind it is inert, except messages and whatever can open on top of it.
 const settingsInerted = [];
 function settingsSheet(on) {
   settingsInerted.splice(0).forEach(n => { n.inert = false; });
@@ -23586,7 +23596,7 @@ function settingsSheet(on) {
   document.body.classList.toggle('st-open', !!sec);
   for (let n = sec; n && n !== document.body; n = n.parentElement) {
     [...n.parentElement.children].forEach(o => {
-      if (o !== n && !o.inert && !o.matches('.st-sec, .st-scrim, #toast-container, .modal-backdrop')) { o.inert = true; settingsInerted.push(o); }
+      if (o !== n && !o.inert && !o.matches('.st-sec, .st-scrim, #toast-container, .modal-backdrop, dialog[open], #c2-sheet, #c2-scrim')) { o.inert = true; settingsInerted.push(o); }
     });
   }
   placeToasts();
@@ -23898,10 +23908,11 @@ function saveSettings(opts = {}) {
   const attTargetRaw = parseInt(val('s-att-target', getAttendanceTarget()) || '75', 10);
   const attTargetSafe = (isNaN(attTargetRaw) || attTargetRaw < 50 || attTargetRaw > 100) ? 75 : attTargetRaw;
   // The line and any subject lines save together (saveAims keeps cos_att_target in step).
-  const aimSubjects = { ...loadAims().subjects };
+  // A subject line equal to the main one is dropped only when it was not set before: moving the main line onto it must not wipe it.
+  const savedLines = loadAims().subjects, aimSubjects = { ...savedLines };
   document.querySelectorAll('.s-aim-subj').forEach(inp => {
-    const n = aimPct(inp.value);
-    setSubjectLine(aimSubjects, { code: inp.dataset.code, name: inp.dataset.name }, n === attTargetSafe ? null : n);
+    const n = aimPct(inp.value), subj = { code: inp.dataset.code, name: inp.dataset.name };
+    setSubjectLine(aimSubjects, subj, n === attTargetSafe && subjectOwnLine(subj, savedLines) !== n ? null : n);
   });
   const prevAims = loadAims();
   const kindEl = document.getElementById('s-aim-kind');
@@ -23940,7 +23951,7 @@ function saveSettings(opts = {}) {
       officialTitle: existingChannels.officialTitle,
       officialUrl:   existingChannels.officialUrl,
       whatsappTitle: (waTitleEl.value || '').trim() || 'ERP Portal',
-      whatsappUrl:   (waUrlEl ? waUrlEl.value : '').trim()
+      whatsappUrl:   (waUrlEl ? waUrlEl.value : existingChannels.whatsappUrl || '').trim()
     };
     saveNoticeChannels(channels);
   }
@@ -24368,7 +24379,7 @@ function downloadBackupFile(data) {
   showToast('Backup file downloaded', 'done');
 }
 
-// Settings → Backup: when this phone last made a Backup file. Signed in and
+// Settings → Data and privacy: when this phone last made a Backup file. Signed in and
 // syncing, the account already holds a copy, so that is what it says instead
 // (not while the last sync failed: then the Backup date is the honest line).
 function accountCopyPending() {
@@ -24427,7 +24438,7 @@ function maybeShowBackupNudge() {
 }
 
 // Damaged saved values safeGetStorage set aside (cos_corrupt_<key>, the exact
-// raw text). Settings → Backup shows them only when there are some.
+// raw text). Settings → Data and privacy shows them only when there are some.
 function corruptKeptCopies() {
   const out = {};
   try {

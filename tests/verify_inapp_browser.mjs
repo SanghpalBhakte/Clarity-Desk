@@ -98,7 +98,7 @@ check('Google sign-in is not attempted inside Instagram; the card shows instead'
 });
 
 check('Settings swaps the Google button for "open in browser first" inside in-app browsers', () =>
-  /\$\{detectDevice\(\)\.inApp\s*\? '<button class="btn-primary" onclick="showInAppBanner\(\)"[^']*'\s*: '<button class="btn-primary" onclick="loginWithGoogle\(\)"/.test(appSrc) ? true : 'Settings swap missing');
+  /\$\{detectDevice\(\)\.inApp\s*\? '<button class="btn-primary" onclick="askForBrowser\(\)"[^']*'\s*: '<button class="btn-primary" onclick="loginWithGoogle\(\)"/.test(appSrc) ? true : 'Settings swap missing');
 
 check('The card is shown on open in an in-app browser', () =>
   appSrc.includes('if (detectDevice().inApp) setTimeout(() => { if (!inAppCardDeclined) showInAppBanner(); }, 1200);') ? true : 'init hook missing');

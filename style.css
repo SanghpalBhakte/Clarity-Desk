@@ -6885,6 +6885,7 @@ body.holiday-mode .holiday-banner {
    Welcome is left out: the in-app browser card sits above it on purpose. */
 body:has(#tour-root, #onboarding-backdrop) #install-banner,
 .more-sheet-open .install-banner,
+body.st-open :is(.install-banner, #update-available-banner),
 body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility: hidden; pointer-events: none; }
 @keyframes install-banner-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
@@ -7616,7 +7617,7 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .st-me button { border: 0; font: inherit; color: inherit; cursor: pointer; }
 .st-me-edit { display: flex; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; padding: 0; background: none; text-align: left; }
 .st-me-edit span { min-width: 0; }
-.st-me-name { display: block; font-size: 1.5rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.st-me-name { display: block; font-size: 1.25rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .st-me-sub { display: block; margin-top: 3px; font-size: 0.875rem; color: var(--c2-now-mut); overflow-wrap: anywhere; }
 .st-me-edit i { padding-top: 5px; font-style: normal; font-size: 0.875rem; font-weight: 600; }
 .st-me-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 8px; font-size: 0.875rem; }
@@ -8067,7 +8068,8 @@ body:has(.modal-backdrop:not(#onboarding-backdrop)) .install-banner { visibility
 .st-step button { width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--c2-blk-end); color: var(--c2-ink); font: inherit; font-size: 1.625rem; line-height: 1; cursor: pointer; touch-action: manipulation; }
 .st-step button:disabled { opacity: 0.35; cursor: default; }
 .st-step span { grid-area: n; display: flex; align-items: baseline; font-size: 3.5rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
-.st-step input { width: 2ch; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; field-sizing: content; }
+.st-step input { width: 3ch; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; field-sizing: content; }
+@supports (field-sizing: content) { .st-step input { width: auto; } }
 .st-step input::-webkit-inner-spin-button { display: none; }
 .st-step-note { text-align: center; }
 .np-undo { min-height: 44px; padding: 0 6px; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; cursor: pointer; }
@@ -9230,7 +9232,7 @@ body.c2-sheeted .c2-sheet { transform: none; visibility: visible; transition: tr
 @media (min-width: 768px) {
   .c2-sheet { left: auto; right: 24px; top: 24px; bottom: 24px; width: 420px; max-height: none; border-radius: 24px; transform: translateX(110%); }
   /* The sheet is a 420px panel on the right here: toasts sit just left of it, never on it, and narrow to fit (768-887px). */
-  body.c2-sheeted #toast-container { right: 468px; width: min(420px, calc(100vw - 492px)); }
+  body:is(.c2-sheeted, .st-open) #toast-container { right: 468px; width: min(420px, calc(100vw - 492px)); }
   body.c2-sheeted .c2-sheet { transform: none; }
   .c2-grab { display: none; }
 }
