@@ -20,6 +20,7 @@
 - No boxes around sections: hairlines and space. The dark card is the only card.
 - Words: "Theme", "Light / Dark / Auto", `THIS_PHONE` for "this phone / this computer". No course codes, no emoji, 12-hour times.
 - `app.js` ceiling 25952 (25952 used, so no task may end above it); `style.css` 9700 (9650 used). More than 150 lines under a ceiling also fails: lower it with a written reason.
+- Speed (owner's rule, 2026-12-26): no new file or request at start-up; `app.js` plus `style.css` do not grow in bytes; the median time of `renderSettings()` with the messy desk is not slower than before the change, measured the same way on the same machine. Report both numbers in the PR.
 - Reduced motion: sections appear without sliding.
 - Commit subjects are plain student words. One `claude/settings-home` PR. Ship only when the owner says so.
 
