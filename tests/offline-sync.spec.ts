@@ -119,6 +119,7 @@ test.describe('Clarity Desk offline baseline', () => {
         localStorage.setItem('cos_sync_prev', JSON.stringify({ at: Date.now() - 60000, customTasks: [t], customLinks: [], open: true, lost: { tasks: [{ rec: t, gone: true }], links: [] } }));
         (window as any).navigate('settings');
       });
+      await page.locator('.st-item[data-st="data"]').click();
       const row = page.getByRole('button', { name: 'Review & undo' });
       await expect(row).toBeVisible();
       await row.click();
@@ -132,6 +133,7 @@ test.describe('Clarity Desk offline baseline', () => {
       }));
       expect(saved.task && saved.task.updatedAt).toBeGreaterThan(5);
       expect(saved.prev.open).toBe(false);
+      await expect(page.locator('#st-data')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Review & undo' })).toHaveCount(0);
     } finally {
       await context.setOffline(false);

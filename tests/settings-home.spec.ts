@@ -225,7 +225,11 @@ test.describe('Sections on a phone', () => {
 });
 
 // ── Reminders and Attendance ──────────────────────────────────────────
-const permission = (page: Page, value: string) => page.addInitScript((v) => { Object.defineProperty(Notification, 'permission', { configurable: true, get: () => v }); }, value);
+// A stand-in Notification: Safari's engine ignores a changed `permission` on the real one.
+const permission = (page: Page, value: string) => page.addInitScript((v) => {
+  class Fake { static permission = v; static requestPermission = async () => v; close() {} }
+  Object.defineProperty(window, 'Notification', { configurable: true, writable: true, value: Fake });
+}, value);
 
 test.describe('Reminders and Attendance', () => {
   test.use({ viewport: PHONE });
