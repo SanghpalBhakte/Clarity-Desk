@@ -88,7 +88,8 @@ test('Settings can start the tour again without changing first-run state', async
   await page.addInitScript(seedReturning);
   await page.goto('/');
   await page.evaluate(() => (window as any).navigateTo('settings'));
-  await page.getByRole('button', { name: 'Start the tour' }).click();
+  await page.locator('.st-item[data-st="help"]').click();
+  await page.getByRole('button', { name: 'Show me around' }).click();
   await expect(page.locator('#tour-root .tour-bubble')).toBeVisible();
   await expect(page.locator('#page-dashboard')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('cos_timetable_choice'))).toBeNull();

@@ -24,8 +24,8 @@ test('Dev Notes load when opened from Settings, and the time buttons work', asyn
   await p.waitForTimeout(1500);
   expect(p.asked, 'the app starts without them').toEqual([]);
   await p.evaluate(() => (window as any).navigate('settings'));
-  const button = p.getByRole('button', { name: "See what's new" });
-  if (!(await button.isVisible())) await p.evaluate(() => document.querySelectorAll('#page-settings details').forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+  await p.evaluate(() => (window as any).openSettingsSection('help'));
+  const button = p.getByRole('button', { name: 'See what’s new' });
   await button.dblclick();                                    // a hurried double tap still opens one window
   await expect(sheet(p)).toHaveCount(1);
   await sheet(p).getByRole('tab', { name: 'Recent' }).click();

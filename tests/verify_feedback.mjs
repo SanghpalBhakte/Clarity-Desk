@@ -360,7 +360,7 @@ await check('Client: the shipped build either has no URL or an https workers.dev
 });
 
 await check('Client: wiring (Settings button, online retry, start-up retry, queue key kept out of backup)', () => {
-  const need = ['onclick="openFeedbackForm()"', "const KEY_FEEDBACK_QUEUE      = 'cos_feedback_queue'", 'flushFeedbackQueue();\n    flushUsageQueue();', 'flushFeedbackQueue();\n  }, 4000)'];
+  const need = ["stGo('Report a problem', 'openFeedbackForm()'", "const KEY_FEEDBACK_QUEUE      = 'cos_feedback_queue'", 'flushFeedbackQueue();\n    flushUsageQueue();', 'flushFeedbackQueue();\n  }, 4000)'];
   const missing = need.filter(s => !appSrc.includes(s) && !appSrc.includes(s.replace('flushFeedbackQueue();\n  }, 4000)', 'flushFeedbackQueue(); }, 4000)')));
   const exportFn = appSrc.slice(appSrc.indexOf('function exportData()'), appSrc.indexOf('function exportData()') + 2500);
   return missing.length === 0 && !exportFn.includes('FEEDBACK') ? true : `missing: ${missing.join(' | ')}`;

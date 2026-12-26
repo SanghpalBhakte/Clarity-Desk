@@ -125,8 +125,9 @@ test('ids and their marks survive Backup → restore', async ({ page }) => {
   const [cls] = await wedClasses(page);
 
   await page.evaluate(() => (window as any).navigate('settings'));
+  await page.evaluate(() => (window as any).openSettingsSection('data'));
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: /Export Desk Backup/ }).click();
+  await page.locator('#st-data').getByRole('button', { name: /^Back up/ }).click();
   const file = await (await download).path();
 
   await page.evaluate(() => { localStorage.removeItem('cos_custom_timetable'); localStorage.removeItem('cos_attendance'); });

@@ -113,12 +113,12 @@ test('Change shows the choice again; Settings shows it and can change it', async
   await open(page, { cos_photo_reading: 'device' });
   await page.locator('#ab-photo-note').getByRole('button', { name: 'Change' }).click();
   await expect(page.locator('#ab-photo-choice')).toBeVisible();
-  await page.evaluate(() => { document.getElementById('baseline-modal-backdrop')?.remove(); (window as any).navigateTo('settings'); });
+  await page.evaluate(() => { document.getElementById('baseline-modal-backdrop')?.remove(); (window as any).navigateTo('settings'); (window as any).openSettingsSection('data'); });
 
   const sel = page.locator('#s-photo-reading');
   await expect(sel).toHaveValue('device');
   await sel.selectOption('online');
-  await expect(page.locator('#st-about .st-saved')).toContainText('Saved');
+  await expect(page.locator('#st-data .st-saved')).toContainText('Saved');
   await expect(page.locator('#s-photo-reading-sub')).toContainText('sent to Clarity Desk’s reader online');
   expect(await page.evaluate(() => localStorage.getItem('cos_photo_reading'))).toBe('online');
   await page.reload();

@@ -271,6 +271,7 @@ test.describe('Clarity Desk Visual & Layout Verification', () => {
       await page.locator('#bnav-more').click();
       await page.locator('#more-sheet [data-nav="settings"]').click();
     }
+    await page.locator('#page-settings .st-item[data-st="look"]').click();
     const now = await page.locator(SEL.rootHtml).getAttribute('data-theme');
     const swatch = page.locator('.theme-swatch:not(.palette-swatch)', { has: page.locator('.swatch-name', { hasText: now === 'midnight-ink' ? /^Light$/ : /^Dark$/ }) });
     await swatch.waitFor({ state: 'visible' });

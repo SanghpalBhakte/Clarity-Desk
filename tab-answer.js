@@ -82,7 +82,7 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
   const openTab = (h) => { const a = h && h.querySelector('.active'); return seen(a) ? a : null; };
   const nameOf = (a) => [...a.querySelectorAll('span')].find((s) => (seen(s) || s.classList.contains('cd-lab')) && s.textContent.trim());
   // A sheet, the welcome, or typing on a touch screen: the bar is covered or not being looked at.
-  const busy = () => !!document.querySelector('.modal-backdrop, #onboarding-backdrop, html.more-sheet-open, body.c2-sheeted')
+  const busy = () => !!document.querySelector('.modal-backdrop, #onboarding-backdrop, html.more-sheet-open, body.c2-sheeted, body.st-open')
     || (matchMedia('(pointer: coarse)').matches && !!document.activeElement && document.activeElement.matches('input, textarea, [contenteditable]:not([contenteditable="false"])'));
 
   // The words that go with a part, and the biggest size that fits them. null: they do not fit.
@@ -296,8 +296,9 @@ export function createTabAnswer({ toBox, run, pause, resume, haptic }) {
     uncover();
     if (hadFocus) { const a = openTab(host()); if (a) a.focus({ preventScroll: true }); }
     if (still() || el.parentNode === side) { el.remove(); return; }
-    leaving = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
-    leaving.onfinish = () => { leaving = null; el.remove(); };
+    // Only the fade still running may remove it: "finished" can arrive after the next message is drawn.
+    const bye = leaving = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+    bye.onfinish = () => { if (leaving !== bye) return; leaving = null; el.remove(); };
   }
   function giveUp() { const t = cur; end(); if (t) toBox(t); }
 

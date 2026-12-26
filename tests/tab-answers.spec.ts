@@ -551,6 +551,20 @@ test.describe('Undo is always the newest thing done', () => {
     await tick(p, 9000); expect((await st(p)).phase).toBe(''); await fine(p);
   });
 
+  test('a message that arrives as the last one finishes fading stays', async ({ browser }) => {
+    phoneOnly();
+    const p = await open(browser); await clear(p); await send(p, TALK.say); await tick(p, 700); expect((await st(p)).phase).toBe('say');
+    await p.evaluate(([say]: any) => {
+      const w = window as any, el = document.querySelector('.cd-say')!;
+      w.closeToast(w.toastState.visible, true);
+      el.getAnimations().forEach((a) => a.finish());   // faded out: its "finished" event is on the way
+      w.showToast('Next message', 'done', { tab: say, key: 'done:next', action: { label: 'Undo', fn: () => {} } });
+    }, [TALK.win]);
+    await tick(p, 300);
+    expect(await p.evaluate(() => [document.querySelectorAll('.bottom-nav.cd-on').length, document.querySelectorAll('.cd-say').length])).toEqual([1, 1]);
+    expect((await st(p)).t).toBe('Overall 75.1%'); await fine(p);
+  });
+
   test('keyboard on Undo, then a sheet opens: Undo moves to the box and still leaves in time', async ({ browser }) => {
     laptopOnly();
     const p = await open(browser, { w: 1280 }); await clear(p); await send(p, TALK.say); await tick(p, 5000); await p.keyboard.press('Shift'); await p.locator('.cd-say').focus(); await tick(p, 500);
