@@ -73,16 +73,13 @@ check('report names are all different', new Set(names).size === names.length, `f
 
 // Every browser test file runs in CI. The suites list their files by hand in package.json, and
 // 19 files once sat in no list at all, so CI never ran them (found 2026-12-09).
-// Only post-deploy-smoke checks the live sites, so it runs at ship time (test:smoke), not here.
-const NOT_IN_CI = { 'post-deploy-smoke.spec.ts': 'checks the live sites; ship runs it' };
+// Run the four post-deploy checks locally too, so a moved control fails before shipping.
 const scripts = JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts;
 const ciScripts = SUITES.flatMap((j) => [...text(j).matchAll(/run: npm run ([\w:-]+)(?: -- --shard=\d+\/\d+)?\s*$/gm)].map((m) => m[1]));
 const ciText = ciScripts.map((s) => scripts[s] || '').join(' ');
 const specs = fs.readdirSync('tests').filter((f) => f.endsWith('.spec.ts'));
-const missing = specs.filter((f) => !NOT_IN_CI[f] && !ciText.includes(`tests/${f}`));
+const missing = specs.filter((f) => !ciText.includes(`tests/${f}`));
 check('every tests/*.spec.ts runs in a CI suite', !missing.length, `add to a suite in package.json: ${missing.join(', ')}`);
-const stale = Object.keys(NOT_IN_CI).filter((f) => !specs.includes(f));
-check('the not-in-CI list names only files that exist', !stale.length, `gone: ${stale.join(', ')}`);
 
 // Every tests/verify_*.mjs runs too: in npm test (tests/unit-tests.json) or a CI suite script.
 // verify_semester_local.mjs sat in neither and only ran by hand (found 2026-12-20, #668).
