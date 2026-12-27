@@ -18,6 +18,12 @@ My timetable came as a photo in the class WhatsApp group, deadlines got lost in 
 - Track attendance (still being reworked)
 - Works offline. Sign-in is optional and only syncs your data.
 
+## When the class group changes its mind
+
+If a teacher posts a quiz and then cancels it, neither message should add a task. If the teacher says it hasn’t been cancelled, the original quiz should stay selected. [That one needed a second pass.](https://github.com/SanghpalBhakte/Clarity-Desk/commit/805c1622dd46de0c9c75844835ada91692cb410b)
+
+[See the browser tests for cancellations, time changes and offline imports](tests/paste-circular.spec.ts).
+
 ## How it's built
 
 Plain JavaScript with no build step, Firebase (optional, for sync), a service worker for offline use, small Cloudflare Workers for feedback and reminders, and Playwright tests.
