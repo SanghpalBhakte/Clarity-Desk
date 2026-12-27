@@ -28,7 +28,7 @@ If a teacher posts a quiz and then cancels it, neither message should add a task
 
 Plain JavaScript with no build step, Firebase (optional, for sync), a service worker for offline use, small Cloudflare Workers for feedback and reminders, and Playwright tests.
 
-I decide what goes in, design the screens and test them. Most of the code is written with Claude Code, which is why it shows up as a co-author on commits.
+I decide how Clarity Desk should work, design the screens and try out changes myself. Claude Code writes the application code and automated tests. That’s why you’ll see Claude listed as a co-author on commits.
 
 ## Run it locally
 
