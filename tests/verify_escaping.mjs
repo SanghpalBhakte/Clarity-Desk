@@ -65,6 +65,11 @@ for (const [re, what] of RAW) {
   check(`no ${what}`, hits.length === 0 || hits.join(', '));
 }
 check('scanners.js: subject options are escaped', !/<option value="\$\{(s\.name|r\.subject)\}/.test(scanners) || 'raw option value');
+// formatDisplayTime returns text it cannot read as a time unchanged, and a restored
+// backup's class time is not checked, so Today's HTML escapes it.
+for (const fn of ['c2RowHTML', 'c2WayBackSheetHTML']) {
+  check(`${fn}: class time is escaped`, (fnSrc(fn) && !/\$\{formatDisplayTime\(/.test(fnSrc(fn))) || 'bare ${formatDisplayTime(…)}');
+}
 
 console.log(`\nESCAPING: ${passed}/${total} passed`);
 if (passed !== total) process.exit(1);
