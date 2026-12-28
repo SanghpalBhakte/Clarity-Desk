@@ -10343,6 +10343,10 @@ const USAGE_SETUP_RE = /^(welcome_choice\/(scan|photo|paste|manual|task|self)|st
 const USAGE_REFS = ['reel', 'shorts', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
+// GoatCounter refuses more than 4 counts a second from one network and browser, and sendBeacon
+// can't see that. So counts leave one at a time, slow enough for two phones on one Wi-Fi.
+const USAGE_GAP_MS = 600;
+let _usageTimer = 0;
 let _scanStartedAt = 0;
 
 function loadUsage() {
@@ -10393,20 +10397,29 @@ function trackUsage(name, ...parts) {
   if (!path) return false;
   if (USAGE_SETUP_RE.test(path)) trackSetupStarted();
   if (USAGE_SPLIT.includes(name)) path += `/${Array.from({ length: 4 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
-  if (sendUsagePath(path)) return true;
-  // Offline: keep it for later, at most the latest 30.
   const u = loadUsage();
+  if (!_usageTimer && !u.queue.length && sendUsagePath(path)) { usageWait(); return true; }
+  // Kept until its turn, or until back online: at most the latest 30.
   u.queue = [...u.queue, path].slice(-USAGE_QUEUE_MAX);
-  safeSetStorage(KEY_USAGE, u);
-  return false;
+  if (!safeSetStorage(KEY_USAGE, u)) return sendUsagePath(path);   // storage full: it can't wait
+  flushUsageQueue();
+  return true;
 }
 
+// Sends the oldest waiting count, then the next after the gap. It leaves the list first, so a
+// phone that can't save never sends the same one again and again.
 function flushUsageQueue() {
-  if (!usageActive()) return;
+  if (_usageTimer || !usageActive() || navigator.onLine === false) return;
   const u = loadUsage();
   if (!u.queue.length) return;
-  u.queue = u.queue.filter(path => !sendUsagePath(path));
-  safeSetStorage(KEY_USAGE, u);
+  const [path, ...rest] = u.queue;
+  if (!safeSetStorage(KEY_USAGE, { ...u, queue: rest })) return;
+  if (!sendUsagePath(path)) { safeSetStorage(KEY_USAGE, u); return; }
+  usageWait();
+}
+
+function usageWait() {
+  _usageTimer = setTimeout(() => { _usageTimer = 0; flushUsageQueue(); }, USAGE_GAP_MS);
 }
 
 // One-time events (first class saved): sent once per device.
@@ -12805,7 +12818,7 @@ function todayFocusHTML({ dayClasses, attendanceData, dateStr, currentMin, dayId
 function dayBarShortName(c) {
   const subject = String(c.subject || 'Class');
   if (subject.includes('+')) return 'Lab';                     // a combined lab row
-  if (c.code) return String(c.code);
+  if (shownCode(c.code)) return shownCode(c.code);
   const code = (subject.match(/\(([A-Z][A-Z0-9-]{1,6})\)/) || [])[1];
   if (code) return code;
   const words = subject.replace(/\(.*?\)/g, ' ').split(/\s+/).filter(Boolean);
@@ -12926,6 +12939,10 @@ function saveStripLabel(subjectName, label) {
 // A course number ("MGM51OEL115", "CS 301"): letters and digits, 5+ characters. Never shown as a subject's name.
 const isCourseNumber = (code) => { const c = String(code || '').replace(/[\s-]/g, ''); return c.length >= 5 && /\d/.test(c) && /[A-Za-z]/.test(c); };
 
+// "SUB" is what a class typed without a code is saved with. It is part of its marks' keys, so it
+// stays saved, but it is no subject's name: screens treat it as no code.
+const shownCode = (code) => { const c = String(code || '').trim(); return c.toUpperCase() === 'SUB' ? '' : c; };
+
 // A subject's short name on Tasks, Subjects and Today (display only; the stored code never changes).
 // The student's own name (cos_strip_labels) wins; then the code as before (DS, PBST, OS Lab), unless it is
 // a course number; then initials from the full name ("Art of Public Speaking" -> "APS").
@@ -12933,14 +12950,14 @@ function subjectShortName(name, code, own) {
   const key = stripSubjectKey({ subject: name || code });
   const mine = (own || loadStripLabels())[key];
   if (mine) return mine;
-  const c = String(code || '').trim();
+  const c = shownCode(code);
   if (c && !isCourseNumber(c)) return c;
   if (Object.prototype.hasOwnProperty.call(STRIP_SHORT_FORMS, key)) return STRIP_SHORT_FORMS[key];
   const forms = deriveShortForms(key);
   return forms[forms.length - 1] || key || c;
 }
 // Today's sentences: a class with no code keeps its full name ("Maths III at 9:00 AM").
-const classShortName = (c) => (c && c.code ? subjectShortName(c.subject, c.code) : (loadStripLabels()[stripSubjectKey(c)] || String((c && c.subject) || '')));
+const classShortName = (c) => (c && shownCode(c.code) ? subjectShortName(c.subject, c.code) : (loadStripLabels()[stripSubjectKey(c)] || String((c && c.subject) || '')));
 
 // Labels to try for one class, best first. A student's own strip name is the only candidate when set.
 function stripLabelCandidates(entry, own) {
@@ -12961,7 +12978,7 @@ function stripLabelCandidates(entry, own) {
   const isLab = stripIsLab(entry);
   const name = stripSubjectKey(entry);
   const full = isLab && !/\b(labs?|laborator(y|ies)|practicals?)$/i.test(name) ? name + ' Lab' : name;
-  const rawCode = String((entry && entry.code) || '').trim();
+  const rawCode = shownCode(entry && entry.code);
   const course = STRIP_COURSE_NO.test(rawCode) ? rawCode : '';
   // Only a real short form counts as a code: not a batch tag ("A2"), "Lab"/"Theory", or a course number.
   const code = rawCode && !course && /^[A-Za-z][A-Za-z&]{1,7}$/.test(rawCode)
@@ -19640,7 +19657,7 @@ function showBaselineModal(preselectedSubject = null, initialTab = 'manual') {
   if (subjects.length > 0) {
     optionsHTML = subjects.map(s => {
       const isSel = s === activeSubj;
-      return `<option value="${escAttr_cd(s.name)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)} (${escHtml_cd(s.code || 'No Code')})</option>`;
+      return `<option value="${escAttr_cd(s.name)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)} (${escHtml_cd(shownCode(s.code) || 'No Code')})</option>`;
     }).join('') + `<option value="__new__">+ Add New Subject…</option>`;
   }
 
@@ -19905,7 +19922,7 @@ function scannerDeps() {
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus, planErpFigures,
     normalizeSubjectIdentity, photoReading, reencodeDataUrl,
     renderPage, saveErpFigures, showUndoToast,
-    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE,
+    showBaselineModal, shownCode, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE,
     triggerAttendancePhotoScan,
     get _isOcrBusy() { return _isOcrBusy; },
     set _isOcrBusy(v) { _isOcrBusy = v; },
@@ -20610,7 +20627,7 @@ function renderDeclutterPreviewModal(plan, userBatch) {
     <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--surface-2);border-radius:6px;margin-bottom:6px">
       <div>
         <div style="font-weight:600;font-size:var(--text-md);color:var(--text-primary)">${escHtml_cd(s.name)}</div>
-        <div style="font-size:var(--text-sm);color:var(--text-muted)">${escHtml_cd(s.code || 'No Code')} · ${s.slotsCount} slot${s.slotsCount!==1?'s':''}/wk ${s.room ? `· ${escHtml_cd(s.room)}` : ''}</div>
+        <div style="font-size:var(--text-sm);color:var(--text-muted)">${escHtml_cd(shownCode(s.code) || 'No Code')} · ${s.slotsCount} slot${s.slotsCount!==1?'s':''}/wk ${s.room ? `· ${escHtml_cd(s.room)}` : ''}</div>
       </div>
       <span class="type-badge" style="font-size:var(--text-xs);padding:2px 8px;text-transform:capitalize">
         ${s.type}
@@ -21780,7 +21797,7 @@ function showTimetableEntryModal(day = state.ttDay, idx = null) {
         </div>
         <div class="form-group">
           <label class="form-label">Subject Code</label>
-          <input type="text" class="form-input" id="tte-code" placeholder="e.g. DS" value="${item ? (item.code || '').replace(/"/g, '&quot;') : ''}">
+          <input type="text" class="form-input" id="tte-code" placeholder="e.g. DS" value="${item ? shownCode(item.code).replace(/"/g, '&quot;') : ''}">
         </div>
       </div>
 
@@ -22602,7 +22619,7 @@ function showAddTaskModal(editTaskId = null, prefilledSubject = null, defaultTyp
   const subjectOptions = subjectsList.map(s => {
     const val = `${s.name}|||${s.code}`;
     const isSel = (editTask && (editTask.code === s.code || editTask.subject === s.name)) || (prefilledSubject && (prefilledSubject.toLowerCase() === s.name.toLowerCase() || prefilledSubject.toLowerCase() === s.code.toLowerCase()));
-    return `<option value="${escAttr_cd(val)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)} (${escHtml_cd(s.code)})</option>`;
+    return `<option value="${escAttr_cd(val)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)}${shownCode(s.code) ? ` (${escHtml_cd(shownCode(s.code))})` : ''}</option>`;
   }).join('');
 
   // Subject / Category is subjects + one "General". A task saved under the
@@ -23122,7 +23139,7 @@ function vaultDeps() {
     VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm, dismissToast, formatBytes,
     getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile,
     isVaultPlaceholder, jsArg_cd, loadCustomLinks, renderLinks, reportFormErrors, saveCustomLinks,
-    showToast, showUndoToast, vaultBytesId, vaultDeleteUnusedBlob, vaultEsc, vaultFileId,
+    shownCode, showToast, showUndoToast, vaultBytesId, vaultDeleteUnusedBlob, vaultEsc, vaultFileId,
     vaultFileMaxBytes, vaultFileTooBigMessage, vaultIconForUrl, vaultIdbEntry, vaultIdbMissing,
     vaultPlaceholderFetchable, vaultPlaceholderHere, vaultReadDataUrl, vaultSafeUrl, vaultStoreFile,
     vaultViewKind, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls,

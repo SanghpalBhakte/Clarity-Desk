@@ -30,7 +30,7 @@ const code = appSrc.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*['"];?/g, `
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = [];
   const NOTICES = [];
 `);
-const app = new Function(`${code}\n return { deriveShortForms, stripLabelCandidates, layoutStrip, getCanonicalSubjectCode, subjectShortName, classShortName };`)();
+const app = new Function(`${code}\n return { deriveShortForms, stripLabelCandidates, layoutStrip, getCanonicalSubjectCode, subjectShortName, classShortName, shownCode };`)();
 let fails = 0;
 const check = (name, ok) => { if (!ok) { fails++; console.error('FAIL', name); } else console.log('ok  ', name); };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -181,6 +181,12 @@ check('no code -> initials from the name', app.subjectShortName('Art of Public S
 check('own name wins over code and initials', app.subjectShortName('Art of Public Speaking', 'MGM51OEL115', { 'Art of Public Speaking': 'Talk' }) === 'Talk');
 check('Today sentence: no code keeps the full name', app.classShortName({ subject: 'Maths III', code: '' }) === 'Maths III');
 check('Today sentence: course number -> initials', app.classShortName({ subject: 'Art of Public Speaking', code: 'MGM51OEL115' }) === 'APS');
+
+// A class typed without a code is saved with the filler code SUB. It is never shown as the subject's name.
+check('filler code SUB -> the name, as with no code', app.subjectShortName('Maths', 'SUB', {}) === 'Maths' && app.subjectShortName('Art of Public Speaking', 'SUB', {}) === 'APS');
+check('filler code SUB: Today sentence keeps the full name', app.classShortName({ subject: 'Maths III', code: 'SUB' }) === 'Maths III');
+check('filler code SUB is not a day strip label', !app.stripLabelCandidates({ subject: 'Fluid Mechanics', code: 'SUB' }).includes('SUB'));
+check('shownCode: filler is blank, real codes stay', app.shownCode('SUB') === '' && app.shownCode(' sub ') === '' && app.shownCode('SUBS') === 'SUBS' && app.shownCode('DS') === 'DS' && app.shownCode(undefined) === '');
 
 if (fails) { console.error(`${fails} strip check(s) failed`); process.exit(1); }
 console.log('All strip label checks passed.');

@@ -18,7 +18,7 @@ export function createVaultUi(deps) {
   const {
     THIS_PHONE, VAULT_BULK_MAX_ROWS, VAULT_FILE_MAX_BYTES, VAULT_FULL_MESSAGE, VAULT_IMPORT_LABEL_MAX, VAULT_MISSING_MESSAGE, VAULT_NO_ROOM_MESSAGE, appConfirm,
     dismissToast, formatBytes, getCanonicalSubjectKey, getResourceIcon, icons, isVaultDeviceFile, isVaultIdbFile, isVaultPlaceholder, jsArg_cd,
-    loadCustomLinks, renderLinks, reportFormErrors, saveCustomLinks, showToast, showUndoToast, vaultBytesId, vaultDeleteUnusedBlob, vaultEsc, vaultFileId,
+    loadCustomLinks, renderLinks, reportFormErrors, saveCustomLinks, shownCode, showToast, showUndoToast, vaultBytesId, vaultDeleteUnusedBlob, vaultEsc, vaultFileId,
     vaultFileMaxBytes, vaultFileTooBigMessage, vaultIconForUrl, vaultIdbEntry, vaultIdbMissing, vaultPlaceholderFetchable, vaultPlaceholderHere,
     vaultReadDataUrl, vaultSafeUrl, vaultStoreFile, vaultViewKind, waGuessLinkSubject, waLinkSubjects, waNormUrl, waSavedLinkUrls, wireBackdropClickClose
   } = deps;
@@ -282,7 +282,7 @@ export function createVaultUi(deps) {
             <span class="link-subject-title" title="${vaultEsc(s.subject)}">${vaultEsc(s.subject)}</span>
             <span class="link-subject-count">${all.length} item${all.length !== 1 ? 's' : ''}</span>
           </button>
-          <span class="link-code">${vaultEsc(s.code)}</span>
+          ${shownCode(s.code) ? `<span class="link-code">${vaultEsc(s.code)}</span>` : ''}
           <div class="link-subject-actions">${vaultRowMenu(`More for ${vaultEsc(s.subject)}`, [
             ['Rename subject', `editLinkSubject(${si})`],
             ['Delete subject', `deleteLinkSubject(${si})`, true],

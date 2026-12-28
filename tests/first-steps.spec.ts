@@ -8,7 +8,7 @@ test.use({ serviceWorkers: 'block' });
 
 for (const counting of [true, false]) {
   test(`first steps are ${counting ? 'each counted once' : 'not counted when switched off'}`, async ({ page, baseURL }) => {
-    const counts: string[] = [];
+    const counts: string[] = [], at: number[] = [];
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript((optOut) => {
@@ -17,7 +17,7 @@ for (const counting of [true, false]) {
     }, !counting);
     await page.context().route('**/*', async (r) => {
       const url = new URL(r.request().url());
-      if (url.hostname.endsWith('goatcounter.com')) { counts.push(url.searchParams.get('p')!); return r.fulfill({ status: 200, body: '' }); }
+      if (url.hostname.endsWith('goatcounter.com')) { counts.push(url.searchParams.get('p')!); at.push(performance.now()); return r.fulfill({ status: 200, body: '' }); }
       if (url.origin !== LIVE) return r.abort();
       return r.fulfill({ response: await r.fetch({ url: baseURL + url.pathname + url.search }) });
     });
@@ -39,6 +39,7 @@ for (const counting of [true, false]) {
     await now(['first_open/new/shorts', 'setup_started/shorts']);
     await page.getByTestId('add-task-modal').getByRole('button', { name: 'Add to Today' }).click();
     await now(['first_open/new/shorts', 'setup_started/shorts', 'first_task_saved/shorts']);
+    await page.locator('#reminder-sheet-backdrop').getByRole('button', { name: 'OK' }).click();   // offered once, after the first deadline
 
     // First class, typed in, then marked.
     await page.evaluate(() => (window as any).setupAddClasses());
@@ -49,6 +50,7 @@ for (const counting of [true, false]) {
     await page.evaluate(() => (window as any).navigate('dashboard'));
     await now(['first_open/new/shorts', 'setup_started/shorts', 'first_task_saved/shorts', 'first_class_saved/shorts']);
     await page.locator('#page-dashboard').getByRole('button', { name: /Present/ }).first().click();
+    await expect(page.getByText(/^Maths · Present/).first()).toBeVisible();   // typed without a code: the name, not "SUB"
     const four = ['first_open/new/shorts', 'setup_started/shorts', 'first_task_saved/shorts', 'first_class_saved/shorts', 'first_mark_saved/shorts'];
     await now(four);
     const desk = () => page.evaluate(() => ['cos_attendance', 'cos_custom_tasks', 'cos_custom_timetable'].map((k) => localStorage.getItem(k)).join('|'));
@@ -63,6 +65,8 @@ for (const counting of [true, false]) {
     await page.waitForTimeout(500);
     await now([...four, 'day2_return/shorts', 'day7_return/shorts']);
     if (!counting) expect(counts).toEqual([]);
+    // GoatCounter refuses the fifth in a second, so one phone never comes near it.
+    expect(Math.max(0, ...at.map((t) => at.filter((x) => x >= t && x < t + 1000).length))).toBeLessThan(4);
     expect(errors).toEqual([]);
   });
 }
