@@ -10334,8 +10334,12 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'name_given', 'name_skipped', 'tour_step', 'tour_done', 'tour_skipped', 'ref_visit', 'first_open',
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
   'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
-  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active', 'start_shown', 'start_choice'];
-const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active'];
+  'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active', 'start_shown', 'start_choice',
+  'setup_started', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'day7_return', 'app_installed'];
+const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active', 'ref_visit', 'first_open', 'setup_started',
+  'first_class_saved', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'app_installed', 'day2_return', 'day7_return', 'week4_return', 'attendance_two_weeks'];
+// The taps that mean a student began setting up (looking around and logging in don't).
+const USAGE_SETUP_RE = /^(welcome_choice\/(scan|photo|paste|manual|task|self)|start_choice\/(photo|type|task)|timetable_link_opened|scan_started)$/;
 const USAGE_REFS = ['reel', 'shorts', 'linkedin', 'insta-story'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
@@ -10387,6 +10391,7 @@ function trackUsage(name, ...parts) {
   if (!usageActive()) return false;
   let path = usageEventPath(name, parts);
   if (!path) return false;
+  if (USAGE_SETUP_RE.test(path)) trackSetupStarted();
   if (USAGE_SPLIT.includes(name)) path += `/${Array.from({ length: 4 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
   if (sendUsagePath(path)) return true;
   // Offline: keep it for later, at most the latest 30.
@@ -10412,6 +10417,28 @@ function trackUsageOnce(flag, name, ...parts) {
   u.once[flag] = true;
   safeSetStorage(KEY_USAGE, u);
   trackUsage(name, ...parts);
+}
+
+// The first steps, only for students who are new since these counts began (once.steps),
+// so a desk that was already full does not count as a first anything.
+function trackSetupStarted() {
+  const u = loadUsage();
+  if (u.once.steps) trackUsageOnce('setup', 'setup_started', u.ref);
+}
+
+// Looked up when Today draws, from what is already saved. Reads the desk, never changes it:
+// that a class was marked, not which class or what mark.
+function trackFirstSteps() {
+  if (!usageActive()) return;
+  const u = loadUsage(), { once } = u;
+  const timetable = hasAnyTimetable();
+  if (timetable) trackUsageOnce('firstClass', 'first_class_saved', u.ref);
+  if (!once.steps) return;
+  const task = loadCustomTasks().length > 0;
+  if (timetable || task) trackSetupStarted();
+  if (task) trackUsageOnce('firstTask', 'first_task_saved', u.ref);
+  if (!once.firstMark && attendanceWeeksMarked(1)) trackUsageOnce('firstMark', 'first_mark_saved', u.ref);
+  if (!once.reminders && typeof Notification !== 'undefined' && Notification.permission === 'granted' && loadNotifPrefs().enabled) trackUsageOnce('reminders', 'reminders_on', u.ref);
 }
 
 // Once per device: a timetable that came from a Timetable link was saved.
@@ -10500,9 +10527,10 @@ function trackAppOpen() {
     u.firstOpen = today;
     const existing = hasExistingUserData();
     if (existing) { u.day2 = true; u.once.firstClass = true; u.once.attTwoWeeks = true; }
-    else u.ref = usageRef(location.search);   // the link that brought a new student: first class and next day say it
+    else { u.ref = usageRef(location.search); u.once.steps = true; }   // the link that brought a new student: every first step says it
     safeSetStorage(KEY_USAGE, u);
-    trackUsage('first_open', existing ? 'existing' : 'new');
+    // An iPhone keeps a home screen copy's desk apart from Safari's: the same student, not a new one.
+    trackUsage('first_open', existing ? 'existing' : dev.os === 'ios' && dev.standalone ? 'home_screen' : 'new', u.ref);
   } else if (!u.day2 && today > u.firstOpen) {
     u.day2 = true;
     safeSetStorage(KEY_USAGE, u);
@@ -10510,7 +10538,9 @@ function trackAppOpen() {
   }
   // Habit signals, each sent once per device. Read-only: nothing here changes attendance data.
   // trackUsageOnce re-reads cos_usage, so it is safe after the saves above.
-  if (u.firstOpen && usageDaysBetween(u.firstOpen, today) >= 28) trackUsageOnce('week4', 'week4_return');
+  if (u.once.steps && dev.standalone) trackUsageOnce('installed', 'app_installed', u.ref);
+  if (u.once.steps && usageDaysBetween(u.firstOpen, today) >= 7) trackUsageOnce('day7', 'day7_return', u.ref);
+  if (u.firstOpen && usageDaysBetween(u.firstOpen, today) >= 28) trackUsageOnce('week4', 'week4_return', u.ref);
   if (!u.once.attTwoWeeks && attendanceWeeksMarked(2) >= 2) trackUsageOnce('attTwoWeeks', 'attendance_two_weeks');
   trackWeekActive();
   flushUsageQueue();
@@ -16522,7 +16552,7 @@ function renderDashboard() {
   if ((c2Drag && c2Drag.moved) || (c2Turn && c2Turn.moved)) { c2RerenderPending = true; return; }
   c2DrawnPhone = c2Phone();
   liveProfile    = loadProfile();
-  if (usageActive() && hasAnyTimetable()) trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref);
+  try { trackFirstSteps(); } catch (e) { console.warn('[Usage] skipped:', e); }
   maybeShowCountdownCelebration();
   const now      = new Date();
   const dateStr  = todayStr();
@@ -23553,7 +23583,7 @@ function renderSettings() {
       <div class="st-f st-photo"><label class="form-label" for="s-photo-reading">Reading photos</label>
         <select class="form-input" id="s-photo-reading">${stOptions([...(photoReading() ? [] : [['', 'Ask on my first scan']]), ['device', `Read on ${THIS_PHONE}`], ['online', 'Read online']], photoReading() || '')}</select>
         ${stNote(`<span id="s-photo-reading-sub">${photoReading() ? photoReadingNote() : 'Not chosen yet: your first photo scan asks.'}</span> Pasted text you scan is sent to an AI service to be read. Nothing is saved until you review it and say yes.`)}</div>
-      ${GOATCOUNTER_CODE ? `<label class="st-row"><span>Share anonymous usage counts<small>Visits, crashes, page speed and steps like "scanned a timetable". No names, no timetable or attendance, no cookies.</small></span><input type="checkbox" id="s-usage"${loadUsage().optOut ? '' : ' checked'} onchange="onUsageToggle(this)"></label>` : ''}
+      ${GOATCOUNTER_CODE ? `<label class="st-row"><span>Share anonymous usage counts<small>Visits, crashes, page speed and first steps, like "scanned a timetable" or "marked a class". Never names, your timetable, which class or what mark. No cookies.</small></span><input type="checkbox" id="s-usage"${loadUsage().optOut ? '' : ' checked'} onchange="onUsageToggle(this)"></label>` : ''}
       <details class="st-aim-subjects"><summary>What is stored, and where</summary>
         ${stNote(`Your timetable, attendance, tasks and Vault files are stored on ${THIS_PHONE} and work offline. Nothing is sold, and there are no ads.`)}
         ${stNote('Signing in is optional. It copies your desk to your own private cloud space so your devices match. Only you can read it.')}
