@@ -13297,7 +13297,7 @@ function c2WayBackSheetHTML(x) {
     const u = up[plan.goal];
     lead = `Back above ${t}% on`;
     big = c2WbDate(u.date);
-    sub = `After the ${formatDisplayTime(u.c.time)} class, if you go to ${plan.need === 1 ? 'it' : `all ${plan.need} marked Go`}.`;
+    sub = `After the ${escHtml_cd(formatDisplayTime(u.c.time))} class, if you go to ${plan.need === 1 ? 'it' : `all ${plan.need} marked Go`}.`;
   } else if (!plan.lost) {
     lead = `Above ${t}% now`;
     big = `Can miss ${Math.max(0, g.safeSkips - plan.skipped)}`;
@@ -13416,7 +13416,7 @@ function c2RowHTML(x, { currentMin, sameTime }) {
     <li class="c2-row${next ? ' next' : ''}${x.state === 'ended' && x.status === 'unset' ? ' needs-mark' : ''}${todaySettling(x.key) ? ' is-settling' : ''}" data-row="${key}"${x.state === 'live' ? ' aria-current="time"' : ''}>
       ${swipe ? `<div class="c2-ul" aria-hidden="true"><span class="c2-ul-l">${icons.check()}Present</span><span class="c2-ul-r"><button type="button" class="ab" tabindex="-1" data-c2-mark="skipped" data-key="${key}">Absent</button><button type="button" class="mo" tabindex="-1" data-c2-open data-key="${key}">More</button></span></div>` : ''}
       <button type="button" class="c2-face"${swipe ? ' data-swipe="class"' : ''} data-key="${key}" aria-haspopup="dialog">
-        <time>${formatDisplayTime(c.time)}</time>
+        <time>${escHtml_cd(formatDisplayTime(c.time))}</time>
         <span class="c2-nm">${c2NameHTML(c)}${subLine ? `<small>${subLine}</small>` : ''}</span>
         ${status}
       </button>
