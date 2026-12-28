@@ -44,7 +44,14 @@ globalThis.localStorage = {
   removeItem: (k) => { delete store[k]; },
   clear: () => { for (const k of Object.keys(store)) delete store[k]; }
 };
-globalThis.setTimeout = () => 0;
+// Counts leave one at a time, with a wait between. Here the wait is over at once, except in the
+// spacing checks, which hold it (holdWaits) and end it by hand.
+const waits = []; let holdWaits = false;
+globalThis.setTimeout = (fn, ms) => {
+  if (!String(fn).includes('flushUsageQueue')) return 0;
+  if (holdWaits) return waits.push([fn, ms]);
+  fn(); return 0;
+};
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
 globalThis.window = globalThis;
@@ -70,17 +77,18 @@ const stubImports = (src) => src.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, trackWeekActive, trackFirstSteps, commitExtractedTimetable, setLink: (v) => { pendingTimetableLink = v; }, flushUsageQueue, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
+const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, trackWeekActive, trackFirstSteps, commitExtractedTimetable, setLink: (v) => { pendingTimetableLink = v; }, flushUsageQueue, releaseWait: () => { _usageTimer = 0; }, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
 const CODE_RE = /const GOATCOUNTER_CODE = '[^']*';/;
 if (!CODE_RE.test(appSrc)) throw new Error('GOATCOUNTER_CODE line not found in app.js');
 const shipped = new Function(`${stubImports(appSrc)}\n${EXPORTS}`)();
 const off = new Function(`${stubImports(appSrc.replace(CODE_RE, "const GOATCOUNTER_CODE = '';"))}\n${EXPORTS}`)();
-const app = new Function(`${stubImports(appSrc.replace(CODE_RE, "const GOATCOUNTER_CODE = 'testsite';"))}\n${EXPORTS}`)();
+const makeApp = new Function(`${stubImports(appSrc.replace(CODE_RE, "const GOATCOUNTER_CODE = 'testsite';"))}\n${EXPORTS}`);
+const app = makeApp();
 
 function seed(extra = {}) {
   for (const k of Object.keys(store)) delete store[k];
   Object.assign(store, extra);
-  sent.length = 0;
+  sent.length = 0; holdWaits = false; waits.splice(0).forEach(([fn]) => fn()); sent.length = 0;
   nav.onLine = true; nav.webdriver = false;
   location.hostname = 'claritydesk.web.app';
   NOW = new RealDate('2026-10-27T10:00:00+05:30').getTime();
@@ -172,6 +180,38 @@ check('Offline events wait (latest 30 kept) and go out when back online', () => 
   app.flushUsageQueue();
   return waiting.length === 30 && waiting[29] === 'welcome_choice/look' && sent.length === 30 && app.loadUsage().queue.length === 0
     ? true : `waiting=${waiting.length} sent=${sent.length} left=${app.loadUsage().queue.length}`;
+});
+
+// GoatCounter refuses more than 4 a second from one network and browser, and the app cannot see it refuse.
+check('Counts made together leave one at a time, spaced so two phones on one Wi-Fi stay under 4 a second', () => {
+  seed(); holdWaits = true; location.search = '?ref=reel';
+  app.trackAppOpen(); app.trackUsage('welcome_shown');
+  location.search = '';
+  const first = sent.length, gaps = [];
+  while (waits.length) { const [fn, ms] = waits.shift(); const n = sent.length; gaps.push(ms); fn(); if (sent.length > n + 1) return `${sent.length - n} left together`; }
+  return first === 1 && gaps.every(ms => ms >= 500) && names().join() === 'app_open/android/browser,ref_visit/reel,first_open/new/reel,welcome_shown'
+    ? true : `first=${first} gaps=${gaps} sent=${names()}`;
+});
+
+check('Closing the app early loses nothing: the rest leaves at the next open, once each', () => {
+  seed(); holdWaits = true;
+  app.trackUsage('welcome_shown'); app.trackUsage('welcome_choice', 'scan');
+  const kept = app.loadUsage().queue.join();
+  waits.length = 0;   // the app is closed before the wait ends
+  const reopened = makeApp();
+  reopened.flushUsageQueue();
+  while (waits.length) waits.shift()[0]();
+  app.releaseWait();
+  return kept === 'welcome_choice/scan' && paths().join() === 'welcome_shown,welcome_choice/scan' && reopened.loadUsage().queue.length === 0
+    ? true : `kept=${kept} sent=${paths()}`;
+});
+
+check('A phone with full storage still counts, and never sends the same count twice', () => {
+  seed({ cos_usage: JSON.stringify({ firstOpen: '2026-10-27', queue: ['scan_failed'] }) }); holdWaits = true;
+  const real = localStorage.setItem, warn = console.warn; localStorage.setItem = () => { throw new Error('full'); }; console.warn = () => {};
+  try { app.trackUsage('welcome_shown'); for (let i = 0; i < 5 && waits.length; i++) waits.shift()[0](); app.flushUsageQueue(); }
+  finally { localStorage.setItem = real; console.warn = warn; }
+  return paths().join() === 'welcome_shown' ? true : `sent=${paths()}`;
 });
 
 check('"Came back on a later day" is sent exactly once', () => {

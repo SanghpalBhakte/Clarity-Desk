@@ -21,7 +21,7 @@ export function createScanners(deps) {
     groupWordsIntoLines, icons, loadAttendanceBaselines, loadSyllabus, planErpFigures,
     normalizeSubjectIdentity, parseSyllabusLine, photoReading, reencodeDataUrl,
     renderPage, renderSyllabusPreviewStep, saveErpFigures, showUndoToast,
-    showBaselineModal, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE = 'this phone',
+    showBaselineModal, shownCode, showToast, state, SYL_MAX_TOPICS, sylEsc, THIS_PHONE = 'this phone',
     triggerAttendancePhotoScan
   } = deps;
 
@@ -1492,7 +1492,7 @@ function renderReviewRowsHTML(rows, subjects) {
     const needsPick = !!r.needsPick || (!sameName && sameCode.length > 1);
     const selected = needsPick ? null : (sameName || sameCode[0] || null);
     const subjectOptionsHTML = (needsPick ? `<option value="" selected>Pick a subject</option>` : '') + subjects.map(s => {
-      return `<option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}" ${s === selected ? 'selected' : ''}>${sylEsc(s.name)} ${s.code ? `(${sylEsc(s.code)})` : ''}</option>`;
+      return `<option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}" ${s === selected ? 'selected' : ''}>${sylEsc(s.name)} ${shownCode(s.code) ? `(${sylEsc(s.code)})` : ''}</option>`;
     }).join('');
 
     const isExisting = needsPick || !!selected;
@@ -1574,7 +1574,7 @@ function addScanReviewRow() {
   const newIdx = container.querySelectorAll('.attendance-review-row').length + Math.floor(Math.random()*1000);
 
   const subjectOptionsHTML = subjects.map(s => `
-    <option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}">${sylEsc(s.name)} ${s.code ? `(${sylEsc(s.code)})` : ''}</option>
+    <option value="${sylEsc(s.name)}|||${sylEsc(s.code || '')}">${sylEsc(s.name)} ${shownCode(s.code) ? `(${sylEsc(s.code)})` : ''}</option>
   `).join('');
 
   const rowDiv = document.createElement('div');
