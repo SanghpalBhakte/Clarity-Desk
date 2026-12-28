@@ -16,8 +16,11 @@ import './_toast-dom-shim.mjs';
 //    and never stops the old-address redirect;
 //  - a week of use (second day, with a timetable or own task) is counted once
 //    per Monday-to-Sunday week, and a saved Timetable link once per device;
-//  - those and "link opened" end in a random part, so classmates on one
-//    phone model and Wi-Fi are not merged into one visit.
+//  - those, "link opened" and every once-per-device step end in a random part,
+//    so classmates on one phone model and Wi-Fi are not merged into one visit;
+//  - the first steps (setup, first class, first mark, first task, reminders, a
+//    week later, home screen) are sent once, only for students who are new since
+//    they were added, and never change what is saved.
 // ==================================================================
 process.env.TZ = 'Asia/Kolkata';
 import fs from 'fs';
@@ -67,7 +70,7 @@ const stubImports = (src) => src.replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]*
   const EMPTY_TIMETABLE = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
   const ASSIGNMENTS = []; const QUICK_LINKS = []; const DEV_UPDATES = []; const NOTICES = [];
 `);
-const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, trackWeekActive, commitExtractedTimetable, setLink: (v) => { pendingTimetableLink = v; }, flushUsageQueue, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
+const EXPORTS = 'return { trackUsage, trackUsageOnce, trackAppOpen, trackWeekActive, trackFirstSteps, commitExtractedTimetable, setLink: (v) => { pendingTimetableLink = v; }, flushUsageQueue, onUsageToggle, loadUsage, addressMoveAction, GOATCOUNTER_CODE };';
 const CODE_RE = /const GOATCOUNTER_CODE = '[^']*';/;
 if (!CODE_RE.test(appSrc)) throw new Error('GOATCOUNTER_CODE line not found in app.js');
 const shipped = new Function(`${stubImports(appSrc)}\n${EXPORTS}`)();
@@ -83,6 +86,10 @@ function seed(extra = {}) {
   NOW = new RealDate('2026-10-27T10:00:00+05:30').getTime();
 }
 const paths = () => sent.map(u => decodeURIComponent(new URL(u).searchParams.get('p')));
+// The same paths without the random ending of the events that have one.
+const shape = (p) => p.replace(/\/[a-z0-9]{4}$/, '');
+const SPLIT = eval(appSrc.match(/const USAGE_SPLIT = (\[[^\]]*\])/)[1]);
+const names = () => paths().map(p => SPLIT.includes(p.split('/')[0]) ? shape(p) : p);
 
 let total = 0, passed = 0; const errors = [];
 function check(name, fn) {
@@ -172,7 +179,7 @@ check('"Came back on a later day" is sent exactly once', () => {
   app.trackAppOpen(); app.trackAppOpen();
   NOW += 86400000; app.trackAppOpen();
   NOW += 86400000; app.trackAppOpen();
-  const d2 = paths().filter(p => p === 'day2_return').length;
+  const d2 = names().filter(p => p === 'day2_return').length;
   const opens = paths().filter(p => p.startsWith('app_open/')).length;
   return d2 === 1 && opens === 4 ? true : `day2=${d2} opens=${opens}`;
 });
@@ -181,17 +188,17 @@ check('"Still here after four weeks" is sent once, on the 28th day and not befor
   seed();
   app.trackAppOpen();
   NOW += 27 * 86400000; app.trackAppOpen();
-  const early = paths().filter(p => p === 'week4_return').length;
+  const early = names().filter(p => p === 'week4_return').length;
   NOW += 86400000; app.trackAppOpen(); app.trackAppOpen();
   NOW += 30 * 86400000; app.trackAppOpen();
-  const later = paths().filter(p => p === 'week4_return').length;
+  const later = names().filter(p => p === 'week4_return').length;
   return early === 0 && later === 1 ? true : `before day 28: ${early}, total: ${later}`;
 });
 
 check('"Marked attendance in two different weeks" needs two weeks, is sent once, and ignores empty days', () => {
   seed();
   app.trackAppOpen();
-  const count = () => paths().filter(p => p === 'attendance_two_weeks').length;
+  const count = () => names().filter(p => p === 'attendance_two_weeks').length;
   store.cos_attendance = JSON.stringify({ '2026-10-27': { a: 'present' }, '2026-10-30': { b: 'absent' } });
   NOW += 86400000; app.trackAppOpen();
   const sameWeek = count();
@@ -209,7 +216,7 @@ check('A student who already had attendance when counting began is not counted f
     cos_attendance: JSON.stringify({ '2026-10-20': { a: 'present' }, '2026-10-27': { a: 'present' } })
   });
   app.trackAppOpen(); app.trackAppOpen();
-  return !paths().includes('attendance_two_weeks') ? true : `sent: ${paths()}`;
+  return !names().includes('attendance_two_weeks') ? true : `sent: ${paths()}`;
 });
 
 check('Habit events send only their fixed names and never write attendance', () => {
@@ -218,7 +225,7 @@ check('Habit events send only their fixed names and never write attendance', () 
   const att = JSON.stringify({ '2026-10-20': { a: 'present' }, '2026-10-27': { a: 'present' } });
   store.cos_attendance = att;
   NOW += 29 * 86400000; app.trackAppOpen();
-  const habit = paths().filter(p => p === 'week4_return' || p === 'attendance_two_weeks');
+  const habit = names().filter(p => p === 'week4_return' || p === 'attendance_two_weeks');
   return habit.length === 2 && store.cos_attendance === att ? true : `habit=${habit} attendanceUnchanged=${store.cos_attendance === att}`;
 });
 
@@ -232,14 +239,14 @@ check('A student who already had a desk is not counted as new', () => {
   app.trackAppOpen();
   NOW += 86400000; app.trackAppOpen();
   app.trackUsageOnce('firstClass', 'first_class_saved');
-  return !paths().includes('day2_return') && !paths().includes('first_class_saved') ? true : `sent: ${paths()}`;
+  return !names().includes('day2_return') && !names().includes('first_class_saved') ? true : `sent: ${paths()}`;
 });
 
 check('First class saved is sent once per device', () => {
   seed();
   app.trackAppOpen();
   app.trackUsageOnce('firstClass', 'first_class_saved'); app.trackUsageOnce('firstClass', 'first_class_saved');
-  return paths().filter(p => p === 'first_class_saved').length === 1 ? true : `sent: ${paths()}`;
+  return names().filter(p => p === 'first_class_saved').length === 1 ? true : `sent: ${paths()}`;
 });
 
 check('cos_usage is the only key written', () => {
@@ -276,7 +283,7 @@ check('A content link tag (?ref=reel) is sent once per device', () => {
   app.trackAppOpen(); app.trackAppOpen();
   location.search = '?ref=linkedin'; app.trackAppOpen();
   location.search = '';
-  const r = paths().filter(p => p.startsWith('ref_visit/'));
+  const r = names().filter(p => p.startsWith('ref_visit/'));
   return r.length === 2 && r.includes('ref_visit/reel') && r.includes('ref_visit/linkedin') ? true : `ref events: ${r}`;
 });
 
@@ -285,7 +292,7 @@ check('A new student from a reel: the day after says the reel; without a link no
     seed(); location.search = search; app.trackAppOpen(); location.search = '';
     const u = JSON.parse(store.cos_usage); const ref = u.ref || '';
     u.firstOpen = '2026-01-01'; store.cos_usage = JSON.stringify(u); app.trackAppOpen();
-    return [ref, paths().filter(p => p.startsWith('day2_return')).join()].join(':');
+    return [ref, names().filter(p => p.startsWith('day2_return')).join()].join(':');
   };
   const got = [nextDay('?ref=shorts'), nextDay(''), nextDay('?ref=evil')].join(' ');
   return got === 'shorts:day2_return/shorts :day2_return :day2_return' ? true : got;
@@ -294,15 +301,15 @@ check('A new student from a reel: the day after says the reel; without a link no
 check('A student who already had a desk is never counted for a reel', () => {
   seed({ cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2026-10-28' }]) });
   location.search = '?ref=reel'; app.trackAppOpen(); location.search = '';
-  return !JSON.parse(store.cos_usage).ref && paths().includes('ref_visit/reel') ? true : store.cos_usage;
+  return !JSON.parse(store.cos_usage).ref && names().includes('ref_visit/reel') ? true : store.cos_usage;
 });
 
 check('The start screen sends only fixed names', () => {
   const lazy = fs.readFileSync(`${ROOT}/start-link.js`, 'utf8');
-  const names = [...new Set([...lazy.matchAll(/deps\.track\('([a-z_]+)'/g)].map(m => m[1]))];
+  const tracked = [...new Set([...lazy.matchAll(/deps\.track\('([a-z_]+)'/g)].map(m => m[1]))];
   const choices = [...lazy.matchAll(/data-do="([a-z]+)"/g)].map(m => m[1]);
   seed(); for (const c of choices) app.trackUsage('start_choice', c); app.trackUsage('start_shown', 'inapp');
-  return names.sort().join() === 'start_choice,start_shown' && choices.length && paths().length === choices.length + 1 ? true : `${names} ${paths()}`;
+  return tracked.sort().join() === 'start_choice,start_shown' && choices.length && paths().length === choices.length + 1 ? true : `${tracked} ${paths()}`;
 });
 
 check('An unknown or hand-typed ?ref value sends nothing', () => {
@@ -314,10 +321,10 @@ check('An unknown or hand-typed ?ref value sends nothing', () => {
 
 check('First open says new or existing, once per device', () => {
   seed(); app.trackAppOpen(); app.trackAppOpen();
-  const a = paths().filter(p => p.startsWith('first_open/'));
+  const a = names().filter(p => p.startsWith('first_open/'));
   seed({ cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2026-10-28' }]) });
   app.trackAppOpen();
-  const b = paths().filter(p => p.startsWith('first_open/'));
+  const b = names().filter(p => p.startsWith('first_open/'));
   return a.length === 1 && a[0] === 'first_open/new' && b.length === 1 && b[0] === 'first_open/existing' ? true : `new=${a} existing=${b}`;
 });
 
@@ -333,10 +340,10 @@ check('Every event is wired to the screen it measures', () => {
     welcome_shown: "trackUsage('welcome_shown')",
     'welcome_choice scan/manual/self/look': ["'welcome_choice', 'scan'", "'welcome_choice', 'manual'", "'welcome_choice', 'self'", "'welcome_choice', 'look'"],
     scan: ["trackUsage('scan_started')", "trackUsage('scan_review_shown'", "trackUsage('scan_failed'"],
-    first_class_saved: "trackUsageOnce('firstClass', 'first_class_saved', loadUsage().ref)",
+    first_steps: ["trackUsageOnce('firstClass', 'first_class_saved', u.ref)", '  try { trackFirstSteps(); }'],
     signin: ["'signin_started', 'google'", "'signin_started', 'email_link'", "'signin_started', create ? 'password_new' : 'password'", "'signin_done', 'google'", "'signin_done', 'email_link'", "'signin_done', 'password'"],
     app_open: 'try { trackAppOpen(); }',
-    week4_return: "trackUsageOnce('week4', 'week4_return')",
+    week4_return: "trackUsageOnce('week4', 'week4_return', u.ref)",
     attendance_two_weeks: "trackUsageOnce('attTwoWeeks', 'attendance_two_weeks')",
     look_button: 'onclick="onboardingLookAround()"',
     settings_toggle: 'onchange="onUsageToggle(this)"',
@@ -347,12 +354,107 @@ check('Every event is wired to the screen it measures', () => {
   return missing.length === 0 ? true : missing.join('; ');
 });
 
+// ── First steps of a new student ─────────────────────────────
+const STEPS = ['setup_started', 'first_class_saved', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'day7_return', 'app_installed'];
+const steps = () => names().filter(p => STEPS.includes(p.split('/')[0]));
+const DESK = {
+  cos_custom_timetable: JSON.stringify({ 1: [{ time: '10:00', end: '11:00', subject: 'Maths', type: 'lecture', batches: [] }], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] }),
+  cos_attendance: JSON.stringify({ '2026-10-27': { maths: 'attended' } }),
+  cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2026-10-30' }]),
+  cos_notif_prefs: JSON.stringify({ enabled: true })
+};
+const allow = (permission) => { globalThis.Notification = { permission }; };
+
+check('A new student: setup, first class, first mark, first task and reminders are each sent once', () => {
+  seed(); allow('default');
+  app.trackAppOpen(); app.trackFirstSteps();
+  const empty = steps().length;
+  app.trackUsage('welcome_choice', 'manual'); app.trackUsage('welcome_choice', 'scan');
+  const tapped = steps().join();
+  Object.assign(store, DESK); allow('granted');
+  for (let i = 0; i < 3; i++) app.trackFirstSteps();
+  const got = steps().sort().join();
+  return empty === 0 && tapped === 'setup_started' && got === 'first_class_saved,first_mark_saved,first_task_saved,reminders_on,setup_started'
+    ? true : `empty=${empty} tapped=${tapped} got=${got}`;
+});
+
+check('Looking around, the example day or logging in is not "started setup"', () => {
+  seed(); app.trackAppOpen();
+  for (const c of ['look', 'explore', 'explore_own', 'sample', 'login']) app.trackUsage('welcome_choice', c);
+  for (const c of ['walk', 'login', 'chrome', 'copy', 'stay']) app.trackUsage('start_choice', c);
+  return steps().length === 0 ? true : `sent: ${steps()}`;
+});
+
+check('Every real way in counts as "started setup"', () => {
+  const ways = [...['scan', 'photo', 'paste', 'manual', 'task', 'self'].map(c => ['welcome_choice', c]), ...['photo', 'type', 'task'].map(c => ['start_choice', c]), ['timetable_link_opened'], ['scan_started']];
+  const missed = ways.filter(w => { seed(); app.trackAppOpen(); app.trackUsage(...w); return steps().join() !== 'setup_started'; });
+  return missed.length === 0 ? true : `missed: ${missed.join(' ')}`;
+});
+
+check('A desk filled from another page still counts setup, so no step is larger than the one before', () => {
+  seed(); allow('default'); app.trackAppOpen();
+  store.cos_custom_tasks = DESK.cos_custom_tasks; app.trackFirstSteps();
+  return steps().sort().join() === 'first_task_saved,setup_started' ? true : `sent: ${steps()}`;
+});
+
+check('Reminders wanted but not allowed by the phone are not counted', () => {
+  const left = ['default', 'denied'].filter(p => { seed(); allow(p); app.trackAppOpen(); store.cos_notif_prefs = DESK.cos_notif_prefs; app.trackFirstSteps(); return steps().length; });
+  delete globalThis.Notification;
+  seed(); app.trackAppOpen(); store.cos_notif_prefs = DESK.cos_notif_prefs; app.trackFirstSteps();
+  return left.length === 0 && steps().length === 0 ? true : `sent for: ${left} ${steps()}`;
+});
+
+check('A current student sends none of the first steps: not with a desk, not after an earlier version', () => {
+  allow('granted');
+  const later = () => { app.trackAppOpen(); app.trackUsage('welcome_choice', 'scan'); app.trackFirstSteps(); NOW += 8 * 86400000; app.trackAppOpen(); return steps().join(); };
+  seed(DESK); const withDesk = later();
+  seed({ ...DESK, cos_usage: JSON.stringify({ firstOpen: '2026-10-05', day2: true, once: { firstClass: true }, queue: [] }) }); const older = later();
+  return withDesk === '' && older === '' ? true : `desk=${withDesk} older=${older}`;
+});
+
+check('"Came back after a week" is sent once, on the 7th day and not before', () => {
+  seed(); app.trackAppOpen();
+  NOW += 6 * 86400000; app.trackAppOpen(); const early = steps().length;
+  NOW += 86400000; app.trackAppOpen(); app.trackAppOpen(); NOW += 5 * 86400000; app.trackAppOpen();
+  return early === 0 && steps().join() === 'day7_return' ? true : `early=${early} got=${steps()}`;
+});
+
+check('Opened from the home screen is counted once; an iPhone copy is not a second new student', () => {
+  const phone = (ua, platform) => { Object.assign(nav, { userAgent: ua, platform }); };
+  const was = { ua: nav.userAgent, platform: nav.platform };
+  const run = () => { seed(); app.trackAppOpen(); nav.standalone = true; app.trackAppOpen(); app.trackAppOpen(); nav.standalone = false; return names().filter(p => /^(first_open|app_installed)/.test(p)).join(); };
+  const android = run();
+  phone('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Version/26.0 Safari/604.1', 'iPhone');
+  seed(); nav.standalone = true; app.trackAppOpen(); nav.standalone = false;
+  const copy = names().filter(p => /^(first_open|app_installed)/.test(p)).join();
+  phone(was.ua, was.platform);
+  return android === 'first_open/new,app_installed' && copy === 'first_open/home_screen,app_installed' ? true : `android=${android} iphone=${copy}`;
+});
+
+check('A new student from a reel says so on every step, from the first open on', () => {
+  seed(); allow('granted'); location.search = '?ref=reel'; app.trackAppOpen(); location.search = '';
+  Object.assign(store, DESK); app.trackFirstSteps();
+  NOW += 28 * 86400000; app.trackAppOpen();
+  const mine = names().filter(p => /^(first_open|day2_return|week4_return)/.test(p)).concat(steps());
+  return mine.length === 9 && mine.every(p => p.endsWith('/reel')) ? true : `sent: ${mine}`;
+});
+
+check('Switched off, no first step goes out; on or off, the desk is never changed', () => {
+  const desk = () => Object.keys(DESK).map(k => store[k]).join('|');
+  seed(); allow('granted'); app.trackAppOpen(); Object.assign(store, DESK); const before = desk();
+  app.onUsageToggle({ checked: false }); sent.length = 0;
+  app.trackFirstSteps(); app.trackUsage('welcome_choice', 'scan'); NOW += 8 * 86400000; app.trackAppOpen();
+  const offSent = sent.length;
+  app.onUsageToggle({ checked: true }); app.trackFirstSteps();
+  delete globalThis.Notification;
+  return offSent === 0 && steps().length > 0 && desk() === before ? true : `off=${offSent} on=${steps()} same=${desk() === before}`;
+});
+
 // ── Weekly active students ───────────────────────────────────
 const TASKS = { cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2027-01-08' }]) };
 const TT = { 1: [{ time: '10:00', end: '11:00', subject: 'Maths', type: 'lecture', batches: [] }], 2: [], 3: [], 4: [], 5: [], 6: [], 0: [] };
 const openOn = (day) => { NOW = new RealDate(`${day}T10:00:00+05:30`).getTime(); app.trackAppOpen(); };
 const weeks = () => paths().filter(p => p.startsWith('week_active/'));
-const shape = (p) => p.replace(/\/[a-z0-9]{4}$/, '');
 
 check('One open day in a week counts nothing; the second counts once; a third adds nothing', () => {
   seed(TASKS);
@@ -435,7 +537,7 @@ check('A save that did not come from a link is not counted', () => {
 
 check('Two identical phones send different paths for the same event', () => {
   const out = [];
-  for (const name of ['timetable_link_opened', 'timetable_link_saved', 'week_active']) {
+  for (const name of SPLIT) {
     seed(); app.trackUsage(name); app.trackUsage(name);
     const [a, b] = paths();
     if (!new RegExp(`^${name}/[a-z0-9]{4}$`).test(a || '') || a === b) out.push(`${name}: ${a} ${b}`);
