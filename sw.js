@@ -18,21 +18,21 @@ let slowUntil = 0;
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/app.min.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/style.min.css',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/app.min.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/style.min.css',
   'firebase-config.js?v=373',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/data.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/desk-assistant.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/scanners.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/timetable-ocr.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/whatsapp-import.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/syllabus-ui.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/vault-ui.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/deadline-import.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/welcome-tour.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/start-link.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/tab-answer.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@3f9645177c64f95b1c6925a3e562e9ecc1c7cc34/dev-notes.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/data.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/desk-assistant.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/scanners.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/timetable-ocr.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/whatsapp-import.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/syllabus-ui.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/vault-ui.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/deadline-import.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/welcome-tour.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/start-link.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/tab-answer.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/dev-notes.js',
   './manifest.json',
   'favicon.ico?v=373',
   'favicon.svg?v=373',
@@ -51,7 +51,7 @@ const PRECACHE_ASSETS = [
 // id did not change from the version already on this phone and downloads only the rest. The note
 // saved in each cache says which ids it holds. No note, no match or a missing file: download.
 const FILE_IDS = {
-  'app.js': '1e389bd31816',
+  'app.js': '06cc3051e8de',
   'style.css': '78bed1727639',
   'data.js': '5b60947a0f85',
   'desk-assistant.js': 'c2c2ea542924',
@@ -64,7 +64,7 @@ const FILE_IDS = {
   'welcome-tour.js': '1a848468ee49',
   'start-link.js': '7cc851c380eb',
   'tab-answer.js': '3f5e6a258360',
-  'dev-notes.js': 'e77244afead9'
+  'dev-notes.js': 'e34f637dcb0d'
 };
 const FILES_NOTE = './app-files.json';
 // The app file a jsDelivr address stands for (app.min.js is app.js), or '' for any other address.
