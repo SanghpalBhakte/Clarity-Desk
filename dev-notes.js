@@ -192,6 +192,42 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u645",
+    date: "2026-12-29",
+    title: "Anonymous counts now show where new students get stuck, never which class or what mark",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A new student's first steps are each counted once: started setup, first class marked, first task saved, reminders on, back after a week, opened from the home screen.",
+    points: [
+      "Classmates on one Wi-Fi are no longer merged into one. The off switch in Settings stops all of it. `npm run usage` prints the steps for the owner."
+    ]
+  },
+  {
+    id: "u644",
+    date: "2026-12-28",
+    title: "Clarify my role in design and manual testing and credit Claude Code for implementation",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Clarify my role in design and manual testing and credit Claude Code for implementation",
+    points: [
+
+    ]
+  },
+  {
+    id: "u643",
+    date: "2026-12-28",
+    title: "Document how cancelled and rescheduled class notices are tested",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Document how cancelled and rescheduled class notices are tested",
+    points: [
+
+    ]
+  },
+  {
     id: "u642",
     date: "2026-12-27",
     title: "At the weekend, Today has one line that marks the week's classes and says how many you can miss",
