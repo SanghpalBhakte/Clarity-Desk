@@ -87,8 +87,10 @@ export function render(s, { from, to, today }) {
     return of < FEW ? `${n} of ${of}` : `${n} (${Math.round(n / of * 100)}%)`;
   };
   const row = ([name, label, goal, after = 0]) => {
-    const why = s.known && !s.known.has(name) ? 'not counted yet' : age < after ? 'too early' : '';
-    const cells = why ? [`-  ${why}`] : cols.map(c => cell(name, c).padEnd(12));
+    // In a period shorter than the wait, anyone counted here first opened the app before it.
+    const n = s.steps[name].all;
+    const why = s.known && !s.known.has(name) ? '-  not counted yet' : age >= after ? '' : n ? `${n}  (started before ${from})` : '-  too early';
+    const cells = why ? [why] : cols.map(c => cell(name, c).padEnd(12));
     return `${label.padEnd(27)}${cells.join('')}${goal && !why ? `goal ${goal}%` : ''}`.trimEnd();
   };
   const t = s.totals;

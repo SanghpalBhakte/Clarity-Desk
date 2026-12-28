@@ -61,6 +61,12 @@ check('A step that cannot have happened yet, or was never counted, is a dash and
   return /too early/.test(line(t, 'Still here in week 4')) && /too early/.test(line(t, 'Came back after a week')) && /not counted yet/.test(line(t, 'Started setup')) ? true : t;
 });
 
+check('Returns by students who started before the period are shown as that, never hidden or set against new students', () => {
+  const t = report({ 'first_open/new': 5, 'week4_return/a1b2': 1, 'week4_return/reel/c3d4': 2 });
+  const w = line(t, 'Still here in week 4');
+  return /\b3\b.*started before 2026-12-01/.test(w) && !/of 5|too early/.test(w) ? true : t;
+});
+
 check('Scans, log ins and crashes are added up', () => {
   const t = report({ 'first_open/new': 5, scan_started: 4, 'scan_review_shown/under10s': 1, 'scan_review_shown/under30s': 2, 'scan_failed/over60s': 1, 'welcome_choice/login': 2, 'app_crash/v372/dashboard/app-min/10-20': 3 });
   return /started 4 → review shown 3 → failed 1/.test(t) && /Log in chosen: 2/.test(t) && /Crashes: 3/.test(t) && /app_crash\/v372\/dashboard/.test(t) ? true : t;
