@@ -1,8 +1,11 @@
 import { test, expect, Page } from '@playwright/test';
+import { oldQuickCheck } from './helpers/quick-check';
 
 // Today C2, Task 3: floating tab bar and large title on a phone, floating sidebar on a laptop.
 
+// Quick check's button is hidden while "Skip a day?" is tried; these layout checks keep its way back working.
 async function open(page: Page, w: number, h: number) {
+  await oldQuickCheck(page);
   await page.setViewportSize({ width: w, height: h });
   // A Thursday morning with classes: after 9 PM with no class left, Today's title says Tomorrow instead.
   await page.clock.setFixedTime(new Date('2026-09-24T10:20:00'));

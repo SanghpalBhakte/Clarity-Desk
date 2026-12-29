@@ -32,9 +32,8 @@ test.describe('Clarity Desk Post-Deploy / Target URL Smoke Suite', () => {
     const title = await page.title();
     expect(title).toContain('Clarity Desk');
 
-    // Verify the app shell renders (the laptop has no top bar strip; Ask Desk is its one fixed control)
-    const topbar = page.locator('.topbar #assistant-toggle-btn, [data-testid="topbar"] #assistant-toggle-btn');
-    await expect(topbar.first()).toBeVisible({ timeout: 10_000 });
+    // Verify the app shell renders (app.js draws Today's add field, so it shows only once the app has started)
+    await expect(page.locator('#quick-add-input:visible').first()).toBeVisible({ timeout: 10_000 });
 
     // Verify zero fatal page errors occurred during boot
     expect(pageErrors, `Unhandled page errors detected: ${pageErrors.map(e => e.message).join('; ')}`).toHaveLength(0);

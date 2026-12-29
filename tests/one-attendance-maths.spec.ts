@@ -124,7 +124,7 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
   // Today: the exact ERP figure in the Attendance panel, the whole number (rounded down) in the quick line.
   async function expectTodayOverall(page: Page, exact: string, whole: string) {
     await expect(page.locator('#page-dashboard .att-stat-figure').first()).toHaveText(new RegExp(`^\\s*${exact.replace('.', '\\.')}%\\s*$`));
-    expect(await page.locator('#page-dashboard .c2-att').first().textContent()).toContain(`Overall ${whole}%`);
+    expect(await page.locator('#page-dashboard .c2-att').first().textContent()).toMatch(new RegExp(`^(Overall )?${whole}% · `));
   }
 
   test('lecture Present, lab Absent: toast, figures and at-risk row each name their scope', async ({ page }) => {
@@ -148,7 +148,7 @@ test.describe('same-code lecture and lab: the lab speaks for itself', () => {
     await expectTodayOverall(page, '73.08', '73');
 
     // Today's sentence: the calculated number, no defaulter-list promise.
-    const sentence = page.locator('#page-dashboard .att-stat-message').first();
+    const sentence = page.locator('#page-dashboard .att-stat-message .c2-att-btn span').first();
     await expect(sentence).toHaveText('Attend the next 2 classes to bring your count to 75%.');
     await expect(page.locator('#page-dashboard')).not.toContainText('defaulter list');
 

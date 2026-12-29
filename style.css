@@ -9081,6 +9081,10 @@ html body .bottom-nav, html body .sidebar {
 .c2-split { content: ""; border-radius: 50%; background: linear-gradient(90deg, var(--c2-ok) 50%, var(--c2-bad) 50%); }
 .c2-att { font-size: 16px; color: var(--c2-mut); margin: 4px 0 0; min-height: 30px; display: flex; align-items: center; }
 .c2-att b { color: var(--c2-ink); font-weight: 600; }
+/* The same words, tappable: they open "Skip a day?" */
+.c2-att-btn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.c2-att-btn small { flex: none; font-size: var(--c2-fs-14); color: var(--c2-ink); }
+.c2-att-btn:focus-visible, .sk button:focus-visible { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; border-radius: 6px; }
 
 /* rows */
 .c2-rows { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -9201,6 +9205,42 @@ html body .bottom-nav, html body .sidebar {
 .c2-wb-row.skip { border-style: dashed; }
 .c2-wb-row.skip .m b { text-decoration: line-through; }
 .c2-wb-row.skip .m small { color: var(--c2-bad); }
+/* Skip a day? (skip-day.js): a calendar page, days crossed off in ink */
+.sk-say { min-height: 84px; margin-top: 8px; }
+.sk-wk, .sk-days { display: grid; grid-template-columns: repeat(var(--sk-cols, 5), minmax(0, 1fr)); }
+.sk-wk { margin-top: 8px; padding-bottom: 6px; border-bottom: 2.5px solid var(--c2-ink); font-size: var(--c2-fs-12); color: var(--c2-mut); }
+.sk-wk span { padding-left: 8px; }
+.sk-d { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; height: 62px; padding: 7px 2px 0 8px; border: 0; border-bottom: 1px solid var(--c2-line); border-radius: 0; background: none; font: inherit; color: var(--c2-ink); text-align: left; }
+.sk-d + .sk-d { box-shadow: -1px 0 0 var(--c2-line); }
+button.sk-d { cursor: pointer; }
+.sk-d b { font-size: 1.25rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.sk-d small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--c2-fs-12); font-weight: 500; color: var(--c2-mut); }
+.sk-d.ok small { color: var(--c2-ok); }
+.sk-d.no small { color: var(--c2-bad); }
+.sk-d.none b { font-weight: 400; color: var(--c2-mut); }
+.sk-d.today b { border-bottom: 2.5px solid var(--c2-ring); }
+.sk-d.today small { margin-top: 2px; }
+.sk-d.gone { background: var(--c2-blk); }
+.sk-d svg { width: calc(100% - 10px); height: 20px; margin-top: 3px; fill: none; stroke: var(--c2-ink); stroke-width: 2.6; stroke-linecap: round; }
+.sk-d svg path { vector-effect: non-scaling-stroke; }
+.sk-clear { min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--c2-fs-14); font-weight: 500; color: var(--c2-ink); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.sk-rows { list-style: none; margin: 0; padding: 0; }
+.sk-rows li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; border-bottom: 1px solid var(--c2-line); }
+.sk-rows li > span:first-child { min-width: 0; }
+.sk-rows li > span:last-child { flex: none; font-variant-numeric: tabular-nums; color: var(--c2-mut); }
+.sk-rows b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-rows small { display: block; font-size: var(--c2-fs-14); color: var(--c2-mut); }
+.sk-rows .go b { font-weight: 700; }
+.sk-rows .go small { color: var(--c2-ink); font-weight: 500; }
+.sk-rows em { font-style: normal; font-weight: 600; color: var(--c2-ink); }
+.sk-rows em.low { color: var(--c2-bad); }
+.sk-note { margin: 12px 0 0; font-size: var(--c2-fs-14); color: var(--c2-mut); }
+.sk-told .cd-bubble { max-width: none; padding: 12px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--c2-fs-16); }
+.sk-told .cd-list li { padding: 10px 0; border: 0; border-bottom: 1px solid var(--c2-line); border-radius: 0; background: none; box-shadow: none; }
+.sk-ask { display: flex; gap: 6px; margin-top: 18px; padding: 5px; border: 1.5px solid var(--c2-ink); border-radius: 18px; }
+.sk-ask input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: var(--c2-fs-16); color: var(--c2-ink); outline: 0; }
+.sk-ask:focus-within { outline: 2.5px solid var(--c2-ring); outline-offset: 2px; }
+.sk-ask button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 99px; background: var(--c2-ink); color: var(--c2-bg); font: inherit; font-weight: 600; cursor: pointer; }
 
 /* class sheet: bottom sheet on phones, a 420 px panel from the right on laptops */
 .c2-scrim { position: fixed; inset: 0; background: var(--c2-scrim); opacity: 0; pointer-events: none; transition: opacity var(--motion-base) var(--ease-calm); z-index: 300; }

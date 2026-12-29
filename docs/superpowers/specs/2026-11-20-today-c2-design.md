@@ -290,7 +290,7 @@ Approved on the #458 board; checked by `tests/polish.spec.ts` with the messy des
 - **Class names never wrap:** the full name if it fits one line, else the longest of `stripLabelCandidates` that does (`c2FitNames`; the full name stays in `data-full`).
 - **Late is one line above Due:** "3 Late · Look through", with the names on one line under it (2026-12-23: without names, students thought a task had not reached Today), covering every task past its date (Look through: Done / Move, "Mark these N done" with Undo). Due lists the rest; "Why this order?" is gone.
 - **Now card:** "In class now · 40 min left" on top; time and room on one line.
-- **Overall line:** "Overall 76% · can miss 3". On a phone the large attendance panel is hidden (the line says it); laptops keep it.
+- **Overall line:** "76% · Thu is safe to miss", which opens "Skip a day?" (2026-12-29-skip-a-day-design.md); "Overall 76% · can miss 3" when the app can't be sure. On a phone the large attendance panel is hidden (the line says it); laptops keep it.
 - **Type scale:** 12, 14, 16, 20, 22, 34 at every width.
 
 ## The way back (Dec 2026, replaces the ring on the now card)

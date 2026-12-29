@@ -70,6 +70,10 @@ const TODAY_STOPS = [
   { targets: ['[aria-label="Open Quick check"]'],
     title: () => 'Quick check',
     text: 'Ask things like "Can I skip tomorrow?" It answers from your own timetable, attendance and tasks.' },
+  // Only once there is attendance: a stop with nothing to point at is left out.
+  { targets: ['.c2-att-btn'],
+    title: () => 'Skip a day?',
+    text: 'This names the next day you can miss. Tap it to see the next three weeks.' },
   // Sidebar first: the phone bar is fixed, so it counts as on screen on laptops too.
   { targets: ['#sidebar-timetable+#sidebar-assignments', '.bottom-nav'],
     title: () => 'Everything else',

@@ -200,7 +200,7 @@ test.describe('Tour Today', () => {
       await page.getByRole('button', { name: 'Tour Today' }).click();
       await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
       const bubble = page.locator('.tour-bubble');
-      await expect(bubble).toContainText('1 of 5');
+      await expect(bubble).toContainText('1 of 4');
       await expect(bubble).toContainText('Your day, at a glance');
       await expect(page.locator('.tour-ghost')).toHaveCount(3);
       await page.locator('.tour-next').click();
@@ -208,14 +208,12 @@ test.describe('Tour Today', () => {
       await expect(bubble).toContainText('You can add attendance later.');
       await expect(page.locator('.tour-ghost')).toHaveCount(0);
       await page.locator('.tour-next').click();
-      await expect(bubble).toContainText('3 of 5');
+      await expect(bubble).toContainText('3 of 4');
       const field = page.locator('#quick-add-input:visible');
       await expect(field).toHaveValue('Assignment due Friday', { timeout: 4000 });
       await expect(page.locator('#today-read')).toContainText('Due Friday');
       await page.locator('.tour-next').click();
       await expect(field).toHaveValue('');
-      await expect(bubble).toContainText('Quick check');
-      await page.locator('.tour-next').click();
       await expect(bubble).toContainText(last);
       for (let k = 0; k < 4; k++) {
         const r = await page.evaluate(() => { const b = document.querySelector('.tour-bubble')!.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; });
