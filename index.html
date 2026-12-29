@@ -52,6 +52,9 @@
       }
     };
   </script>
+  <!-- "See an example day" (./?example): this file swaps in a made-up student's desk before
+       anything but the look above reads the saved one. Without it the page opens as usual. -->
+  <script>if (/[?&]example(&|$)/.test(location.search)) document.write('<script src="example-desk.js?v=374"><\/script>');</script>
   <meta name="description" content="Keep your timetable, attendance, assignments and study links in one place and see what needs doing today. Works offline. Made for college students." />
   <title>Clarity Desk | Timetable, attendance and tasks for college</title>
   <link rel="canonical" href="https://claritydesk.web.app/" />

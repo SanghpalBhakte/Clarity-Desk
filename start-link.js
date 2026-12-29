@@ -375,7 +375,7 @@ export function openStartLink(root, deps) {
   // the camera was open, comes back here, and the link into Chrome carries it.
   if (!deps.welcome) setHash('#start=photo');
   root.innerHTML = `<style>${CSS}</style>
-    <div class="sl-top">${deps.logo}<span>Clarity Desk</span>${deps.example ? '' : '<button type="button" class="sl-login" data-do="login">Log in</button>'}</div>
+    <div class="sl-top">${deps.logo}<span>Clarity Desk</span><button type="button" class="sl-login" data-do="login">Log in</button></div>
     <div class="sl-hall"><canvas aria-hidden="true"></canvas><button type="button" class="sl-walk"></button></div>
     <div class="sl-panel"><div class="sl-say" aria-live="polite"><p class="sl-q" hidden></p><h1></h1></div><div class="sl-acts"></div></div>`;
   const $ = (s) => root.querySelector(s);
@@ -404,7 +404,7 @@ export function openStartLink(root, deps) {
     walk.hidden = true; $('.sl-panel').classList.add('sl-asks');
     acts.innerHTML = `<p class="sl-sub">Your timetable, attendance and deadlines in one place.</p>
       ${last ? go('add', 'Make it my day') : go('next', 'Next door')}
-      <div class="sl-alt">${alt('open', 'Open the app')}${last ? '' : alt('add', 'Add mine')}</div>
+      <div class="sl-alt">${alt('open', 'Open the app')}${last ? alt('example', 'See an example day') : alt('add', 'Add mine')}</div>
       <p class="sl-foot">An example day. Free, no login.${deps.counting ? ' Anonymous usage counts can be turned off in Settings.' : ''}</p>`;
     if (had) $('.sl-go').focus({ preventScroll: true });
   };
@@ -436,7 +436,7 @@ export function openStartLink(root, deps) {
   };
 
   const actions = {
-    login: deps.login, task: deps.deadline, open: deps.openDesk, type: deps.typeItIn, photo: deps.photo, copy: deps.copyLink, add: deps.add,
+    login: deps.login, task: deps.deadline, open: deps.openDesk, type: deps.typeItIn, photo: deps.photo, copy: deps.copyLink, add: deps.add, example: deps.example,
     stay: () => { still = false; deps.stay(); showStart(); }, chrome: () => {}
   };
   root.addEventListener('click', (e) => {

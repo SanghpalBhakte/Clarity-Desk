@@ -21,6 +21,7 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/app.min.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/style.min.css',
   'firebase-config.js?v=374',
+  'example-desk.js?v=374',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/data.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/desk-assistant.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/scanners.js',
