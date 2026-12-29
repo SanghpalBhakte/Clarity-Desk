@@ -70,7 +70,7 @@ const FILE_IDS = {
   'tab-answer.js': '3f5e6a258360',
   'app-update.js': 'd381b7e8d94c',
   'app-back.js': '7210bd399279',
-  'skip-day.js': '46b5d331e565',
+  'skip-day.js': '21c6b34d40bd',
   'dev-notes.js': '0e204f8e9aca'
 };
 const FILES_NOTE = './app-files.json';

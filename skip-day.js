@@ -63,10 +63,13 @@ export function createSkipDay(deps) {
     const targets = new Set([...subs.map(s => s.target), data.overall.target]), at = targets.size === 1 ? `${data.overall.target}% or more` : 'its target';
     const lead = n === 1 ? `${DAY_NAMES[picked[0].date.getDay()]} ${dm(picked[0])} off` : n < 4 ? `${list(picked.map(d => label(d, picked)))} off` : `${n} days off`;
     const names = [...new Set(go.map(x => x.id))];
+    // Already low and not met on these days: missing them doesn't hurt it, but it isn't fine either.
+    const low = Object.keys(walk.subjects).filter(id => { const s = walk.subjects[id]; return data.subjects[id].held && !s.missed.length && s.attended * 100 < data.subjects[id].target * s.held; });
+    const still = !low.length ? '' : low.length === 1 ? ` ${data.subjects[low[0]].name} is still under ${data.subjects[low[0]].target}%.` : ` ${low.length} other subjects are still low.`;
     let big, sub;
     if (!go.length) {
       big = blank.length ? 'Not sure yet' : n === 1 ? 'Yes, you can miss it' : 'Yes, you can miss them';
-      sub = blank.length ? `No attendance saved for ${list(blank.map(id => data.subjects[id].name))}.` : `Every subject stays at ${at}.`;
+      sub = blank.length ? `No attendance saved for ${list(blank.map(id => data.subjects[id].name))}.` : `Every subject you miss stays at ${at}.${still}`;
     } else if (go.length === missed.size) { big = 'No, go in'; sub = n === 1 ? 'You need every class that day.' : 'You need every class on those days.'; }
     else {
       big = go.length === 1 ? `Go to ${data.subjects[go[0].id].short} on ${label(dayOf(go[0]), picked)}` : names.length === 1 ? `Go to ${go.length} ${data.subjects[names[0]].short} classes` : `Go to ${go.length} classes`;

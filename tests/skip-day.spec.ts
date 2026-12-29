@@ -69,6 +69,7 @@ test('two days that are fine alone: it names the one class to go to, and saves n
   await expect(day(page, THU)).toHaveText('31OK');
   await day(page, THU).click();
   await expect(sheet(page).locator('.c2-wb-big')).toHaveText('Yes, you can miss it');
+  await expect(sheet(page).locator('.sk-say')).toContainText(/Every subject you miss stays at 75% or more\.$/);
   await expect(day(page, FRI)).toHaveText('1JAVA');
   await day(page, FRI).click();
   await expect(sheet(page).locator('.c2-wb-big')).toHaveText('Go to JAVA on Thu');
@@ -174,6 +175,15 @@ test('low attendance, no attendance and a break say so plainly', async ({ page }
   await calendar(page);
   await expect(sheet(page).locator('.sk-rows')).toContainText(/Back at 75% on \w{3} \d+ Jan if you go to all/);
   await expect(sheet(page).locator('.sk-d', { hasText: 'Break' })).toHaveCount(2);
+});
+
+test('a subject that is already low is never called fine, even on a day without it', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await open(page, { cos_attendance_baseline: { ...COUNTS, ...have('Maths III', 'M3', 18, 27) } });
+  await calendar(page);
+  await day(page, THU).click();   // no Maths on Thursday
+  await expect(sheet(page).locator('.c2-wb-big')).toHaveText('Yes, you can miss it');
+  await expect(sheet(page).locator('.sk-say')).toContainText('Every subject you miss stays at 75% or more. Maths III is still under 75%.');
 });
 
 test('no attendance saved: Today has no line, and Ctrl+/ asks for the counts', async ({ page }) => {
