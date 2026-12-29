@@ -11758,8 +11758,11 @@ function openFirstPage(page) {
   if (page !== 'dashboard' && PAGES.includes(page) && history.state?.back === undefined) {
     history.replaceState({ back: 0 }, '', window.location.pathname + window.location.search + '#dashboard');
     backSteps = 1;
+  } else if (page === 'subjects' && history.state?.subject) {   // reloaded on a subject: it stays open, or Back would seem to do nothing
+    state.activeSubject = history.state.subject;
+    hubOverList = !!history.state.overList;
   }
-  navigate(page, true);
+  navigate(page, true, true);
 }
 
 let ttDayHeld = false;   // a day was picked for the Timetable from another page (Calendar, Today, a Back step)

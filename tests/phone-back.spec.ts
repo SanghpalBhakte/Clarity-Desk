@@ -126,6 +126,22 @@ test('a subject goes back to where it was opened, by the phone and by the arrow'
   await leaves(page);
 });
 
+test('reloaded on a subject: it stays open, and Back still goes to the list, then Today', async ({ page }) => {
+  await open(page);
+  const name = await page.evaluate(() => Object.values((window as any).state.timetable || {}).flat().map((c: any) => c.subject).find(Boolean) || 'Data Structures');
+  const hub = page.locator('#page-subjects .hub-back');
+  await tab(page, 'subjects');
+  await run(page, `openSubjectHub(${JSON.stringify(name)})`);
+  await expect(hub).toBeVisible();
+  await page.reload();
+  await expect(hub).toBeVisible();
+  await press(page);
+  await expect(hub).toBeHidden();
+  await on(page, 'subjects');
+  await press(page);
+  await on(page, 'dashboard');
+});
+
 test('opened from a reminder: Today, then out', async ({ page }) => {
   await open(page, { address: '/#assignments' });
   await on(page, 'assignments');
