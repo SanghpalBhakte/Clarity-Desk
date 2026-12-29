@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // First-visit fixes: the welcome can be left without choosing, an empty add
 // stays put, missing dates require a choice, and the tour can be replayed.

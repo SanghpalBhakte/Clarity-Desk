@@ -20,14 +20,14 @@ const start = (page: Page) => page.locator('#onboarding-backdrop.sl');
 const heading = (page: Page) => start(page).getByRole('heading', { level: 1 });
 const button = (page: Page, name: string) => start(page).getByRole('button', { name, exact: true });
 
-async function open(page: Page, seed: Record<string, string> = {}, at = '2026-12-28T08:10:00+05:30') {
+async function open(page: Page, seed: Record<string, string> = {}, at = '2026-12-28T08:10:00+05:30', url = LINK) {
   await page.clock.install({ time: new Date(at) });
   await page.addInitScript((d) => {
     if (sessionStorage.getItem('__seeded')) return;
     sessionStorage.setItem('__seeded', '1');
     for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v as string);
   }, seed);
-  await page.goto(LINK);
+  await page.goto(url);
 }
 
 // The link opened again in the same browser (a hash change alone would not reload the app).
@@ -36,9 +36,9 @@ async function reopen(page: Page) {
   await page.goto(LINK);
 }
 
-async function scan(page: Page) {
+async function scan(page: Page, tap = () => button(page, 'Use my timetable photo').click()) {
   const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Use my timetable photo').click();
+  await tap();
   await (await chooser).setFiles(PHOTO);
   await page.locator('#scan-photo-anyway-btn').click();   // the 1x1 photo is too small for the photo check
   await expect(page.locator('#tt-preview-backdrop')).toBeVisible({ timeout: 20_000 });
@@ -184,3 +184,82 @@ for (const size of [{ width: 393, height: 852 }, { width: 360, height: 640 }, { 
     if (size.height >= 640) expect(await start(page).evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
   });
 }
+
+// The same corridor as every new student's first screen (no link): it shows first, asks last.
+test.describe('a new student', () => {
+  const first = (page: Page, seed: Record<string, string> = {}) => open(page, seed, undefined, '/');
+  const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+
+  test('walks three doors, is asked at the last, opens the app, and Today can show it again', async ({ page }) => {
+    await first(page);
+    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
+    await expect(button(page, 'Open the app')).toBeVisible();
+    await expect(page.getByText(/new version/i)).toHaveCount(0);
+    await button(page, 'Next door').click();
+    await expect(heading(page)).toHaveText('Yes. You can miss 3.');
+    await expect(button(page, 'Make it my day')).toHaveCount(0);
+    await button(page, 'Next door').click();
+    await expect(button(page, 'Make it my day')).toBeVisible();
+    await button(page, 'Open the app').click();
+    await expect(start(page)).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'See an example day' }).click();
+    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
+  });
+
+  test('Not now comes back here; a saved photo turns the doors into their own rooms', async ({ page }) => {
+    await stubOnlineReader(page, { schedule: WEEK });
+    await first(page, { cos_photo_reading: 'online' });
+    await page.evaluate(() => { (window as any).Tesseract = { createWorker: async () => ({ recognize: async () => ({ data: { text: '', words: [] } }) }) }; });
+    await button(page, 'Add mine').click();
+    const sheet = page.locator('#add-tt-choice-backdrop');
+    await sheet.getByRole('button', { name: 'Not now' }).click();
+    await expect(start(page)).toHaveJSProperty('inert', false);
+    await button(page, 'Add mine').click();
+    await scan(page, () => sheet.getByRole('button', { name: /Take a photo/ }).click());
+    await page.locator('#tt-preview-backdrop .btn-primary[onclick^="confirmSaveExtractedTimetable"]').click();
+    await expect(heading(page)).toHaveText('Your Monday. First door, 9 AM.');
+    await expect(button(page, 'Add mine')).toHaveCount(0);
+    await button(page, 'Open my desk').click();
+    await expect(page.locator('#page-dashboard')).toContainText('Data Structures');
+  });
+
+  test('without a timetable: one tap to self-study', async ({ page }) => {
+    await first(page);
+    await button(page, 'Add mine').click();
+    await page.getByRole('button', { name: 'I don’t have a timetable' }).click();
+    await expect(start(page)).toHaveCount(0);
+    expect(JSON.parse((await stored(page, 'cos_profile'))!).studyMode).toBe('self');
+    await page.reload();
+    await expect(page.locator('#page-dashboard > *').first()).toBeAttached();
+    await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
+  });
+
+  test('if the file is stuck, the old welcome opens', async ({ page }) => {
+    await page.route('**/start-link.js', () => {});
+    await first(page);
+    await expect(page.locator('#onboarding-backdrop')).toBeAttached();
+    await page.clock.runFor(2600);
+    await expect(page.locator('#onboarding-modal-box .ob-hero')).toBeVisible();
+  });
+
+  test('someone with a desk never sees it', async ({ page }) => {
+    await first(page, { ...MESSY_DESK });
+    await expect(page.locator('#page-dashboard > *').first()).toBeAttached();
+    await page.clock.runFor(500);
+    await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
+  });
+
+  test('fits a 320x568 phone with every button reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await first(page);
+    for (const names of [['Log in', 'Next door', 'Open the app', 'Add mine'], ['Next door'], ['Make it my day', 'Open the app']]) {
+      for (const name of names) {
+        await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+        expect((await button(page, name).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+      }
+      if (names.includes('Next door')) await button(page, 'Next door').click();
+    }
+    expect(await start(page).evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  });
+});

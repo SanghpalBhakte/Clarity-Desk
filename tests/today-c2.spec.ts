@@ -572,10 +572,10 @@ test.describe('modes', () => {
     await expect(today).toContainText('No classes today.');
   });
 
-  test('empty desk: two starting actions and optional attendance and example links', async ({ page }) => {
+  test('empty desk: one starting action and optional attendance and example links', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_custom_timetable: {} });
     const rows = today.locator('.c2-empty .c2-rows');
-    await expect(rows.getByRole('button')).toHaveCount(2);
+    await expect(rows.getByRole('button')).toHaveCount(1);
     const options = today.locator('.c2-empty-alts');
     await expect(options.getByRole('button', { name: 'See an example day' })).toBeVisible();
     await expect(today.locator('.desk-setup-guide')).toHaveCount(0);
@@ -583,8 +583,7 @@ test.describe('modes', () => {
     const choice = page.locator('#add-tt-choice-backdrop');
     await expect(choice).toBeVisible();
     await choice.getByRole('button', { name: 'Not now' }).click();
-    await rows.getByRole('button', { name: 'Add a deadline' }).click();
-    await expect(today.locator('#quick-add-input')).toBeFocused();
+    await expect(today.locator('#quick-add-input')).toBeVisible();
     await options.getByRole('button', { name: 'Add attendance', exact: true }).click();
     const attendance = page.locator('#baseline-modal-backdrop');
     await expect(attendance).toBeVisible();

@@ -74,7 +74,7 @@ const BAD_WORDING = (html) => {
   return m ? `bad wording "${m[0]}" in: ${t.replace(/\s+/g, ' ').trim().slice(0, 120)}` : null;
 };
 const welcomeHtml = () => { MISSING.add('onboarding-backdrop'); globalThis.showOnboardingModal(); MISSING.delete('onboarding-backdrop'); return appended.map(x => x.innerHTML || '').join(''); };
-const welcomeScheduled = () => timers.some((fn) => fn === globalThis.showOnboardingModal);
+const welcomeScheduled = () => timers.some((fn) => fn === globalThis.showWelcome);
 const hist = () => JSON.parse(store.cos_notified_history || '{}');
 const prof = () => JSON.parse(store.cos_profile || '{}');
 const day = (batches) => ({ subject: 'DS', code: 'DS', time: '10:00', end: '11:00', type: batches.length ? 'lab' : 'lecture', batches });
@@ -215,13 +215,13 @@ check('After the name step the welcome never comes back, even mid tour', () => {
 
 // ── Task 3: one timetable card and the "how to add it" dialog ──
 const todayHtml = (app) => { app.state.currentPage = 'dashboard'; app.renderDashboard(); return domCache['page-dashboard'].innerHTML; };
-check('A new Today offers timetable and deadline first, then attendance and an example day', () => {
+check('A new Today asks once for the timetable, then offers attendance and an example day', () => {
   seed(); const html = todayHtml(makeApp());
   const cards = (html.match(/class="c2-empty"/g) || []).length;
   const t = visibleText(html).replace(/\s+/g, ' ');
   const ok = cards === 1 && t.includes('Add timetable') && !html.includes('desk-setup-guide') && html.indexOf('c2-empty') < html.indexOf('quick-add-input')
-    && html.includes('onclick="showAddTimetableChoice()"') && t.includes('Add a deadline') && t.includes('Add attendance')
-    && t.indexOf('Add a deadline') < t.indexOf('Add attendance') && t.includes('See an example day') && !t.includes('Study without a timetable');
+    && html.includes('onclick="showAddTimetableChoice()"') && !t.includes('Add a deadline') && t.includes('Add attendance')
+    && t.indexOf('Add timetable') < t.indexOf('Add attendance') && t.includes('See an example day') && !t.includes('Study without a timetable');
   return ok ? true : `cards=${cards} ${t.slice(0, 160)}`;
 });
 

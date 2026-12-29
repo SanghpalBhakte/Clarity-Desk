@@ -74,7 +74,7 @@ function seed(extra = {}) {
   domCache = {}; timers.length = 0;
   Object.assign(store, extra);
 }
-const welcomeScheduled = () => timers.some((fn) => fn === globalThis.showOnboardingModal);
+const welcomeScheduled = () => timers.some((fn) => fn === globalThis.showWelcome);
 
 let total = 0, passed = 0; const errors = [];
 function check(name, fn) {
