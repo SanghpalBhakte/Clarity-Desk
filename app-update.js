@@ -13,7 +13,7 @@
 
 const AWAY_MS = 5 * 60 * 1000;            // away this long: check again, and update if one is ready
 const CHECK_MS = 30 * 60 * 1000;          // a window left open and in view checks this often
-const REMIND_MS = 24 * 60 * 60 * 1000;    // still waiting after this: one message; "Updated" also leaves then
+const DAY_MS = 24 * 60 * 60 * 1000;       // still waiting after this: one message; "Updated" also leaves then
 const STUCK_MS = 4000;                    // the old version can be held by a request with no answer
 const CALM_MS = 3000;                     // after start-up, or until an open sheet is closed
 const PLACE_MS = 2 * 60 * 1000;           // a place older than this belongs to a reload that never came back
@@ -24,7 +24,6 @@ const ICON = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24
 
 const read = (key) => { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } };
 const write = (key, value) => { try { sessionStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
-const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => { setTimeout(() => no(new Error('too slow')), ms); })]);
 
 // Which version a worker is. null: no answer (a version from before it could say).
 const versionOf = (worker) => new Promise((resolve) => {
@@ -36,23 +35,24 @@ const versionOf = (worker) => new Promise((resolve) => {
 export function createAppUpdate(deps) {
   const sw = navigator.serviceWorker;
   const mine = Number((document.querySelector('script[src*="firebase-config.js?v="]')?.getAttribute('src') || '').split('v=')[1]) || 0;
-  let reg = null;
+  let reg;                  // undefined until the browser answers; null: this browser can't update
   let ready = false;        // a newer version than this page is on the phone
   let updating = '';        // 'tap' or 'quiet' while the new version takes over
   let check = '';           // '', 'asking', 'getting', 'ok', 'offline', 'slow', 'broken'
   let checkedAt = 0;
   let hiddenAt = 0;
   let leaving = false;      // the page is on its way somewhere else (a tapped reminder)
-  // since: when this version began to wait; told: the one message was shown; updated: when it took over.
+  // from: the version of the page it is about; since: when a newer one began to wait; told: the one message
+  // was shown; updated: when this version took over.
   let state = read(STATE_KEY) || {};
   const remember = (next) => { state = next; write(STATE_KEY, state); };
 
   // ── The row and the Settings line ───────────────────────────────
-  const justUpdated = () => !ready && state.updated && Date.now() - state.updated < REMIND_MS;
+  const justUpdated = () => !ready && state.updated && Date.now() - state.updated < DAY_MS;
   function rowWords() {
     if (updating === 'tap') return ['Updating…', ''];
     if (ready) return ['New version', 'Update'];
-    return justUpdated() ? ['Updated', 'What’s new'] : null;
+    return justUpdated() ? ['Updated', 'What’s new', 'done'] : null;
   }
   function drawRow(id, where, make) {
     const words = rowWords();
@@ -64,11 +64,11 @@ export function createAppUpdate(deps) {
       row.id = id;
       row.addEventListener('click', act);
     }
-    const [what, does] = words, name = does ? `${what}: ${does}` : what;
+    const [what, does, done] = words, name = does ? `${what}: ${does}` : what;
     if (row.dataset.tip === name) return;
     row.dataset.tip = name;
     row.setAttribute('aria-label', name);
-    row.toggleAttribute('data-done', what === 'Updated');
+    row.toggleAttribute('data-done', !!done);
     row.innerHTML = id === 'more-version'
       ? `${ICON(20)}<span>${what}</span>${does ? `<b>${does}</b>` : ''}`
       : `${ICON(16)}<span class="nav-label">${what}</span>${does ? `<b class="nav-label">${does}</b>` : ''}${ready && does ? '<span class="nav-alert-dot"></span>' : ''}`;
@@ -86,18 +86,18 @@ export function createAppUpdate(deps) {
     });
     const line = document.getElementById('st-version');
     if (line) { line.style.display = ''; line.innerHTML = lineHTML(); }
-    deps.dot(ready);
+    deps.dot();
   }
   const shippedOn = () => {
     const day = document.querySelector('meta[name="cd-version-date"]')?.content || '';
     return /^\d{4}-\d\d-\d\d$/.test(day) ? new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep') : '';
   };
-  const checkedWhen = () => (Date.now() - checkedAt < 60000 ? 'Checked just now.' : `Checked at ${new Date(checkedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`);
+  const checkedWhen = () => (Date.now() - checkedAt < 60000 ? 'Checked just now.' : `Checked at ${deps.timeLabel(checkedAt)}.`);
   function lineWords() {
     const day = shippedOn(), yours = day ? ` Yours is from ${day}.` : '';
     if (updating === 'tap') return ['Updating…', 'Your desk stays as it is.', ''];
     if (ready) return ['New version ready', 'Takes a second. Your desk stays as it is.', 'Update'];
-    if (!sw || !reg) return ['Your version', day ? `From ${day}. This browser can’t check for a new one here.` : 'This browser can’t check for a new one here.', ''];
+    if (reg === null) return ['Your version', day ? `From ${day}. This browser can’t check for a new one here.` : 'This browser can’t check for a new one here.', ''];
     if (check === 'getting') return ['Getting the new version…', 'You can keep using the app.', ''];
     if (check === 'offline') return ['Couldn’t check for a new version', `You’re offline.${yours}`, 'Try again'];
     if (check === 'slow') return ['Couldn’t check for a new version', `The network is too slow right now.${yours}`, 'Try again'];
@@ -128,7 +128,7 @@ export function createAppUpdate(deps) {
 
   // ── Is there a newer one? ───────────────────────────────────────
   function found() {
-    if (!ready) { ready = true; remember({ since: state.since || Date.now(), told: state.told }); }
+    if (!ready) { ready = true; if (state.from !== mine || !state.since) remember({ from: mine, since: Date.now() }); }
     paint();
   }
   // What is on the phone now: waiting, or already in charge because another window updated.
@@ -171,7 +171,7 @@ export function createAppUpdate(deps) {
     if (byHand) paint();
     looking = (async () => {
       try {
-        await within(reg.update(), 20000);
+        await deps.withTimeout(reg.update(), 20000, 'update check');
         if (reg.installing) {
           check = 'getting';
           paint();
@@ -191,18 +191,24 @@ export function createAppUpdate(deps) {
   // ── Updating ────────────────────────────────────────────────────
   const shown = (el) => el.getAttribute('aria-hidden') !== 'true' && el.getClientRects().length > 0;
   // Something a reload would interrupt. Only the app's own update asks; a tap on Update is a yes.
-  const busy = () => deps.busy()
-    || [...document.querySelectorAll('.modal-backdrop, [aria-modal="true"], dialog[open], #tour-root, #cd-assistant-panel')].some(shown);
+  const sheets = () => [...document.querySelectorAll('.modal-backdrop, [aria-modal="true"], dialog[open], #tour-root, #cd-assistant-panel')].filter(shown);
+  const busy = () => deps.busy() || sheets().length > 0;
+  let openAtTap = [];
   const keepPlace = () => write(PLACE_KEY, { ...deps.place(), at: Date.now(), from: mine, tapped: updating === 'tap', day: new Date().toDateString() });
 
   function reload() {
-    if (leaving) { leaving = false; stay(); return; }   // if that page never opens, the row works again
+    if (leaving) { stay(); return; }   // if that page never opens, the row works again
     if (updating === 'quiet' && (busy() || !keepPlace())) { stay(); return; }   // it became busy meanwhile
+    if (updating === 'tap' && sheets().some((s) => !openAtTap.includes(s))) { stay(); return; }   // opened while it was stuck
     if (updating === 'tap') keepPlace();
+    window.removeEventListener('beforeunload', onLeave);
     window.location.reload();
   }
+  const onLeave = () => { leaving = true; };
   function stay() {
     updating = '';
+    leaving = false;
+    window.removeEventListener('beforeunload', onLeave);
     try { sessionStorage.removeItem(PLACE_KEY); } catch { /* nothing kept */ }
     paint();
   }
@@ -220,16 +226,17 @@ export function createAppUpdate(deps) {
   function update(how) {
     if (updating) return;
     updating = how;
+    openAtTap = sheets();
     paint();
     if (how === 'tap') deps.announce('Updating…');
     const next = reg?.waiting;
     if (!next) { reload(); return; }               // another window already let it take over
     const takenOver = new Promise((resolve) => { sw.addEventListener('controllerchange', () => resolve(true), { once: true }); });
-    window.addEventListener('beforeunload', () => { leaving = true; }, { once: true });
+    window.addEventListener('beforeunload', onLeave);
     next.postMessage({ type: 'skip-waiting' });
-    within(takenOver, STUCK_MS).then(reload, async () => {
+    deps.withTimeout(takenOver, STUCK_MS, 'new version').then(reload, async () => {
       if (how === 'quiet') { stay(); return; }
-      try { await within(openFromWaiting(next), 6000); } catch { /* reload anyway */ }
+      try { await deps.withTimeout(openFromWaiting(next), 6000, 'new version'); } catch { /* reload anyway */ }
       reload();
     });
   }
@@ -264,7 +271,7 @@ export function createAppUpdate(deps) {
   }
 
   function remind() {
-    if (!ready || updating || state.told || Date.now() - state.since < REMIND_MS || document.hidden || document.getElementById('onboarding-backdrop')) return;
+    if (!ready || updating || state.told || Date.now() - state.since < DAY_MS || document.hidden || document.getElementById('onboarding-backdrop')) return;
     remember({ ...state, told: true });
     deps.message('New version ready', 'note', { key: 'note:version', news: true, detail: 'Takes a second. Your desk stays as it is.', action: { label: 'Update', fn: () => update('tap') } });
   }

@@ -3174,13 +3174,14 @@ function maybeCelebrateAttendanceTarget(wasOnTarget) {
   });
 }
 
+let waShareRead = null, tabAnswerReady = null;   // set in init(): the shared chat has been read, tab-answer.js has loaded
 // How a new version replaces this one lives in app-update.js. Without that file nothing is offered,
 // and the new version still takes over once every window of the app is closed.
 function startAppUpdate(registration) {
   import('./app-update.js').then(m => {
     window.appUpdate = m.createAppUpdate({
       dot: syncMoreDot, message: (...toast) => tabAnswerReady.then(() => showToast(...toast)), announce: t => announceToast(t, false), openNews: () => window.showDevNotesModal(),
-      shareRead: () => waShareRead, busy: updateWouldInterrupt, place: updatePlace, restore: restoreUpdatePlace
+      withTimeout, timeLabel: syncTimeLabel, shareRead: () => waShareRead, busy: updateWouldInterrupt, place: updatePlace, restore: restoreUpdatePlace
     });
     return window.appUpdate.start(registration);
   }).catch(err => { console.warn('[Update] not started:', err); registration.then(r => r.update()).catch(() => {}); });
@@ -3188,7 +3189,7 @@ function startAppUpdate(registration) {
 // What a reload would cut short, besides an open sheet: an Undo or Retry on screen, a photo being read,
 // tasks being selected, a change on its way to the account, or a field that can't be put back.
 function updateWouldInterrupt() {
-  const kept = new Set((captureTypedDrafts()?.values || []).map(([id]) => id));
+  const typed = captureTypedDrafts(), kept = new Set([...(typed?.values || []), ...(typed?.edited || [])].map(([id]) => id));
   const lost = [...(document.querySelector('.section-page.active')?.querySelectorAll('input, select, textarea') || [])]
     .some(el => !kept.has(el.id) && !el.hasAttribute('onchange') && isFieldEdited(el));
   return _isOcrBusy || taskSelectMode || lost || (navigator.onLine && syncLooksPending())
@@ -3201,22 +3202,38 @@ function updatePlace() {
   return {
     page: state.currentPage, y: window.scrollY, drafts: captureTypedDrafts(), back: sectionHistory.slice(-20),
     state: Object.fromEntries([...UPDATE_KEEPS, ...UPDATE_KEEPS_TODAY].map(k => [k, state[k]])),
-    chat: chat?.querySelector('.cd-msg') && !chat.querySelector('.cd-typing') ? chat.innerHTML : ''
+    chat: chat?.querySelector('.cd-msg') && !chat.querySelector('.cd-typing') ? chat.innerHTML : '',
+    question: document.getElementById('cd-input')?.value, vaultSearch: document.getElementById('vault-search')?.value,
+    // Every page keeps what was typed on it, not only the open one. (Settings saves by itself.)
+    typed: [...document.querySelectorAll('.section-page:not(#page-settings) :is(input[id]:not([type]), input[id][type="text"], textarea[id])')]
+      .filter(el => el.value.trim() && isFieldEdited(el)).map(el => [el.closest('.section-page').id, el.id, el.value])
   };
 }
 function restoreUpdatePlace(was, sameDay) {
   const chat = document.getElementById('cd-chat-thread');
   if (was.chat && chat && !chat.children.length) chat.innerHTML = was.chat;
+  if (was.question) document.getElementById('cd-input').value = was.question;
+  // A page draws itself when opened, and keeps the words it finds (captureTypedDrafts): leave them there.
+  for (const [page, id, value] of was.typed || []) {
+    let el = document.getElementById(id);
+    if (!el) { el = Object.assign(document.createElement('textarea'), { id, hidden: true }); document.getElementById(page)?.append(el); }
+    if (!el.value) el.value = value;
+  }
   if (was.page !== state.currentPage) return;   // a link or a reminder opened something else
   for (const k of [...UPDATE_KEEPS, ...(sameDay ? UPDATE_KEEPS_TODAY : [])]) if (was.state?.[k] != null) state[k] = was.state[k];
   sectionHistory.splice(0, sectionHistory.length, ...(was.back || []));
   if (state.settingsOpen && was.page === 'settings') { const open = state.settingsOpen; renderPage('settings'); openSettingsSection(open); } else renderPage(was.page);
   updateBackButtonUI();
   restoreTypedDrafts(was.drafts);
+  if (was.vaultSearch) loadVaultUi().then(ui => {
+    ui.vaultSearch(was.vaultSearch);
+    const box = document.getElementById('vault-search');
+    if (box) box.value = was.vaultSearch;
+  }).catch(() => {});
 }
 // More's dot comes from the facts, not from the messages, so one that was missed or replaced loses
 // nothing: a version is waiting (ink), or the sync row in More says sync is in trouble (red).
-let syncTrouble = false, waShareRead = null, tabAnswerReady = null;
+let syncTrouble = false;
 function syncMoreDot() {
   const more = document.getElementById('bnav-more'), dot = more?.querySelector?.('.bnav-dot'), news = !!window.appUpdate?.ready;
   if (!dot) return;
@@ -10285,7 +10302,7 @@ function inAppBannerHtml(dev = detectDevice()) {
 }
 
 // The welcome sits above this banner, so while it is open the banner waits
-// and dismissOnboarding shows it once it closes (same as the update strip).
+// and dismissOnboarding shows it once it closes.
 let inAppBannerWaiting = false;
 function showInAppBanner() {
   if (document.getElementById('inapp-banner')) return;
@@ -22562,7 +22579,7 @@ function renderAssignments() {
       ${paneHTML}
       <div class="tk-addbox">
         <form class="tk-add" onsubmit="event.preventDefault(); tkQuickAdd(this.elements.q)">
-          <textarea name="q" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th" oninput="tkAddTyping(this, event)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
+          <textarea id="tk-add-text" name="q" rows="1" maxlength="120" autocomplete="off" enterkeyhint="done" aria-label="Type a task and press Enter" placeholder="e.g. Maths assignment on 15th" oninput="tkAddTyping(this, event)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
           <button type="submit" class="tk-add-go" data-testid="add-task-button">Add</button>
         </form>
         <p class="tk-add-left" role="status"></p>

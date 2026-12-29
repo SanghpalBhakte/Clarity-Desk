@@ -61,6 +61,8 @@ const moreRow = (page: Page) => page.locator('#more-version');
 const sideRow = (page: Page) => page.locator('#side-version');
 const dot = (page: Page) => page.locator('#bnav-more .bnav-dot');
 const popUp = (page: Page) => page.locator('.toast[data-key="note:version"], .cd-say[data-t="New version"], .cd-say[data-t="Update"]');
+// Right now: toHaveCount(0) would wait for a message to leave and then pass.
+const noPopUp = async (page: Page, why = 'no message') => expect(await popUp(page).count(), why).toBe(0);
 const line = (page: Page) => page.locator('#st-version');
 const lookForUpdate = (page: Page) => page.evaluate(() => { void navigator.serviceWorker.getRegistration().then((r) => r!.update()); });
 // Only Date.now() moves: that is all app-update.js reads.
@@ -119,7 +121,7 @@ test.describe('the row', () => {
     expect(await page.evaluate(() => { const d = document.querySelector('#bnav-more .bnav-dot')!, t = document.createElement('i'); t.style.background = 'var(--c2-ink)'; d.parentElement!.append(t); const same = getComputedStyle(d).backgroundColor === getComputedStyle(t).backgroundColor; t.remove(); return same; })).toBe(true);
     await expect(page.locator('#bnav-more')).toHaveAccessibleName('More, new version ready');
     await page.waitForTimeout(1500);
-    await expect(popUp(page)).toHaveCount(0);
+    await noPopUp(page);
     await page.locator('#bnav-more').click();
     await expect(moreRow(page)).toHaveText(/New version\s*Update/);
     await listen(page, 'more-version');
@@ -137,13 +139,14 @@ test.describe('the row', () => {
     await expect(sideRow(page)).toHaveText(/New version\s*Update/);
     const [row, settings] = [await sideRow(page).boundingBox(), await page.locator('#sidebar-settings').boundingBox()];
     expect(row!.y + row!.height).toBeLessThanOrEqual(settings!.y);
-    await expect(popUp(page)).toHaveCount(0);
+    await noPopUp(page);
     await listen(page, 'side-version');
     await sideRow(page).click();
     await opensNew(page);
     expect(await said(page)).toBe('|Updating…');
     await expect(sideRow(page)).toHaveText(/Updated\s*What’s new/);
-    await expect(page.locator('.toast, .cd-say')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await page.locator('.cd-say, .toast').count(), 'no message').toBe(0);
     await sideRow(page).click();
     await expect(page.locator('.modal-backdrop')).toContainText(/new/i);
     await expect(sideRow(page)).toHaveCount(0);
@@ -183,7 +186,8 @@ test.describe('the row', () => {
   test('still waiting after a day: one message with its own Update button, away from the tabs', async ({ page }) => {
     await newOneReady(page);
     await awayFor(page, 1);
-    await expect(popUp(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await noPopUp(page);
     await page.evaluate(() => (window as any).openAssistant());   // busy, so it can't update by itself
     await awayFor(page, 25 * 60);
     await page.evaluate(() => (window as any).closeAssistant());
@@ -193,9 +197,23 @@ test.describe('the row', () => {
     await page.evaluate(() => (window as any).dismissToast('note:version'));
     await awayFor(page, 1);
     await page.waitForTimeout(500);
-    await expect(box, 'only once').toHaveCount(0);
+    await noPopUp(page, 'only once');
     await staysOld(page);
   });
+});
+
+test('the one message starts afresh for the next version', async ({ page }) => {
+  await onOldVersion(page);
+  // Left by a version that arrived with a plain reload: it waited long, and was told about.
+  await page.evaluate((n) => sessionStorage.setItem('cos_update_state', JSON.stringify({ from: n - 1, since: Date.now() - 3 * 86400000, told: false })), N);
+  await page.reload();
+  await started(page);
+  shipped = true;
+  await lookForUpdate(page);
+  await expect(moreRow(page)).toContainText('New version', { timeout: 20_000 });
+  await awayFor(page, 1);
+  await page.waitForTimeout(500);
+  await noPopUp(page);
 });
 
 test.describe('nothing is lost while it waits', () => {
@@ -243,6 +261,17 @@ test.describe('nothing is lost while it waits', () => {
     await opensNew(page);
   });
 
+  test('a form opened while a tapped Update is stuck is not wiped', async ({ page }) => {
+    await newOneReady(page);
+    stalled.add('/stuck.js');
+    await page.evaluate(() => { void fetch('/stuck.js').catch(() => {}); });
+    await expect.poll(() => asked.includes('/stuck.js')).toBe(true);
+    await page.evaluate(() => { const w = window as any; w.appUpdate.act(); w.showAddTaskModal(); });
+    await expect(moreRow(page)).toHaveText(/New version\s*Update/, { timeout: 15_000 });
+    expect(await pageVersion(page)).toBe(N);
+    await expect(page.locator('.modal-backdrop')).toBeVisible();
+  });
+
   test('a second tab on the old version is told, and updates too', async ({ page, context }) => {
     await newOneReady(page, LAPTOP);
     const other = await context.newPage();
@@ -273,7 +302,8 @@ test.describe('it updates itself', () => {
     await opensNew(page);
     await expect(box).toHaveValue('DBMS viva on Friday');
     await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(Math.round(y));
-    await expect(page.locator('.cd-say, .toast')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await page.locator('.cd-say, .toast').count(), 'no message').toBe(0);
     await expect(dot(page)).toBeHidden();
     await expect(moreRow(page)).toHaveText(/Updated\s*What’s new/);
     expect(await page.evaluate(() => sessionStorage.getItem('cos_update_place')), 'typed text is not kept').toBe(null);
@@ -443,6 +473,60 @@ test.describe('it opens where you were', () => {
     await expect(page.locator('#cd-chat-thread .cd-msg-bot .cd-bubble')).toHaveCount(1);
   });
 
+  test('text typed on other pages, and a half-typed question', async ({ page }) => {
+    await newOneReady(page);
+    await page.locator('#quick-add-input:visible').fill('Physics lab record Monday');
+    await w(page, `openAssistant()`);
+    await page.locator('#cd-input').fill('when is my next');
+    await w(page, `closeAssistant(); navigateTo('assignments')`);
+    await page.locator('.tk-add textarea:visible').fill('Maths tutorial 4');
+    await w(page, `navigateTo('timetable')`);
+    await page.waitForTimeout(500);
+    await awayFor(page, 6);
+    await opensNew(page);
+    await expect.poll(() => page.evaluate(() => (window as any).state.currentPage)).toBe('timetable');
+    await expect(page.locator('#cd-input')).toHaveValue('when is my next');
+    await w(page, `navigateTo('assignments')`);
+    await expect(page.locator('.tk-add textarea:visible')).toHaveValue('Maths tutorial 4');
+    await w(page, `navigateTo('dashboard')`);
+    await expect(page.locator('#quick-add-input:visible')).toHaveValue('Physics lab record Monday');
+  });
+
+  test('a task being typed on Tasks when Update is tapped', async ({ page }) => {
+    await newOneReady(page);
+    await w(page, `navigateTo('assignments')`);
+    await page.locator('.tk-add textarea:visible').fill('Compiler design viva');
+    await page.evaluate(() => (window as any).appUpdate.act());
+    await opensNew(page);
+    await expect(page.locator('.tk-add textarea:visible')).toHaveValue('Compiler design viva');
+  });
+
+  test('a Vault search, with its results', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('cos_custom_links', JSON.stringify([{ subject: 'Maths', code: 'MA', color: '#394B63', resources: [{ label: 'Unit 1 notes', url: 'https://example.com/u1' }] }])));
+    await newOneReady(page);
+    await w(page, `navigateTo('links')`);
+    await page.locator('#vault-search').fill('zzqq');
+    await expect(page.locator('#vault-grid')).toContainText('Nothing matches');
+    await awayFor(page, 6);
+    await opensNew(page);
+    await expect(page.locator('#vault-search')).toHaveValue('zzqq');
+    await expect(page.locator('#vault-grid')).toContainText('Nothing matches');
+  });
+
+  test('Settings, with a dropdown just changed, does not hold the update back', async ({ page }) => {
+    await newOneReady(page);
+    await w(page, `navigateTo('settings')`);
+    expect(await page.evaluate(() => {
+      const s = [...document.querySelectorAll<HTMLSelectElement>('#page-settings select[id]')].find((x) => !x.hasAttribute('onchange') && x.options.length > 1)!;
+      s.selectedIndex = (s.selectedIndex + 1) % s.options.length;
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      return !!s;
+    })).toBe(true);
+    await page.waitForTimeout(6000);   // its "Saved" message is gone
+    await awayFor(page, 6);
+    await opensNew(page);
+  });
+
   test('a place saved long ago is not used', async ({ page }) => {
     await onOldVersion(page);
     await page.evaluate(() => sessionStorage.setItem('cos_update_place', JSON.stringify({ at: Date.now() - 10 * 60000, from: 1, page: 'dashboard', y: 400, state: {}, drafts: { values: [['quick-add-input', 'old words']] } })));
@@ -473,7 +557,7 @@ test.describe('as the app opens', () => {
     shipped = true;
     await lookForUpdate(page);
     await expect.poll(async () => (await workers(page))?.waiting, { timeout: 20_000 }).toBe(true);
-    await expect(popUp(page)).toHaveCount(0);
+    await noPopUp(page);
     await page.reload();
     await started(page);
     expect(await pageVersion(page)).toBe(N + 1);
@@ -562,7 +646,25 @@ test.describe('the line in Settings', () => {
     await openHelp(page);
     await expect(page.locator('#st-help')).toContainText('See what’s new');
     await expect(line(page)).toBeHidden();
-    await expect(page.locator('.toast, .cd-say')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(await page.locator('.cd-say, .toast').count(), 'no message').toBe(0);
+  });
+
+  test('right after an update it is checking, not unable to', async ({ page }) => {
+    await newOneReady(page);
+    await openHelp(page);
+    await page.addInitScript(() => new MutationObserver(() => {
+      const t = document.getElementById('st-version')?.textContent;
+      if (t) (window as any).__lines = [...((window as any).__lines || []), t];
+    }).observe(document, { childList: true, subtree: true }));
+    stalled.add('/sw.js');
+    await line(page).click();
+    await opensNew(page);
+    await page.waitForTimeout(500);
+    expect((await page.evaluate(() => (window as any).__lines)).join(' | ')).not.toContain('can’t check');
+    await expect(line(page)).toContainText('Checking for a new version');
+    release();
+    await expect(line(page)).toContainText('latest version', { timeout: 15_000 });
   });
 
   test('a download that breaks says so, and the open version stays', async ({ page }) => {
