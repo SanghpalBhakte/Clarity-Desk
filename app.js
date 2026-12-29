@@ -3240,6 +3240,11 @@ function startAppUpdate(registration) {
     return window.appUpdate.start(registration);
   }).catch(err => { console.warn('[Update] not started:', err); registration.then(r => r.update()).catch(() => {}); });
 }
+// The phone's Back closes what is open first: app-back.js. Without that file it only changes pages.
+function startAppBack() {
+  import('./app-back.js').then(m => { window.appBack = m.createAppBack({ ask: appConfirm, edited: isFieldEdited }); })
+    .catch(err => console.warn('[Back] not started:', err));
+}
 // What a reload would cut short, besides an open sheet: an Undo or Retry on screen, a photo being read,
 // tasks being selected, a change on its way to the account, or a field that can't be put back.
 function updateWouldInterrupt() {
@@ -3254,7 +3259,7 @@ const UPDATE_KEEPS_TODAY = ['ttDay', 'calMonth', 'calSelected'];   // a new day 
 function updatePlace() {
   const chat = document.getElementById('cd-chat-thread');
   return {
-    page: state.currentPage, y: window.scrollY, drafts: captureTypedDrafts(), back: sectionHistory.slice(-20),
+    page: state.currentPage, y: window.scrollY, drafts: captureTypedDrafts(),
     state: Object.fromEntries([...UPDATE_KEEPS, ...UPDATE_KEEPS_TODAY].map(k => [k, state[k]])),
     chat: chat?.querySelector('.cd-msg') && !chat.querySelector('.cd-typing') ? chat.innerHTML : '',
     question: document.getElementById('cd-input')?.value, vaultSearch: document.getElementById('vault-search')?.value,
@@ -3275,8 +3280,8 @@ function restoreUpdatePlace(was, sameDay) {
   }
   if (was.page !== state.currentPage) return;   // a link or a reminder opened something else
   for (const k of [...UPDATE_KEEPS, ...(sameDay ? UPDATE_KEEPS_TODAY : [])]) if (was.state?.[k] != null) state[k] = was.state[k];
-  sectionHistory.splice(0, sectionHistory.length, ...(was.back || []));
   if (state.settingsOpen && was.page === 'settings') { const open = state.settingsOpen; renderPage('settings'); openSettingsSection(open); } else renderPage(was.page);
+  stampPlace();
   updateBackButtonUI();
   restoreTypedDrafts(was.drafts);
   if (was.vaultSearch) loadVaultUi().then(ui => {
@@ -4277,7 +4282,7 @@ function showTimetableLoadingModal(msg = "Analyzing photo...") {
       <div style="font-weight:700;font-size:var(--text-md);margin-bottom:6px" class="loading-msg">${msg}</div>
       <div style="font-size:var(--text-sm);color:var(--text-muted)">Usually 20–60 seconds. Nothing is saved until you check the list.</div>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;font-variant-numeric:tabular-nums" class="loading-elapsed" aria-hidden="true">0 s</div>
-      <button type="button" class="btn-secondary" onclick="cancelTimetableScan()" style="margin-top:16px;font-size:var(--text-base);padding:6px 16px">Cancel</button>
+      <button type="button" class="btn-secondary" data-back onclick="cancelTimetableScan()" style="margin-top:16px;font-size:var(--text-base);padding:6px 16px">Cancel</button>
     </div>
   `;
   document.body.appendChild(backdrop);
@@ -5802,7 +5807,7 @@ function showTimetableUploadErrorModal(reason, base64Data, mimeType, preferNewPh
         ${retryFirst ? retry + upload : upload + retry}
         <button class="btn-secondary" id="tt-error-manual-btn">${icons.edit()} Type it in instead</button>
         <button style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--text-sm);margin-top:4px"
-                onclick="document.getElementById('tt-upload-error-backdrop')?.remove()">Dismiss</button>
+                data-back onclick="document.getElementById('tt-upload-error-backdrop')?.remove()">Dismiss</button>
       </div>
     </div>
   `;
@@ -6781,7 +6786,7 @@ window.showSendTimetableSheet = async function(from) {
       ${onlyMine ? `<p class="ttp-note tt-send-note">It has labs for ${escHtml_cd(groups.join(', '))} only. Classmates in other groups add their own labs after opening it.</p>` : ''}
       <textarea class="form-input tt-send-url" id="tt-send-url" readonly rows="3" aria-label="Timetable link" hidden></textarea>
       <div class="add-tt-foot tt-send-acts">
-        <button type="button" class="btn-secondary ob-quiet" onclick="document.getElementById('tt-send-backdrop')?.remove()">Not now</button>
+        <button type="button" class="btn-secondary ob-quiet" data-back onclick="document.getElementById('tt-send-backdrop')?.remove()">Not now</button>
         <button type="button" class="${canShare ? 'btn-secondary' : 'btn-primary'}" onclick="copyTimetableLink()">Copy link</button>
         ${canShare ? '<button type="button" class="btn-primary" onclick="shareTimetableLink()">Send</button>' : ''}
       </div>
@@ -7068,7 +7073,7 @@ function isEmailSignInLink(link) {
 // Drop the one-time code from the address bar, keeping the screen (#hash).
 function clearEmailLinkFromUrl() {
   if (window.location.search && isEmailSignInLink(window.location.href)) {
-    history.replaceState(null, '', window.location.pathname + window.location.hash);
+    history.replaceState(history.state, '', window.location.pathname + window.location.hash);
   }
 }
 
@@ -7987,8 +7992,8 @@ function showSyncUndoReview() {
       </div>
       <div class="modal-footer" style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
         ${plan.count
-          ? `<button type="button" class="btn-secondary" data-act="keep">Keep as is</button><button type="button" class="btn-primary" data-act="put">Put ${plan.count === 1 ? 'it' : 'them'} back</button>`
-          : `<button type="button" class="btn-primary" data-act="keep">OK</button>`}
+          ? `<button type="button" class="btn-secondary" data-act="keep" data-back>Keep as is</button><button type="button" class="btn-primary" data-act="put">Put ${plan.count === 1 ? 'it' : 'them'} back</button>`
+          : `<button type="button" class="btn-primary" data-act="keep" data-back>OK</button>`}
       </div>
     </div>`;
   backdrop.addEventListener('click', (e) => {
@@ -11718,8 +11723,47 @@ function updateThemeSelector(setting) {
 
 // ── Routing ───────────────────────────────────────────────────
 const PAGES = ['dashboard', 'timetable', 'subjects', 'assignments', 'calendar', 'resources', 'links', 'summary', 'settings', 'review'];
-const sectionHistory = [];
 
+// Where Back goes: Today is the bottom, a tab sits on Today, and a page opened from inside another
+// sits on that one. backSteps = Back presses left before the app closes. Each step of the browser's
+// history carries its own `back`, so the phone's Back, the arrow and a reload all agree. A step
+// without one (a reminder's link, an older version) counts as 0: we never step back past our own first page.
+let backSteps = Number(globalThis.history?.state?.back) || 0;
+let hubOverList = false;    // the open subject was opened from the Subjects list
+let steppingBack = false;   // our own history.go() is on its way; the popstate below finishes the job
+function stampPlace() {
+  if (steppingBack) return;
+  const page = state.currentPage, hash = '#' + (page === 'resources' ? state.resourcesTab || 'resources' : page);
+  try {
+    const at = Number(history.state?.back) || 0;
+    if (at > backSteps) { steppingBack = true; history.go(backSteps - at); return; }
+    backSteps = Math.min(backSteps, at + 1);
+    const place = { back: backSteps, subject: state.activeSubject || null, overList: hubOverList, ttDay: state.ttDay };
+    history[at < backSteps ? 'pushState' : 'replaceState'](place, '', window.location.pathname + window.location.search + hash);
+  } catch { if (window.location) window.location.hash = hash; }
+}
+function placeChanged() {
+  const here = history.state;
+  if (steppingBack) { steppingBack = false; stampPlace(); return; }
+  if (here?.back === undefined) return;                      // hashchange takes it from here
+  if (window.appBack?.closeTop()) { stampPlace(); return; }  // something was open: that closed, the page stays
+  backSteps = here.back;
+  hubOverList = !!here.overList;
+  state.activeSubject = here.subject;
+  if (here.ttDay !== undefined) state.ttDay = here.ttDay;
+  navigate(window.location.hash.slice(1), true, true);
+}
+// The first page of this visit. Opened straight on another page (a reminder), Today goes underneath it.
+function openFirstPage(page) {
+  if (page !== 'dashboard' && PAGES.includes(page) && history.state?.back === undefined) {
+    history.replaceState({ back: 0 }, '', window.location.pathname + window.location.search + '#dashboard');
+    backSteps = 1;
+  } else if (page === 'subjects' && history.state?.subject) {   // reloaded on a subject: it stays open, or Back would seem to do nothing
+    state.activeSubject = history.state.subject;
+    hubOverList = !!history.state.overList;
+  }
+  navigate(page, true, true);
+}
 
 let ttDayHeld = false;   // a day was picked for the Timetable from another page (Calendar, Today, a Back step)
 function navigate(page, isBack = false, keepActiveSubject = false) {
@@ -11732,10 +11776,10 @@ function navigate(page, isBack = false, keepActiveSubject = false) {
   }
 
   const current = state.currentPage;
-  if (!isBack && current && current !== page) {
-    if (sectionHistory.length === 0 || sectionHistory[sectionHistory.length - 1] !== current) {
-      sectionHistory.push(current);
-    }
+  if (page === 'dashboard') backSteps = 0;
+  else if (!isBack) {
+    if (window.event?.target?.closest?.('[data-nav]')) backSteps = 1;   // a tab, More or the sidebar
+    else if (current !== page && !(current === 'resources' && page === state.resourcesTab)) backSteps++;
   }
 
   if (page === 'links' || page === 'summary') {
@@ -11751,7 +11795,8 @@ function navigate(page, isBack = false, keepActiveSubject = false) {
     ttDayHeld = false;
   }
   state.currentPage = page;
-  window.location.hash = (page === 'resources') ? (state.resourcesTab || 'resources') : page;
+  stampPlace();
+  if (page !== current) window.dispatchEvent?.(new Event('cd:page'));
 
   document.querySelectorAll('.section-page').forEach(el =>
     el.classList.toggle('active', el.dataset.page === page)
@@ -11808,38 +11853,14 @@ window.fabAction = function() {
 window.navigateTo = function(page) { navigate(page, false, false); };
 window.navigate   = function(page) { navigate(page, false, false); };
 window.navigateBack = function() {
-  // If currently inside a single subject hub detail view, back action returns to list or previous route
-  if (state.currentPage === 'subjects' && state.activeSubject) {
-    state.activeSubject = null;
-    if (sectionHistory.length > 0) {
-      const prev = sectionHistory.pop();
-      if (prev === 'subjects_overview' || prev === 'subjects') {
-        updateBackButtonUI();
-        renderSubjects();
-        return;
-      } else {
-        navigate(prev, true);
-        return;
-      }
-    } else {
-      updateBackButtonUI();
-      renderSubjects();
-      return;
-    }
-  }
-
-  if (sectionHistory.length > 0) {
-    let prev = sectionHistory.pop();
-    if (prev === 'subjects_overview') prev = 'subjects';
-    state.activeSubject = null;
-    navigate(prev, true);
-  }
+  if (backSteps > 0) history.back();
+  else if (state.currentPage === 'subjects' && state.activeSubject) window.closeSubjectHub();
 };
 
 function updateBackButtonUI() {
   const backBtn = document.getElementById('nav-back-btn');
   if (!backBtn) return;
-  const hasHistory = sectionHistory.length > 0 || (state.currentPage === 'subjects' && !!state.activeSubject);
+  const hasHistory = backSteps > 0 || (state.currentPage === 'subjects' && !!state.activeSubject);
   if (hasHistory) {
     backBtn.style.display = 'inline-flex';
     backBtn.disabled = false;
@@ -14450,7 +14471,7 @@ function clearUpcomingAttendanceForNewSchedule(newTT) {
 // In-app yes/no, because the native confirm() is auto-cancelled in installed PWAs and
 // in-app browsers (the button then silently does nothing). `msg` is plain text, shown as text.
 // With no onYes it is a plain notice: one button, nothing to cancel.
-function appConfirm(msg, okLabel, onYes) {
+function appConfirm(msg, okLabel, onYes, noLabel = 'Cancel') {
   document.getElementById('app-confirm-backdrop')?.remove();
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -14459,8 +14480,8 @@ function appConfirm(msg, okLabel, onYes) {
     <div class="modal" style="max-width:400px;width:92vw">
       <div class="modal-body" data-msg style="font-size:var(--text-base);line-height:1.45;padding-top:20px;white-space:pre-line;overflow-wrap:anywhere"></div>
       <div class="modal-footer" style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
-        ${onYes ? '<button type="button" class="btn-secondary" data-act="no">Cancel</button>' : ''}
-        <button type="button" class="btn-primary" data-act="yes">${okLabel}</button>
+        ${onYes ? `<button type="button" class="btn-secondary" data-act="no" data-back>${noLabel}</button>` : ''}
+        <button type="button" class="btn-primary" data-act="yes"${onYes ? '' : ' data-back'}>${okLabel}</button>
       </div>
     </div>`;
   backdrop.querySelector('[data-msg]').textContent = msg;   // text only: messages carry subject/task names
@@ -16205,7 +16226,7 @@ function onboardingShowPhoto(file, opener) {
       <div class="ob-photo-actions">
         <button type="button" class="btn-primary" aria-label="Continue to the Add Task form" onclick="continuePhotoStep()">Continue</button>
         <button type="button" class="btn-secondary" aria-label="Retake the photo" onclick="retakePhotoStep()">Retake</button>
-        <button type="button" class="btn-secondary" aria-label="Cancel and go back" onclick="closePhotoStep()">Cancel</button>
+        <button type="button" class="btn-secondary" aria-label="Cancel and go back" data-back onclick="closePhotoStep()">Cancel</button>
       </div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -16266,7 +16287,7 @@ window.onboardingSampleDay = function(from) {
       <div class="add-tt-sub">Example only. Nothing here is saved to your desk.</div>
       <div class="ob-sample">${rows.map(r => `<div class="ob-soon-row"><span class="ob-soon-when">${r[0]}</span><span class="ob-soon-what">${r[1]}<small>${r[2]}</small></span></div>`).join('')}
         <div class="ob-soon-row"><span class="ob-soon-when">Tomorrow</span><span class="ob-soon-what">Lab record due</span></div></div>
-      <div class="add-tt-foot"><button type="button" class="btn-primary" onclick="closeSampleDay()">Got it</button></div>
+      <div class="add-tt-foot"><button type="button" class="btn-primary" data-back onclick="closeSampleDay()">Got it</button></div>
     </div>`;
   document.body.appendChild(backdrop);
   if (welcome) welcome.inert = true;
@@ -16587,7 +16608,7 @@ window.showAddTimetableChoice = function() {
       </div>
       <button type="button" class="tt-open-link add-tt-paste" onclick="closeAddTimetableChoice(); showWhatsAppImport()">A classmate sent a link? Paste it</button>
       ${hasAnyTimetable() || isSelfStudyMode() ? '' : '<button type="button" class="tt-open-link add-tt-paste" onclick="closeAddTimetableChoice(); setupSelfStudy(); dismissOnboarding()">I don’t have a timetable</button>'}
-      <div class="add-tt-foot"><button type="button" class="btn-secondary ob-quiet" onclick="closeAddTimetableChoice()">Not now</button></div>
+      <div class="add-tt-foot"><button type="button" class="btn-secondary ob-quiet" data-back onclick="closeAddTimetableChoice()">Not now</button></div>
     </div>`;
   document.body.appendChild(backdrop);
 };
@@ -17724,7 +17745,7 @@ function renderTimetable() {
   const model      = ttDayModel(classes, dateStr);
   ttSheetDay = model;
   // Kept on this step of the browser history, for Back.
-  if (state.currentPage === 'timetable') try { if (history.state?.ttDay !== day) history.replaceState({ ttDay: day }, ''); } catch { /* opens on today */ }
+  if (state.currentPage === 'timetable' && globalThis.history?.state?.ttDay !== day) stampPlace();
 
   const tabs = [1,2,3,4,5,6,0].map(d => {
     const dt = weekDays.find(w => w.getDay() === d);
@@ -17784,23 +17805,17 @@ function renderTimetable() {
 window.openSubjectHub = function(subjName) {
   if (!subjName) return;
   const current = state.currentPage;
-  if (current === 'subjects' && !state.activeSubject) {
-    sectionHistory.push('subjects_overview');
-  } else if (current && current !== 'subjects') {
-    if (sectionHistory.length === 0 || sectionHistory[sectionHistory.length - 1] !== current) {
-      sectionHistory.push(current);
-    }
-  }
+  if (current !== 'subjects') hubOverList = false;
+  else if (!state.activeSubject) { hubOverList = true; backSteps++; }
   state.activeSubject = subjName;
   navigate('subjects', false, true);
 };
 
 window.closeSubjectHub = function() {
+  if (state.activeSubject && hubOverList && backSteps > 0) { history.back(); return; }   // the list is one step back
   state.activeSubject = null;
-  if (sectionHistory.length > 0 && sectionHistory[sectionHistory.length - 1] === 'subjects_overview') {
-    sectionHistory.pop();
-  }
   if (state.currentPage === 'subjects') {
+    stampPlace();
     updateBackButtonUI();
     renderSubjects();
   } else {
@@ -19496,7 +19511,7 @@ window.showAddExtraClassModal = function(subjectName) {
         <select class="form-select" id="xc-status"><option value="attended">Present</option><option value="skipped">Absent</option><option value="od_pending">On OD (waiting for teacher)</option></select>
       </div>
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
-        <button type="button" class="btn-secondary" onclick="document.getElementById('extra-class-backdrop')?.remove()">Cancel</button>
+        <button type="button" class="btn-secondary" data-back onclick="document.getElementById('extra-class-backdrop')?.remove()">Cancel</button>
         <button type="button" class="btn-primary" onclick="saveExtraClassFromModal('${String(card.name).replace(/'/g, "\\'")}')">Add class</button>
       </div>
     </div>`;
@@ -19758,7 +19773,7 @@ window.showAttendanceV2Preview = function(data) {
       ${rowsHTML ? `<ul style="list-style:none;margin:0 0 10px;padding:0;max-height:45vh;overflow:auto">${rowsHTML}</ul>` : ''}
       ${data.unmatchedMarks ? `<div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:10px">${data.unmatchedMarks} old mark${data.unmatchedMarks !== 1 ? 's' : ''} couldn't be matched to a subject. ${data.unmatchedMarks !== 1 ? 'They are' : 'It is'} kept: assign ${data.unmatchedMarks !== 1 ? 'them' : 'it'} in Settings → Attendance.</div>` : ''}
       <div style="display:flex;justify-content:flex-end">
-        <button type="button" class="btn-primary" onclick="document.getElementById('att-v2-preview-backdrop')?.remove()">Got it</button>
+        <button type="button" class="btn-primary" data-back onclick="document.getElementById('att-v2-preview-backdrop')?.remove()">Got it</button>
       </div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -23155,7 +23170,7 @@ function formatBytes(bytes) {
 // ── Study Vault (Resources & Daily Summary) ─────────────────────
 function switchResourcesTab(tab) {
   state.resourcesTab = tab;
-  window.location.hash = tab;
+  stampPlace();
   document.querySelectorAll('[data-nav]').forEach(el => {
     const navVal = el.dataset.nav;
     el.classList.toggle('active', isResourcesNavActive(navVal, tab));
@@ -25353,23 +25368,23 @@ function init() {
   const pending = window._pendingNav;
   if (pending) {
     delete window._pendingNav;
-    navigate(pending);
-  } else {
-    const hash = window.location.hash.replace('#', '') || 'dashboard';
-    navigate(hash);
-  }
+    openFirstPage(pending);
+  } else openFirstPage(window.location.hash.replace('#', '') || 'dashboard');
 
-  // Deep-link routing for notification clicks and browser back/forward hash navigation
+  startAppBack();
+  window.addEventListener('popstate', placeChanged);
+  // Addresses we didn't write: a reminder's link, or a step left by an older version
   window.addEventListener('hashchange', () => {
     // A Timetable link tapped while the app is already open in this tab.
     const linkCode = takeTimetableLinkFromAddress();
-    if (linkCode) { openTimetableLink(linkCode); return; }
+    if (linkCode) { backSteps = 0; openTimetableLink(linkCode); return; }
+    if (history.state?.back !== undefined) return;
+    backSteps = 0;
     const targetHash = window.location.hash.replace('#', '') || 'dashboard';
     if (targetHash && targetHash !== state.currentPage && targetHash !== state.resourcesTab) {
-      // Browser Back returns to the day that was open; a reminder's link has no saved day, so it opens today.
-      if (targetHash === 'timetable' && history.state?.ttDay !== undefined) setTTDay(history.state.ttDay);
-      navigate(targetHash);
-    }
+      state.ttDay = history.state?.ttDay ?? new Date().getDay();   // a reminder's link has no saved day: today
+      navigate(targetHash, true);
+    } else stampPlace();
   });
 
   updateNavBadges();
@@ -25388,14 +25403,14 @@ function init() {
 
   // Opened from the Android share sheet (manifest share_target -> sw.js).
   if (new URLSearchParams(window.location.search).get('share') === 'whatsapp') {
-    history.replaceState(null, '', window.location.pathname + window.location.hash);
+    history.replaceState(history.state, '', window.location.pathname + window.location.hash);
     waShareRead = waReceiveShare();
   }
 
   // Opened from a deadline reminder (./?task=<id>#assignments): open that task.
   const reminderTaskId = new URLSearchParams(window.location.search).get('task');
   if (reminderTaskId) {
-    history.replaceState(null, '', window.location.pathname + window.location.hash);
+    history.replaceState(history.state, '', window.location.pathname + window.location.hash);
     if (state.customTasks.some(t => t.id === reminderTaskId)) setTimeout(() => showAddTaskModal(reminderTaskId), 300);
   }
 
@@ -25615,9 +25630,9 @@ function setupFABDrag() {
     hintTimeoutId = setTimeout(dismissHint, 3500);
   };
   if (window.innerWidth <= 768 && !safeGetStorage('fabHintDismissed', '')) {
-    const tryHint = () => { if (safeGetStorage('fabHintDismissed', '')) { window.removeEventListener('hashchange', tryHintSoon); return; } showHint(); };
+    const tryHint = () => { if (safeGetStorage('fabHintDismissed', '')) { window.removeEventListener('cd:page', tryHintSoon); return; } showHint(); };
     const tryHintSoon = () => setTimeout(tryHint, 700);
-    window.addEventListener('hashchange', tryHintSoon);
+    window.addEventListener('cd:page', tryHintSoon);
     tryHintSoon();
   }
 

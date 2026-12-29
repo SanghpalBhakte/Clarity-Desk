@@ -43,7 +43,7 @@ function showAttendanceScanLoadingModal(message = 'Scanning attendance…') {
       <div id="ab-scan-loading-msg" style="font-weight:700;font-size:var(--text-md);color:var(--text-primary);margin-bottom:6px">${message}</div>
       <div id="ab-scan-loading-sub" style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:4px">Extracting subject names and attendance counts from screenshot…</div>
       <div style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:18px">Usually 15–45 seconds. Nothing is saved until you check the counts.</div>
-      <button type="button" class="btn-secondary" onclick="cancelAttendancePhotoScan()" style="font-size:var(--text-base);padding:6px 16px">
+      <button type="button" class="btn-secondary" data-back onclick="cancelAttendancePhotoScan()" style="font-size:var(--text-base);padding:6px 16px">
         Cancel Scan
       </button>
     </div>
@@ -1719,7 +1719,7 @@ function showOlderScanStep(older, baselines) {
       <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;align-items:center">
         <button type="button" class="btn-secondary" onclick="replaceAllFromScan()" style="font-size:var(--text-sm)">This is a new term — replace all</button>
         <div style="display:flex;gap:10px;margin-left:auto">
-          <button type="button" class="btn-secondary" onclick="document.getElementById('ab-older-scan-backdrop')?.remove()">Back</button>
+          <button type="button" class="btn-secondary" data-back onclick="document.getElementById('ab-older-scan-backdrop')?.remove()">Back</button>
           <button type="button" class="btn-primary" onclick="saveOlderScanChoices()">Save</button>
         </div>
       </div>
@@ -1758,7 +1758,7 @@ function showAttendanceScanErrorModal(message) {
         ${message || 'The image may be blurry, low contrast, or not showing table columns. You can still enter your counts manually.'}
       </div>
       <div style="display:flex;gap:10px;justify-content:center">
-        <button type="button" class="btn-secondary" onclick="document.getElementById('ab-scan-error-backdrop')?.remove()" style="font-size:var(--text-base)">
+        <button type="button" class="btn-secondary" data-back onclick="document.getElementById('ab-scan-error-backdrop')?.remove()" style="font-size:var(--text-base)">
           Close
         </button>
         <button type="button" class="btn-primary" onclick="document.getElementById('ab-scan-error-backdrop')?.remove(); showBaselineModal(null, 'manual');" style="font-size:var(--text-base);padding:7px 16px">

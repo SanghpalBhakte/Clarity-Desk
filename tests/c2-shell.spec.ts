@@ -239,8 +239,9 @@ test.describe('laptop: no top bar', () => {
     const b = (await back.boundingBox())!;
     expect(Math.round(b.width)).toBe(38);
     expect(b.x).toBeGreaterThan(250); expect(b.y).toBeLessThan(24);
-    await back.click();
-    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#timetable');
+    await back.click();   // tabs sit on Today, so Back goes there (tests/phone-back.spec.ts)
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#dashboard');
+    await expect(back).toBeHidden();
   });
 
   test('the first line of every page clears the round buttons', async ({ page }) => {
