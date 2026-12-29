@@ -12495,17 +12495,17 @@ function classesAttendedThisWeek(now = new Date()) {
   return n;
 }
 function aimKeyFor(subjItem) {
-  return String((subjItem && (subjItem.code || subjItem.name)) || '').trim();
+  return String((subjItem && ((!subjItem.sharedCode && subjItem.code) || subjItem.name)) || '').trim();
 }
 // A subject line is saved under both its code and its name, and found by
 // either (ignoring case and spaces), so it survives a rescan that changes
-// one of them.
+// one of them. A code two subjects share says nothing about whose line it is.
 function aimSubjectKeys(subjItem) {
   if (!subjItem) return [];
-  return [...new Set([subjItem.code, subjItem.name].map(v => String(v || '').trim()).filter(Boolean))];
+  return [...new Set([subjItem.sharedCode ? '' : subjItem.code, subjItem.name].map(v => String(v || '').trim()).filter(Boolean))];
 }
 function subjectOwnLine(subjItem, subjects = loadAims().subjects) {
-  const keys = aimSubjectKeys(subjItem);
+  const keys = aimSubjectKeys(subjItem).reverse(); // its name first
   for (const k of keys) if (subjects[k]) return subjects[k];
   const norm = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '');
   const want = new Set(keys.map(norm).filter(Boolean));
@@ -12942,6 +12942,8 @@ const isCourseNumber = (code) => { const c = String(code || '').replace(/[\s-]/g
 // "SUB" is what a class typed without a code is saved with. It is part of its marks' keys, so it
 // stays saved, but it is no subject's name: screens treat it as no code.
 const shownCode = (code) => { const c = String(code || '').trim(); return c.toUpperCase() === 'SUB' ? '' : c; };
+// A subject's code when it can only mean that subject: not the filler, not one another subject has too (#620).
+const ownCode = (subj) => (subj && !subj.sharedCode ? shownCode(subj.code) : '');
 
 // A subject's short name on Tasks, Subjects and Today (display only; the stored code never changes).
 // The student's own name (cos_strip_labels) wins; then the code as before (DS, PBST, OS Lab), unless it is
@@ -13381,7 +13383,7 @@ function c2WayBackSheetHTML(x) {
 function c2ClassResources(c) {
   const subj = subjectItemForClass(c);
   const name = String((subj && subj.name) || c.subject || '').toLowerCase();
-  const code = String((subj && subj.code) || c.code || '').toLowerCase();
+  const code = (subj ? ownCode(subj) : shownCode(c.code)).toLowerCase();
   const out = [];
   loadCustomLinks().forEach((v, si) => {
     if (!v || !Array.isArray(v.resources)) return;
@@ -17842,7 +17844,8 @@ function getSubjectList(options = {}) {
       const name = (b.subjectName || k || '').trim();
       const code = (b.subjectCode || '').trim();
       if (name) {
-        getOrCreateSubject(name, code, b.classType || 'lecture');
+        const item = getOrCreateSubject(name, code, b.classType || 'lecture');
+        if (item) item.hasCounts = true;
       }
     } else if (k && typeof k === 'string' && k.trim()) {
       getOrCreateSubject(k.trim(), '', 'lecture');
@@ -17865,7 +17868,7 @@ function getSubjectList(options = {}) {
     const active = getTimetableSubjectMap(liveTT);
     previous.forEach(k => { if (!active.has(k)) map.delete(k); });
   }
-  return Array.from(map.values());
+  return markSharedCodes(Array.from(map.values()));
 }
 
 // Small "X" on a Subject Hub card (see renderSubjectHub) -- a direct,
@@ -18026,21 +18029,37 @@ function saveLiveAttendanceActions(actions) {
   syncToCloud();
 }
 
+// True when another subject has this one's code (#575, #620): then only the
+// name says which subject is meant. A theory and a lab may share a real code;
+// the filler "SUB" says nothing, whatever the kind.
+function sharesCode(subj, subjects) {
+  const code = attV2CleanKey(subj.code), name = attV2CleanKey(subj.name);
+  return !!code && subjects.some(s => attV2CleanKey(s.code) === code && attV2CleanKey(s.name) !== name && (!shownCode(subj.code) || isLabSubject(s) === isLabSubject(subj)));
+}
+const isLabSubject = (s) => s.slots && s.slots.length ? s.slots.every(sl => attV2IsLab(sl.rawSubject, String(sl.type || '').toLowerCase()))
+  : s.type === 'lab' || /\blab\b/i.test(s.name || '');
+// Sets sharedCode on each subject of a list. Never saved. A name left only on a task, Vault section or
+// old marks takes no code from a subject with classes or saved counts, as in the attendance numbers:
+// it is read as that subject's old name, unless the code is the filler.
+function markSharedCodes(subjects) {
+  const owners = subjects.filter(s => (s.slots && s.slots.length) || s.hasCounts);
+  const isOldName = (s) => shownCode(s.code) && owners.filter(o => attV2CleanKey(o.code) === attV2CleanKey(s.code)).length === 1;
+  subjects.forEach(s => { s.sharedCode = owners.includes(s) ? sharesCode(s, owners) : !isOldName(s) && sharesCode(s, subjects); });
+  return subjects;
+}
+
 // Where a subject's ERP scan or Portal counts figures are saved. Normally under the course code;
 // when another subject of the same kind has that code too (#575), under the
 // subject's name, so the two never share one saved record -- unless the
 // record under the code is already this subject's own.
 function baselineStorageKey(name, code, subjects, baselines) {
-  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isLab = (s) => s.type === 'lab' || /\blab\b/i.test(s.name || '');
   const nameKey = String(name || '').trim();
   const codeKey = String(code || '').trim();
+  const self = subjects.find(s => attV2CleanKey(s.name) === attV2CleanKey(name));
   if (!codeKey) return nameKey;
-  const self = subjects.find(s => clean(s.name) === clean(name)) || { name };
-  const shared = subjects.some(s => clean(s.name) !== clean(name) && clean(s.code) === clean(code) && isLab(s) === isLab(self));
-  if (!shared || !nameKey) return codeKey;
+  if (!nameKey || !sharesCode({ ...self, name, code }, subjects)) return codeKey;
   const atCode = baselines[codeKey];
-  return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
+  return atCode && attV2CleanKey(atCode.subjectName) === attV2CleanKey(name) ? codeKey : nameKey;
 }
 
 // ── ERP figures: the one place cos_attendance_baseline is written ────
@@ -18210,8 +18229,8 @@ function getSubjectLiveActions(subjItem) {
   const liveActions = loadLiveAttendanceActions();
   if (!subjItem) return { present: 0, missed: 0, leave: 0 };
 
-  const codeKey = (subjItem.code || '').trim();
-  const nameKey = (subjItem.name || '').trim();
+  const codeKey = subjItem.sharedCode ? '' : (subjItem.code || '').trim();
+  const nameKey = tapNameKey(subjItem);
   const cleanCode = codeKey.toLowerCase().replace(/[^a-z0-9]/g, '');
   const cleanName = nameKey.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -18239,11 +18258,25 @@ function getSubjectLiveActions(subjItem) {
   };
 }
 
+// The subject a card's button names: its name first, then its code.
+const subjectForKey = (key, list = getSubjectList()) => list.find(s => s.name.toLowerCase() === key.toLowerCase())
+  || list.find(s => s.code === key) || { name: key, code: key };
+// Where its +1 / Missed taps are saved: under the code, or under the name when
+// the code is shared or only the filler (unless taps are under it already).
+function tapStorageKey(subj, live) {
+  const code = subj.sharedCode ? '' : (subj.code || '').trim();
+  return code && (shownCode(code) || live[code]) ? code : tapNameKey(subj);
+}
+// The name the attendance numbers count a card's taps under ("Chemistry Lab" when the card stands for its lab).
+function tapNameKey(subj) {
+  const name = (subj.name || '').trim();
+  if (!subj.sharedCode && shownCode(subj.code)) return name;
+  return String(attV2IdForSubject(subj, getAttendanceV2Derived()) || '').endsWith('__lab') && !/\blab\b/i.test(name) ? `${name} Lab` : name;
+}
+
 function logSubjectAttendanceAction(subjectKey, action) {
   if (!allowSemesterEdit()) return false;
-  const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
-  const storageKey = (subj.code || subj.name).trim();
+  const subj = subjectForKey(subjectKey), storageKey = tapStorageKey(subj, loadLiveAttendanceActions());
   const wasOnTarget = isOverallAttendanceOnTarget();
   const pctNow = () => standingPct(attendanceStandingLine(getSubjectAttendance(subj)));
   const pctBefore = pctNow();
@@ -18274,9 +18307,7 @@ function logSubjectAttendanceAction(subjectKey, action) {
 
 function undoSubjectAttendanceAction(subjectKey) {
   if (!allowSemesterEdit()) return false;
-  const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
-  const storageKey = (subj.code || subj.name).trim();
+  const subj = subjectForKey(subjectKey), storageKey = tapStorageKey(subj, loadLiveAttendanceActions());
 
   const liveActions = loadLiveAttendanceActions();
   if (!liveActions[storageKey]) return;
@@ -18533,12 +18564,12 @@ function attendanceStandingLine(a) {
   return `${pct} · attend the next ${a.classesToAttend} to reach ${a.targetPct}%`;
 }
 
-// The subject card a timetable class belongs to (by canonical name, else code). In a loop, pass one list: building it is slow.
+// The subject card a timetable class belongs to: by name, else by a code only one subject has. In a loop, pass one list: building it is slow.
 function subjectItemForClass(c, list = null) {
   if (!c || !c.subject) return null;
-  const name = getCanonicalSubjectName(c.subject);
-  const code = String(c.code || '').toLowerCase();
-  return (list || getSubjectList()).find(s => s.name === name || (code && String(s.code || '').toLowerCase() === code)) || null;
+  const all = list || getSubjectList(), key = getCanonicalSubjectKey(c.subject), code = shownCode(c.code).toLowerCase();
+  const byCode = code ? all.filter(s => String(s.code || '').toLowerCase() === code) : [];
+  return all.find(s => getCanonicalSubjectKey(s.name) === key) || (byCode.length === 1 ? byCode[0] : null);
 }
 
 // Standing of the class' subject right now ('' during a break or with no counts).
@@ -21612,7 +21643,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
 
   const subjectVaults = loadCustomLinks().filter(l => 
     (l.subject || '').toLowerCase() === subj.name.toLowerCase() || 
-    (subj.code && (l.code || '').toLowerCase() === subj.code.toLowerCase())
+    (ownCode(subj) && (l.code || '').toLowerCase() === ownCode(subj).toLowerCase())
   );
   
   const allResources = [];
@@ -21625,10 +21656,9 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
   const own = loadStripLabels()[stripSubjectKey({ subject: subj.name })] || '';
   const short = subjectShortName(subj.name, subj.code);
   const ringCode = short.slice(0, 5);
-  const subjArg = jsArg_cd(subj.code || subj.name);
   const nameArg = jsArg_cd(subj.name);
   const nameQ = (subj.name || '').replace(/'/g, "\\'");
-  const codeQ = (subj.code || '').replace(/'/g, "\\'");
+  const codeQ = ownCode(subj).replace(/'/g, "\\'");
 
   // Ring: same gauge as the overview, larger, with the 75% notch. Past the
   // line the notch would only look like a scratch on the ring, so it goes.
@@ -21714,15 +21744,15 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           ${att.labPart && att.labPart.pct !== null ? `<p class="hub-story-lab">Lab ${att.labPart.pctLabel}%: ${storyFor(att.labPart, short + ' lab')}</p>` : ''}
           ${projection ? `<p class="hub-note">${projection}</p>` : ''}
           <div class="hub-mark">
-            <button type="button" class="hub-mark-btn is-yes" onclick="logSubjectAttendanceAction(${subjArg}, 'present')">Present +1</button>
-            <button type="button" class="hub-mark-btn" onclick="logSubjectAttendanceAction(${subjArg}, 'missed')">Missed +1</button>
+            <button type="button" class="hub-mark-btn is-yes" onclick="logSubjectAttendanceAction(${nameArg}, 'present')">Present +1</button>
+            <button type="button" class="hub-mark-btn" onclick="logSubjectAttendanceAction(${nameArg}, 'missed')">Missed +1</button>
           </div>
           <div class="hub-tally">${att.pct !== null ? `${att.attended} of ${att.total} attended` : 'Tap after each class, or mark it from Today.'}</div>
           <div class="hub-links">
-            <button type="button" onclick="logSubjectAttendanceAction(${subjArg}, 'leave')">Leave +1</button>
+            <button type="button" onclick="logSubjectAttendanceAction(${nameArg}, 'leave')">Leave +1</button>
             <button type="button" onclick="showBaselineModal(${jsArg_cd(subj.name)})">${att.hasBaseline ? 'Edit counts from portal' : 'Counts from portal'}</button>
             <button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>
-            ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${subjArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
+            ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${nameArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
           </div>
           ${att.hasBaseline ? `<div class="hub-note">Portal: ${att.baseline.present} / ${att.baseline.totalCount}${att.baseline.notEntered ? ` · ${att.baseline.notEntered} not entered` : ''}${(att.dailyAttended > 0 || att.dailySkipped > 0 || att.liveAdj.present > 0 || att.liveAdj.missed > 0) ? ` · since then +${att.dailyAttended + att.liveAdj.present} attended, +${att.dailySkipped + att.liveAdj.missed} missed` : ''}</div>` : ''}
           ${attOdWaitingHTML(att)}
@@ -23531,7 +23561,7 @@ function renderSettings() {
       ${subs.length ? `<details class="st-aim-subjects"${linesSet ? ' open' : ''}>
         <summary>A different line for one subject${linesSet ? ` (${linesSet} set)` : ''}</summary>
         <p class="st-aim-hint">Leave a box empty to use your ${aims.line}% line.</p>
-        ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
+        ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.sharedCode ? '' : sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
       </details>` : ''}
       <div class="st-f"><label class="form-label" for="s-aim-kind">Your aim</label>
       <select class="form-input" id="s-aim-kind" onchange="['count', 'finish', 'rhythm'].forEach(k => { const r = document.getElementById('s-aim-' + k + '-row'); if (r) r.hidden = this.value !== k; })">
