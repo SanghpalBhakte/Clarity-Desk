@@ -24826,8 +24826,8 @@ let _assistantLoad = null;
 // because app.js reassigns it (sign-in, restore, profile edits).
 function clarityAssistantDeps() {
   return {
-    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
-    currentTimeMinutes,
+    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2IsLab, attV2ProjectionText,
+    c2UpcomingFor, currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,

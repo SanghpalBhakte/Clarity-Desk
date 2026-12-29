@@ -15,8 +15,8 @@
 
 export function createClarityAssistant(deps) {
   const {
-    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2ProjectionText,
-    currentTimeMinutes,
+    DAY_SHORT, SUBJECT_ALIASES, THIS_PHONE, allTasks, attV2IsLab, attV2ProjectionText,
+    c2UpcomingFor, currentTimeMinutes,
     detectDeskPollution, escHtml_cd, formatDisplayTime,
     formatDisplayTimeRange, getAttendanceTarget, getCanonicalSubjectKey,
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
@@ -311,6 +311,7 @@ export function createClarityAssistant(deps) {
     SLANG.forEach(([re, to]) => { text = text.replace(re, to); });
     text = fixTypos(text.replace(/\s+/g, ' ').trim(), keep);
     const day = findDay(text);
+    const lab = /\blab\b/.test(text);
 
     // "what about OS?" / "and tomorrow?" continue the last question.
     if (lastAsked && FOLLOW_UP_RE.test(text) && (subject || day)) {
@@ -318,7 +319,7 @@ export function createClarityAssistant(deps) {
       if (subject && !day && DAY_INTENTS.includes(intent)) intent = intent === 'day_skip' ? 'subject_skip' : 'subject_info';
       if (day && !subject && !DAY_INTENTS.includes(intent) && intent !== 'subject_skip') intent = 'day_schedule';
       if (SUBJECT_INTENTS.includes(intent) || DAY_INTENTS.includes(intent)) {
-        return { intent, subject: subject || lastAsked.subject, day: day || lastAsked.day };
+        return { intent, subject: subject || lastAsked.subject, day: day || lastAsked.day, lab: lab || (!subject && lastAsked.lab) };
       }
     }
 
@@ -340,7 +341,7 @@ export function createClarityAssistant(deps) {
     if (!intent && subject) intent = 'subject_info';
     if (!intent && day) intent = 'today_summary';
     if (!intent && greeted) intent = 'greeting';
-    return { intent: intent || 'unknown', subject, day, text };
+    return { intent: intent || 'unknown', subject, day, text, lab };
   }
 
   // ── Data Readers ──────────────────────────────────────────────
@@ -1386,18 +1387,47 @@ export function createClarityAssistant(deps) {
     return { ok: false, html: `<span class="cd-tag cd-tag-risk">No</span> ${name} is at <strong>${pct}%</strong>, below ${target}%.${n ? ` Attend the next <strong>${n} class${n !== 1 ? 'es' : ''}</strong> in a row to get back to ${target}%.` : ''}` };
   }
 
-  function buildSubjectSkip(subject, day) {
-    if (!subject) return buildSkipOverview();
+  const isLabCard = (att) => String(att.v2Id || '').endsWith('__lab');
+
+  // A theory subject and its lab share one card but are counted apart, so a
+  // class is judged on its own numbers (none yet: pct null).
+  function attendanceFor(subject, lab) {
     const att = getSubjectAttendance(subject);
-    if (att.pct === null) return noAttendanceFor(subject);
+    if (isLabCard(att) === lab) return att;
+    return (lab && att.labPart) || { pct: null };
+  }
+
+  const labName = (name, lab) => (lab && !/\blab\b/i.test(name) ? `${name} Lab` : name);
+  const onDayText = (day) => (day.offset === 0 || day.offset === 1 ? day.label : 'on ' + DAY_NAMES[day.dayNum]);
+
+  // How many of this class are still to come that day: not over, not marked,
+  // not in a break. Two entries at one time (one lab saved for two groups) are one class.
+  function classesToSkip(c, day) {
+    return new Set(c2UpcomingFor(c, new Date(), 99).filter(u => u.dateStr === day.date).map(u => u.c.time)).size;
+  }
+
+  function buildSubjectSkip(subject, day, askedLab) {
+    if (!subject) return buildSkipOverview();
+    const lab = !!askedLab || isLabCard(getSubjectAttendance(subject));
+    const named = { ...subject, name: labName(subject.name, lab) };
+    const sameDay = day && hasTimetable() ? getDayClasses(day.dayNum).filter(c => sameSubject(c.subject, subject.name)) : [];
+    const onDay = sameDay.filter(c => attV2IsLab(c.subject, c.type) === lab);
+    // A lecture and a lab that day: two answers, not one.
+    if (!askedLab && onDay.length < sameDay.length) return buildDaySkip(day, subject);
+    const att = attendanceFor(subject, lab);
+    if (att.pct === null) return noAttendanceFor(named);
+    const left = onDay.length ? classesToSkip(onDay[0], day) : 0;
+    if (onDay.length && left === 0) return `No ${escHtml(named.name)} classes left ${escHtml(onDayText(day))}, so nothing to skip.${subjectButtons(subject)}`;
+    const verdict = att.isSafe && att.safeSkips > 0 && left > att.safeSkips
+      ? `<span class="cd-tag is-warning">Not all of it</span> You can miss <strong>${att.safeSkips} of the ${left} ${escHtml(named.name)} classes</strong> ${escHtml(onDayText(day))} and stay at or above ${att.targetPct || getAttendanceTarget()}% (now ${att.pctLabel ?? att.pct}%).`
+      : skipVerdict(named, att).html;
     let dayNote = '';
     if (day && hasTimetable()) {
-      const onDay = getDayClasses(day.dayNum).filter(c => sameSubject(c.subject, subject.name));
       dayNote = onDay.length
-        ? `<div style="margin-top:6px;font-size:var(--text-sm);color:var(--text-secondary)">${escHtml(day.title)} you have ${onDay.length} ${escHtml(subject.name)} class${onDay.length !== 1 ? 'es' : ''} (${onDay.map(c => formatTime(c.time)).join(', ')}).</div>`
-        : `<div style="margin-top:6px;font-size:var(--text-sm);color:var(--text-secondary)">${escHtml(subject.name)} isn't on your timetable ${day.offset === 0 || day.offset === 1 ? escHtml(day.label) : 'on ' + DAY_NAMES[day.dayNum]}.</div>`;
+        ? `<div style="margin-top:6px;font-size:var(--text-sm);color:var(--text-secondary)">${escHtml(day.title)} you have ${onDay.length} ${escHtml(named.name)} class${onDay.length !== 1 ? 'es' : ''} (${onDay.map(c => formatTime(c.time)).join(', ')}).</div>`
+        : `<div style="margin-top:6px;font-size:var(--text-sm);color:var(--text-secondary)">${escHtml(named.name)} isn't on your timetable ${escHtml(onDayText(day))}.</div>`;
     }
-    return `${skipVerdict(subject, att).html}${dayNote}${projectionLine(att)}${subjectButtons(subject)}`;
+    return `${verdict}${dayNote}${projectionLine(att)}${subjectButtons(subject)}`;
   }
 
   function buildSubjectAttendance(subject) {
@@ -1408,32 +1438,37 @@ export function createClarityAssistant(deps) {
     return `${tag} <strong>${escHtml(subject.name)}: ${att.pctLabel ?? att.pct}%</strong> (${att.present} of ${att.total} attended).<br><br>${verdict.html}${projectionLine(att)}${subjectButtons(subject)}`;
   }
 
-  function buildDaySkip(day) {
+  function buildDaySkip(day, only = null) {
     if (!hasTimetable()) return noTimetableMsg();
-    const classes = getDayClasses(day.dayNum);
-    if (classes.length === 0) return `No classes ${day.offset === 0 || day.offset === 1 ? escHtml(day.label) : 'on ' + DAY_NAMES[day.dayNum]}, so nothing to skip.`;
+    const when = onDayText(day);
+    const classes = getDayClasses(day.dayNum).filter(c => !only || sameSubject(c.subject, only.name));
+    if (classes.length === 0) return `No classes ${escHtml(when)}, so nothing to skip.`;
     const seen = new Set();
     const subjects = (typeof getSubjectList === 'function') ? getSubjectList() : [];
-    const rows = [];
-    let unsafe = 0, unknown = 0;
+    const rows = [], unsafe = [];
+    let unknown = 0;
     classes.forEach(c => {
-      const key = String(c.subject || '').toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      const subj = subjects.find(s => sameSubject(s.name, c.subject)) || { name: c.subject, code: c.code };
-      const att = getSubjectAttendance(subj);
+      const lab = attV2IsLab(c.subject, c.type);
+      const known = subjects.find(s => sameSubject(s.name, c.subject));
+      const subj = known || { name: c.subject, code: c.code };
+      const name = labName(subj.name, lab);
+      if (seen.has(name)) return;
+      seen.add(name);
+      const left = known ? classesToSkip(c, day) : 1;
+      if (left === 0) return;
+      const att = attendanceFor(subj, lab);
       let tag;
       if (att.pct === null) { unknown++; tag = '<span class="cd-tag">No data</span>'; }
-      else if (att.isSafe && att.safeSkips > 0) tag = `<span class="cd-tag cd-tag-safe">Can miss ${att.safeSkips}</span>`;
-      else { unsafe++; tag = `<span class="cd-tag cd-tag-risk">${att.isSafe ? 'At the line' : 'Attend'}</span>`; }
-      rows.push(`<li>${tag}<span class="cd-item-label">${escHtml(c.subject)}</span><span class="cd-item-meta">${formatTime(c.time)}${att.pct !== null ? ` · ${att.pctLabel ?? att.pct}%` : ''}</span></li>`);
+      else if (att.isSafe && att.safeSkips >= left) tag = `<span class="cd-tag cd-tag-safe">Can miss ${att.safeSkips}</span>`;
+      else { unsafe.push(name); tag = `<span class="cd-tag cd-tag-risk">${!att.isSafe ? 'Attend' : att.safeSkips > 0 ? `Can miss ${att.safeSkips} of ${left}` : 'At the line'}</span>`; }
+      rows.push(`<li>${tag}<span class="cd-item-label">${escHtml(name)}</span><span class="cd-item-meta">${formatTime(c.time)}${left > 1 ? ` · ${left} classes` : ''}${att.pct !== null ? ` · ${att.pctLabel ?? att.pct}%` : ''}</span></li>`);
     });
-    const when = day.offset === 0 || day.offset === 1 ? day.label : 'on ' + DAY_NAMES[day.dayNum];
-    const head = unsafe === 0 && unknown === 0
-      ? `<span class="cd-tag cd-tag-safe">Yes</span> Every class ${escHtml(when)} can be missed without dropping below ${getAttendanceTarget()}%.`
-      : unsafe > 0
-        ? `<span class="cd-tag cd-tag-risk">Not all of it</span> ${unsafe} class${unsafe !== 1 ? 'es' : ''} ${escHtml(when)} ${unsafe !== 1 ? 'are' : 'is'} at or below your ${getAttendanceTarget()}% target. Go to ${unsafe !== 1 ? 'those' : 'that one'}.`
-        : `Some subjects ${escHtml(when)} have no attendance yet, so I can't be sure.`;
+    if (rows.length === 0) return `No classes left ${escHtml(when)}, so nothing to skip.`;
+    const head = unsafe.length > 0
+      ? `<span class="cd-tag cd-tag-risk">Not all of it</span> Missing every class ${escHtml(when)} would leave ${unsafe.map(n => `<strong>${escHtml(n)}</strong>`).join(', ')} below target.`
+      : unknown > 0
+        ? `Some subjects ${escHtml(when)} have no attendance yet, so I can't be sure.`
+        : `<span class="cd-tag cd-tag-safe">Yes</span> Every class ${escHtml(when)} can be missed without dropping below ${getAttendanceTarget()}%.`;
     return `${head}<ul class="cd-list" style="margin-top:8px">${rows.join('')}</ul>`;
   }
 
@@ -1610,8 +1645,8 @@ export function createClarityAssistant(deps) {
 
   // ── Main Respond ──────────────────────────────────────────────
   function respond(query) {
-    const { intent, subject, day, text } = understand(query);
-    lastAsked = (SUBJECT_INTENTS.includes(intent) || DAY_INTENTS.includes(intent)) ? { intent, subject, day } : null;
+    const { intent, subject, day, text, lab } = understand(query);
+    lastAsked = (SUBJECT_INTENTS.includes(intent) || DAY_INTENTS.includes(intent)) ? { intent, subject, day, lab } : null;
 
     switch (intent) {
       case 'greeting':           return buildGreeting();
@@ -1632,7 +1667,7 @@ export function createClarityAssistant(deps) {
       case 'attendance_risk':    return buildAttendanceRisk();
       case 'attendance_general': return subject ? buildSubjectAttendance(subject) : buildAttendanceGeneral();
       case 'subject_attendance': return buildSubjectAttendance(subject);
-      case 'subject_skip':       return buildSubjectSkip(subject, day);
+      case 'subject_skip':       return buildSubjectSkip(subject, day, lab);
       case 'day_skip':           return buildDaySkip(day);
       case 'skip_overview':      return buildSkipOverview();
       case 'tasks_urgent':       return buildTasksUrgent();
