@@ -693,10 +693,9 @@ export function createVaultUi(deps) {
     const links = loadCustomLinks();
     const cleanName = (subjectName || '').trim();
     const cleanCode = (subjectCode || '').trim();
-    const matchedIdx = links.findIndex(l => 
-      (l.subject || '').toLowerCase() === cleanName.toLowerCase() || 
-      (cleanCode && (l.code || '').toLowerCase() === cleanCode.toLowerCase())
-    );
+    // Its own section first; one with its code only when it has none.
+    const byName = links.findIndex(l => (l.subject || '').toLowerCase() === cleanName.toLowerCase());
+    const matchedIdx = byName !== -1 || !cleanCode ? byName : links.findIndex(l => (l.code || '').toLowerCase() === cleanCode.toLowerCase());
 
     if (matchedIdx !== -1) {
       showLinkResourceModal(matchedIdx, null, null);

@@ -22,7 +22,7 @@ export function createClarityAssistant(deps) {
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
     getSubjectList, holidayLabel, icons, isBreakEntry,
     isHolidayActive, isTaskOverdue, isTeachingClass, jsArg_cd,
-    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable,
+    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable, ownCode, shownCode,
     syllabusExamInfo, syllabusStats, syllabusTodayLine, timeToMinutes,
     timetableForDisplay, visibleSyllabusEntries
   } = deps;
@@ -233,7 +233,7 @@ export function createClarityAssistant(deps) {
     const names = new Set();
     const name = (s.name || '').toLowerCase().trim();
     if (name) names.add(plainText(name));
-    const code = plainText(s.code || '');
+    const code = plainText(ownCode(s));
     if (code.length >= 2) names.add(code);
     // "Database Management Systems" -> "dbms"
     const words = plainText(name).split(' ').filter(w => w && !['and', 'of', 'the', 'for', 'in', '&', 'to'].includes(w));
@@ -984,7 +984,7 @@ export function createClarityAssistant(deps) {
     // Check matching subjects
     const matching = subjects.filter(s => {
       const sName = s.name.toLowerCase();
-      const sCode = (s.code || '').toLowerCase();
+      const sCode = shownCode(s.code).toLowerCase();
       if (!cleanQ || cleanQ.length < 3) return false;
       return (sName && (sName === cleanQ || sName.includes(cleanQ) || cleanQ.includes(sName))) ||
              (sCode && sCode.length >= 2 && (sCode === cleanQ || sCode.includes(cleanQ) || cleanQ.includes(sCode)));

@@ -12495,17 +12495,17 @@ function classesAttendedThisWeek(now = new Date()) {
   return n;
 }
 function aimKeyFor(subjItem) {
-  return String((subjItem && (subjItem.code || subjItem.name)) || '').trim();
+  return String((subjItem && ((!subjItem.sharedCode && subjItem.code) || subjItem.name)) || '').trim();
 }
 // A subject line is saved under both its code and its name, and found by
 // either (ignoring case and spaces), so it survives a rescan that changes
-// one of them.
+// one of them. A code two subjects share says nothing about whose line it is.
 function aimSubjectKeys(subjItem) {
   if (!subjItem) return [];
-  return [...new Set([subjItem.code, subjItem.name].map(v => String(v || '').trim()).filter(Boolean))];
+  return [...new Set([subjItem.sharedCode ? '' : subjItem.code, subjItem.name].map(v => String(v || '').trim()).filter(Boolean))];
 }
 function subjectOwnLine(subjItem, subjects = loadAims().subjects) {
-  const keys = aimSubjectKeys(subjItem);
+  const keys = aimSubjectKeys(subjItem).reverse(); // its name first
   for (const k of keys) if (subjects[k]) return subjects[k];
   const norm = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '');
   const want = new Set(keys.map(norm).filter(Boolean));
@@ -12942,6 +12942,8 @@ const isCourseNumber = (code) => { const c = String(code || '').replace(/[\s-]/g
 // "SUB" is what a class typed without a code is saved with. It is part of its marks' keys, so it
 // stays saved, but it is no subject's name: screens treat it as no code.
 const shownCode = (code) => { const c = String(code || '').trim(); return c.toUpperCase() === 'SUB' ? '' : c; };
+// A subject's code when it can only mean that subject: not the filler, not one another subject has too (#620).
+const ownCode = (subj) => (subj && !subj.sharedCode ? shownCode(subj.code) : '');
 
 // A subject's short name on Tasks, Subjects and Today (display only; the stored code never changes).
 // The student's own name (cos_strip_labels) wins; then the code as before (DS, PBST, OS Lab), unless it is
@@ -13381,7 +13383,7 @@ function c2WayBackSheetHTML(x) {
 function c2ClassResources(c) {
   const subj = subjectItemForClass(c);
   const name = String((subj && subj.name) || c.subject || '').toLowerCase();
-  const code = String((subj && subj.code) || c.code || '').toLowerCase();
+  const code = (subj ? ownCode(subj) : shownCode(c.code)).toLowerCase();
   const out = [];
   loadCustomLinks().forEach((v, si) => {
     if (!v || !Array.isArray(v.resources)) return;
@@ -14758,6 +14760,14 @@ function typedDayDoubt({ date, question }) {
   return question || (date && localDateKey(date) < todayStr() ? `${formatDate(localDateKey(date))} has passed.` : '');
 }
 
+// The subject a typed line is about: a name in it (the longest wins), else a code as a word of its own.
+function subjectNamedIn(text, subjects) {
+  const line = text.toLowerCase(), words = ` ${line.replace(/[^a-z0-9]+/g, ' ')} `;
+  const has = (code) => code.length >= 2 && words.includes(` ${code.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `);
+  return subjects.filter(s => s.name && line.includes(s.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0]
+    || subjects.find(s => has(ownCode(s))) || null;
+}
+
 let quickAddReading = false; // a second Enter while the first is being read adds nothing
 window.handleQuickAdd = async function() {
   if (quickAddReading) return;
@@ -14788,16 +14798,11 @@ window.handleQuickAdd = async function() {
 
   // 1. Check dynamically against the user's subjects (from timetable, tasks, etc.)
   const lowerText = text.toLowerCase();
-  const knownSubjects = (typeof getSubjectList === 'function') ? getSubjectList() : [];
-  for (const s of knownSubjects) {
-    const sName = (s.name || '').toLowerCase();
-    const sCode = (s.code || '').toLowerCase();
-    if ((sName && lowerText.includes(sName)) || (sCode && sCode.length >= 2 && lowerText.includes(sCode))) {
-      subjectCode = s.code || s.name;
-      subjectName = s.name;
-      foundAlias = true;
-      break;
-    }
+  const named = subjectNamedIn(text, getSubjectList());
+  if (named) {
+    subjectCode = named.code || named.name;
+    subjectName = named.name;
+    foundAlias = true;
   }
 
   // 2. Fallback check against standard aliases
@@ -17842,7 +17847,8 @@ function getSubjectList(options = {}) {
       const name = (b.subjectName || k || '').trim();
       const code = (b.subjectCode || '').trim();
       if (name) {
-        getOrCreateSubject(name, code, b.classType || 'lecture');
+        const item = getOrCreateSubject(name, code, b.classType || 'lecture');
+        if (item) item.hasCounts = true;
       }
     } else if (k && typeof k === 'string' && k.trim()) {
       getOrCreateSubject(k.trim(), '', 'lecture');
@@ -17865,7 +17871,7 @@ function getSubjectList(options = {}) {
     const active = getTimetableSubjectMap(liveTT);
     previous.forEach(k => { if (!active.has(k)) map.delete(k); });
   }
-  return Array.from(map.values());
+  return markSharedCodes(Array.from(map.values()));
 }
 
 // Small "X" on a Subject Hub card (see renderSubjectHub) -- a direct,
@@ -18026,21 +18032,37 @@ function saveLiveAttendanceActions(actions) {
   syncToCloud();
 }
 
+// True when another subject has this one's code (#575, #620): then only the
+// name says which subject is meant. A theory and a lab may share a real code;
+// the filler "SUB" says nothing, whatever the kind.
+function sharesCode(subj, subjects) {
+  const code = attV2CleanKey(subj.code), name = attV2CleanKey(subj.name);
+  return !!code && subjects.some(s => attV2CleanKey(s.code) === code && attV2CleanKey(s.name) !== name && (!shownCode(subj.code) || isLabSubject(s) === isLabSubject(subj)));
+}
+const isLabSubject = (s) => s.slots && s.slots.length ? s.slots.every(sl => attV2IsLab(sl.rawSubject, String(sl.type || '').toLowerCase()))
+  : s.type === 'lab' || /\blab\b/i.test(s.name || '');
+// Sets sharedCode on each subject of a list. Never saved. A name left only on a task, Vault section or
+// old marks takes no code from a subject with classes or saved counts, as in the attendance numbers:
+// it is read as that subject's old name, unless the code is the filler.
+function markSharedCodes(subjects) {
+  const owners = subjects.filter(s => (s.slots && s.slots.length) || s.hasCounts);
+  const isOldName = (s) => shownCode(s.code) && owners.filter(o => attV2CleanKey(o.code) === attV2CleanKey(s.code)).length === 1;
+  subjects.forEach(s => { s.sharedCode = owners.includes(s) ? sharesCode(s, owners) : !isOldName(s) && sharesCode(s, subjects); });
+  return subjects;
+}
+
 // Where a subject's ERP scan or Portal counts figures are saved. Normally under the course code;
 // when another subject of the same kind has that code too (#575), under the
 // subject's name, so the two never share one saved record -- unless the
 // record under the code is already this subject's own.
 function baselineStorageKey(name, code, subjects, baselines) {
-  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isLab = (s) => s.type === 'lab' || /\blab\b/i.test(s.name || '');
   const nameKey = String(name || '').trim();
   const codeKey = String(code || '').trim();
+  const self = subjects.find(s => attV2CleanKey(s.name) === attV2CleanKey(name));
   if (!codeKey) return nameKey;
-  const self = subjects.find(s => clean(s.name) === clean(name)) || { name };
-  const shared = subjects.some(s => clean(s.name) !== clean(name) && clean(s.code) === clean(code) && isLab(s) === isLab(self));
-  if (!shared || !nameKey) return codeKey;
+  if (!nameKey || !sharesCode({ ...self, name, code }, subjects)) return codeKey;
   const atCode = baselines[codeKey];
-  return atCode && clean(atCode.subjectName) === clean(name) ? codeKey : nameKey;
+  return atCode && attV2CleanKey(atCode.subjectName) === attV2CleanKey(name) ? codeKey : nameKey;
 }
 
 // ── ERP figures: the one place cos_attendance_baseline is written ────
@@ -18210,8 +18232,8 @@ function getSubjectLiveActions(subjItem) {
   const liveActions = loadLiveAttendanceActions();
   if (!subjItem) return { present: 0, missed: 0, leave: 0 };
 
-  const codeKey = (subjItem.code || '').trim();
-  const nameKey = (subjItem.name || '').trim();
+  const codeKey = subjItem.sharedCode ? '' : (subjItem.code || '').trim();
+  const nameKey = tapNameKey(subjItem);
   const cleanCode = codeKey.toLowerCase().replace(/[^a-z0-9]/g, '');
   const cleanName = nameKey.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -18239,11 +18261,25 @@ function getSubjectLiveActions(subjItem) {
   };
 }
 
+// The subject a card's button names: its name first, then its code.
+const subjectForKey = (key, list = getSubjectList()) => list.find(s => s.name.toLowerCase() === key.toLowerCase())
+  || list.find(s => s.code === key) || { name: key, code: key };
+// Where its +1 / Missed taps are saved: under the code, or under the name when
+// the code is shared or only the filler (unless taps are under it already).
+function tapStorageKey(subj, live) {
+  const code = subj.sharedCode ? '' : (subj.code || '').trim();
+  return code && (shownCode(code) || live[code]) ? code : tapNameKey(subj);
+}
+// The name the attendance numbers count a card's taps under ("Chemistry Lab" when the card stands for its lab).
+function tapNameKey(subj) {
+  const name = (subj.name || '').trim();
+  if (!subj.sharedCode && shownCode(subj.code)) return name;
+  return String(attV2IdForSubject(subj, getAttendanceV2Derived()) || '').endsWith('__lab') && !/\blab\b/i.test(name) ? `${name} Lab` : name;
+}
+
 function logSubjectAttendanceAction(subjectKey, action) {
   if (!allowSemesterEdit()) return false;
-  const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
-  const storageKey = (subj.code || subj.name).trim();
+  const subj = subjectForKey(subjectKey), storageKey = tapStorageKey(subj, loadLiveAttendanceActions());
   const wasOnTarget = isOverallAttendanceOnTarget();
   const pctNow = () => standingPct(attendanceStandingLine(getSubjectAttendance(subj)));
   const pctBefore = pctNow();
@@ -18274,9 +18310,7 @@ function logSubjectAttendanceAction(subjectKey, action) {
 
 function undoSubjectAttendanceAction(subjectKey) {
   if (!allowSemesterEdit()) return false;
-  const subjects = getSubjectList();
-  const subj = subjects.find(s => (s.code || s.name) === subjectKey || s.name.toLowerCase() === subjectKey.toLowerCase()) || { name: subjectKey, code: subjectKey };
-  const storageKey = (subj.code || subj.name).trim();
+  const subj = subjectForKey(subjectKey), storageKey = tapStorageKey(subj, loadLiveAttendanceActions());
 
   const liveActions = loadLiveAttendanceActions();
   if (!liveActions[storageKey]) return;
@@ -18533,12 +18567,12 @@ function attendanceStandingLine(a) {
   return `${pct} · attend the next ${a.classesToAttend} to reach ${a.targetPct}%`;
 }
 
-// The subject card a timetable class belongs to (by canonical name, else code). In a loop, pass one list: building it is slow.
+// The subject card a timetable class belongs to: by name, else by a code only one subject has. In a loop, pass one list: building it is slow.
 function subjectItemForClass(c, list = null) {
   if (!c || !c.subject) return null;
-  const name = getCanonicalSubjectName(c.subject);
-  const code = String(c.code || '').toLowerCase();
-  return (list || getSubjectList()).find(s => s.name === name || (code && String(s.code || '').toLowerCase() === code)) || null;
+  const all = list || getSubjectList(), key = getCanonicalSubjectKey(c.subject), code = shownCode(c.code).toLowerCase();
+  const byCode = code ? all.filter(s => String(s.code || '').toLowerCase() === code) : [];
+  return all.find(s => getCanonicalSubjectKey(s.name) === key) || (byCode.length === 1 ? byCode[0] : null);
 }
 
 // Standing of the class' subject right now ('' during a break or with no counts).
@@ -20241,22 +20275,23 @@ function proceedToDeclutterPreview() {
   renderDeclutterPreviewModal(plan, userBatch);
 }
 
-// Which surviving timetable subject (if any) a task/link/baseline name
-// belongs to: exact name or code, the same canonical key Subject Hub cards
-// use, then the fuzzy normalizer.
+// Which surviving timetable subject (if any) a normalized name belongs to:
+// its name, else a code only one of them has.
+function survivorByNorm(norm, survivors) {
+  const name = (norm.canonicalName || '').toLowerCase(), code = (norm.canonicalCode || '').toLowerCase();
+  return survivors.find(s => s.name.toLowerCase() === name) ||
+    survivors.find(s => code && !s.sharedCode && (s.code || '').toLowerCase() === code) || null;
+}
+// The same for a task/link/mark name: also the canonical key Subject Hub
+// cards use, or the code itself.
 function findDeclutterSurvivor(raw, survivors) {
   const text = String(raw || '').trim();
   if (!text || !survivors.length) return null;
-  const lower = text.toLowerCase();
   const key = getCanonicalSubjectKey(text);
-  const norm = normalizeSubjectIdentity(text, survivors);
-  const nName = (norm.canonicalName || '').toLowerCase();
-  const nCode = (norm.canonicalCode || '').toLowerCase();
-  return survivors.find(s => {
-    const n = s.name.toLowerCase(), c = (s.code || '').toLowerCase();
-    return n === lower || (c && c === lower) || (key && getCanonicalSubjectKey(s.name) === key) ||
-      n === nName || (c && nCode && c === nCode);
-  }) || null;
+  return survivors.find(s => s.name.toLowerCase() === text.toLowerCase()) ||
+    survivors.find(s => key && getCanonicalSubjectKey(s.name) === key) ||
+    survivors.find(s => !s.sharedCode && s.code && s.code.toLowerCase() === text.toLowerCase()) ||
+    survivorByNorm(normalizeSubjectIdentity(text, survivors), survivors);
 }
 
 function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'all') {
@@ -20275,6 +20310,15 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   // OTHER (correct) slot. Within-timetable duplicates are reconciled below
   // against the incrementally-growing survivor list instead.
   const externalExistingSubjects = getSubjectList({ includeTimetable: false });
+  // Numbered subjects are different subjects ("Open Elective 1" / "2",
+  // "Maths II" / "III"). A Roman numeral counts as its number.
+  const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  const numbersOf = n => (String(n || '').toLowerCase().match(/\d+|\b(?:i{1,3}|iv|vi{0,3}|ix|x)\b/g) || []).map(x => Math.max(ROMAN.indexOf(x), 0) || x).join(',');
+  // One name typed two ways. A shared code alone never makes two names one (#620).
+  const isTypoOf = (a, b) => {
+    const x = attV2CleanKey(a), y = attV2CleanKey(b);
+    return numbersOf(a) === numbersOf(b) && Math.min(x.length, y.length) >= FUZZY_MIN_LENGTH && levenshteinDistance(x, y) <= 1;
+  };
 
   // 1. Process Timetable Slots
   [1, 2, 3, 4, 5, 6, 0].forEach(d => {
@@ -20304,24 +20348,23 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       }
 
       let norm = normalizeSubjectIdentity(rawName, externalExistingSubjects.concat(Array.from(subjectMap.values())), c.type);
-      // Numbered subjects are different subjects: the fuzzy match must not
-      // fold "Open Elective 2" into "Open Elective 1". When the slot's own
-      // name and its match both carry numbers and they differ, keep the
-      // slot's own name.
+      // Keep the slot's own name when its match carries another number
+      // ("Open Elective 2" is not "Open Elective 1"), or was found only by
+      // the code written in the slot ("Data Mining CS301").
       const selfNorm = normalizeSubjectIdentity(rawName, [], c.type);
-      const numbersOf = n => (String(n || '').match(/\d+/g) || []).join(',');
       const selfNums = numbersOf(selfNorm.canonicalName), matchNums = numbersOf(norm.canonicalName);
       if (selfNums && matchNums && selfNums !== matchNums) norm = selfNorm;
+      else if (selfNorm.canonicalName && !subjectNameFuzzyMatch(attV2CleanKey(selfNorm.canonicalName), attV2CleanKey(norm.canonicalName)).isMatch && !isTypoOf(selfNorm.canonicalName, norm.canonicalName)) norm = selfNorm;
       const isLab = c.type === 'lab' || norm.isLab;
       const canonicalName = norm.canonicalName || rawName;
       const canonicalCode = norm.canonicalCode || c.code || '';
       const kind = isLab ? 'lab' : 'theory';
       // Same key Subject Hub cards use, so two slots that would show as one
-      // card can't survive as two; a shared code merges them too.
+      // card can't survive as two. One code and a one-letter typo merge too.
       let subjectKey = `${getCanonicalSubjectKey(canonicalName) || canonicalName.toLowerCase()}|||${kind}`;
       if (!subjectMap.has(subjectKey) && canonicalCode) {
         const byCode = Array.from(subjectMap.entries()).find(([k, v]) =>
-          k.endsWith(`|||${kind}`) && v.code && v.code.toLowerCase() === canonicalCode.toLowerCase());
+          k.endsWith(`|||${kind}`) && v.code && v.code.toLowerCase() === canonicalCode.toLowerCase() && isTypoOf(v.name, canonicalName));
         if (byCode) subjectKey = byCode[0];
       }
 
@@ -20362,7 +20405,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   const sigWords = n => n.toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !['and', 'of', 'the', 'in', 'for'].includes(w));
   const isAbbrevOf = (a, b) => {
     const x = sigWords(a), y = sigWords(b);
-    return a.length < b.length && x.length > 0 && x.length === y.length && x.every((w, i) => w.length >= 3 && y[i].startsWith(w.replace(/s$/, '')));
+    return a.length < b.length && numbersOf(a) === numbersOf(b) && x.length > 0 && x.length === y.length && x.every((w, i) => w.length >= 3 && y[i].startsWith(w.replace(/s$/, '')));
   };
   const renamedTo = new Map();
   for (const [k, short] of subjectMap) {
@@ -20384,7 +20427,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     }));
   }
 
-  const survivingList = Array.from(subjectMap.values());
+  const survivingList = markSharedCodes(Array.from(subjectMap.values()));
 
   // Subjects that only live in tasks/links/baselines and match nothing in
   // the timetable. Only judged when the timetable has subjects, so an
@@ -20397,15 +20440,16 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     orphans.get(key)[kind]++;
   };
 
+  const underSharedCode = (raw) => survivingList.some(s => s.sharedCode && attV2CleanKey(s.code) === attV2CleanKey(raw));
+
   // 2. Process Attendance Baselines
   const newBaselines = {};
   Object.entries(liveBaselines || {}).forEach(([oldKey, oldVal]) => {
     const rawSubj = oldVal.subjectName || oldKey;
     const norm = normalizeSubjectIdentity(rawSubj, survivingList);
-    const matched = survivingList.find(s =>
-      s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-      (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-    );
+    const matched = survivorByNorm(norm, survivingList);
+    // Saved under a shared code with no name: nobody can say whose, so it stays.
+    if (!matched && underSharedCode(rawSubj)) { newBaselines[oldKey] = oldVal; return; }
 
     // A baseline that doesn't match any real surviving subject AND whose
     // own name is garbled OCR noise (see isLikelyGarbledSubjectName) is
@@ -20422,7 +20466,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       return;
     }
 
-    const targetKey = matched ? (matched.code || matched.name) : (norm.canonicalCode || norm.canonicalName || oldKey);
+    const targetKey = matched ? baselineStorageKey(matched.name, matched.code, survivingList, liveBaselines) : (norm.canonicalCode || norm.canonicalName || oldKey);
     const targetName = matched ? matched.name : (norm.canonicalName || rawSubj);
     const targetCode = matched ? matched.code : (norm.canonicalCode || '');
 
@@ -20463,10 +20507,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   const newAimSubjects = {};
   Object.entries(loadAims().subjects).forEach(([k, n]) => {
     const norm = normalizeSubjectIdentity(k, survivingList);
-    const matched = survivingList.find(s =>
-      s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-      (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-    );
+    const matched = survivorByNorm(norm, survivingList);
     if (matched) setSubjectLine(newAimSubjects, matched, n);
     else if (!(k in newAimSubjects)) newAimSubjects[k] = n;
   });
@@ -20489,22 +20530,16 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       const timeSuffix = lastUnderscore > 0 ? oldClassKey.substring(lastUnderscore) : '';
 
       const cleanRaw = rawSubjKey.toLowerCase().replace(/[^a-z0-9]/g, '');
-      let matched = survivingList.find(s => {
-        const sCode = (s.code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const sName = (s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        return (sCode && cleanRaw === sCode) || (sName && cleanRaw === sName) || (sCode && cleanRaw.startsWith(sCode)) || (sName && cleanRaw.startsWith(sName));
-      });
-
-      if (!matched) {
-        const norm = normalizeSubjectIdentity(rawSubjKey, survivingList);
-        matched = survivingList.find(s =>
-          s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-          (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-        );
-      }
+      // A mark under a shared code stays: its class and saved subject say whose it is.
+      if (underSharedCode(cleanRaw)) { newDailyAttendance[dateStr][oldClassKey] = status; return; }
+      const codeOf = s => (s.sharedCode ? '' : attV2CleanKey(s.code)), nameOf = s => attV2CleanKey(s.name);
+      // The exact name or code first: "MAT201" is not "MA".
+      const matched = survivingList.find(s => nameOf(s) === cleanRaw) || survivingList.find(s => codeOf(s) === cleanRaw) ||
+        survivingList.find(s => (codeOf(s) && cleanRaw.startsWith(codeOf(s))) || (nameOf(s) && cleanRaw.startsWith(nameOf(s)))) ||
+        survivorByNorm(normalizeSubjectIdentity(rawSubjKey, survivingList), survivingList);
 
       if (matched) {
-        const targetId = (matched.code || matched.name).replace(/[^a-zA-Z0-9_]/g, '');
+        const targetId = ((!matched.sharedCode && matched.code) || matched.name).replace(/[^a-zA-Z0-9_]/g, '');
         const targetTime = timeSuffix.replace(/[^a-zA-Z0-9_]/g, '');
         const newClassKey = `${targetId}${targetTime}`;
 
@@ -21612,7 +21647,7 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
 
   const subjectVaults = loadCustomLinks().filter(l => 
     (l.subject || '').toLowerCase() === subj.name.toLowerCase() || 
-    (subj.code && (l.code || '').toLowerCase() === subj.code.toLowerCase())
+    (ownCode(subj) && (l.code || '').toLowerCase() === ownCode(subj).toLowerCase())
   );
   
   const allResources = [];
@@ -21625,10 +21660,9 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
   const own = loadStripLabels()[stripSubjectKey({ subject: subj.name })] || '';
   const short = subjectShortName(subj.name, subj.code);
   const ringCode = short.slice(0, 5);
-  const subjArg = jsArg_cd(subj.code || subj.name);
   const nameArg = jsArg_cd(subj.name);
   const nameQ = (subj.name || '').replace(/'/g, "\\'");
-  const codeQ = (subj.code || '').replace(/'/g, "\\'");
+  const codeQ = ownCode(subj).replace(/'/g, "\\'");
 
   // Ring: same gauge as the overview, larger, with the 75% notch. Past the
   // line the notch would only look like a scratch on the ring, so it goes.
@@ -21714,15 +21748,15 @@ function renderSingleSubjectHub(el, subj, allSubjects) {
           ${att.labPart && att.labPart.pct !== null ? `<p class="hub-story-lab">Lab ${att.labPart.pctLabel}%: ${storyFor(att.labPart, short + ' lab')}</p>` : ''}
           ${projection ? `<p class="hub-note">${projection}</p>` : ''}
           <div class="hub-mark">
-            <button type="button" class="hub-mark-btn is-yes" onclick="logSubjectAttendanceAction(${subjArg}, 'present')">Present +1</button>
-            <button type="button" class="hub-mark-btn" onclick="logSubjectAttendanceAction(${subjArg}, 'missed')">Missed +1</button>
+            <button type="button" class="hub-mark-btn is-yes" onclick="logSubjectAttendanceAction(${nameArg}, 'present')">Present +1</button>
+            <button type="button" class="hub-mark-btn" onclick="logSubjectAttendanceAction(${nameArg}, 'missed')">Missed +1</button>
           </div>
           <div class="hub-tally">${att.pct !== null ? `${att.attended} of ${att.total} attended` : 'Tap after each class, or mark it from Today.'}</div>
           <div class="hub-links">
-            <button type="button" onclick="logSubjectAttendanceAction(${subjArg}, 'leave')">Leave +1</button>
+            <button type="button" onclick="logSubjectAttendanceAction(${nameArg}, 'leave')">Leave +1</button>
             <button type="button" onclick="showBaselineModal(${jsArg_cd(subj.name)})">${att.hasBaseline ? 'Edit counts from portal' : 'Counts from portal'}</button>
             <button type="button" onclick="showAddExtraClassModal(${nameArg})">+ Extra class</button>
-            ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${subjArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
+            ${liveTaps ? `<button type="button" onclick="undoSubjectAttendanceAction(${nameArg})" title="Reset live manual adjustments">Undo taps</button>` : ''}
           </div>
           ${att.hasBaseline ? `<div class="hub-note">Portal: ${att.baseline.present} / ${att.baseline.totalCount}${att.baseline.notEntered ? ` · ${att.baseline.notEntered} not entered` : ''}${(att.dailyAttended > 0 || att.dailySkipped > 0 || att.liveAdj.present > 0 || att.liveAdj.missed > 0) ? ` · since then +${att.dailyAttended + att.liveAdj.present} attended, +${att.dailySkipped + att.liveAdj.missed} missed` : ''}</div>` : ''}
           ${attOdWaitingHTML(att)}
@@ -22182,8 +22216,12 @@ function renderAssignments() {
   const NON_SUBJECT_FILTER_VALUES = ['general', 'gen', 'mission', 'mis', 'other', 'oth'];
   // A task with a real subject but no code is stored with code OTH; list it
   // under its subject name, as its row does, so it can still be picked.
+  // So is one whose code is the filler, or is on another subject's tasks too (#620).
+  const codeSubjects = {};
+  all.forEach(a => { if (a.code && a.subject) (codeSubjects[a.code] = codeSubjects[a.code] || new Set()).add(getCanonicalSubjectKey(a.subject)); });
+  const listedByName = (a) => NON_SUBJECT_FILTER_VALUES.includes(String(a.code || '').toLowerCase()) || !shownCode(a.code) || (codeSubjects[a.code] || '').size > 1;
   const subjects = ['all', ...new Set(
-    all.map(a => (NON_SUBJECT_FILTER_VALUES.includes(String(a.code || '').toLowerCase()) ? a.subject : a.code) || a.subject)
+    all.map(a => (listedByName(a) ? a.subject : a.code) || a.subject)
       .filter(s => s && !NON_SUBJECT_FILTER_VALUES.includes(String(s).toLowerCase()))
   )];
 
@@ -22616,10 +22654,13 @@ function showAddTaskModal(editTaskId = null, prefilledSubject = null, defaultTyp
 
   const subjectsList = getSubjectList();
 
+  // The one subject to preselect: by name first, then by a code only it has.
+  const low = (v) => String(v || '').toLowerCase();
+  const [wantName, wantCode] = editTask ? [low(editTask.subject), low(editTask.code)] : [low(prefilledSubject), low(prefilledSubject)];
+  const picked = subjectsList.find(s => wantName && low(s.name) === wantName) || subjectsList.find(s => wantCode && low(ownCode(s)) === wantCode);
   const subjectOptions = subjectsList.map(s => {
     const val = `${s.name}|||${s.code}`;
-    const isSel = (editTask && (editTask.code === s.code || editTask.subject === s.name)) || (prefilledSubject && (prefilledSubject.toLowerCase() === s.name.toLowerCase() || prefilledSubject.toLowerCase() === s.code.toLowerCase()));
-    return `<option value="${escAttr_cd(val)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)}${shownCode(s.code) ? ` (${escHtml_cd(shownCode(s.code))})` : ''}</option>`;
+    return `<option value="${escAttr_cd(val)}" ${s === picked ? 'selected' : ''}>${escHtml_cd(s.name)}${shownCode(s.code) ? ` (${escHtml_cd(shownCode(s.code))})` : ''}</option>`;
   }).join('');
 
   // Subject / Category is subjects + one "General". A task saved under the
@@ -23531,7 +23572,7 @@ function renderSettings() {
       ${subs.length ? `<details class="st-aim-subjects"${linesSet ? ' open' : ''}>
         <summary>A different line for one subject${linesSet ? ` (${linesSet} set)` : ''}</summary>
         <p class="st-aim-hint">Leave a box empty to use your ${aims.line}% line.</p>
-        ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
+        ${subs.map((sj, i) => { const k = aimKeyFor(sj); const short = subjectShortName(sj.name || k, sj.code || ''); return `<label class="st-aim-row" for="s-aim-${i}"><span class="st-aim-code">${escHtml_cd(short)}${short !== sj.name && sj.name ? `<span class="st-aim-name">${escHtml_cd(sj.name)}</span>` : ''}</span><input type="number" class="form-input s-aim-subj" id="s-aim-${i}" data-code="${escAttr_cd(sj.sharedCode ? '' : sj.code || '')}" data-name="${escAttr_cd(sj.name || '')}" value="${subjectOwnLine(sj, aims.subjects) || ''}" placeholder="${aims.line}" min="50" max="100" step="1" inputmode="numeric" aria-label="${escAttr_cd(`Line for ${sj.name || k}`)}"></label>`; }).join('')}
       </details>` : ''}
       <div class="st-f"><label class="form-label" for="s-aim-kind">Your aim</label>
       <select class="form-input" id="s-aim-kind" onchange="['count', 'finish', 'rhythm'].forEach(k => { const r = document.getElementById('s-aim-' + k + '-row'); if (r) r.hidden = this.value !== k; })">
@@ -24686,7 +24727,7 @@ function clarityAssistantDeps() {
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
     getSubjectList, holidayLabel, icons, isBreakEntry,
     isHolidayActive, isTaskOverdue, isTeachingClass, jsArg_cd,
-    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable,
+    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable, ownCode, shownCode,
     syllabusExamInfo, syllabusStats, syllabusTodayLine, timeToMinutes,
     timetableForDisplay, visibleSyllabusEntries,
     get liveProfile() { return liveProfile; }
