@@ -1,6 +1,6 @@
 # Skip a day: Today names the next day you can miss (2026-12-29)
 
-Status: waiting for the owner's approval. Nothing is built.
+Status: approved by the owner on 2026-12-29, with one condition: safe keeps and fallbacks, so nothing is removed that can't be added back.
 Clickable picture of the calendar: https://claude.ai/artifact/Wj77Vo9X6XvBFsZ2iMzqjk
 
 ## Why
@@ -26,7 +26,7 @@ Tapping any of these opens the calendar. A laptop hides this line and shows the 
 
 **The calendar, "Skip a day?"**: this week and the next two. Each day says OK, or names the subject that would drop. Tap days to cross them off: the other days update, and the top line gives the answer ("Go to Java on Thu. You can miss the rest."). Below it: each subject's % before and after, and what is due on those days. Saturday or Sunday appears only if the timetable has classes then.
 
-**Typing** stays at the bottom. "Going home Thursday and Friday" crosses off both days. "What's due" and "next class" still answer. The chat, its suggestion buttons, "Plan my week" and "Plan tonight" go.
+**Typing** stays at the bottom. "Going home Thursday and Friday" crosses off both days. "What's due" and "next class" still answer. The Quick check button, its chat and its suggestion buttons are hidden, not deleted (see Safe keeps).
 
 ## When a day is safe
 - Missing every class left that day keeps each of those subjects, and the overall %, at the student's own target (75% unless changed).
@@ -44,7 +44,7 @@ Stored data, attendance calculations, marking and backups. Crossed-off days are 
 With the Quick check button gone, a phone can only reach typing through Today's line. That line is hidden with no attendance saved, during a break, and in self-study. On a laptop, Ctrl+/ still opens it.
 
 ## Builder's calls
-- The calendar is its own lazy file. The day check stays in `app.js`, because Today needs it on first draw. The old panel code leaves `app.js`, so its line limit should go down.
+- The calendar is its own lazy file. The day check stays in `app.js`, because Today needs it on first draw. The old panel code stays for now, so `app.js` may need a small, written raise of its line limit; it comes down when the old code is deleted.
 - The tour's Quick check stop points at the line instead. GLOSSARY, ARCHITECTURE and the Today spec (2026-11-20) are updated in the same PR.
 - One anonymous count, `skip_day_opened`, shows whether anyone uses it. It never includes days or subjects.
 
@@ -53,5 +53,13 @@ With the Quick check button gone, a phone can only reach typing through Today's 
 - Browser tests at phone and laptop size, offline, light and dark; before and after pictures of Today and the calendar for the owner.
 - After the ship: a check on the owner's iQOO 11, then the count after two weeks. If hardly anyone opens the calendar, keep the line and remove the calendar.
 
+## Safe keeps and fallbacks
+- **Hidden, not deleted.** Quick check's code, panel and tests stay. One switch in `app.js` brings back its button and today's words on the line. A test runs with the switch both ways, so the way back keeps working.
+- **If the day check fails**, the line shows today's words. Today never breaks because of it.
+- **If the calendar can't load**, the tap opens the old Quick check instead.
+- **Deleting the old code is a separate PR**, only after the two-week count and the owner's yes.
+- **Nothing is written.** The calendar only reads. A test compares all saved data before and after using it.
+- **Safe with any text.** Subject names, task titles and typed words are escaped before they are shown, and tested with a name that contains code. Nothing typed is saved or sent.
+
 ## Undo
-Reverting the PR brings Quick check back. No stored data changes, so nothing needs converting.
+Turn the switch back, or revert the PR. No stored data changes, so nothing needs converting.
