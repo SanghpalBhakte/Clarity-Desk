@@ -94,7 +94,8 @@ test('typing: days are crossed off, a question is answered here, the old chat ne
   const crossed = () => sheet(page).locator('.sk-d.gone').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.day));
   for (const [q, want] of [
     ['going home thursday and friday', [THU, FRI]], ['can i skip tomorrow', ['2026-12-30']], ['mon to wed', ['2027-01-04', '2027-01-05', '2027-01-06']],
-    ['leave on 31 dec', [THU]], ['going home for 3 days', ['2026-12-30', THU, FRI]], ['bunk next week', ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']],
+    ['skip friday next week', ['2027-01-08']], ['mon to wed next week off', ['2027-01-04', '2027-01-05', '2027-01-06']], ['off thu and fri next week', ['2027-01-07', '2027-01-08']],
+    ['leave on 31 dec', [THU]], ['going home for 3 days', ['2026-12-30', THU, FRI]], ['skip friday this week', [FRI]], ['bunk next week', ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']],
   ] as const) {
     await askIt(page, q);
     await expect.poll(crossed, { message: q }).toEqual(want);

@@ -134,7 +134,9 @@ export function createSkipDay(deps) {
   function daysIn(text) {
     const ahead = data.days.filter(d => !d.past), out = new Set(), add = (d) => { if (d) out.add(d.dateStr); };
     const names = '(sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)';
-    const next = (w, from = data.today) => ahead.find(d => d.date.getDay() === w && (from === data.today ? d.dateStr > from : d.dateStr >= from));
+    // A day name is the next one after today; with "next week", the one in that week.
+    const monday = ahead.find(d => d.date.getDay() === 1 && d.dateStr > data.today), inNext = /\bnext week\b/.test(text) && monday;
+    const next = (w, from) => ahead.find(d => d.date.getDay() === w && (from || inNext ? d.dateStr >= (from || monday.dateStr) : d.dateStr > data.today));
     const w = (s) => DAY_NAMES.findIndex(n => n.toLowerCase().startsWith(s.slice(0, 3)));
     let rest = text.replace(new RegExp(`\\b${names}\\s*(?:to|till|until|through|-)\\s*${names}\\b`, 'g'), (_, a, b) => {
       const from = next(w(a)), to = from && next(w(b), from.dateStr);
@@ -148,8 +150,8 @@ export function createSkipDay(deps) {
     rest = rest.replace(new RegExp(`\\b${names}\\b`, 'g'), (_, a) => { const d = next(w(a)); first = first || d; add(d); return ' '; });
     if (/\btoday\b/.test(rest)) add(first = ahead.find(d => d.dateStr === data.today));
     if (/\b(tomorrow|tmrw|tmr|tmw)\b/.test(rest)) add(first = ahead.find(d => d.dateStr > data.today));
-    if (/\bnext week\b/.test(rest)) { const mon = next(1); if (mon) data.days.filter(d => d.dateStr >= mon.dateStr).slice(0, 7).forEach(add); }
-    if (/\bthis week\b/.test(rest)) { const mon = next(1); ahead.filter(d => !mon || d.dateStr < mon.dateStr).forEach(add); }
+    if (inNext && !out.size) data.days.filter(d => d.dateStr >= monday.dateStr).slice(0, 7).forEach(add);
+    if (/\bthis week\b/.test(rest) && !out.size) ahead.filter(d => !monday || d.dateStr < monday.dateStr).forEach(add);
     const some = rest.match(/\b(\d{1,2}|two|three|four|five) days?\b/);
     if (some) {
       const n = +some[1] || { two: 2, three: 3, four: 4, five: 5 }[some[1]], from = first || ahead.find(d => d.dateStr > data.today);
