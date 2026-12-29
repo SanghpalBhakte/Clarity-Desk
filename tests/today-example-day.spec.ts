@@ -47,6 +47,17 @@ test('Make it mine goes back to the student’s own desk with the ways to add a 
   expect(new URL(page.url()).search).toBe('');
 });
 
+// A brand-new student still has the first screen underneath: the choices must never open behind it.
+for (const file of ['slow', 'blocked']) test(`Make it mine for a brand-new student, first screen ${file}`, async ({ page }) => {
+  await page.goto('/?example');
+  await page.route('**/start-link.js', async (r) => { if (file === 'blocked') return r.abort(); await new Promise((ok) => setTimeout(ok, 800)); return r.continue(); });
+  await bar(page).getByRole('button', { name: 'Make it mine' }).click();
+  await page.getByRole('dialog', { name: 'How do you want to add it?' }).getByRole('button', { name: 'Not now' }).click();   // fails if something covers it
+  if (file === 'slow') await expect(page.locator('#onboarding-backdrop.sl')).toHaveJSProperty('inert', false);
+  else await expect(page.getByRole('button', { name: /Add timetable/ })).toBeVisible();
+  await expect(page.locator('#add-tt-choice-backdrop')).toHaveCount(0);
+});
+
 test('nothing leaves the example: no requests, counts, files, sign-in or reminders', async ({ page }) => {
   await page.goto('/?example');
   await expect(today(page)).toContainText('Operating Systems');

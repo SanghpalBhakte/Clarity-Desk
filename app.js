@@ -15939,6 +15939,11 @@ window.showWelcome = () => showStartLink('welcome');
 // "See an example day": the real app filled in for a made-up student, in memory only (example-desk.js).
 window.showExampleDay = () => { window.location.href = './?example'; };
 
+// "Make it mine" on the example desk: the ways to add a timetable open once, over the corridor when
+// it is up, or over Today when there is no corridor or its file can't load.
+let addNow = false;
+const openAddNow = () => { if (addNow) { addNow = false; window.showAddTimetableChoice(); } };
+
 function showStartLink(mode = 'link') {
   if (document.getElementById('onboarding-backdrop')) return;
   if (mode === 'welcome' && window.cdLocalApp && termMeta()) return;
@@ -15950,11 +15955,11 @@ function showStartLink(mode = 'link') {
   setAppBehindWelcomeInert(true);
   const welcome = () => {
     root.remove();
-    showOnboardingModal();
+    if (addNow) { setAppBehindWelcomeInert(false); openAddNow(); } else showOnboardingModal();
   };
   const failed = () => { if (root.isConnected && !root.firstChild) welcome(); };
   setTimeout(failed, mode === 'link' ? 6000 : 2500);   // a stuck download must not leave a blank screen
-  import('./start-link.js').then(m => { if (!root.isConnected) return; m.openStartLink(root, startLinkDeps(welcome, mode)); if (mode === 'welcome') countWelcomeShown(); })
+  import('./start-link.js').then(m => { if (!root.isConnected) return; m.openStartLink(root, startLinkDeps(welcome, mode)); openAddNow(); if (mode === 'welcome') countWelcomeShown(); })
     .catch(err => { console.warn('[Start] opening the welcome instead:', err); root.replaceChildren(); failed(); });
 }
 
@@ -25281,8 +25286,7 @@ function init() {
   // (Today shows behind its review), and skip the welcome on this visit.
   const ttLinkCode = takeTimetableLinkFromAddress();
   const reelStart = takeStartLink();
-  // "Make it mine" on the example desk: back here, with the ways to add a timetable open.
-  const addNow = window.location.hash === '#add-timetable';
+  addNow = window.location.hash === '#add-timetable';
   if (addNow) history.replaceState(null, '', window.location.pathname + window.location.search);
   const pending = window._pendingNav;
   if (pending) {
@@ -25315,7 +25319,7 @@ function init() {
   else if (draft) resumeFirstDeadline(draft);
   else if (reelStart) showStartLink();
   else checkOnboarding();
-  if (addNow) setTimeout(window.showAddTimetableChoice, 0);
+  if (addNow) setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) openAddNow(); }, 0);
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
   checkAttendanceV2Preview();
