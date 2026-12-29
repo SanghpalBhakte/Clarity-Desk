@@ -1113,7 +1113,7 @@ async function rollbackMigration(client,uid) {
 function stopSemesterSession() {
   const ch=semesterChannel;
   semesterChannel=null;
-  if(ch){ch.stop();clearTimeout(ch.timer);}
+  if(ch){ch.stop();clearTimeout(ch.timer);cloudPushFailed=null;}
 }
 // The desk fields of a cloud copy, without the per-phone header and summary.
 function semesterBody(d) {
@@ -1683,13 +1683,55 @@ window.pickSemesterField = function (field, side) {
 };
 function enqueueSemester() {
   const ch = semesterChannel;
-  if (!validDelivery(ch) || !viewedTerm || applyingCloudData) return;
+  if (!viewedTerm || applyingCloudData) return;
   const old = deliveryState();
+  if (!validDelivery(ch)) {
+    // Not connected (the app just opened, signed out, the connection dropped): a device
+    // already on this semester still notes the change, and connecting sends it.
+    if (!ch && old?.base && old.id === viewedTerm && termRead(migrationOwner) === old.uid && currentSemesterView() &&
+        (!currentUser || currentUser.uid === old.uid)) {
+      try { queueSemester(old.uid, old); } catch { /* storage full: queueUnsentMarks finds it on connecting */ }
+      updateSyncUI();
+    }
+    return;
+  }
   if (old && old.uid !== ch.uid) { ch.notify('Account changed · sync paused'); return; }
-  const chain = old?.pending ? [old.pending,...(old.chain || [])].slice(0,64) : [];
-  setDelivery({uid:ch.uid, id:viewedTerm, base:old?.base || null, pending:termId(),chain});
+  queueSemester(ch.uid, old);
+  updateSyncUI();
   ch.notify('Saved locally · waiting to sync');
   retrySemester(ch, 80);
+}
+function queueSemester(uid, old) {
+  const chain = old?.pending ? [old.pending,...(old.chain || [])].slice(0,64) : [];
+  setDelivery({uid, id:viewedTerm, base:old?.base || null, pending:termId(),chain});
+}
+// Marks an earlier version saved here without noting them for sending: this desk
+// differs from the copy it last agreed with the account, yet nothing waits.
+function queueUnsentMarks(uid) {
+  const op = deliveryState(), shared = safeGetStorage(KEY_TERM_SHARED, null);
+  if (!op?.base || op.pending || op.uid !== uid || op.id !== viewedTerm || shared?.token !== op.base || !currentSemesterView()) return;
+  const agreed = termRecordsOf(shared.copy);
+  try { if (agreed && termRecordKey(agreed) !== termRecordKey(termRecords())) queueSemester(uid, op); } catch { /* storage full: the next start tries again */ }
+}
+// This device and the account agree on the new sync: the label says so.
+function semesterSynced() {
+  cloudReadFailed = cloudPushFailed = null;
+  if (deliveryState()?.pending) updateSyncUI(); else markSynced();
+}
+// No connection to the semester (its listener ended or it could not start). Say so,
+// and try again each minute while the app is open; opening the app again also retries.
+let semesterRetryTimer = null;
+function semesterLost(uid, code, again = true) {
+  if (!ownsSync(uid)) return;
+  stopSemesterSession();
+  recoveringSync = true;
+  if (!isTransientOfflineError({code})) cloudReadFailed = code;
+  updateSyncUI();
+  clearTimeout(semesterRetryTimer);
+  const gen = syncAuthGen;
+  if (again) semesterRetryTimer = setTimeout(() => {
+    if (ownsSync(uid, gen) && !semesterChannel && !document.hidden && navigator.onLine !== false) subscribeUserCloudData(uid);
+  }, 60000);
 }
 function retrySemester(ch, delay) {
   clearTimeout(ch.timer);
@@ -1771,6 +1813,7 @@ async function sendSemester(ch = semesterChannel) {
       rememberShared(op.pending, copy);
       clearSemesterReview();
       ch.delay = 1000;
+      semesterSynced();
       ch.notify('Semester synced');
       ch.refresh?.();
     } catch (err) {
@@ -1781,12 +1824,14 @@ async function sendSemester(ch = semesterChannel) {
           ch.notify('Saved locally · waiting to sync');
           return;
         }
+        if (!mergeWriteFailed) cloudPushFailed = err?.code || 'unknown';
         ch.notify(err?.code === 'permission-denied' ? 'Sync blocked · saved here' : 'Saved locally · retry pending');
         retrySemester(ch, ch.delay);
         ch.delay = Math.min(60000, ch.delay * 2);
       }
     } finally {
       ch.busy = null;
+      if (ch === semesterChannel) updateSyncUI();
       const latest = deliveryState();
       if (latest?.pending && latest.pending !== op.pending && validDelivery(ch)) retrySemester(ch,50);
     }
@@ -1798,18 +1843,19 @@ function receiveSemester(ch, snap) {
   const {schema,token,term,copy} = snap.data();
   if (schema !== 1 || !/^[a-f0-9]{32}$/.test(token) || !term || copy?.semesterHead?.id !== term ||
       !['attendance','attendanceBaseline','attendanceLive','markSubjects','customTimetable'].every(k=>termMap(copy[k]))) {
+    cloudReadFailed = 'unverified'; updateSyncUI();
     ch.notify('Unverified semester held for review'); return;
   }
   if (snap.data().retired) { semesterRetired(ch); return; }
   const old = deliveryState();
   if (old && old.uid !== ch.uid) return;
   if (old?.pending) {
-    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); rememberShared(token,copy); ch.notify("Semester synced"); }
+    if (old.pending === token && old.id === term) { setDelivery({uid:ch.uid,id:term,base:token}); rememberShared(token,copy); semesterSynced(); ch.notify("Semester synced"); }
     else if (!ch.busy && !ch.offline) retrySemester(ch,100);
     return;
   }
-  if (old?.base === token && viewedTerm === term) return;
-  if (!validActive(snap.data())) { ch.notify('Unverified desk held for review');return; }
+  if (old?.base === token && viewedTerm === term) { semesterSynced(); return; }
+  if (!validActive(snap.data())) { cloudReadFailed = 'unverified'; updateSyncUI(); ch.notify('Unverified desk held for review');return; }
   const swapSeen = copy.semesterHead ? {revision: copy.semesterHead.revision, swap: termSwapping(copy.semesterHead)} : null;
   // Two different desks: kept as they are until the student chooses (termPick).
   if (guardTermCopy(copy)) { holdDeskConflict(ch.uid, snap.data()); return; }
@@ -1828,6 +1874,7 @@ function receiveSemester(ch, snap) {
     recoveringSync = false;
     flushPreferences();
     finishRestoredWelcome();
+    semesterSynced();
     ch.notify('Semester received');
   }
 }
@@ -1839,6 +1886,7 @@ function holdDeskConflict(uid, active) {
   if (!was) deskConflictChanged();
 }
 function deskConflictChanged() {
+  updateSyncUI();
   try { if (['dashboard', 'settings'].includes(state.currentPage)) renderPage(state.currentPage); } catch { /* the next render shows it */ }
 }
 // The line on Today and in Settings (the card, and Data and privacy), until the student chooses.
@@ -2102,7 +2150,12 @@ async function connectSemesterEmulator(client, uid, notify, offline = navigator.
   termPut(migrationOwner,uid);
   const ch = {uid,client,notify,offline,delay:1000,ref:client.collection('users').doc(uid).collection('semesterV1').doc('active')};
   semesterChannel = ch;
-  ch.stop = ch.ref.onSnapshot({includeMetadataChanges:true}, snap=>receiveSemester(ch,snap),()=>notify('Semester listener unavailable'));
+  ch.stop = ch.ref.onSnapshot({includeMetadataChanges:true}, snap=>receiveSemester(ch,snap),err=>{
+    if (ch !== semesterChannel) return;
+    notify('Semester listener unavailable');
+    semesterLost(uid, err?.code || 'unknown');   // an ended listener never comes back by itself
+  });
+  queueUnsentMarks(uid);
   if (deliveryState()?.pending && !offline) retrySemester(ch,0);
   return ch;
 }
@@ -2262,6 +2315,7 @@ function changeSyncUser(user) {
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   stopSemesterSession();
   clearTimeout(syncDebounceTimer);
+  clearTimeout(semesterRetryTimer);
   resetPushBackoff();
   settlePushRetry(false);
   dismissToast('fail:sync:push');
@@ -3266,7 +3320,11 @@ function hasPendingSync() { return !!currentUser && !!localPushPendingAt; }
 // still shows as syncing when that older push is confirmed.
 let unconfirmedChange = false;
 let ackedPush = null;   // the newest push the account has confirmed
-function syncLooksPending() { return hasPendingSync() || (!!currentUser && unconfirmedChange) || syncWaitingSaved(); }
+// On the new sync only its own queue counts: an old sync's mark is never cleared there.
+function syncLooksPending() { return semesterChannel ? !!currentUser && !!deliveryState()?.pending : hasPendingSync() || (!!currentUser && unconfirmedChange) || syncWaitingSaved(); }
+
+// Two desks, or two answers for one class, wait for the student: nothing is on its way.
+function syncNeedsChoice() { return !!currentUser && !!semesterChannel && (semesterConflict?.uid === currentUser.uid || !!semesterReview()); }
 
 // The saved "not confirmed yet" mark (KEY_SYNC_WAITING) for this account.
 function syncWaitingSaved() {
@@ -3291,7 +3349,7 @@ const THIS_PHONE_CAP = ON_COMPUTER ? 'This computer' : 'This phone';
 
 // Line 2 of a toast made with { where: true }: where this change is kept now.
 function whereSavedLine(status = null) {
-  if (accountPaused || signinHold?.later) return `Sync paused · saved here`;
+  if (accountPaused || signinHold?.later || syncNeedsChoice()) return `Sync paused · saved here`;
   if (!currentUser) return `On ${THIS_PHONE} only`;
   if (pushRetryWaiters.length && navigator.onLine !== false) return 'Saved here · syncing to your account';
   if (cloudReadFailed || cloudPushFailed || status === 'denied') return 'Saved here · couldn’t sync';
@@ -3494,7 +3552,7 @@ function updateSyncUI(status = null) {
     if (sMe) { sMe.title = `Your profile and settings. ${title}`; sMe.setAttribute('aria-label', `Your profile and settings. ${aria}`); }
   };
 
-  if (accountPaused || signinHold?.later) {
+  if (accountPaused || signinHold?.later || syncNeedsChoice()) {
     set('Sync paused · saved here', 'var(--yellow)', 'Sync paused on this device', 'Sync paused');
   } else if (status === 'denied' || cloudReadFailed === 'permission-denied' || cloudPushFailed === 'permission-denied') {
     set('Sync blocked · saved here', 'var(--red)', `Your account turned this change away. Everything is saved on ${THIS_PHONE}. Check sign-in in Settings.`, `Sync blocked, saved on ${THIS_PHONE}`, true);
@@ -8414,11 +8472,11 @@ function startSemesterSync(uid, caughtUp = false) {
   startMigrationSession(client,uid,notify,migrationQuestion).then(result=>{
     if (!current()) return;
     startingSync = null;
-    if (semesterChannel && !mergeWriteFailed) { recoveringSync = false; flushPreferences(); }
+    if (semesterChannel && !mergeWriteFailed) { recoveringSync = false; cloudReadFailed = null; flushPreferences(); updateSyncUI(); }
     // "review" (nothing was combined): stay on the old sync for this visit
     // where it can run, and try again at the next start. No question without
     // a next step; two different desks on the new sync get the banner instead.
-    if(result==='review') { if(currentUser?.uid===uid) backToOldSync(uid); return; }
+    if(result==='review') { if(currentUser?.uid===uid && !backToOldSync(uid)) semesterLost(uid,'review',false); return; }
     if(result==='migrated' && currentUser?.uid===uid) {
       finishRestoredWelcome();
       renderPage(state.currentPage);
@@ -8432,7 +8490,11 @@ function startSemesterSync(uid, caughtUp = false) {
         } catch {notify('Could not verify the backup. Your desk is unchanged.');}
       });
     }
-  }).catch(err=>{ if (!current()) return; startingSync = null; if(!(caughtUp && backToOldSync(uid))) notify(err.message || 'Sync paused. Your local changes are safe.'); });
+  }).catch(err=>{ if (!current()) return; startingSync = null;
+    if(caughtUp && backToOldSync(uid)) return;
+    notify(err.message || 'Sync paused. Your local changes are safe.');
+    semesterLost(uid, err?.code || 'unknown', !!err?.code);
+  });
 }
 // After a catch-up the move could not go ahead and nothing was staged: keep
 // this phone on the old sync for the rest of the visit (next start tries again).
@@ -8454,7 +8516,7 @@ function subscribeUserCloudData(uid) {
     syncBase = {uid, f: wholeFieldPrints(deskCloudCopy())};
   }
 
-  if (syncLooksPending()) recoveringSync = true;
+  if (!semesterChannel && syncLooksPending()) recoveringSync = true;
   const resume = () => {
     if (!current()) return;
     startingSync = null;
