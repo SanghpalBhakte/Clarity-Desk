@@ -191,6 +191,17 @@ check('16. Garbled text on a real class is still removed by the cleanup', () => 
   return plan.archivedSlots.some(s => s.subject === 'ADzeame' && s.reason === 'garbled-ocr') ? true : 'garbled class kept';
 });
 
+// #620: a shared code never makes two names one subject. Classes typed
+// without a code all share the filler "SUB".
+check('18. Two subjects with one code show no banner and are not merged', () => {
+  for (const [code, names] of [['SUB', ['Maths', 'Physics']], ['CS301', ['Operating Systems', 'Data Mining']]]) {
+    seed(week({ 1: names.map((n, i) => ({ ...lecture(n, `1${i}:00`), code })) }));
+    if (planSubjects() !== [...names].sort().join(', ')) return `cleanup would merge: ${planSubjects()}`;
+    if (a.detectDeskPollution() !== false) return `banner shown for ${names.join(' and ')}`;
+  }
+  return true;
+});
+
 check('17. Subject Hubs shows one clean-up prompt: the banner, no extra dot on Manage', () => {
   const summary = appSrc.match(/<summary aria-label="Edit subjects">[^\n]*<\/summary>/);
   if (!summary) return 'Edit subjects button not found';

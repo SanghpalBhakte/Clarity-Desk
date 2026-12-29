@@ -20272,22 +20272,23 @@ function proceedToDeclutterPreview() {
   renderDeclutterPreviewModal(plan, userBatch);
 }
 
-// Which surviving timetable subject (if any) a task/link/baseline name
-// belongs to: exact name or code, the same canonical key Subject Hub cards
-// use, then the fuzzy normalizer.
+// Which surviving timetable subject (if any) a normalized name belongs to:
+// its name, else a code only one of them has.
+function survivorByNorm(norm, survivors) {
+  const name = (norm.canonicalName || '').toLowerCase(), code = (norm.canonicalCode || '').toLowerCase();
+  return survivors.find(s => s.name.toLowerCase() === name) ||
+    survivors.find(s => code && !s.sharedCode && (s.code || '').toLowerCase() === code) || null;
+}
+// The same for a task/link/mark name: also the canonical key Subject Hub
+// cards use, or the code itself.
 function findDeclutterSurvivor(raw, survivors) {
   const text = String(raw || '').trim();
   if (!text || !survivors.length) return null;
-  const lower = text.toLowerCase();
   const key = getCanonicalSubjectKey(text);
-  const norm = normalizeSubjectIdentity(text, survivors);
-  const nName = (norm.canonicalName || '').toLowerCase();
-  const nCode = (norm.canonicalCode || '').toLowerCase();
-  return survivors.find(s => {
-    const n = s.name.toLowerCase(), c = (s.code || '').toLowerCase();
-    return n === lower || (c && c === lower) || (key && getCanonicalSubjectKey(s.name) === key) ||
-      n === nName || (c && nCode && c === nCode);
-  }) || null;
+  return survivors.find(s => s.name.toLowerCase() === text.toLowerCase()) ||
+    survivors.find(s => key && getCanonicalSubjectKey(s.name) === key) ||
+    survivors.find(s => !s.sharedCode && s.code && s.code.toLowerCase() === text.toLowerCase()) ||
+    survivorByNorm(normalizeSubjectIdentity(text, survivors), survivors);
 }
 
 function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'all') {
@@ -20306,6 +20307,15 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   // OTHER (correct) slot. Within-timetable duplicates are reconciled below
   // against the incrementally-growing survivor list instead.
   const externalExistingSubjects = getSubjectList({ includeTimetable: false });
+  // Numbered subjects are different subjects ("Open Elective 1" / "2",
+  // "Maths II" / "III"). A Roman numeral counts as its number.
+  const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  const numbersOf = n => (String(n || '').toLowerCase().match(/\d+|\b(?:i{1,3}|iv|vi{0,3}|ix|x)\b/g) || []).map(x => Math.max(ROMAN.indexOf(x), 0) || x).join(',');
+  // One name typed two ways. A shared code alone never makes two names one (#620).
+  const isTypoOf = (a, b) => {
+    const x = attV2CleanKey(a), y = attV2CleanKey(b);
+    return numbersOf(a) === numbersOf(b) && Math.min(x.length, y.length) >= FUZZY_MIN_LENGTH && levenshteinDistance(x, y) <= 1;
+  };
 
   // 1. Process Timetable Slots
   [1, 2, 3, 4, 5, 6, 0].forEach(d => {
@@ -20335,24 +20345,23 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       }
 
       let norm = normalizeSubjectIdentity(rawName, externalExistingSubjects.concat(Array.from(subjectMap.values())), c.type);
-      // Numbered subjects are different subjects: the fuzzy match must not
-      // fold "Open Elective 2" into "Open Elective 1". When the slot's own
-      // name and its match both carry numbers and they differ, keep the
-      // slot's own name.
+      // Keep the slot's own name when its match carries another number
+      // ("Open Elective 2" is not "Open Elective 1"), or was found only by
+      // the code written in the slot ("Data Mining CS301").
       const selfNorm = normalizeSubjectIdentity(rawName, [], c.type);
-      const numbersOf = n => (String(n || '').match(/\d+/g) || []).join(',');
       const selfNums = numbersOf(selfNorm.canonicalName), matchNums = numbersOf(norm.canonicalName);
       if (selfNums && matchNums && selfNums !== matchNums) norm = selfNorm;
+      else if (selfNorm.canonicalName && !subjectNameFuzzyMatch(attV2CleanKey(selfNorm.canonicalName), attV2CleanKey(norm.canonicalName)).isMatch && !isTypoOf(selfNorm.canonicalName, norm.canonicalName)) norm = selfNorm;
       const isLab = c.type === 'lab' || norm.isLab;
       const canonicalName = norm.canonicalName || rawName;
       const canonicalCode = norm.canonicalCode || c.code || '';
       const kind = isLab ? 'lab' : 'theory';
       // Same key Subject Hub cards use, so two slots that would show as one
-      // card can't survive as two; a shared code merges them too.
+      // card can't survive as two. One code and a one-letter typo merge too.
       let subjectKey = `${getCanonicalSubjectKey(canonicalName) || canonicalName.toLowerCase()}|||${kind}`;
       if (!subjectMap.has(subjectKey) && canonicalCode) {
         const byCode = Array.from(subjectMap.entries()).find(([k, v]) =>
-          k.endsWith(`|||${kind}`) && v.code && v.code.toLowerCase() === canonicalCode.toLowerCase());
+          k.endsWith(`|||${kind}`) && v.code && v.code.toLowerCase() === canonicalCode.toLowerCase() && isTypoOf(v.name, canonicalName));
         if (byCode) subjectKey = byCode[0];
       }
 
@@ -20393,7 +20402,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   const sigWords = n => n.toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !['and', 'of', 'the', 'in', 'for'].includes(w));
   const isAbbrevOf = (a, b) => {
     const x = sigWords(a), y = sigWords(b);
-    return a.length < b.length && x.length > 0 && x.length === y.length && x.every((w, i) => w.length >= 3 && y[i].startsWith(w.replace(/s$/, '')));
+    return a.length < b.length && numbersOf(a) === numbersOf(b) && x.length > 0 && x.length === y.length && x.every((w, i) => w.length >= 3 && y[i].startsWith(w.replace(/s$/, '')));
   };
   const renamedTo = new Map();
   for (const [k, short] of subjectMap) {
@@ -20415,7 +20424,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     }));
   }
 
-  const survivingList = Array.from(subjectMap.values());
+  const survivingList = markSharedCodes(Array.from(subjectMap.values()));
 
   // Subjects that only live in tasks/links/baselines and match nothing in
   // the timetable. Only judged when the timetable has subjects, so an
@@ -20428,15 +20437,16 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
     orphans.get(key)[kind]++;
   };
 
+  const underSharedCode = (raw) => survivingList.some(s => s.sharedCode && attV2CleanKey(s.code) === attV2CleanKey(raw));
+
   // 2. Process Attendance Baselines
   const newBaselines = {};
   Object.entries(liveBaselines || {}).forEach(([oldKey, oldVal]) => {
     const rawSubj = oldVal.subjectName || oldKey;
     const norm = normalizeSubjectIdentity(rawSubj, survivingList);
-    const matched = survivingList.find(s =>
-      s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-      (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-    );
+    const matched = survivorByNorm(norm, survivingList);
+    // Saved under a shared code with no name: nobody can say whose, so it stays.
+    if (!matched && underSharedCode(rawSubj)) { newBaselines[oldKey] = oldVal; return; }
 
     // A baseline that doesn't match any real surviving subject AND whose
     // own name is garbled OCR noise (see isLikelyGarbledSubjectName) is
@@ -20453,7 +20463,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       return;
     }
 
-    const targetKey = matched ? (matched.code || matched.name) : (norm.canonicalCode || norm.canonicalName || oldKey);
+    const targetKey = matched ? baselineStorageKey(matched.name, matched.code, survivingList, liveBaselines) : (norm.canonicalCode || norm.canonicalName || oldKey);
     const targetName = matched ? matched.name : (norm.canonicalName || rawSubj);
     const targetCode = matched ? matched.code : (norm.canonicalCode || '');
 
@@ -20494,10 +20504,7 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
   const newAimSubjects = {};
   Object.entries(loadAims().subjects).forEach(([k, n]) => {
     const norm = normalizeSubjectIdentity(k, survivingList);
-    const matched = survivingList.find(s =>
-      s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-      (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-    );
+    const matched = survivorByNorm(norm, survivingList);
     if (matched) setSubjectLine(newAimSubjects, matched, n);
     else if (!(k in newAimSubjects)) newAimSubjects[k] = n;
   });
@@ -20520,22 +20527,16 @@ function generateDeclutterPlan(liveTT, liveBaselines, liveTasks, userBatch = 'al
       const timeSuffix = lastUnderscore > 0 ? oldClassKey.substring(lastUnderscore) : '';
 
       const cleanRaw = rawSubjKey.toLowerCase().replace(/[^a-z0-9]/g, '');
-      let matched = survivingList.find(s => {
-        const sCode = (s.code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const sName = (s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        return (sCode && cleanRaw === sCode) || (sName && cleanRaw === sName) || (sCode && cleanRaw.startsWith(sCode)) || (sName && cleanRaw.startsWith(sName));
-      });
-
-      if (!matched) {
-        const norm = normalizeSubjectIdentity(rawSubjKey, survivingList);
-        matched = survivingList.find(s =>
-          s.name.toLowerCase() === norm.canonicalName.toLowerCase() ||
-          (s.code && norm.canonicalCode && s.code.toLowerCase() === norm.canonicalCode.toLowerCase())
-        );
-      }
+      // A mark under a shared code stays: its class and saved subject say whose it is.
+      if (underSharedCode(cleanRaw)) { newDailyAttendance[dateStr][oldClassKey] = status; return; }
+      const codeOf = s => (s.sharedCode ? '' : attV2CleanKey(s.code)), nameOf = s => attV2CleanKey(s.name);
+      // The exact name or code first: "MAT201" is not "MA".
+      const matched = survivingList.find(s => nameOf(s) === cleanRaw) || survivingList.find(s => codeOf(s) === cleanRaw) ||
+        survivingList.find(s => (codeOf(s) && cleanRaw.startsWith(codeOf(s))) || (nameOf(s) && cleanRaw.startsWith(nameOf(s)))) ||
+        survivorByNorm(normalizeSubjectIdentity(rawSubjKey, survivingList), survivingList);
 
       if (matched) {
-        const targetId = (matched.code || matched.name).replace(/[^a-zA-Z0-9_]/g, '');
+        const targetId = ((!matched.sharedCode && matched.code) || matched.name).replace(/[^a-zA-Z0-9_]/g, '');
         const targetTime = timeSuffix.replace(/[^a-zA-Z0-9_]/g, '');
         const newClassKey = `${targetId}${targetTime}`;
 
