@@ -61,4 +61,8 @@ export default [
     languageOptions: { sourceType: 'script' },
     rules: { 'no-implicit-globals': 'off' },
   },
+  {
+    files: ['example-desk.js'],
+    languageOptions: { sourceType: 'script' },
+  },
 ];

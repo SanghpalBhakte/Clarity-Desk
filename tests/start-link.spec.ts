@@ -190,7 +190,7 @@ test.describe('a new student', () => {
   const first = (page: Page, seed: Record<string, string> = {}) => open(page, seed, undefined, '/');
   const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
 
-  test('walks three doors, is asked at the last, opens the app, and Today can show it again', async ({ page }) => {
+  test('walks three doors, is asked at the last, looks inside the example desk and opens the app', async ({ page }) => {
     await first(page);
     await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
     await expect(button(page, 'Open the app')).toBeVisible();
@@ -200,11 +200,12 @@ test.describe('a new student', () => {
     await expect(button(page, 'Make it my day')).toHaveCount(0);
     await button(page, 'Next door').click();
     await expect(button(page, 'Make it my day')).toBeVisible();
+    await button(page, 'See an example day').click();
+    await expect(page.getByRole('complementary', { name: 'Example desk' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close the example' }).click();
+    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
     await button(page, 'Open the app').click();
     await expect(start(page)).toHaveCount(0);
-    await page.reload();
-    await page.getByRole('button', { name: 'See an example day' }).click();
-    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
   });
 
   test('Not now comes back here; a saved photo turns the doors into their own rooms', async ({ page }) => {
@@ -253,7 +254,7 @@ test.describe('a new student', () => {
   test('fits a 320x568 phone with every button reachable', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await first(page);
-    for (const names of [['Log in', 'Next door', 'Open the app', 'Add mine'], ['Next door'], ['Make it my day', 'Open the app']]) {
+    for (const names of [['Log in', 'Next door', 'Open the app', 'Add mine'], ['Next door'], ['Make it my day', 'Open the app', 'See an example day']]) {
       for (const name of names) {
         await expect(button(page, name)).toBeInViewport({ ratio: 1 });
         expect((await button(page, name).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);

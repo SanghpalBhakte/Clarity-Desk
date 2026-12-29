@@ -16,7 +16,7 @@ The old welcome never said what the app is, and its main button asked a stranger
 - Three doors, two taps, nothing to type. "Open the app" is on every door; only the last door asks for a timetable.
 - "An example day" is always written on it, so nobody reads "You can miss 3" as their own number.
 - Saving a timetable turns the doors into the student's own rooms (already built for reel links).
-- Today's empty desk asks once for the timetable; the deadline box below it stays. "See an example day" opens the corridor again.
+- Today's empty desk asks once for the timetable; the deadline box below it stays. "See an example day" first opened the corridor again; the owner expected a filled app, so since 2026-12-29 it opens the example desk (`example-desk.js`): the real app with Riya's invented week, in memory only. It is also on the last door.
 - The old welcome is the safety net and still holds Log in. Reel links keep their photo-first version.
 
 ## Not changed

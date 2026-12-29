@@ -426,7 +426,7 @@ check('A new student: setup, first class, first mark, first task and reminders a
 check('Looking around, the example day or logging in is not "started setup"', () => {
   seed(); app.trackAppOpen();
   for (const c of ['look', 'explore', 'explore_own', 'sample', 'login']) app.trackUsage('welcome_choice', c);
-  for (const c of ['walk', 'login', 'chrome', 'copy', 'stay', 'open', 'add']) app.trackUsage('start_choice', c);
+  for (const c of ['walk', 'login', 'chrome', 'copy', 'stay', 'open', 'add', 'example']) app.trackUsage('start_choice', c);
   return steps().length === 0 ? true : `sent: ${steps()}`;
 });
 

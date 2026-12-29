@@ -15936,8 +15936,13 @@ function takeStartLink() {
 // The first screen of a new student: the corridor, which shows before it asks. The old welcome
 // (showOnboardingModal) opens instead when the corridor's file is late or can't load, and for Log in.
 window.showWelcome = () => showStartLink('welcome');
-// "See an example day" on Today: the same corridor again. Closing it saves nothing.
-window.showExampleDay = () => showStartLink('example');
+// "See an example day": the real app filled in for a made-up student, in memory only (example-desk.js).
+window.showExampleDay = () => { window.location.href = './?example'; };
+
+// "Make it mine" on the example desk: the ways to add a timetable open once, over the corridor when
+// it is up, or over Today when there is no corridor or its file can't load.
+let addNow = false;
+const openAddNow = () => { if (addNow) { addNow = false; window.showAddTimetableChoice(); } };
 
 function showStartLink(mode = 'link') {
   if (document.getElementById('onboarding-backdrop')) return;
@@ -15950,34 +15955,26 @@ function showStartLink(mode = 'link') {
   setAppBehindWelcomeInert(true);
   const welcome = () => {
     root.remove();
-    if (mode !== 'example') { showOnboardingModal(); return; }
-    setAppBehindWelcomeInert(false);
-    window.onboardingSampleDay();
+    if (addNow) { setAppBehindWelcomeInert(false); openAddNow(); } else showOnboardingModal();
   };
   const failed = () => { if (root.isConnected && !root.firstChild) welcome(); };
   setTimeout(failed, mode === 'link' ? 6000 : 2500);   // a stuck download must not leave a blank screen
-  import('./start-link.js').then(m => { if (!root.isConnected) return; m.openStartLink(root, startLinkDeps(welcome, mode)); if (mode === 'welcome') countWelcomeShown(); })
+  import('./start-link.js').then(m => { if (!root.isConnected) return; m.openStartLink(root, startLinkDeps(welcome, mode)); openAddNow(); if (mode === 'welcome') countWelcomeShown(); })
     .catch(err => { console.warn('[Start] opening the welcome instead:', err); root.replaceChildren(); failed(); });
 }
 
 function startLinkDeps(welcome, mode) {
-  const dev = detectDevice(), example = mode === 'example';
-  const closeExample = () => {
-    document.getElementById('onboarding-backdrop')?.remove();
-    setAppBehindWelcomeInert(false);
-    renderPage(state.currentPage);
-    document.querySelector('.ex-day-btn')?.focus({ preventScroll: true });
-  };
+  const dev = detectDevice();
   return {
-    welcome: mode !== 'link', example, add: () => window.showAddTimetableChoice(),
-    inApp: dev.inApp && !example ? { name: inAppName(), android: dev.os === 'android', url: () => chromeIntentUrl() } : null,
-    logo: OB_MARK, counting: usageActive(), track: example ? () => {} : trackUsage, hasTimetable: hasAnyTimetable,
+    welcome: mode !== 'link', example: () => window.showExampleDay(), add: () => window.showAddTimetableChoice(),
+    inApp: dev.inApp ? { name: inAppName(), android: dev.os === 'android', url: () => chromeIntentUrl() } : null,
+    logo: OB_MARK, counting: usageActive(), track: trackUsage, hasTimetable: hasAnyTimetable,
     copyLink: copyInAppLink, stay: () => { inAppCardDeclined = true; inAppBannerWaiting = false; },
     photo: selectTimetableFile, deadline: welcome,
     login: () => { welcome(); window.onboardingLogin(); },
     typeItIn: () => { window.dismissOnboarding(); window.setupAddClasses(); },
     toTimetable: () => { window.dismissOnboarding(); navigate('timetable'); },
-    openDesk: example ? closeExample : () => window.dismissOnboarding(),
+    openDesk: () => window.dismissOnboarding(),
     today: () => ({ day: new Date().getDay(), minutes: currentTimeMinutes() }), dayNames: DAY_NAMES,
     classesOn: (day) => (loadTimetable()[day] || []).filter(c => isTeachingClass(c) && shouldKeepClassForUserBatch(c, liveProfile.batch || 'all'))
       .map(c => ({ time: formatDisplayTime(c.time), start: timeToMinutes(c.time), end: timeToMinutes(c.end), room: (c.room || '').trim(), subject: c.subject,
@@ -16891,7 +16888,7 @@ function renderDashboard() {
       ${_onbBunkOpen ? bunkCalcHtml('today') : `<button type="button" class="setup-first-alt setup-ask-link" onclick="onbShowBunk()">Just check how many I can miss</button>`}`) : firstStep.id === 'tt' && !blankDesk ? `
     <div class="desk-setup-guide setup-first" role="complementary" aria-label="Add your timetable">
       <p class="setup-first-line">Have a timetable? <button type="button" class="setup-first-btn" onclick="${firstStep.action}">Add it when you're ready →</button></p>
-      <p class="setup-first-alts">or <button type="button" class="setup-first-alt" onclick="setupSelfStudy()">study without one</button><span aria-hidden="true"> · </span><button type="button" class="setup-first-alt ex-day-btn" onclick="showExampleDay()">see an example day</button></p>
+      <p class="setup-first-alts">or <button type="button" class="setup-first-alt" onclick="setupSelfStudy()">study without one</button><span aria-hidden="true"> · </span><button type="button" class="setup-first-alt" onclick="showExampleDay()">see an example day</button></p>
     </div>` : firstStep.id === 'tt' ? `
     <div class="c2-empty" role="complementary" aria-label="Start your desk">
       <div class="c2-empty-strip" aria-hidden="true"></div>
@@ -16900,7 +16897,7 @@ function renderDashboard() {
       </ol>
       <p class="c2-empty-alts">
         <button type="button" class="c2-all" onclick="showBaselineModal(null, 'manual')">Add attendance</button>
-        <button type="button" class="c2-all ex-day-btn" onclick="showExampleDay()">See an example day</button>
+        <button type="button" class="c2-all" onclick="showExampleDay()">See an example day</button>
       </p>
     </div>` : `
     <div class="desk-setup-guide" role="complementary" aria-label="Next setup step">
@@ -25289,6 +25286,8 @@ function init() {
   // (Today shows behind its review), and skip the welcome on this visit.
   const ttLinkCode = takeTimetableLinkFromAddress();
   const reelStart = takeStartLink();
+  addNow = window.location.hash === '#add-timetable';
+  if (addNow) history.replaceState(null, '', window.location.pathname + window.location.search);
   const pending = window._pendingNav;
   if (pending) {
     delete window._pendingNav;
@@ -25320,6 +25319,7 @@ function init() {
   else if (draft) resumeFirstDeadline(draft);
   else if (reelStart) showStartLink();
   else checkOnboarding();
+  if (addNow) setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) openAddNow(); }, 0);
   // After the welcome's own check: a new student's first open is the welcome's logo moment.
   setTimeout(() => { if (!document.getElementById('onboarding-backdrop')) drawSidebarMarkOncePerDay(); }, 0);
   checkAttendanceV2Preview();
@@ -25385,7 +25385,7 @@ function init() {
   }
 
   // Register PWA Service Worker for offline support
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.cdExample) {
     const registration = navigator.serviceWorker.register('./sw.js');
     registration.catch(err => console.warn('ServiceWorker registration skipped or failed:', err));
     startAppUpdate(registration);

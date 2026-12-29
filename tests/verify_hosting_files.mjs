@@ -18,7 +18,7 @@ import { fullName } from '../scripts/ship-min.mjs';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const RUNTIME_FILES = [
   '404.html', 'index.html', 'class.html', 'app.js', 'data.js', 'style.css', 'sw.js', 'manifest.json',
-  'firebase-config.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'app-update.js', 'dev-notes.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
+  'firebase-config.js', 'example-desk.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'app-update.js', 'dev-notes.js', 'deadline-import-worker.js', 'vendor/jszip.min.js',
   'favicon.ico', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png',
   'icon-192.png', 'icon-192-maskable.png', 'icon-512.png', 'icon-512-maskable.png', 'badge-96.png',
   'og-image.png', 'og-class.png', 'robots.txt', 'screenshot-phone.png', 'screenshot-wide.png',
