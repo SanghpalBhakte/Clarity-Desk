@@ -18,23 +18,23 @@ let slowUntil = 0;
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/app.min.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/style.min.css',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/app.min.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/style.min.css',
   'firebase-config.js?v=375',
   'example-desk.js?v=375',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/data.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/desk-assistant.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/scanners.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/timetable-ocr.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/whatsapp-import.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/syllabus-ui.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/vault-ui.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/deadline-import.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/welcome-tour.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/start-link.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/tab-answer.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/app-update.js',
-  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@8ee88a1e3afc7f7c3ed1178efc3b846046180fe7/dev-notes.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/data.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/desk-assistant.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/scanners.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/timetable-ocr.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/whatsapp-import.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/syllabus-ui.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/vault-ui.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/deadline-import.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/welcome-tour.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/start-link.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/tab-answer.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/app-update.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/dev-notes.js',
   './manifest.json',
   'favicon.ico?v=375',
   'favicon.svg?v=375',
@@ -53,7 +53,7 @@ const PRECACHE_ASSETS = [
 // id did not change from the version already on this phone and downloads only the rest. The note
 // saved in each cache says which ids it holds. No note, no match or a missing file: download.
 const FILE_IDS = {
-  'app.js': 'edd9716871ee',
+  'app.js': '3b352c1e22b1',
   'style.css': '12ae6708041e',
   'data.js': '5b60947a0f85',
   'desk-assistant.js': '627bd976400d',
@@ -64,10 +64,10 @@ const FILE_IDS = {
   'vault-ui.js': 'da0328156d1b',
   'deadline-import.js': 'b01d58cdc3ab',
   'welcome-tour.js': '1a848468ee49',
-  'start-link.js': '7cc851c380eb',
+  'start-link.js': 'd3119a0c82b9',
   'tab-answer.js': '3f5e6a258360',
   'app-update.js': 'd381b7e8d94c',
-  'dev-notes.js': '626c18f695e8'
+  'dev-notes.js': '0e204f8e9aca'
 };
 const FILES_NOTE = './app-files.json';
 // The app file a jsDelivr address stands for (app.min.js is app.js), or '' for any other address.
