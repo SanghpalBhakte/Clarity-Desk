@@ -135,5 +135,6 @@
   "tests/verify_old_backups_restore.mjs",
   "tests/verify_backup_format.mjs",
   "tests/verify_size_ceiling.mjs",
-  "tests/verify_tab_answer.mjs"
+  "tests/verify_tab_answer.mjs",
+  "tests/verify_shared_code.mjs"
 ]

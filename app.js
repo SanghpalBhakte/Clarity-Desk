@@ -14760,6 +14760,14 @@ function typedDayDoubt({ date, question }) {
   return question || (date && localDateKey(date) < todayStr() ? `${formatDate(localDateKey(date))} has passed.` : '');
 }
 
+// The subject a typed line is about: a name in it (the longest wins), else a code as a word of its own.
+function subjectNamedIn(text, subjects) {
+  const line = text.toLowerCase(), words = ` ${line.replace(/[^a-z0-9]+/g, ' ')} `;
+  const has = (code) => code.length >= 2 && words.includes(` ${code.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `);
+  return subjects.filter(s => s.name && line.includes(s.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0]
+    || subjects.find(s => has(ownCode(s))) || null;
+}
+
 let quickAddReading = false; // a second Enter while the first is being read adds nothing
 window.handleQuickAdd = async function() {
   if (quickAddReading) return;
@@ -14790,16 +14798,11 @@ window.handleQuickAdd = async function() {
 
   // 1. Check dynamically against the user's subjects (from timetable, tasks, etc.)
   const lowerText = text.toLowerCase();
-  const knownSubjects = (typeof getSubjectList === 'function') ? getSubjectList() : [];
-  for (const s of knownSubjects) {
-    const sName = (s.name || '').toLowerCase();
-    const sCode = (s.code || '').toLowerCase();
-    if ((sName && lowerText.includes(sName)) || (sCode && sCode.length >= 2 && lowerText.includes(sCode))) {
-      subjectCode = s.code || s.name;
-      subjectName = s.name;
-      foundAlias = true;
-      break;
-    }
+  const named = subjectNamedIn(text, getSubjectList());
+  if (named) {
+    subjectCode = named.code || named.name;
+    subjectName = named.name;
+    foundAlias = true;
   }
 
   // 2. Fallback check against standard aliases
@@ -22213,8 +22216,12 @@ function renderAssignments() {
   const NON_SUBJECT_FILTER_VALUES = ['general', 'gen', 'mission', 'mis', 'other', 'oth'];
   // A task with a real subject but no code is stored with code OTH; list it
   // under its subject name, as its row does, so it can still be picked.
+  // So is one whose code is the filler, or is on another subject's tasks too (#620).
+  const codeSubjects = {};
+  all.forEach(a => { if (a.code && a.subject) (codeSubjects[a.code] = codeSubjects[a.code] || new Set()).add(getCanonicalSubjectKey(a.subject)); });
+  const listedByName = (a) => NON_SUBJECT_FILTER_VALUES.includes(String(a.code || '').toLowerCase()) || !shownCode(a.code) || (codeSubjects[a.code] || '').size > 1;
   const subjects = ['all', ...new Set(
-    all.map(a => (NON_SUBJECT_FILTER_VALUES.includes(String(a.code || '').toLowerCase()) ? a.subject : a.code) || a.subject)
+    all.map(a => (listedByName(a) ? a.subject : a.code) || a.subject)
       .filter(s => s && !NON_SUBJECT_FILTER_VALUES.includes(String(s).toLowerCase()))
   )];
 
@@ -22647,10 +22654,13 @@ function showAddTaskModal(editTaskId = null, prefilledSubject = null, defaultTyp
 
   const subjectsList = getSubjectList();
 
+  // The one subject to preselect: by name first, then by a code only it has.
+  const low = (v) => String(v || '').toLowerCase();
+  const [wantName, wantCode] = editTask ? [low(editTask.subject), low(editTask.code)] : [low(prefilledSubject), low(prefilledSubject)];
+  const picked = subjectsList.find(s => wantName && low(s.name) === wantName) || subjectsList.find(s => wantCode && low(ownCode(s)) === wantCode);
   const subjectOptions = subjectsList.map(s => {
     const val = `${s.name}|||${s.code}`;
-    const isSel = (editTask && (editTask.code === s.code || editTask.subject === s.name)) || (prefilledSubject && (prefilledSubject.toLowerCase() === s.name.toLowerCase() || prefilledSubject.toLowerCase() === s.code.toLowerCase()));
-    return `<option value="${escAttr_cd(val)}" ${isSel ? 'selected' : ''}>${escHtml_cd(s.name)}${shownCode(s.code) ? ` (${escHtml_cd(shownCode(s.code))})` : ''}</option>`;
+    return `<option value="${escAttr_cd(val)}" ${s === picked ? 'selected' : ''}>${escHtml_cd(s.name)}${shownCode(s.code) ? ` (${escHtml_cd(shownCode(s.code))})` : ''}</option>`;
   }).join('');
 
   // Subject / Category is subjects + one "General". A task saved under the
@@ -24717,7 +24727,7 @@ function clarityAssistantDeps() {
     getCountdownLabel, getOverallAttendance, getSubjectAttendance,
     getSubjectList, holidayLabel, icons, isBreakEntry,
     isHolidayActive, isTaskOverdue, isTeachingClass, jsArg_cd,
-    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable,
+    loadAttendanceBaselines, loadHoliday, loadProfile, loadTimetable, ownCode, shownCode,
     syllabusExamInfo, syllabusStats, syllabusTodayLine, timeToMinutes,
     timetableForDisplay, visibleSyllabusEntries,
     get liveProfile() { return liveProfile; }
