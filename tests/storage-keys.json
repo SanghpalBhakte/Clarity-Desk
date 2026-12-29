@@ -106,6 +106,14 @@
     "cos_vault_view_full": {
       "why": "per-device view preference"
     },
+    "cos_update_place": {
+      "store": "sessionStorage",
+      "why": "page, scroll and typed text handed over the reload into a new version; removed as soon as it is read"
+    },
+    "cos_update_state": {
+      "store": "sessionStorage",
+      "why": "since when a new version waits in this window, and that it just updated"
+    },
     "cos_first_deadline_draft_v1": {
       "store": "sessionStorage",
       "why": "unsaved first deadline handed to the next reload in this tab only"

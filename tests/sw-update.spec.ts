@@ -9,9 +9,6 @@ import type { AddressInfo } from 'net';
 let server: http.Server;
 let base = '';
 let next = false;
-// #598: serve the next version without its own skipWaiting(), so it stays
-// waiting the way Chrome sometimes leaves it.
-let hold = false;
 let N = 0;
 // #598: a test-only watcher put in front of each sw.js this proxy serves. It notes
 // every respondWith / waitUntil promise still unsettled and any rejection, so a
@@ -39,10 +36,7 @@ test.beforeAll(async ({ baseURL }) => {
   server = http.createServer(async (req, res) => {
     const up = await fetch(`${baseURL}${req.url}`);
     let body: Buffer | string = Buffer.from(await up.arrayBuffer());
-    if (req.url!.split('?')[0] === '/sw.js' && next) {
-      body = sw.replace(`clarity-desk-v${N}`, `clarity-desk-v${N + 1}`);
-      if (hold) body = body.replace('\n  self.skipWaiting();\n', '\n');
-    }
+    if (next && ['/', '/index.html', '/sw.js'].includes(req.url!.split('?')[0])) body = body.toString().replaceAll(`?v=${N}`, `?v=${N + 1}`).replace(`clarity-desk-v${N}`, `clarity-desk-v${N + 1}`);
     if (req.url!.split('?')[0] === '/sw.js') body = WATCH + body;
     if (process.env.CD_COMPAT_PROBE === '1') body = probeResponse(req.url!.split('?')[0], body);
     res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || '', 'Cache-Control': 'no-store' });
@@ -88,7 +82,11 @@ const settles = (p: Page, ms: number) => Promise.race([
 for (const busy of [false, true]) test(`an update leaves only the new version's cache${busy ? ' (page reloading meanwhile)' : ''}`, async ({ page }) => {
   if (busy) test.setTimeout(120000);
   next = false;
-  hold = false;
+  // Past the welcome: while a sheet is open the new version waits for it to close (app-update.js).
+  await page.context().addInitScript(() => {
+    localStorage.setItem('cos_onboarding_dismissed', 'true');
+    localStorage.setItem('cos_onboarding_done', '1');
+  });
   await page.goto(`${base}/`, { waitUntil: 'load' });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.evaluate(activated);
@@ -110,6 +108,12 @@ for (const busy of [false, true]) test(`an update leaves only the new version's 
   if (busy) {
     for (let i = 0; i < 3; i++) await page.reload({ waitUntil: 'commit' }).catch(() => {});
     await page.reload({ waitUntil: 'commit', timeout: 20000 }).catch(() => {});
+  }
+  // The new version waits until the app updates; a page that is already on it lets it take over.
+  if (!busy) {
+    await expect(p.locator('#more-version')).toHaveCount(1, { timeout: 20000 });
+    await p.evaluate(() => (window as any).appUpdate.act());
+    await p.waitForEvent('load');
   }
   let settled = await settles(p, busy ? 20000 : 15000);
   if (!settled && busy) {
@@ -143,12 +147,9 @@ for (const busy of [false, true]) test(`an update leaves only the new version's 
   expect(await keys()).toEqual([`clarity-desk-v${N + 1}`]);
 });
 
-// #598: Chrome can leave a new version waiting after its own skipWaiting(), and a
-// plain reload does not wake it. The app asks it again on start and on Switch.
-for (const via of ['Switch', 'the More row', 'the next start'] as const) test(`a version left waiting takes over on ${via}`, async ({ page }) => {
-  if (via === 'the More row') await page.setViewportSize({ width: 393, height: 852 });
+// A waiting version is not woken by a plain reload: the page that opens on it asks it to take over.
+test('a version left waiting takes over on the next start', async ({ page }) => {
   next = false;
-  hold = false;
   await page.addInitScript(() => {
     localStorage.setItem('cos_onboarding_dismissed', 'true');
     localStorage.setItem('cos_onboarding_done', '1');
@@ -158,26 +159,12 @@ for (const via of ['Switch', 'the More row', 'the next start'] as const) test(`a
   await page.reload({ waitUntil: 'load' });
 
   next = true;
-  hold = true;
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => reg!.update()));
   const waiting = () => page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => reg?.waiting?.state ?? null));
   await expect.poll(waiting).toBe('installed');
   await page.waitForTimeout(1000);
-  expect(await waiting()).toBe('installed');   // the hold works: nothing else wakes it
-
-  const reloaded = page.waitForEvent('load');
-  if (via === 'Switch') {
-    const change = page.getByRole('button', { name: 'Switch: New version ready' });
-    await expect(change).toBeVisible();
-    await page.waitForTimeout(400);   // it ignores a tap that lands as it arrives
-    await change.click();
-  } else if (via === 'the More row') {
-    await page.locator('#bnav-more').click();
-    await page.locator('#more-version').click();
-  } else {
-    await page.reload();
-  }
-  await reloaded;
+  expect(await waiting()).toBe('installed');   // nothing else wakes it
+  await page.reload();
   const active = () => page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => [reg?.active?.state, reg?.waiting?.state ?? null]));
   await expect.poll(active, { timeout: 10000 }).toEqual(['activated', null]);
   await expect.poll(() => page.evaluate(() => caches.keys()), { timeout: 5000 }).toEqual([`clarity-desk-v${N + 1}`]);
@@ -185,6 +172,5 @@ for (const via of ['Switch', 'the More row', 'the next start'] as const) test(`a
 
 if (process.env.CD_COMPAT_PROBE === '1') compatTests(() => base, enabled => {
   next = enabled;
-  hold = false;
   return `clarity-desk-v${N + 1}`;
 });

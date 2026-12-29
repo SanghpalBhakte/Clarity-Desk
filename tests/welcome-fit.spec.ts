@@ -47,40 +47,15 @@ test('the smallest phones (320x640) scroll down, never sideways, to every option
   }
 });
 
-// The message, in the open tab or in the box.
-const NEWS = (page: Page) => page.locator('.cd-say[data-t="New version"], .cd-say[data-t="Switch"], #toast-container .toast[data-key="note:version"]');
-
-test('a new version waits until the welcome closes, then shows', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  await freshWelcome(page);
-  await page.evaluate(() => (window as any).showUpdateAvailableBanner());
-  await expect(NEWS(page)).toHaveCount(0);
-  await page.locator('#onboarding-backdrop').getByText('More options').click();
-  await page.getByRole('button', { name: 'Tour Today' }).click();
-  await expect(page.locator('#onboarding-backdrop')).toHaveCount(0);
-  await expect(NEWS(page)).toHaveCount(1);
-});
-
-test('a new version already showing steps back when the welcome opens, and returns after it', async ({ page }) => {
+// A version still waiting after a day has one message (app-update.js).
+test('a new version message steps back when the welcome opens', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => { localStorage.setItem('cos_onboarding_dismissed', 'true'); localStorage.setItem('cos_onboarding_done', '1'); });
   await page.goto('/');
   await page.waitForFunction(() => !!(window as any).tabAnswer);
-  await page.evaluate(() => (window as any).showUpdateAvailableBanner());
-  await expect(NEWS(page)).toHaveCount(1);
+  await page.evaluate(() => (window as any).showToast('New version ready', 'note', { key: 'note:version', news: true, action: { label: 'Update', fn: () => {} } }));
+  const news = page.locator('#toast-container .toast[data-key="note:version"]');
+  await expect(news).toHaveCount(1);
   await page.evaluate(() => (window as any).showOnboardingModal());
-  await expect(NEWS(page)).toHaveCount(0);
-  await page.evaluate(() => (window as any).dismissOnboarding());
-  await expect(NEWS(page)).toHaveCount(1);
-});
-
-test('a returning student is told of a new version at once', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('cos_onboarding_dismissed', 'true');
-    localStorage.setItem('cos_onboarding_done', '1');
-  });
-  await page.goto('/');
-  await page.waitForFunction(() => typeof (window as any).showUpdateAvailableBanner === 'function');
-  await page.evaluate(() => (window as any).showUpdateAvailableBanner());
-  await expect(NEWS(page)).toHaveCount(1);
+  await expect(news).toHaveCount(0);
 });

@@ -249,6 +249,8 @@ test('an update downloads only the app file that changed, and the app opens on i
     await expect.poll(() => saved('clarity-desk-v99999'), { timeout: 30_000 }).toHaveLength(willSave.length);
     expect([...new Set(asked)].sort()).toEqual(['scanners.js', ...notYet].sort());
 
+    // It waits until the app asks it to take over (app-update.js).
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => { r!.waiting?.postMessage({ type: 'skip-waiting' }); return !!r!.waiting; }))).toBe(true);
     // A copied app.js must look for its helper files at the new address, not at the one it was
     // first downloaded from: those are gone with the old cache, so it could not open offline.
     await expect.poll(() => page.evaluate(() => caches.keys()).catch(() => []), { timeout: 30_000 }).toEqual(['clarity-desk-v99999']);

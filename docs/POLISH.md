@@ -64,6 +64,7 @@ Motion shows that something happened or where something went. It never asks for 
 - After a tap, the open tab says the result in two or three words ("DEMP 69.7%"), then holds Undo for 8 seconds.
   The box above the bar is only for what does not fit there: failures, reasons, and messages while a sheet is open.
 - It never covers another tab, never moves a tab out of reach, and never takes a tap unless it shows Undo.
+  One exception: "What's new", for 6 seconds after the student tapped Update.
 - One message at a time. The newest tap is answered at once, and Undo always means the newest thing done. No red, no emoji, no course codes.
 
 ## Big screens

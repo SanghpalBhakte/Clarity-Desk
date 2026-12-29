@@ -1312,7 +1312,7 @@ test.describe('sync answers in the open tab', () => {
 
   for (const waiting of [false, true]) test(`signing out clears the sync dot${waiting ? ', not a waiting version' : ''}`, async ({ page }) => {
     await failed(page);
-    if (waiting) await page.evaluate(() => (window as any).showUpdateAvailableBanner());
+    if (waiting) await page.evaluate(() => { Object.defineProperty((window as any).appUpdate, 'ready', { get: () => true }); });
     await page.evaluate(() => (window as any).__authCb(null));
     await after(page, 100);
     await expect(dot(page)).toBeVisible({ visible: waiting });

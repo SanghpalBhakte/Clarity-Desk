@@ -12,7 +12,7 @@ let slowUntil = 0;
 // URLs are spelled exactly as index.html requests them (with ?v=N, or the
 // jsDelivr copy pinned to the deployed commit), so the install step and the
 // page share one download. scripts/ship.mjs bumps ?v=N and sets the commit.
-// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen), tab-answer.js (messages in the open tab) and dev-notes.js are precached so Ask Desk, the photo
+// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen), tab-answer.js (messages in the open tab), app-update.js (a new version replacing this one) and dev-notes.js are precached so Ask Desk, the photo
 // scans and the first-run tour work offline even though app.js imports them lazily. deadline-import-worker.js (long chats only; the
 // main thread is the fallback) and vendor/jszip.min.js (.zip exports) are cached on first use instead.
 const PRECACHE_ASSETS = [
@@ -32,6 +32,7 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/welcome-tour.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/start-link.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/tab-answer.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/app-update.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@f2473b39ea213d1dacd984e14e5bd4d48f76d836/dev-notes.js',
   './manifest.json',
   'favicon.ico?v=373',
@@ -64,6 +65,7 @@ const FILE_IDS = {
   'welcome-tour.js': '1a848468ee49',
   'start-link.js': '7cc851c380eb',
   'tab-answer.js': '3f5e6a258360',
+  'app-update.js': '000000000000',
   'dev-notes.js': 'e34f637dcb0d'
 };
 const FILES_NOTE = './app-files.json';
@@ -111,7 +113,9 @@ self.addEventListener('install', (e) => {
       Promise.resolve().then(() => cache.put(FILES_NOTE, filesNote())).catch(() => {})   // without it the next update downloads everything
     ]))
   );
-  self.skipWaiting();
+  // No skipWaiting() here: taking over deletes the old version's saved files (activate), and a page that is
+  // still open may need one it has not used yet (Ask Desk, a photo scan) with no network. The new version
+  // waits until the app asks (app-update.js) or every window is closed.
 });
 
 // The Firebase SDK is saved on first use (only phones that use sync load it),
@@ -165,9 +169,12 @@ async function receiveShare(request) {
 }
 
 self.addEventListener('message', (e) => {
-  // A page asks a waiting new version to take over (app start, or the Refresh
-  // button): Chrome can leave it waiting after its own skipWaiting() above if
-  // the page was reloading while it installed (#598). Asking again unsticks it.
+  // Which version is this? (app-update.js compares it with the open page.)
+  if (e.data && e.data.type === 'version') {
+    if (e.ports && e.ports[0]) e.ports[0].postMessage(Number(CACHE_NAME.replace(/\D/g, '')));
+    return;
+  }
+  // The app is ready for the new version (app-update.js), or was already on it.
   if (e.data && e.data.type === 'skip-waiting') {
     e.waitUntil(self.skipWaiting());
     return;
