@@ -590,14 +590,18 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
   // An earlier version left a mark that never waited, and the laptop has moved on since.
   P.app.stopSemesterSession();
   const day = P.app.store.cos_semester_delivery;
-  P.setAttendance('2026-11-09', P.key(0), 'skipped');
+  P.setAttendance('2026-10-26', P.key(0), 'skipped');
   P.app.store.cos_semester_delivery = day;
-  L.setAttendance('2026-11-09', L.key(1), 'attended');
+  L.setAttendance('2026-10-26', L.key(1), 'attended');
   await L.app.sendSemester();
   await until(() => !L.pending(), 'L25 laptop sends');
   await P.start();
   for (let i = 0; i < 40 && !(P.marks() === m0 + 4 && L.marks() === m0 + 4); i++) { await P.app.sendSemester(); await sleep(250); }
   check(P.marks() === m0 + 4 && L.marks() === m0 + 4, 'L25 a mark left behind earlier joins the laptop\'s newer one', `${P.marks() - m0} and ${L.marks() - m0} of 4`);
+  for (const d of [P, L]) {
+    const day = d.app.termRecords().attendance['2026-10-26'] || {};
+    check(day[d.key(0)] === 'skipped' && day[d.key(1)] === 'attended', `L25 ${d.name} shows both answers`, JSON.stringify(day));
+  }
   check(!P.app.eval('!!semesterConflict') && !L.app.eval('!!semesterConflict'), 'L25 no question about two desks');
   await P.stop(); await L.stop();
 }
