@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // A new student's first days, tapped through in a real browser on the live address with every
 // outside service blocked: the page comes from the test server and the counts are caught here,

@@ -1,4 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // "Photo as reference" on the welcome: the photo is shown in a check sheet,
 // then pinned in the Add Task form. It lives in memory only and is never saved.

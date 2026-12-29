@@ -1,4 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // While Welcome is open the app behind it is inert: Tab stays on the sheet.
 // When Welcome closes, the app answers again.

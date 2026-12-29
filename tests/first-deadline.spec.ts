@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // A brand-new student types their first deadline on the welcome. They have no
 // subjects yet, so the form must not block on Subject, the date words must not

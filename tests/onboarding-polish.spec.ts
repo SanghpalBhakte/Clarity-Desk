@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // Welcome polish for Azuki & Matcha: colours, a quiet-then-ready "That's me", small motion.
 // The welcome makes no sound: the audio stub below counts any Web Audio use.
@@ -67,6 +70,7 @@ test('no sound: taps on the welcome never start audio', async ({ page }) => {
 test('reduced motion: no new animation', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce' });
   const page = await ctx.newPage();
+  await oldWelcomeFirst({ page });
   await open(page);
   expect(await css(page, '.ob-add-btn', 'transition-duration')).toMatch(/^(0s|1e-05s)$/);
   await page.locator('#ob-due').fill('Lab report Friday');

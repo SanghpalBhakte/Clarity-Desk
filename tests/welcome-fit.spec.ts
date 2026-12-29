@@ -1,4 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // The welcome is one phone screen: Review, the other ways in, Add my timetable,
 // "More options" and "Example day" are all visible

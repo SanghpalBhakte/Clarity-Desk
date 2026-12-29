@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-// The empty Today setup card links to the same read-only example day as the
-// welcome. It is labelled Example, saves nothing, and focus returns to the link.
+// The empty Today setup card opens the corridor of the first screen again. It is labelled as an
+// example, saves nothing, and focus returns to the link. If its file can't load, the sheet opens.
 
 test('empty Today opens the example day, saves nothing and returns focus', async ({ page }) => {
   await page.addInitScript(() => {
@@ -16,14 +16,14 @@ test('empty Today opens the example day, saves nothing and returns focus', async
   const link = page.getByRole('button', { name: 'See an example day' });
   await link.focus();
   await page.keyboard.press('Enter');
-  const sample = page.getByRole('dialog', { name: 'A sample day' });
+  const sample = page.locator('#onboarding-backdrop.sl');
   await expect(sample).toBeVisible();
-  await expect(sample).toContainText('Example only. Nothing here is saved to your desk.');
+  await expect(sample).toContainText('An example day.');
   await page.keyboard.press('Escape');
   await expect(sample).toHaveCount(0);
   await expect(link).toBeFocused();
   await link.click();
-  await sample.getByRole('button', { name: 'Got it' }).click();
+  await sample.getByRole('button', { name: 'Open the app' }).click();
   await expect(link).toBeFocused();
   const after = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter(k => k.startsWith('cos_')).sort().map(k => [k, k === 'cos_usage' ? '' : localStorage.getItem(k)])));
   expect(after).toBe(before);

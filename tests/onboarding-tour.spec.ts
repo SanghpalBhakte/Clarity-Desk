@@ -1,4 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // First-run tour over the real app: welcome → name → 5 stops on the real
 // tabs (phone) or sidebar (laptop) → the timetable card. Also offline.

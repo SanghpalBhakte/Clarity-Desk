@@ -338,6 +338,11 @@ check('A new student from a reel: the day after says the reel; without a link no
   return got === 'shorts:day2_return/shorts :day2_return :day2_return' ? true : got;
 });
 
+check('The WhatsApp link tag is counted', () => {
+  seed(); location.search = '?ref=whatsapp'; app.trackAppOpen(); location.search = '';
+  return names().includes('ref_visit/whatsapp') ? true : `${names()}`;
+});
+
 check('A student who already had a desk is never counted for a reel', () => {
   seed({ cos_custom_tasks: JSON.stringify([{ id: 't1', title: 'Lab journal', dueDate: '2026-10-28' }]) });
   location.search = '?ref=reel'; app.trackAppOpen(); location.search = '';
@@ -421,7 +426,7 @@ check('A new student: setup, first class, first mark, first task and reminders a
 check('Looking around, the example day or logging in is not "started setup"', () => {
   seed(); app.trackAppOpen();
   for (const c of ['look', 'explore', 'explore_own', 'sample', 'login']) app.trackUsage('welcome_choice', c);
-  for (const c of ['walk', 'login', 'chrome', 'copy', 'stay']) app.trackUsage('start_choice', c);
+  for (const c of ['walk', 'login', 'chrome', 'copy', 'stay', 'open', 'add']) app.trackUsage('start_choice', c);
   return steps().length === 0 ? true : `sent: ${steps()}`;
 });
 

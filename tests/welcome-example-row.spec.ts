@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { oldWelcomeFirst } from './helpers/old-welcome';
+
+test.beforeEach(oldWelcomeFirst);
 
 // Example day opens directly from the welcome while both tours stay under More options.
 // Nothing is saved and the welcome stays, so closing the sample lands back on it.

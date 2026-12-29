@@ -10356,7 +10356,7 @@ const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_acti
   'first_class_saved', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'app_installed', 'day2_return', 'day7_return', 'week4_return', 'attendance_two_weeks'];
 // The taps that mean a student began setting up (looking around and logging in don't).
 const USAGE_SETUP_RE = /^(welcome_choice\/(scan|photo|paste|manual|task|self)|start_choice\/(photo|type|task)|timetable_link_opened|scan_started)$/;
-const USAGE_REFS = ['reel', 'shorts', 'linkedin', 'insta-story'];
+const USAGE_REFS = ['reel', 'shorts', 'linkedin', 'insta-story', 'whatsapp'];
 const USAGE_PART_RE = /^[a-z0-9_-]{1,24}$/;
 const USAGE_QUEUE_MAX = 30;
 // GoatCounter refuses more than 4 counts a second from one network and browser, and sendBeacon
@@ -15921,7 +15921,7 @@ function checkOnboarding() {
   if (!p.name && !safeGetStorage('cos_onboarding_dismissed', '') && !hasExistingUserData()) {
     // After the rest of start-up, with no extra wait: a 400 ms delay showed an
     // empty Today first and held the welcome back on every new phone.
-    setTimeout(showOnboardingModal, 0);
+    setTimeout(window.showWelcome, 0);
   }
 }
 
@@ -15933,30 +15933,51 @@ function takeStartLink() {
   return !(window.cdLocalApp && termMeta()) && loadProfile().studyMode !== 'self' && !hasExistingUserData();
 }
 
-function showStartLink() {
+// The first screen of a new student: the corridor, which shows before it asks. The old welcome
+// (showOnboardingModal) opens instead when the corridor's file is late or can't load, and for Log in.
+window.showWelcome = () => showStartLink('welcome');
+// "See an example day" on Today: the same corridor again. Closing it saves nothing.
+window.showExampleDay = () => showStartLink('example');
+
+function showStartLink(mode = 'link') {
+  if (document.getElementById('onboarding-backdrop')) return;
+  if (mode === 'welcome' && window.cdLocalApp && termMeta()) return;
+  dismissToast('note:version');
   const root = document.createElement('div');
   root.className = 'modal-backdrop ob-full';   // plain paper at once, so an empty Today never flashes
   root.id = 'onboarding-backdrop';
   document.body.appendChild(root);
   setAppBehindWelcomeInert(true);
-  const welcome = () => { root.remove(); showOnboardingModal(); };
+  const welcome = () => {
+    root.remove();
+    if (mode !== 'example') { showOnboardingModal(); return; }
+    setAppBehindWelcomeInert(false);
+    window.onboardingSampleDay();
+  };
   const failed = () => { if (root.isConnected && !root.firstChild) welcome(); };
-  setTimeout(failed, 6000);   // a stuck download must not leave a blank screen
-  import('./start-link.js').then(m => { if (root.isConnected) m.openStartLink(root, startLinkDeps(welcome)); })
+  setTimeout(failed, mode === 'link' ? 6000 : 2500);   // a stuck download must not leave a blank screen
+  import('./start-link.js').then(m => { if (!root.isConnected) return; m.openStartLink(root, startLinkDeps(welcome, mode)); if (mode === 'welcome') countWelcomeShown(); })
     .catch(err => { console.warn('[Start] opening the welcome instead:', err); root.replaceChildren(); failed(); });
 }
 
-function startLinkDeps(welcome) {
-  const dev = detectDevice();
+function startLinkDeps(welcome, mode) {
+  const dev = detectDevice(), example = mode === 'example';
+  const closeExample = () => {
+    document.getElementById('onboarding-backdrop')?.remove();
+    setAppBehindWelcomeInert(false);
+    renderPage(state.currentPage);
+    document.querySelector('.ex-day-btn')?.focus({ preventScroll: true });
+  };
   return {
-    inApp: dev.inApp ? { name: inAppName(), android: dev.os === 'android', url: () => chromeIntentUrl() } : null,
-    logo: OB_MARK, counting: usageActive(), track: trackUsage, hasTimetable: hasAnyTimetable,
+    welcome: mode !== 'link', example, add: () => window.showAddTimetableChoice(),
+    inApp: dev.inApp && !example ? { name: inAppName(), android: dev.os === 'android', url: () => chromeIntentUrl() } : null,
+    logo: OB_MARK, counting: usageActive(), track: example ? () => {} : trackUsage, hasTimetable: hasAnyTimetable,
     copyLink: copyInAppLink, stay: () => { inAppCardDeclined = true; inAppBannerWaiting = false; },
     photo: selectTimetableFile, deadline: welcome,
     login: () => { welcome(); window.onboardingLogin(); },
     typeItIn: () => { window.dismissOnboarding(); window.setupAddClasses(); },
     toTimetable: () => { window.dismissOnboarding(); navigate('timetable'); },
-    openDesk: () => window.dismissOnboarding(),
+    openDesk: example ? closeExample : () => window.dismissOnboarding(),
     today: () => ({ day: new Date().getDay(), minutes: currentTimeMinutes() }), dayNames: DAY_NAMES,
     classesOn: (day) => (loadTimetable()[day] || []).filter(c => isTeachingClass(c) && shouldKeepClassForUserBatch(c, liveProfile.batch || 'all'))
       .map(c => ({ time: formatDisplayTime(c.time), start: timeToMinutes(c.time), end: timeToMinutes(c.end), room: (c.room || '').trim(), subject: c.subject,
@@ -16034,14 +16055,6 @@ function onboardingComingUpHtml() {
           <h2 class="ob-soon-h">Coming up</h2>
           <div class="ob-soon-row">${dayCol}${whatCol}</div>
         </section>`;
-}
-
-// Quiet date line over the welcome headline: "Monday, 9 November · Today".
-// eslint-disable-next-line no-unused-vars -- unused since the welcome redesign (ARCHITECTURE.md)
-function onboardingDateLine(d = new Date(), tail = ' \u00b7 Today') {
-  const wd = d.toLocaleDateString('en-GB', { weekday: 'long' });
-  const mo = d.toLocaleDateString('en-GB', { month: 'long' });
-  return `${wd}, ${d.getDate()} ${mo}${tail}`;
 }
 
 // Primary action: the typed text goes through the same Add Task review as the
@@ -16268,8 +16281,15 @@ window.showOnboardingModal = function() {
   document.body.appendChild(backdrop);
   setAppBehindWelcomeInert(true);
   onboardingDrawMark(backdrop);
-  trackUsage('welcome_shown');
+  countWelcomeShown();
 };
+
+// Once per open: Log in on the corridor opens the old welcome, which is not a second welcome.
+let welcomeCounted = false;
+function countWelcomeShown() {
+  if (!welcomeCounted) trackUsage('welcome_shown');
+  welcomeCounted = true;
+}
 
 // The logo draws itself large where the headline will be (the C
 // sweeps round, the dot drops in), then settles into its place in the header.
@@ -16507,6 +16527,7 @@ window.showAddTimetableChoice = function() {
         ${row('setupAddClasses()', icons.plus(), 'Type it in', 'Add your classes one by one.')}
       </div>
       <button type="button" class="tt-open-link add-tt-paste" onclick="closeAddTimetableChoice(); showWhatsAppImport()">A classmate sent a link? Paste it</button>
+      ${hasAnyTimetable() || isSelfStudyMode() ? '' : '<button type="button" class="tt-open-link add-tt-paste" onclick="closeAddTimetableChoice(); setupSelfStudy(); dismissOnboarding()">I don’t have a timetable</button>'}
       <div class="add-tt-foot"><button type="button" class="btn-secondary ob-quiet" onclick="closeAddTimetableChoice()">Not now</button></div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -16870,17 +16891,16 @@ function renderDashboard() {
       ${_onbBunkOpen ? bunkCalcHtml('today') : `<button type="button" class="setup-first-alt setup-ask-link" onclick="onbShowBunk()">Just check how many I can miss</button>`}`) : firstStep.id === 'tt' && !blankDesk ? `
     <div class="desk-setup-guide setup-first" role="complementary" aria-label="Add your timetable">
       <p class="setup-first-line">Have a timetable? <button type="button" class="setup-first-btn" onclick="${firstStep.action}">Add it when you're ready →</button></p>
-      <p class="setup-first-alts">or <button type="button" class="setup-first-alt" onclick="setupSelfStudy()">study without one</button><span aria-hidden="true"> · </span><button type="button" class="setup-first-alt" onclick="onboardingSampleDay(this)">see an example day</button></p>
+      <p class="setup-first-alts">or <button type="button" class="setup-first-alt" onclick="setupSelfStudy()">study without one</button><span aria-hidden="true"> · </span><button type="button" class="setup-first-alt ex-day-btn" onclick="showExampleDay()">see an example day</button></p>
     </div>` : firstStep.id === 'tt' ? `
     <div class="c2-empty" role="complementary" aria-label="Start your desk">
       <div class="c2-empty-strip" aria-hidden="true"></div>
       <ol class="c2-rows">
         <li class="c2-row"><button type="button" class="c2-face" onclick="${firstStep.action}"><span class="c2-nm"><b>Add timetable</b><small>A photo or typing. Takes about a minute.</small></span><span class="c2-st">→</span></button></li>
-        <li class="c2-row"><button type="button" class="c2-face" onclick="const i=document.getElementById('quick-add-input');if(i){i.focus();i.scrollIntoView({block:'center'})}"><span class="c2-nm"><b>Add a deadline</b><small>Whatever is due next.</small></span><span class="c2-st">→</span></button></li>
       </ol>
       <p class="c2-empty-alts">
         <button type="button" class="c2-all" onclick="showBaselineModal(null, 'manual')">Add attendance</button>
-        <button type="button" class="c2-all" onclick="onboardingSampleDay(this)">See an example day</button>
+        <button type="button" class="c2-all ex-day-btn" onclick="showExampleDay()">See an example day</button>
       </p>
     </div>` : `
     <div class="desk-setup-guide" role="complementary" aria-label="Next setup step">

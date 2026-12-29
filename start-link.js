@@ -1,5 +1,7 @@
-// The start screen a reel link opens (/?ref=reel#start=photo). Loaded only for that
-// link (showStartLink in app.js; precached by sw.js).
+// The first screen of a new student (deps.welcome), and the start screen a reel link opens
+// (/?ref=reel#start=photo). Loaded only for those (showStartLink in app.js; precached by sw.js).
+// The welcome shows before it asks: three doors, each answering a question students have, and
+// only the last one offers to add a timetable. A reel link asks for the photo at once.
 // A sunny college corridor: the boards over the doors show an example day, and a tap
 // walks to the next one. The photo picker, its checks and the review are the app's own
 // and open on top of this screen, so Cancel comes back here. Once a timetable is saved,
@@ -11,6 +13,13 @@ const EXAMPLE = [
   { sign: '110', under: 'Maths III', say: 'Then Maths, at 11.', hour: 11.2 },
   { sign: 'LAB 3', under: 'Databases', say: 'Database Lab after lunch, 2 PM.', hour: 14 },
   { sign: 'CANTEEN', under: '', say: 'That’s the whole day. Chai?', hour: 16.9 }
+];
+
+// The welcome's doors: q is what a student asks, say is what the app answers.
+const ASKED = [
+  { sign: '204', under: 'Data Structures', q: 'Which room is next?', say: '204. In 12 minutes.', hour: 9.8 },
+  { sign: 'LAB 3', under: 'Databases', q: 'Can I skip this one?', say: 'Yes. You can miss 3.', hour: 14 },
+  { sign: 'CANTEEN', under: '', q: 'What’s due?', say: 'Lab record, tomorrow.', hour: 16.9 }
 ];
 
 // The student's own day as doors. classes = [{ time, start (minutes), room, subject, short }].
@@ -50,6 +59,9 @@ const CSS = `
 .sl-walk{position:absolute;right:16px;bottom:16px;min-height:44px;padding:0 18px;border:0;border-radius:99px;background:#fff;color:#1d2024;font-weight:600;font-size:14px;cursor:pointer;box-shadow:0 8px 18px -8px rgba(0,0,0,.5)}
 .sl-panel{flex:none;width:100%;max-width:480px;margin:0 auto;padding:20px 24px max(14px,env(safe-area-inset-bottom));box-sizing:border-box}
 .sl-panel h1{display:flex;align-items:flex-start;margin:0 0 18px;min-height:2.28em;font-family:inherit;font-weight:600;font-size:clamp(26px,7.8vw,32px);line-height:1.14;letter-spacing:-.025em;text-wrap:balance;white-space:pre-line;overflow-wrap:anywhere;color:inherit}
+.sl-q{margin:0 0 4px;font-size:16px;line-height:1.4;color:var(--text-secondary)}
+.sl-panel.sl-asks h1{min-height:1.14em;font-size:clamp(24px,7.8vw,32px)}
+@media (max-width:699px) and (max-height:640px){.sl-top{padding-bottom:10px;background:linear-gradient(#fdf3dc 45%,#fdf3dc00)}}
 .sl-sub{text-wrap:balance;margin:-8px 0 18px;font-size:16px;line-height:1.4;color:var(--text-secondary)}
 .sl-go.btn-primary{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;border-radius:18px;box-sizing:border-box;font-size:17px;font-weight:600;text-decoration:none}
 .sl-alt{display:flex;justify-content:space-between;gap:16px;margin-top:2px}
@@ -64,7 +76,7 @@ const CSS = `
   .sl-hall{flex:1.5 1 0;min-height:100%}
   .sl-panel{flex:1 1 0;max-width:none;margin:auto 0;padding:64px 40px 32px}
   .sl-panel>*{max-width:420px}
-  .sl-panel h1{font-size:clamp(28px,3vw,42px)}
+  .sl-panel h1,.sl-panel.sl-asks h1{font-size:clamp(28px,3vw,42px)}
 }`;
 
 // ── The corridor ──────────────────────────────────────────────
@@ -312,7 +324,8 @@ function createCorridor(canvas, days) {
     W = r.width; H = r.height; dpr = Math.min(sharp, window.devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     // The nearest board hangs 2.62 m ahead: on a tall, narrow phone step back until all of it shows.
-    focal = Math.min(H * 0.735, (W * 0.6 - 10) * 2.62 / -LEFT); cx = Math.min(W * 0.6, focal * 0.6); horizon = H * 0.53;
+    focal = Math.min(H * 0.735, (W * 0.6 - 10) * 2.62 / -LEFT); cx = Math.min(W * 0.6, focal * 0.6);
+    horizon = Math.max(H * 0.53, 56 + focal * (2.92 - EYE) / 2.62);   // on a short screen the first board stays under the logo
     draw();
   }
 
@@ -360,14 +373,15 @@ export function openStartLink(root, deps) {
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Welcome to Clarity Desk');
   // In the address while this is open: a refresh, or a phone that dropped the page while
   // the camera was open, comes back here, and the link into Chrome carries it.
-  setHash('#start=photo');
+  if (!deps.welcome) setHash('#start=photo');
   root.innerHTML = `<style>${CSS}</style>
-    <div class="sl-top">${deps.logo}<span>Clarity Desk</span><button type="button" class="sl-login" data-do="login">Log in</button></div>
+    <div class="sl-top">${deps.logo}<span>Clarity Desk</span>${deps.example ? '' : '<button type="button" class="sl-login" data-do="login">Log in</button>'}</div>
     <div class="sl-hall"><canvas aria-hidden="true"></canvas><button type="button" class="sl-walk"></button></div>
-    <div class="sl-panel"><h1 aria-live="polite"></h1><div class="sl-acts"></div></div>`;
+    <div class="sl-panel"><div class="sl-say" aria-live="polite"><p class="sl-q" hidden></p><h1></h1></div><div class="sl-acts"></div></div>`;
   const $ = (s) => root.querySelector(s);
-  const heading = $('h1'), acts = $('.sl-acts'), walk = $('.sl-walk'), hall = $('.sl-hall');
-  let doors = EXAMPLE, at = 0, own = false, walked = false, checking = 0;
+  const heading = $('h1'), question = $('.sl-q'), acts = $('.sl-acts'), walk = $('.sl-walk'), hall = $('.sl-hall');
+  const asks = !!deps.welcome;
+  let doors = asks ? ASKED : EXAMPLE, at = 0, own = false, walked = false, still = false, checking = 0;
   const corridor = createCorridor($('canvas'), doors);
 
   function setHash(hash) {
@@ -375,6 +389,8 @@ export function openStartLink(root, deps) {
   }
   function say() {
     heading.textContent = doors[at].say;
+    question.hidden = !doors[at].q; question.textContent = doors[at].q || '';
+    if (asks && !own) { showAsked(); return; }
     walk.textContent = at === doors.length - 1 ? 'Start the day again' : 'Walk to the next';
   }
   function goTo(n) { at = n; say(); corridor.walkTo(n); }
@@ -382,14 +398,25 @@ export function openStartLink(root, deps) {
   const alt = (name, label) => `<button type="button" data-do="${name}">${label}</button>`;
   const go = (name, label) => `<button type="button" class="btn-primary sl-go" data-do="${name}">${label}</button>`;
   const foot = `<p class="sl-foot">Free, no account.${deps.counting ? ' Anonymous usage counts can be turned off in Settings.' : ''}</p>`;
+  // The welcome: one main button, and the way into the app from the first door.
+  const showAsked = () => {
+    const last = at === doors.length - 1, had = acts.contains(document.activeElement);
+    walk.hidden = true; $('.sl-panel').classList.add('sl-asks');
+    acts.innerHTML = `<p class="sl-sub">Your timetable, attendance and deadlines in one place.</p>
+      ${last ? go('add', 'Make it my day') : go('next', 'Next door')}
+      <div class="sl-alt">${alt('open', 'Open the app')}${last ? '' : alt('add', 'Add mine')}</div>
+      <p class="sl-foot">An example day. Free, no login.${deps.counting ? ' Anonymous usage counts can be turned off in Settings.' : ''}</p>`;
+    if (had) $('.sl-go').focus({ preventScroll: true });
+  };
   const showStart = () => {
+    if (asks) { goTo(0); return; }
     walk.hidden = false;
     acts.innerHTML = `${go('photo', 'Use my timetable photo')}<div class="sl-alt">${alt('type', 'Type it in')}${alt('task', 'Just add a deadline')}</div>${foot}`;
     goTo(0);
   };
   // Instagram's own browser can forget everything, so the way out comes before any work.
   const showInApp = () => {
-    walk.hidden = true;
+    walk.hidden = still = true;
     corridor.walkTo(0);
     heading.textContent = `Open this in ${app.android ? 'Chrome' : 'Safari'} first.`;
     acts.innerHTML = `<p class="sl-sub">${app.name || 'This app'} can forget your desk when it closes.${app.android ? '' : ' Copy the link and paste it in Safari.'}</p>
@@ -400,21 +427,22 @@ export function openStartLink(root, deps) {
   const showOwn = () => {
     const mine = nextDay(deps);
     if (!mine) { deps.openDesk(); return; }   // only breaks were saved: nothing to put on a door
-    own = true; at = 0; doors = mine;
+    own = true; still = false; at = 0; doors = mine;
+    $('.sl-panel').classList.remove('sl-asks');
     corridor.turnOver(doors); say();
-    walk.hidden = false; $('.sl-login').hidden = true;
+    walk.hidden = false; $('.sl-login')?.remove();
     acts.innerHTML = go('open', 'Open my desk');
     $('.sl-go').focus({ preventScroll: true });
   };
 
   const actions = {
-    login: deps.login, task: deps.deadline, open: deps.openDesk, type: deps.typeItIn, photo: deps.photo, copy: deps.copyLink,
-    stay: () => { deps.stay(); showStart(); }, chrome: () => {}
+    login: deps.login, task: deps.deadline, open: deps.openDesk, type: deps.typeItIn, photo: deps.photo, copy: deps.copyLink, add: deps.add,
+    stay: () => { still = false; deps.stay(); showStart(); }, chrome: () => {}
   };
   root.addEventListener('click', (e) => {
     const name = e.target.closest('[data-do]')?.dataset.do;
-    if (name) { if (name !== 'open') deps.track('start_choice', name); actions[name](); return; }
-    if (!e.target.closest('.sl-hall') || walk.hidden) return;
+    if (name && name !== 'next') { if (name !== 'open' || !own) deps.track('start_choice', name); actions[name](); return; }
+    if (!name && (!e.target.closest('.sl-hall') || still)) return;
     if (!own && !walked) { walked = true; deps.track('start_choice', 'walk'); }
     goTo((at + 1) % doors.length);
   });
@@ -427,7 +455,9 @@ export function openStartLink(root, deps) {
     if (!root.isConnected) { finish(); return; }
     if (document.getElementById('tt-entry-modal-backdrop')) { deps.toTimetable(); return; }
     const sheet = document.querySelector('.modal-backdrop:not(#onboarding-backdrop), dialog[open]');
+    const back = root.inert && !sheet;
     root.inert = !!sheet;
+    if (back && document.activeElement === document.body) $('.sl-go')?.focus({ preventScroll: true });
     if (!sheet && !own && deps.hasTimetable()) showOwn();
   }
   const watch = new MutationObserver(() => { clearTimeout(checking); checking = setTimeout(look, root.isConnected ? 60 : 0); });
@@ -440,5 +470,5 @@ export function openStartLink(root, deps) {
   document.addEventListener('keydown', onKey);
 
   if (app) showInApp(); else showStart();
-  deps.track('start_shown', app ? 'inapp' : 'browser');
+  deps.track('start_shown', app ? 'inapp' : asks ? 'welcome' : 'browser');
 }
