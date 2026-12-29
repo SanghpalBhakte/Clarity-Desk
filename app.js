@@ -16187,7 +16187,7 @@ window.onboardingSampleDay = function(from) {
   // Safari does not focus a clicked button, so the opener passes itself.
   const opener = from || document.activeElement;
   if (welcome) trackUsage('welcome_choice', 'sample');
-  const rows = [['9:00 AM', 'Data Structures lecture', 'Room 204'], ['11:00 AM', 'Maths tutorial', 'Room 110'], ['2:00 PM', 'DS lab', 'Lab 3']];
+  const rows = [['9:00 AM', 'Data Structures lecture', 'FF-24'], ['11:00 AM', 'Maths tutorial', 'SF-32'], ['2:00 PM', 'DS lab', 'SF-31']];
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.id = 'sample-day-backdrop';

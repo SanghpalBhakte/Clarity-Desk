@@ -192,7 +192,7 @@ test.describe('a new student', () => {
 
   test('walks three doors, is asked at the last, opens the app, and Today can show it again', async ({ page }) => {
     await first(page);
-    await expect(heading(page)).toHaveText('204. In 12 minutes.');
+    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
     await expect(button(page, 'Open the app')).toBeVisible();
     await expect(page.getByText(/new version/i)).toHaveCount(0);
     await button(page, 'Next door').click();
@@ -204,7 +204,7 @@ test.describe('a new student', () => {
     await expect(start(page)).toHaveCount(0);
     await page.reload();
     await page.getByRole('button', { name: 'See an example day' }).click();
-    await expect(heading(page)).toHaveText('204. In 12 minutes.');
+    await expect(heading(page)).toHaveText('FF-24. In 12 minutes.');
   });
 
   test('Not now comes back here; a saved photo turns the doors into their own rooms', async ({ page }) => {

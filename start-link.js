@@ -9,16 +9,16 @@
 // Nothing here reads or writes stored data: app.js passes in what it needs (deps).
 
 const EXAMPLE = [
-  { sign: '204', under: 'Data Structures', say: 'Data Structures.\nThis door, 12 minutes.', hour: 9.8 },
-  { sign: '110', under: 'Maths III', say: 'Then Maths, at 11.', hour: 11.2 },
-  { sign: 'LAB 3', under: 'Databases', say: 'Database Lab after lunch, 2 PM.', hour: 14 },
+  { sign: 'FF-24', under: 'Data Structures', say: 'Data Structures.\nThis door, 12 minutes.', hour: 9.8 },
+  { sign: 'SF-32', under: 'Maths III', say: 'Then Maths, at 11.', hour: 11.2 },
+  { sign: 'SF-31', under: 'Database Lab', say: 'Database Lab after lunch, 2 PM.', hour: 14 },
   { sign: 'CANTEEN', under: '', say: 'That’s the whole day. Chai?', hour: 16.9 }
 ];
 
 // The welcome's doors: q is what a student asks, say is what the app answers.
 const ASKED = [
-  { sign: '204', under: 'Data Structures', q: 'Which room is next?', say: '204. In 12 minutes.', hour: 9.8 },
-  { sign: 'LAB 3', under: 'Databases', q: 'Can I skip this one?', say: 'Yes. You can miss 3.', hour: 14 },
+  { sign: 'FF-24', under: 'Data Structures', q: 'Which room is next?', say: 'FF-24. In 12 minutes.', hour: 9.8 },
+  { sign: 'SF-31', under: 'Database Lab', q: 'Can I skip this one?', say: 'Yes. You can miss 3.', hour: 14 },
   { sign: 'CANTEEN', under: '', q: 'What’s due?', say: 'Lab record, tomorrow.', hour: 16.9 }
 ];
 
