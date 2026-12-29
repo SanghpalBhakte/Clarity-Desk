@@ -1417,6 +1417,7 @@ export function createClarityAssistant(deps) {
     const att = attendanceFor(subject, lab);
     if (att.pct === null) return noAttendanceFor(named);
     const left = onDay.length ? classesToSkip(onDay[0], day) : 0;
+    if (onDay.length && left === 0) return `No ${escHtml(named.name)} classes left ${escHtml(onDayText(day))}, so nothing to skip.${subjectButtons(subject)}`;
     const verdict = att.isSafe && att.safeSkips > 0 && left > att.safeSkips
       ? `<span class="cd-tag is-warning">Not all of it</span> You can miss <strong>${att.safeSkips} of the ${left} ${escHtml(named.name)} classes</strong> ${escHtml(onDayText(day))} and stay at or above ${att.targetPct || getAttendanceTarget()}% (now ${att.pctLabel ?? att.pct}%).`
       : skipVerdict(named, att).html;

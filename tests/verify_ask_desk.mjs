@@ -271,6 +271,12 @@ check('Day skip today: a class already marked is not counted again', () => {
   return html.includes('>Yes<') ? true : html.slice(0, 300);
 });
 
+check('Subject and day skip: nothing to skip when that class is in a break or already marked', () => {
+  const inBreak = skipDesk('can i skip DBMS on friday', { days: { 5: [DBMS] }, baselines: [counts(DBMS, 20, 2)], holiday: { on: true, since: '2026-10-01', until: '2026-10-05' } });
+  const marked = skipDesk('can i skip DBMS today', { days: { 2: [DBMS] }, baselines: [counts(DBMS, 20, 2)], marks: { '2026-09-29': { DBMS_1000: 'attended' } } });
+  return [inBreak, marked].every(h => !h.includes('>Yes<') && h.includes('nothing to skip')) ? true : `${inBreak.slice(0, 160)} / ${marked.slice(0, 160)}`;
+});
+
 check('Day skip: a planned break has nothing to skip', () => {
   const html = skipDesk('can i skip friday', { days: { 5: [DBMS] }, baselines: [counts(DBMS, 16, 4)], holiday: { on: true, since: '2026-10-01', until: '2026-10-05' } });
   return html.includes('nothing to skip') ? true : html.slice(0, 300);
