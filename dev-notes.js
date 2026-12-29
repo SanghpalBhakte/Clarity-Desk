@@ -192,6 +192,78 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u657",
+    date: "2026-12-29",
+    title: "Marks made right after opening the app now reach your other devices",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A mark made before sync had connected was saved on that device only and never sent.",
+    points: [
+      "It now waits and is sent once sync connects, and marks left behind earlier are found and sent too. The sync line in Settings no longer stays on \"Syncing…\" after everything is synced, and a dropped connection comes back by itself."
+    ]
+  },
+  {
+    id: "u656",
+    date: "2026-12-29",
+    title: "Sharing the Clarity Desk link now shows a sunny college corridor",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Sharing the Clarity Desk link now shows a sunny college corridor",
+    points: [
+
+    ]
+  },
+  {
+    id: "u655",
+    date: "2026-12-29",
+    title: "Make it mine never opens behind the first screen",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Make it mine never opens behind the first screen",
+    points: [
+
+    ]
+  },
+  {
+    id: "u654",
+    date: "2026-12-29",
+    title: "See an example day opens a filled desk you can try",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "The button on the empty Today, and the last door of the first screen, open the real app filled in for Riya, a made-up student.",
+    points: [
+      "It lives in memory only: nothing is saved, sent or counted."
+    ]
+  },
+  {
+    id: "u653",
+    date: "2026-12-29",
+    title: "Example rooms read like real ones: FF-24, SF-31",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Example rooms read like real ones: FF-24, SF-31",
+    points: [
+
+    ]
+  },
+  {
+    id: "u652",
+    date: "2026-12-29",
+    title: "A new first screen: walk three doors and see what your desk can answer",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "New students see an example day first and are asked for a timetable last.",
+    points: [
+      "Today's empty desk asks once, and See an example day brings the doors back."
+    ]
+  },
+  {
     id: "u651",
     date: "2026-12-29",
     title: "Words typed on any page are still there after an update",
