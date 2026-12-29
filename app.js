@@ -1393,7 +1393,6 @@ function finishRestoredWelcome() {
   if (!welcome) return;
   welcome.remove();
   setAppBehindWelcomeInert(false);
-  if (updateBannerWaiting) showUpdateAvailableBanner();
   if (inAppBannerWaiting) { inAppBannerWaiting=false;showInAppBanner(); }
 }
 function migrationQuestion(copy) {
@@ -3175,56 +3174,56 @@ function maybeCelebrateAttendanceTarget(wasOnTarget) {
   });
 }
 
-// "New version", once per visit, when the service worker has one ready. If it is missed, More
-// keeps a dot and a row, and the version takes over on the next start anyway.
-// A refresh while the welcome is open would throw away what the student
-// typed, so it waits and dismissOnboarding shows it once the welcome closes.
-let updateBannerWaiting = false;
-function showUpdateAvailableBanner() {
-  if (updateReady && !updateBannerWaiting) return;
-  updateReady = true;
-  syncMoreDot();
-  updateBannerWaiting = !!document.getElementById('onboarding-backdrop');
-  if (updateBannerWaiting) return;
-  showToast('New version ready', 'note', { key: 'note:version', news: true, tab: { say: 'New version', short: 'Update', lead: 0, hold: 10000 }, action: { label: 'Switch', fn: applyUpdateAndReload } });
+// How a new version replaces this one lives in app-update.js. Without that file nothing is offered,
+// and the new version still takes over once every window of the app is closed.
+function startAppUpdate(registration) {
+  import('./app-update.js').then(m => {
+    window.appUpdate = m.createAppUpdate({
+      dot: syncMoreDot, message: (...toast) => tabAnswerReady.then(() => showToast(...toast)), announce: t => announceToast(t, false), openNews: () => window.showDevNotesModal(),
+      shareRead: () => waShareRead, busy: updateWouldInterrupt, place: updatePlace, restore: restoreUpdatePlace
+    });
+    return window.appUpdate.start(registration);
+  }).catch(err => { console.warn('[Update] not started:', err); registration.then(r => r.update()).catch(() => {}); });
 }
-// More's dot comes from the facts, not from the messages, so one that was missed or replaced
-// loses nothing: a version is waiting, or the sync row in More says sync is in trouble.
-let updateReady = false, syncTrouble = false;
+// What a reload would cut short, besides an open sheet: an Undo or Retry on screen, a photo being read,
+// tasks being selected, a change on its way to the account, or a field that can't be put back.
+function updateWouldInterrupt() {
+  const kept = new Set((captureTypedDrafts()?.values || []).map(([id]) => id));
+  const lost = [...(document.querySelector('.section-page.active')?.querySelectorAll('input, select, textarea') || [])]
+    .some(el => !kept.has(el.id) && !el.hasAttribute('onchange') && isFieldEdited(el));
+  return _isOcrBusy || taskSelectMode || lost || (navigator.onLine && syncLooksPending())
+    || [toastState.visible, ...toastState.ordinaryQueue, ...toastState.failQueue].some(t => t && (t.action || t.retrying) && t.key !== 'note:version');
+}
+const UPDATE_KEEPS = ['assignFilter', 'assignTypeFilter', 'assignSubjectFilter', 'assignFiltersOpen', 'activeSubject', 'settingsOpen', 'attendanceWeekOffset', 'reviewAllOpen', 'reviewSubjectsOpen'];
+const UPDATE_KEEPS_TODAY = ['ttDay', 'calMonth', 'calSelected'];   // a new day opens on that day
+function updatePlace() {
+  const chat = document.getElementById('cd-chat-thread');
+  return {
+    page: state.currentPage, y: window.scrollY, drafts: captureTypedDrafts(), back: sectionHistory.slice(-20),
+    state: Object.fromEntries([...UPDATE_KEEPS, ...UPDATE_KEEPS_TODAY].map(k => [k, state[k]])),
+    chat: chat?.querySelector('.cd-msg') && !chat.querySelector('.cd-typing') ? chat.innerHTML : ''
+  };
+}
+function restoreUpdatePlace(was, sameDay) {
+  const chat = document.getElementById('cd-chat-thread');
+  if (was.chat && chat && !chat.children.length) chat.innerHTML = was.chat;
+  if (was.page !== state.currentPage) return;   // a link or a reminder opened something else
+  for (const k of [...UPDATE_KEEPS, ...(sameDay ? UPDATE_KEEPS_TODAY : [])]) if (was.state?.[k] != null) state[k] = was.state[k];
+  sectionHistory.splice(0, sectionHistory.length, ...(was.back || []));
+  if (state.settingsOpen && was.page === 'settings') { const open = state.settingsOpen; renderPage('settings'); openSettingsSection(open); } else renderPage(was.page);
+  updateBackButtonUI();
+  restoreTypedDrafts(was.drafts);
+}
+// More's dot comes from the facts, not from the messages, so one that was missed or replaced loses
+// nothing: a version is waiting (ink), or the sync row in More says sync is in trouble (red).
+let syncTrouble = false, waShareRead = null, tabAnswerReady = null;
 function syncMoreDot() {
-  const more = document.getElementById('bnav-more'), dot = more?.querySelector?.('.bnav-dot'), slots = document.getElementById('more-sheet-slots');
-  if (!dot || !slots) return;
-  const on = updateReady || syncTrouble;
-  dot.style.display = on ? 'block' : 'none';
-  more.setAttribute('aria-label', on ? 'More, needs a look' : 'More');
-  if (updateReady && !document.getElementById('more-version')) slots.insertAdjacentHTML('afterbegin', `<button type="button" id="more-version" onclick="applyUpdateAndReload()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>New version<span class="theme-toggle-label">Switch</span></button>`);
+  const more = document.getElementById('bnav-more'), dot = more?.querySelector?.('.bnav-dot'), news = !!window.appUpdate?.ready;
+  if (!dot) return;
+  dot.style.display = news || syncTrouble ? 'block' : 'none';
+  dot.classList.toggle('is-news', news && !syncTrouble);
+  more.setAttribute('aria-label', syncTrouble ? 'More, needs a look' : news ? 'More, new version ready' : 'More');
 }
-window.showUpdateAvailableBanner = showUpdateAvailableBanner;
-
-// sw.js calls skipWaiting() when it installs, but Chrome can still leave the new
-// version waiting if the page was reloading meanwhile, and a plain reload does not
-// wake it (#598). Ask it again: sw.js answers a 'skip-waiting' message. Only when a
-// version is already in charge, so a first visit is untouched. Returns the worker asked.
-function askWaitingWorkerToTakeOver(reg) {
-  const waiting = reg && reg.waiting;
-  if (!waiting || !navigator.serviceWorker.controller) return null;
-  try { waiting.postMessage({ type: 'skip-waiting' }); } catch (e) { return null; }
-  return waiting;
-}
-
-// Switch in the "New version" message and in More: let the waiting version take over,
-// then reload once (on the switch, or after 2 s if nothing switches).
-function applyUpdateAndReload() {
-  let reloading = false;
-  const reload = () => { if (!reloading) { reloading = true; window.location.reload(); } };
-  if (!('serviceWorker' in navigator)) return reload();
-  navigator.serviceWorker.getRegistration().then((reg) => {
-    if (!askWaitingWorkerToTakeOver(reg)) return reload();
-    navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-    setTimeout(reload, 2000);
-  }).catch(reload);
-}
-window.applyUpdateAndReload = applyUpdateAndReload;
 
 // Last cloud push failed (not offline: Firestore just queues those). Shown
 // on the badge until a push works again; data is always safe on the phone.
@@ -16196,8 +16195,7 @@ function setAppBehindWelcomeInert(on) {
 window.showOnboardingModal = function() {
   if (window.cdLocalApp && termMeta()) return;
   if (document.getElementById('onboarding-backdrop')) return;
-  // A "New version" message already up waits too, instead of covering the welcome.
-  if ([toastState.visible, ...toastState.ordinaryQueue].some(t => t?.key === 'note:version')) { updateBannerWaiting = true; dismissToast('note:version'); }
+  dismissToast('note:version');   // it would cover the welcome; the row stays
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop ob-full';
@@ -16390,7 +16388,6 @@ window.dismissOnboarding = function() {
   document.getElementById('onboarding-backdrop')?.remove();
   setAppBehindWelcomeInert(false);
   renderPage(state.currentPage);
-  if (updateBannerWaiting) showUpdateAvailableBanner();
   if (inAppBannerWaiting) { inAppBannerWaiting = false; showInAppBanner(); }
 };
 
@@ -23048,7 +23045,7 @@ async function waReceiveShare() {
       }
     }
   } catch (_) { payload = null; }
-  showWhatsAppImport(payload && (payload.file || payload.text) ? payload : null);
+  return showWhatsAppImport(payload && (payload.file || payload.text) ? payload : null);
 }
 
 function formatBytes(bytes) {
@@ -23651,6 +23648,7 @@ function renderSettings() {
     ${sec('help', `
       ${FEEDBACK_URL ? stGo('Report a problem', 'openFeedbackForm()', { sub: 'Made by a student. Tell me what breaks and I’ll fix it.' })
         : `<a class="st-row st-go" href="${bugReportUrl()}" target="_blank" rel="noopener"><span>Report a problem</span>${ST_ARROW}</a>`}
+      <button type="button" class="st-row st-go" id="st-version" onclick="appUpdate.lineTap()"${window.appUpdate ? `>${window.appUpdate.lineHTML()}` : ' style="display:none">'}</button>
       ${stGo('See what’s new', 'showDevNotesModal()', { sub: 'What changed in each update' })}
       ${stGo('Show me around', 'replayTour()', { sub: 'A short walk through the app' })}
       ${stNote('A report sends only what you write, a screenshot if you add one, the app version and your device type.')}`)}
@@ -25292,7 +25290,7 @@ function init() {
   // Opened from the Android share sheet (manifest share_target -> sw.js).
   if (new URLSearchParams(window.location.search).get('share') === 'whatsapp') {
     history.replaceState(null, '', window.location.pathname + window.location.hash);
-    waReceiveShare();
+    waShareRead = waReceiveShare();
   }
 
   // Opened from a deadline reminder (./?task=<id>#assignments): open that task.
@@ -25351,29 +25349,9 @@ function init() {
 
   // Register PWA Service Worker for offline support
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./sw.js').then(reg => {
-      // A version left waiting by an earlier visit takes over now (#598).
-      askWaitingWorkerToTakeOver(reg);
-      reg.update().catch(() => {});   // no network: the saved version stays
-
-      // A new SW version can finish installing while this page is still
-      // open (common on mobile, where the app is backgrounded rather than
-      // fully closed for long stretches) -- without this, the update just
-      // sits ready-but-inactive until the user happens to fully close and
-      // reopen the app. Surface a one-tap "Switch" message instead, so a
-      // fresh deploy never requires an uninstall/reinstall.
-      reg.addEventListener('updatefound', () => {
-        const newWorker = reg.installing;
-        if (!newWorker) return;
-        newWorker.addEventListener('statechange', () => {
-          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            showUpdateAvailableBanner();
-          }
-        });
-      });
-    }).catch(err => {
-      console.warn('ServiceWorker registration skipped or failed:', err);
-    });
+    const registration = navigator.serviceWorker.register('./sw.js');
+    registration.catch(err => console.warn('ServiceWorker registration skipped or failed:', err));
+    startAppUpdate(registration);
   }
 
   // Network connectivity status listeners
@@ -25390,7 +25368,7 @@ function init() {
   });
 
   // Short messages answer in the open tab; without this file they use the box.
-  import('./tab-answer.js').then(m => {
+  tabAnswerReady = import('./tab-answer.js').then(m => {
     window.tabAnswer = m.createTabAnswer({ haptic, toBox: toastToBox, pause: toastPause, resume: toastResume, run: t => t.el.querySelector('.toast-action')?.click() });
   }).catch(() => {});
 

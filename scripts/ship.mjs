@@ -47,11 +47,11 @@ const SITE = 'https://claritydesk.web.app';
 // each one is smoke-tested. SITE stays the one the live version check reads.
 const SITES = [SITE, 'https://campusos-83365.web.app'];
 // app.js, style.css and data.js load from jsDelivr (Cloudflare) pinned to a git
-// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js, start-link.js, tab-answer.js and dev-notes.js come along
+// commit, with this site as the fallback; desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js, syllabus-ui.js, vault-ui.js, deadline-import.js, welcome-tour.js, start-link.js, tab-answer.js, app-update.js and dev-notes.js come along
 // through app.js's import(). See index.html.
 const CDN = 'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@';
 const CDN_RE = /https:\/\/cdn\.jsdelivr\.net\/gh\/SanghpalBhakte\/Clarity-Desk@([0-9a-f]{40})\//g;
-const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'dev-notes.js'];
+const CDN_FILES = ['app.js', 'style.css', 'data.js', 'desk-assistant.js', 'scanners.js', 'timetable-ocr.js', 'whatsapp-import.js', 'syllabus-ui.js', 'vault-ui.js', 'deadline-import.js', 'welcome-tour.js', 'start-link.js', 'tab-answer.js', 'app-update.js', 'dev-notes.js'];
 const CDN_PAGES = ['index.html', '404.html', 'sw.js'];
 
 const step = (s) => console.log(`\n▶ ${s}`);
@@ -294,6 +294,9 @@ if (changes.length && !message) {
 if (needsBump) {
   step(`Bumping cache version v${cur} -> v${ver}`);
   for (const f of ['index.html', '404.html']) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(`?v=${cur}`).join(`?v=${ver}`));
+  // Settings shows this day beside the version ("Updated 29 Dec").
+  const today = new Date().toLocaleDateString('en-CA');
+  for (const f of ['index.html', '404.html']) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/(<meta name="cd-version-date" content=")[^"]*/, `$1${today}`));
   fs.writeFileSync('sw.js', swSrc.replace(`clarity-desk-v${cur}`, `clarity-desk-v${ver}`).split(`?v=${cur}`).join(`?v=${ver}`));
 }
 
