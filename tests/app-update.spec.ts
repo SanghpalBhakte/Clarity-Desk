@@ -292,7 +292,8 @@ test.describe('nothing is lost while it waits', () => {
 
 test.describe('it updates itself', () => {
   test('back after five minutes: the new version, with the same place and typed text, and no message', async ({ page }) => {
-    await newOneReady(page);
+    // A short phone: after the day's last class Today is too short to scroll 50px on a tall one.
+    await newOneReady(page, { width: PHONE.width, height: 600 });
     const box = page.locator('#quick-add-input:visible');
     await box.fill('DBMS viva on Friday');
     await page.evaluate(() => { (document.activeElement as HTMLElement).blur(); window.scrollTo({ top: 300, behavior: 'instant' }); });
