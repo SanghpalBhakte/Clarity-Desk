@@ -204,6 +204,78 @@ check('Subject not on that day is said plainly', () => {
   return html.includes("isn't on your timetable on Friday") ? true : html.slice(0, 300);
 });
 
+// A skip answer has to count every class of the day, and judge a lab on the
+// lab's own numbers. Tue 29 Sep is today; tomorrow is Wednesday.
+const osLab = { subject: 'Operating Systems Lab', code: 'CS202L', time: '14:00', end: '16:00', room: 'L-1', teacher: 'Prof. B', type: 'lab' };
+const at = (c, time, end) => ({ ...c, time, end });
+const counts = (c, present, absent) => ({ [c.code]: { subjectName: c.subject, subjectCode: c.code, present, absent, leave: 0, notEntered: 0 } });
+function skipDesk(q, { days, baselines, marks = {}, holiday = null }) {
+  seed();
+  store.cos_custom_timetable = JSON.stringify({ 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], ...days });
+  store.cos_attendance_baseline = JSON.stringify(Object.assign({}, ...baselines));
+  store.cos_attendance = JSON.stringify(marks);
+  if (holiday) store.cos_holiday = JSON.stringify(holiday);
+  const html = makeApp().ClarityAssistant.respond(q);
+  seed();
+  return html;
+}
+
+check('Day skip: three classes of a subject that can spare one is not a yes', () => {
+  const html = skipDesk('can i skip tomorrow', { days: { 3: [DBMS, at(DBMS, '12:00', '13:00'), at(DBMS, '15:00', '16:00')] }, baselines: [counts(DBMS, 16, 4)] });
+  return !html.includes('>Yes<') && html.includes('Not all of it') && html.includes('Can miss 1 of 3') ? true : html.slice(0, 300);
+});
+
+check('Day skip: as many classes as can be spared is still a yes', () => {
+  const html = skipDesk('can i skip tomorrow', { days: { 3: [DBMS, at(DBMS, '12:00', '13:00')] }, baselines: [counts(DBMS, 20, 2)] });
+  return html.includes('>Yes<') && html.includes('Can miss 4') ? true : html.slice(0, 300);
+});
+
+check('Subject and day skip: two classes that day with one to spare is not a yes', () => {
+  const html = skipDesk('can i skip DBMS on friday', { days: { 5: [DBMS, at(DBMS, '12:00', '13:00')] }, baselines: [counts(DBMS, 16, 4)] });
+  return !html.includes('>Yes<') && html.includes('1 of the 2') ? true : html.slice(0, 300);
+});
+
+const lowLab = { days: { 3: [OS, osLab] }, baselines: [counts(OS, 18, 2), counts(osLab, 5, 4)] };   // class 90%, lab 55.56%
+check('Day skip: a lab below target is not hidden by its class being safe', () => {
+  const html = skipDesk('can i skip tomorrow', lowLab);
+  return html.includes('Not all of it') && html.includes('Operating Systems Lab') && html.includes('55.56%') ? true : html.slice(0, 400);
+});
+
+check('Subject skip: asking about the lab uses the lab\'s own attendance', () => {
+  const html = skipDesk('can i skip OS lab', lowLab);
+  return html.includes('>No<') && html.includes('55.56%') ? true : html.slice(0, 300);
+});
+
+check('Subject and day skip: a lecture and a lab that day are answered separately', () => {
+  const html = skipDesk('can i skip OS tomorrow', lowLab);
+  return html.includes('Not all of it') && html.includes('90.00%') && html.includes('55.56%') ? true : html.slice(0, 400);
+});
+
+check('Day skip: one class saved twice for the same hour counts once', () => {
+  const html = skipDesk('can i skip tomorrow', { days: { 3: [DBMS, { ...DBMS, room: 'LT-9' }] }, baselines: [counts(DBMS, 16, 4)] });
+  return html.includes('>Yes<') ? true : html.slice(0, 300);
+});
+
+check('Day skip: a class the app cannot match to a subject is never part of a yes', () => {
+  const html = skipDesk('can i skip tomorrow', { days: { 3: [DBMS, { ...IT, subject: 'General', code: '' }] }, baselines: [counts(DBMS, 16, 4)] });
+  return !html.includes('>Yes<') && html.includes('No data') ? true : html.slice(0, 300);
+});
+
+check('Day skip: a class with no lab counts says so instead of using the lecture\'s', () => {
+  const html = skipDesk('can i skip tomorrow', { days: { 3: [OS, osLab] }, baselines: [counts(OS, 18, 2)] });
+  return !html.includes('>Yes<') && html.includes('No data') ? true : html.slice(0, 300);
+});
+
+check('Day skip today: a class already marked is not counted again', () => {
+  const html = skipDesk('can i skip today', { days: { 2: [at(DBMS, '08:00', '09:30'), DBMS] }, baselines: [counts(DBMS, 16, 4)], marks: { '2026-09-29': { DBMS_0800: 'attended' } } });
+  return html.includes('>Yes<') ? true : html.slice(0, 300);
+});
+
+check('Day skip: a planned break has nothing to skip', () => {
+  const html = skipDesk('can i skip friday', { days: { 5: [DBMS] }, baselines: [counts(DBMS, 16, 4)], holiday: { on: true, since: '2026-10-01', until: '2026-10-05' } });
+  return html.includes('nothing to skip') ? true : html.slice(0, 300);
+});
+
 check('Tomorrow (Wednesday) lists OS and the DBMS journal due then', () => {
   const html = A.respond('what do i have tomorrow');
   return html.includes('Wednesday') && html.includes('Operating Systems') && html.includes('DBMS journal') && !html.includes('Database Management Systems</span>') ? true : html.slice(0, 300);
