@@ -742,3 +742,81 @@ test('a legacy waiting mark without any owner base still catches up before migra
   assert.equal(q.eval('signinHeld("A")'),false);
   assert.deepEqual(q.writes[0].data.attendance,data.attendance);
 });
+
+// ---- The new sync (semester): what a mark does before it connects, and the label ----
+const TERM='a'.repeat(32), TOKEN='b'.repeat(32), ticks=async()=>{for(let i=0;i<4;i++) await tick();};
+function semesterPhone(extra={}) {
+  const p=phone({cos_semester_switch:'{"uid":"A","on":true}',cos_migration_owner:'A',cos_migration_v1_A:'{"uid":"A","phase":"complete"}',
+    cos_semester:JSON.stringify({version:1,id:TERM,revision:TOKEN,history:[],priorTasks:[],priorSubjects:[]}),
+    cos_semester_delivery:JSON.stringify({uid:'A',id:TERM,base:TOKEN}),...extra});
+  const heard=[];
+  const ref={onSnapshot:(o,fn,error)=>{heard.push({fn,error});return ()=>{};},collection:()=>({doc:()=>ref})};
+  p.eval('client=>{db=client;getFirebaseConfig=()=>({projectId:"p"});reviewMigration=async()=>"active";recoveringSync=true;updateSyncUI();}')(
+    {app:{options:{projectId:'p'}},collection:()=>({doc:()=>ref}),runTransaction:async()=>'saved'});
+  return Object.assign(p,{heard,pending:()=>p.eval('deliveryState()?.pending'),connect:async()=>{p.subscribeUserCloudData('A');await ticks();},
+    label:()=>p.eval('document.getElementById("settings-sync-text").textContent')});
+}
+
+test('semester: the label leaves Syncing once connected, also with an old waiting mark',async()=>{
+  for (const extra of [{},{cos_sync_waiting:'{"uid":"A"}'}]) {
+    const p=semesterPhone(extra);
+    assert.equal(p.label(),'Syncing…');
+    await p.connect();
+    assert.match(p.label(),/^Synced/);
+    p.subscribeUserCloudData('A');   // the app comes back to the front
+    p.eval('updateSyncUI()');
+    assert.match(p.label(),/^Synced/);
+  }
+});
+
+test('semester: a mark made before connecting, or before sign-in is back, waits and is sent',async()=>{
+  for (const user of ['{uid:"A"}','null']) {
+    const p=semesterPhone();
+    p.eval(`currentUser=${user}`);
+    p.syncToCloud();
+    assert.ok(p.pending());
+    p.eval('currentUser={uid:"A"}');
+    await p.connect();
+    assert.equal(p.label(),'Syncing…');
+    p.timers.findLast(t=>t.ms===0).fn(); await ticks();
+    assert.equal(p.pending(),undefined);
+    assert.match(p.label(),/^Synced/);
+  }
+});
+
+test('semester: nothing is queued for another account or a device that never joined',()=>{
+  const other=semesterPhone();
+  other.eval('currentUser={uid:"B"}'); other.syncToCloud();
+  assert.equal(other.pending(),undefined);
+  const fresh=semesterPhone({cos_semester_delivery:'null'});
+  fresh.syncToCloud();
+  assert.equal(fresh.eval('deliveryState()'),null);
+});
+
+test('semester: marks an earlier version never queued are found on connecting',async()=>{
+  const p=semesterPhone();
+  p.eval('rememberShared(deliveryState().base,deskCloudCopy())');
+  await p.connect();
+  assert.equal(p.pending(),undefined);
+  p.eval('semesterChannel=null;safeSetStorage(KEY_ATTENDANCE,{"2026-11-09":{x:"skipped"}})');
+  await p.connect();
+  assert.ok(p.pending());
+});
+
+test('semester: an ended listener says so and connects again',async()=>{
+  const p=semesterPhone();
+  await p.connect();
+  const before=p.heard.length;
+  p.heard[0].error({code:'resource-exhausted'});
+  assert.match(p.label(),/^Couldn’t sync/);
+  p.timers.findLast(t=>t.ms===60000).fn(); await ticks();
+  assert.ok(p.heard.length>before);
+  assert.match(p.label(),/^Synced/);
+});
+
+test('semester: two desks waiting for a choice never read as synced or syncing',async()=>{
+  const p=semesterPhone();
+  await p.connect();
+  p.eval('holdDeskConflict("A",{term:"x",copy:{}})');
+  assert.match(p.label(),/^Sync paused/);
+});

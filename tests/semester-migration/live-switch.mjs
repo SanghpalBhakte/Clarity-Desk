@@ -567,5 +567,40 @@ const laptopOnly = (uid, seen) => synced(uid, {...withMark(SAMPLE_DESK, '2026-11
   await P.stop(); await L.stop();
 }
 
+// ---- L25: marks made before the phone connects (just opened) reach the laptop (the owner's case, 2026-12-29) ----
+{
+  const uid = 'live25';
+  const P = await client('l25p', uid), L = await client('l25l', uid);
+  await P.db.collection('users').doc(uid).set(json(legacy));
+  await console_(uid, true);
+  await P.boot(); await L.boot();
+  await P.start(); await L.start();
+  await until(() => L.base() && L.base() === P.base(), 'L25 both on the same copy');
+  const m0 = L.marks();
+  // The phone is closed and opened again: two marks before its sync is back.
+  P.app.stopSemesterSession();
+  P.setAttendance('2026-11-02', P.key(0), 'skipped');
+  P.setAttendance('2026-11-02', P.key(1), 'skipped');
+  check(!!P.pending(), 'L25 marks made before connecting wait to be sent');
+  await P.start();
+  await P.app.sendSemester();
+  await until(() => L.marks() === m0 + 2, 'L25 laptop gets both marks', 15000).catch(() => {});
+  check(L.marks() === m0 + 2 && !P.pending(), 'L25 both marks reach the laptop', `${L.marks() - m0} of 2`);
+
+  // An earlier version left a mark that never waited, and the laptop has moved on since.
+  P.app.stopSemesterSession();
+  const day = P.app.store.cos_semester_delivery;
+  P.setAttendance('2026-11-09', P.key(0), 'skipped');
+  P.app.store.cos_semester_delivery = day;
+  L.setAttendance('2026-11-09', L.key(1), 'attended');
+  await L.app.sendSemester();
+  await until(() => !L.pending(), 'L25 laptop sends');
+  await P.start();
+  for (let i = 0; i < 40 && !(P.marks() === m0 + 4 && L.marks() === m0 + 4); i++) { await P.app.sendSemester(); await sleep(250); }
+  check(P.marks() === m0 + 4 && L.marks() === m0 + 4, 'L25 a mark left behind earlier joins the laptop\'s newer one', `${P.marks() - m0} and ${L.marks() - m0} of 4`);
+  check(!P.app.eval('!!semesterConflict') && !L.app.eval('!!semesterConflict'), 'L25 no question about two desks');
+  await P.stop(); await L.stop();
+}
+
 console.log(failed ? `${failed} check(s) failed` : 'ALL PASS');
 process.exit(failed ? 1 : 0);
