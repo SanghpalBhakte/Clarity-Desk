@@ -192,6 +192,79 @@ export function createDevNotes(deps) {
 // below 20). Older changes are on GitHub.
 export const DEV_UPDATES = [
   {
+    id: "u651",
+    date: "2026-12-29",
+    title: "Words typed on any page are still there after an update",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "A half-typed task on Today or Tasks, an Ask Desk question and a Vault search now come back after the app updates, even if another page was open.",
+    points: [
+      "Updating no longer gets stuck while Settings is open, and a form opened during a slow update is never wiped."
+    ]
+  },
+  {
+    id: "u650",
+    date: "2026-12-29",
+    title: "New versions arrive quietly and keep your place",
+    category: "Feature",
+    tag: "Feature",
+    tagColor: "var(--accent)",
+    summary: "The app now updates itself when you come back after a few minutes, and opens on the same page with your typed words still there.",
+    points: [
+      "It never does this while something is open or a photo is being read. If a new version is waiting, More and the side menu show one row, \"New version · Update\", and Settings can check for one. The pop-up message that ignored taps is gone."
+    ]
+  },
+  {
+    id: "u649",
+    date: "2026-12-29",
+    title: "Tasks, typed tasks, Ask Desk and Vault pick the right subject when two share a code",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Fixes #620.",
+    points: [
+
+    ]
+  },
+  {
+    id: "u648",
+    date: "2026-12-29",
+    title: "Clean up desk no longer merges two subjects that share a code",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "It merges by name only: a spelling variant, a short form or a one-letter typo with the same number.",
+    points: [
+      "Maths II and Maths III stay two subjects. Part of #620."
+    ]
+  },
+  {
+    id: "u647",
+    date: "2026-12-29",
+    title: "Two subjects with the same code keep their own percentage, links, line and +1 taps",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Classes typed without a code all got the code SUB, so one subject could answer for another.",
+    points: [
+      "A subject is now found by its name; the code is only a hint. Part of #620."
+    ]
+  },
+  {
+    id: "u646",
+    date: "2026-12-29",
+    title: "A class typed without a code is called by its name, not \"SUB\"",
+    category: "Update",
+    tag: "Update",
+    tagColor: "var(--blue)",
+    summary: "Messages, Today, the class picker, the vault and the edit form treat the filler code \"SUB\" as no code.",
+    points: [
+      "It stays saved, because it is part of the keys of marks already made.",
+      "Anonymous counts now leave one at a time, 600 ms apart. GoatCounter refuses more than 4 a second from one network and browser, and the app cannot see it, so counts sent together (a reel link, back online) were lost."
+    ]
+  },
+  {
     id: "u645",
     date: "2026-12-29",
     title: "Anonymous counts now show where new students get stuck, never which class or what mark",
