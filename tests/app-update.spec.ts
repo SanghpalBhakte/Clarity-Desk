@@ -11,7 +11,7 @@ import { MESSY_DESK, MESSY_FLAGS } from './messy-desk.mjs';
 // (there the folder is a jsDelivr commit). The clock is real; later() moves the app's idea of now.
 test.use({ serviceWorkers: 'allow' });
 
-const APP_FILES = /(["'])((?:app|data|style|desk-assistant|scanners|timetable-ocr|whatsapp-import|syllabus-ui|vault-ui|deadline-import|welcome-tour|start-link|tab-answer|app-update|dev-notes)\.(?:js|css))\1(?!:)/g;
+const APP_FILES = /(["'])((?:app|data|style|desk-assistant|scanners|timetable-ocr|whatsapp-import|syllabus-ui|vault-ui|deadline-import|welcome-tour|start-link|tab-answer|app-update|skip-day|dev-notes)\.(?:js|css))\1(?!:)/g;
 const PHONE = { width: 393, height: 852 }, LAPTOP = { width: 1280, height: 800 };
 const MIN = 60_000;
 

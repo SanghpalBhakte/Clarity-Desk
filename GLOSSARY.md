@@ -128,8 +128,12 @@ One subject's page: its attendance, syllabus and files.
 On a **Subject Hub**, the weeks before this one: for each week, how many of the classes the student **Marked** they attended, and only the ones they missed or are waiting on an OD for, by day and time. Labs are counted on their own (**Lab attendance**). Weeks an **ERP scan** or **Portal counts** already include are left out.
 _Avoid_: history, register, log
 
+**Skip a day?**
+The calendar behind Today's attendance line: this week and the next two, each day marked OK or with the subject that would drop under the student's target. Tapping a day crosses it off to see what missing it does. It only looks ahead; nothing is saved.
+_Avoid_: bunk planner, leave planner, simulator
+
 **Quick check**
-Fast answers about the student's own classes, tasks and attendance on this phone, such as what's next, whether they can skip, and what's due. It looks things up; it does not think or chat.
+(Hidden since **Skip a day?** took its place; it opens only if the calendar can't.) Fast answers about the student's own classes, tasks and attendance on this phone, such as what's next, whether they can skip, and what's due. It looks things up; it does not think or chat.
 _Avoid_: Ask Desk, Desk Assistant, assistant, AI, chat
 
 **This phone**

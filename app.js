@@ -10418,7 +10418,7 @@ const USAGE_EVENTS = ['app_open', 'welcome_shown', 'welcome_choice', 'scan_start
   'week4_return', 'attendance_two_weeks', 'wa_tasks_saved', 'timetable_link_sent', 'timetable_link_opened',
   'semester_choice', 'semester_restore_archived', 'semester_split', 'semester_undo',
   'old_marks_removed', 'old_marks_hidden', 'timetable_link_saved', 'week_active', 'start_shown', 'start_choice',
-  'setup_started', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'day7_return', 'app_installed'];
+  'setup_started', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'day7_return', 'app_installed', 'skip_day_opened'];
 const USAGE_SPLIT = ['timetable_link_opened', 'timetable_link_saved', 'week_active', 'ref_visit', 'first_open', 'setup_started',
   'first_class_saved', 'first_mark_saved', 'first_task_saved', 'reminders_on', 'app_installed', 'day2_return', 'day7_return', 'week4_return', 'attendance_two_weeks'];
 // The taps that mean a student began setting up (looking around and logging in don't).
@@ -12845,15 +12845,15 @@ window.dismissTodayFocus = function(id) {
 // Markup for the row. Wrapped so a bad record can never blank Today.
 // out.markKey is set to the class this row marks, so the schedule below can
 // leave out its own Present / Absent for that class.
-function todayFocusHTML({ dayClasses, attendanceData, dateStr, currentMin, dayIdx, urgentTasks, out = {}, skipUnmarked = false }) {
+function todayFocusHTML({ dayClasses, attendanceData, dateStr, currentMin, dayIdx, urgentTasks, out = {}, skipUnmarked = false, list = null, attOf = getSubjectAttendance }) {
   try {
     const attrSafe = (v) => escHtml_cd(v).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const dated = (urgentTasks || []).filter(a => a.dueDate && !a.noDeadline);
     const daysOf = (a) => { const d = dueDaysLeft(a.dueDate); return d === null ? Infinity : d; };
     const task = dated.find(a => daysOf(a) <= 0) || dated.find(a => a.firstStep && daysOf(a) <= 2) || null;
     let riskSubject = null;
-    if (!isHolidayActive()) getSubjectList().forEach(sj => {
-      const att = getSubjectAttendance(sj);
+    if (!isHolidayActive()) (list || getSubjectList()).forEach(sj => {
+      const att = attOf(sj);
       if (att.pct === null || att.isSafe) return;
       if (!riskSubject || att.exactPct < riskSubject.exactPct) {
         riskSubject = { name: sj.name, code: sj.code, pct: att.pct, pctLabel: att.pctLabel, exactPct: att.exactPct, targetPct: att.targetPct, classesToAttend: att.classesToAttend };
@@ -13413,6 +13413,89 @@ function wayBackPlan(attended, held, target, n, skips = new Set()) {
   return { rows, goal, need: step, below: !ok0, lost: !!last && !last.ok, skipped: rows.filter(r => r.skip).length };
 }
 
+// ── Skip a day (docs/superpowers/specs/2026-12-29-skip-a-day-design.md) ──
+// One calculation for Today's line and the calendar (skip-day.js): this week and the next two, every class
+// still to come, and what missing some of them does. Labs count apart from lectures. Only reads.
+const OLD_QUICK_CHECK = false;   // the way back: true shows the Quick check buttons and the old line again
+const SKIP_DAYS = 21;
+function skipDayData(from = new Date(), list = getSubjectList(), o = getOverallAttendance(), attOf = getSubjectAttendance) {
+  const tt = loadTimetable() || {}, marks = safeGetStorage(KEY_ATTENDANCE, {}) || {};
+  // The list already leaves hidden subjects out, so only a class that is not on it by name needs the check.
+  let hidden = null;
+  const listed = new Set(list.map(s => getCanonicalSubjectKey(s.name)));
+  const isHidden = (c) => !listed.has(getCanonicalSubjectKey(c.subject)) && (hidden = hidden || new Set(safeGetStorage(KEY_HIDDEN_SUBJECTS, []) || [])).has((attV2SubjectIdentity(c.subject, c.code, null) || {}).baseKey);
+  const at = (n) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + n);
+  const has = (d) => (tt[d] || []).some(isTeachingClass), wd = from.getDay();
+  // A weekend with no classes belongs to the week ahead.
+  const start = (wd === 6 && !has(6) && !has(0)) || (wd === 0 && !has(0)) ? (8 - wd) % 7 || 7 : -((wd + 6) % 7);
+  const today = localDateKey(from), nowMin = from.getHours() * 60 + from.getMinutes(), subjects = {};
+  const idOf = (c) => {
+    const lab = attV2IsLab(c.subject, c.type), subj = subjectItemForClass(c, list), id = `${subj ? subj.name : c.subject}${lab ? '|lab' : ''}`;
+    if (!subjects[id]) {
+      const card = subj ? attOf(subj) : null, own = card && String(card.v2Id || '').endsWith('__lab') === lab ? card : lab && card ? card.labPart : null;
+      const name = subj ? subj.name : String(c.subject);
+      subjects[id] = { name: lab && !/\blab\b/i.test(name) ? `${name} Lab` : name, short: c2Short(c), attended: attV2Int(own && own.attended), held: attV2Int(own && own.held), target: Number(own && own.targetPct) || getAttendanceTarget() };
+    }
+    return id;
+  };
+  const days = Array.from({ length: SKIP_DAYS }, (_, i) => {
+    const date = at(start + i), dateStr = localDateKey(date), past = dateStr < today, off = isHolidayActive(dateStr), seen = new Set();
+    const classes = past || off ? [] : (tt[date.getDay()] || []).filter(isTeachingClass).sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time)).flatMap(c => {
+      const m = (marks[dateStr] || {})[attendanceKeyFor(c)];
+      if ((m && m !== 'unset') || isHidden(c) || (dateStr === today && timeToMinutes(c.end || '23:59') <= nowMin)) return [];
+      const id = idOf(c), key = `${dateStr}|${id}|${c.time}`;
+      return seen.has(key) ? [] : (seen.add(key), [{ key, id, c }]);
+    });
+    return { date, dateStr, past, off, classes };
+  });
+  return { today, days, subjects, overall: { attended: attV2Int(o.attended), held: attV2Int(o.total), target: getAttendanceTarget() }, unmarked: weekCloseOpen().length };
+}
+// Go to every class except the missed ones, up to the last of them. under: a miss left it below its target.
+function skipDayWalk(data, missed) {
+  const subjects = {}, all = { ...data.overall };
+  for (const id in data.subjects) subjects[id] = { attended: data.subjects[id].attended, held: data.subjects[id].held, missed: [], under: false };
+  const classes = data.days.flatMap(d => d.classes), last = classes.map(x => missed.has(x.key)).lastIndexOf(true);
+  let overallUnder = false;
+  classes.slice(0, last + 1).forEach(x => {
+    const s = subjects[x.id], gone = missed.has(x.key);
+    s.held++; all.held++;
+    if (!gone) { s.attended++; all.attended++; return; }
+    s.missed.push(x);
+    if (s.attended * 100 < data.subjects[x.id].target * s.held) s.under = true;
+    if (all.attended * 100 < all.target * all.held) overallUnder = true;
+  });
+  return { subjects, overallUnder };
+}
+const skipDayKeys = (data, off) => new Set(data.days.filter(d => off.has(d.dateStr)).flatMap(d => d.classes.map(x => x.key)));
+// What stops this day, with the days already crossed off. Empty: safe to miss.
+function skipDayCost(data, off, dateStr) {
+  const r = skipDayWalk(data, skipDayKeys(data, new Set([...off, dateStr])));
+  const ids = [...new Set((data.days.find(d => d.dateStr === dateStr) || { classes: [] }).classes.map(x => x.id))];
+  const out = ids.filter(id => !data.subjects[id].held || r.subjects[id].under).map(id => ({ id, why: data.subjects[id].held ? 'under' : 'unknown' }));
+  return r.overallUnder ? [...out, { id: 'overall', why: 'under' }] : out;
+}
+// The fewest classes, earliest first, that keep each subject (then the overall %) at its target after all.
+function skipDayMustGo(data, off) {
+  const missed = skipDayKeys(data, off), go = [], back = (x) => { missed.delete(x.key); go.push(x); };
+  const first = skipDayWalk(data, missed).subjects;
+  for (const id in first) if (data.subjects[id].held) for (const x of first[id].missed) { if (!skipDayWalk(data, missed).subjects[id].under) break; back(x); }
+  for (const x of data.days.flatMap(d => d.classes).filter(c => missed.has(c.key))) { if (!skipDayWalk(data, missed).overallUnder) break; back(x); }
+  return go.sort((a, b) => (a.key.slice(0, 10) + a.c.time).localeCompare(b.key.slice(0, 10) + b.c.time));
+}
+// Today's line: the next safe day after today, in words. '' = not sure, or anything went wrong: the usual words stay.
+function skipDayWords(list, overall, attOf) {
+  try {
+    const data = skipDayData(new Date(), list, overall, attOf), o = data.overall, ahead = data.days.filter(d => d.dateStr > data.today && d.classes.length);
+    if (!ahead.length || o.attended * 100 < o.target * o.held || Object.values(data.subjects).some(s => !s.held)) return '';
+    const d = ahead.find(x => !skipDayCost(data, new Set(), x.dateStr).length);
+    if (!d) return 'no safe day yet';
+    const far = d.date - new Date(`${data.today}T00:00:00`) > 6.5 * 86400000;
+    return `${DAY_SHORT[d.date.getDay()]}${far ? ` ${d.date.getDate()} ${MONTH_NAMES[d.date.getMonth()]}` : ''} is safe to miss`;
+  } catch (e) { console.warn('Skip a day:', e); return ''; }
+}
+// The words that open the calendar: Today's line on a phone, the Attendance panel's sentence on a laptop.
+const c2AttBtnHTML = (words) => OLD_QUICK_CHECK ? `<span>${words}</span>` : `<button type="button" class="c2-att-btn" onclick="openSkipDay()"><span>${words}</span> <small>See days</small></button>`;
+
 const c2WbDate = (date) => `${DAY_NAMES[date.getDay()]} ${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
 
 // The way back sheet for one subject: the next classes as dated rows, the %
@@ -13672,7 +13755,7 @@ function c2DayHTML({ dayClasses, attendanceData, dateStr, currentMin, activeClas
     return `
       <div class="c2-day" data-date="${dateStr}"${beaconAttrs}>
         ${on ? c2ClassCardHTML(on, currentMin) : c2OverCardHTML(all, dateStr, dayIdx, lookAhead)}
-        ${attLine ? `<p class="c2-att"><span>${attLine}</span></p>` : ''}
+        ${attLine ? `<p class="c2-att">${c2AttBtnHTML(attLine)}</p>` : ''}
         ${listHTML ? `<ol class="c2-rows" aria-label="${tomorrow ? 'Your classes tomorrow' : 'Your classes today'}">${listHTML}</ol>` : ''}
         ${open && on && unmarked >= 2 ? `<button type="button" class="c2-all rail-all" onclick="markEndedPresent('${dateStr}')">I was at all ${unmarked}, mark them present</button>` : ''}
         ${!phone && more > 0 ? `<button type="button" class="dash-more-link c2-more" onclick="setTTDay(${dayIdx}); navigateTo('timetable')">+${more} more class${more !== 1 ? 'es' : ''} →</button>` : ''}
@@ -14003,6 +14086,7 @@ function c2PaintSheet() {
     return;
   }
   if (c2SheetKey === 'week-close') { sheet.innerHTML = weekCloseSheetHTML(); return; }
+  if (c2SheetKey === 'skip-day') { SkipDay.paint(sheet); return; }
   if (c2SheetKey.startsWith('weeks:')) {
     const subj = c2WeeksSubject(c2SheetKey);
     if (!subj) { closeSheet(true); return; }
@@ -14034,7 +14118,7 @@ function c2PaintSheet() {
 
 window.openClassSheet = function(key, slot = c2SheetSlot) {
   const tid = c2TaskId(key);
-  if (key === 'week-close' ? false : key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
+  if (key === 'week-close' || key === 'skip-day' ? false : key === 'desk-pick' ? !deskConflictLineHTML() : tid ? !allTasks().some(a => a.id === tid) : String(key).startsWith('weeks:') ? !c2WeeksSubject(key) : String(key).startsWith('wayback:') ? !c2WayBackItem(key) : String(key).startsWith('review-field:') ? !c2FieldKey(key) : String(key).startsWith('review:') ? !c2ReviewKey(key) : !c2SheetDay()?.all.some(e => e.key === key)) return;
   const sheet = c2SheetEls();
   c2SheetKey = key;
   c2SheetSlot = slot;
@@ -14063,7 +14147,7 @@ window.closeSheet = function(quiet) {
   c2Inerted.splice(0).forEach(n => { n.inert = false; });
   if (sheet) sheet.setAttribute('aria-hidden', 'true');
   if (!sheet || !key || quiet === true) return;
-  const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : null)
+  const back = (String(key).startsWith('weeks:') ? document.querySelector('#page-subjects .hub-weeks-link') : key === 'skip-day' ? [...document.querySelectorAll('.c2-att-btn')].find(b => b.offsetParent) : null)
     || document.querySelector(`#page-timetable.active .tt-face[data-key="${CSS.escape(key)}"]${slot === null ? '' : `[data-slot="${slot}"]`}`) || document.querySelector(`#page-dashboard .c2-row[data-row="${CSS.escape(key)}"] ${c2TaskId(key) ? '.c2-tname' : '.c2-face'}`) || document.querySelector('#page-dashboard .c2-card .c2-side:not([inert]) [data-c2-open]');
   if (back) back.focus({ preventScroll: true });
 };
@@ -16935,7 +17019,12 @@ function renderDashboard() {
     return ` <span class="panel-count">${done} of ${dayClasses.length} marked</span>`;
   })();
   // One line, in words: the overall number and what it allows (every figure is already computed above).
-  const c2AttLine = (!hasAttendanceData || attendancePct === null || hideAttendancePanel) ? ''
+  const hasAttLine = hasAttendanceData && attendancePct !== null && !hideAttendancePanel;
+  const subjList = hasAttLine && !OLD_QUICK_CHECK ? getSubjectList() : null;
+  // The line and the focus below share one subject list and work out each subject once.
+  const subjAtt = new Map(), attOf = (sj) => { if (!subjAtt.has(sj)) subjAtt.set(sj, getSubjectAttendance(sj)); return subjAtt.get(sj); };
+  const skipWords = subjList ? skipDayWords(subjList, overallAtt, attOf) : '';   // the next safe day, or '' for the usual words
+  const c2AttLine = !hasAttLine ? '' : skipWords ? `<b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${skipWords}`
     : `Overall <b>${Math.floor(overallAtt.exactPct ?? overallAtt.pct)}%</b> · ${!dashGuidance.isSafe ? `below ${attTarget}%` : Number.isFinite(dashGuidance.safeSkips) && dashGuidance.safeSkips > 0 ? `can miss ${dashGuidance.safeSkips}` : Math.floor(Number(overallAtt.exactPct ?? overallAtt.pct)) > attTarget ? `above ${attTarget}%, none to spare` : 'right on the line'}`;
   const railHTML = onHoliday ? '' : night
     ? c2DayHTML({ dayClasses: tomorrowClasses, attendanceData, dateStr: tomorrowKey, currentMin: -1, activeClass: null, nextClass: tomorrowClasses[0] || null, lookAhead: null, dayIdx: tomorrowDate.getDay(), attLine: c2AttLine, tomorrow: true })
@@ -17094,7 +17183,7 @@ function renderDashboard() {
   // The next-step line now only carries the attendance warning for one
   // subject: classes mark on the rail and late tasks sort out in their row.
   const focusOut = {};
-  const focusHTML = isEmptyDesk ? '' : todayFocusHTML({ dayClasses, attendanceData, dateStr, currentMin, dayIdx, urgentTasks: [], skipUnmarked: true, out: focusOut });
+  const focusHTML = isEmptyDesk ? '' : todayFocusHTML({ dayClasses, attendanceData, dateStr, currentMin, dayIdx, urgentTasks: [], skipUnmarked: true, out: focusOut, list: subjList, attOf });
 
   // One banner at a time, by fixed priority. Attendance says itself once: when
   // the risk banner shows, the line under the title moves on to the next thing.
@@ -17298,7 +17387,7 @@ function renderDashboard() {
               <span class="att-gauge-label" style="left:${attTarget}%" aria-hidden="true">${attTarget}% line</span>
             </div>
             ${attendancePct !== null ? `
-              <div class="att-stat-message" style="margin-top:8px">${attSentence}</div>
+              <div class="att-stat-message" style="margin-top:8px">${hasAttLine ? c2AttBtnHTML(skipWords ? skipWords[0].toUpperCase() + skipWords.slice(1) : attSentence) : attSentence}</div>
               ${attStaleNote ? `<div class="att-stale-note">${attStaleNote}</div>` : ''}
             ` : `<div class="att-stat-message" style="margin-top:8px">${onHoliday ? 'Paused during holiday mode. Start marking when classes are back.' : dashGuidance.message}</div>`}
           </div>`}
@@ -24853,6 +24942,22 @@ function loadClarityAssistant() {
   return _assistantLoad;
 }
 
+// The calendar behind Today's line (skip-day.js), in the shared sheet. If it can't load or draw, Quick check opens instead.
+let SkipDay = null;
+function skipDayDeps() {
+  return { DAY_NAMES, DAY_SHORT, MONTH_NAMES, allTasks, closeSheet, escAttr_cd, escHtml_cd, formatDisplayTime, icons, loadClarityAssistant,
+    showBaselineModal: (...a) => window.showBaselineModal(...a), skipDayCost, skipDayData, skipDayKeys, skipDayMustGo, skipDayWalk };
+}
+window.openSkipDay = async function() {
+  if (OLD_QUICK_CHECK || !hasAnyTimetable()) { openAssistant(); return; }
+  try {
+    SkipDay = SkipDay || (await import('./skip-day.js')).createSkipDay(skipDayDeps());
+    SkipDay.reset();
+    openClassSheet('skip-day');
+    trackUsage('skip_day_opened');
+  } catch (e) { console.warn('Skip a day:', e); if (c2SheetKey) closeSheet(true); openAssistant(); }
+};
+
 // Shown in place of an answer when desk-assistant.js can't be fetched
 // (first use while offline before the service worker cached it).
 const ASSISTANT_LOAD_ERROR = 'Quick check could not load. Check your connection and try again.';
@@ -24946,6 +25051,7 @@ function sendAssistantMessage(presetText) {
   const input = document.getElementById('cd-input');
   const q = (presetText || (input ? input.value : '')).trim();
   if (!q) return;
+  if (c2SheetKey === 'skip-day' && SkipDay) { SkipDay.ask(q); return; }
   if (input) input.value = '';
 
   // Buttons in a Today-box answer ask follow-ups here, so show the panel.
@@ -25018,7 +25124,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key === '/') {
     e.preventDefault();
-    toggleAssistant();
+    if (OLD_QUICK_CHECK || _assistantOpen) toggleAssistant(); else if (c2SheetKey === 'skip-day') closeSheet(); else openSkipDay();
   }
   if (e.key === 'Escape' && _assistantOpen) {
     closeAssistant();
@@ -25765,6 +25871,7 @@ function setupFABDrag() {
     const theme = document.getElementById('theme-toggle-btn');
     const sync = document.getElementById('sync-status-btn');
     const avatar = document.getElementById('topbar-avatar');
+    if (OLD_QUICK_CHECK) document.querySelectorAll('#assistant-toggle-btn, #c2-ask-compact').forEach(b => b.classList.remove('hidden'));
     if (phone) {
       if (ask) titleSlot.appendChild(ask);
       if (sync) sheetSlot.appendChild(sync);

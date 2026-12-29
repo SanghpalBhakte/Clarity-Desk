@@ -12,7 +12,7 @@ let slowUntil = 0;
 // URLs are spelled exactly as index.html requests them (with ?v=N, or the
 // jsDelivr copy pinned to the deployed commit), so the install step and the
 // page share one download. scripts/ship.mjs bumps ?v=N and sets the commit.
-// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen), tab-answer.js (messages in the open tab), app-update.js (a new version replacing this one), app-back.js (Back closes what is open) and dev-notes.js are precached so Ask Desk, the photo
+// desk-assistant.js, scanners.js, timetable-ocr.js, whatsapp-import.js (with its parser deadline-import.js), syllabus-ui.js, vault-ui.js, welcome-tour.js, start-link.js (the reel start screen), tab-answer.js (messages in the open tab), app-update.js (a new version replacing this one), app-back.js (Back closes what is open), skip-day.js (which days can be missed) and dev-notes.js are precached so Ask Desk, the photo
 // scans and the first-run tour work offline even though app.js imports them lazily. deadline-import-worker.js (long chats only; the
 // main thread is the fallback) and vendor/jszip.min.js (.zip exports) are cached on first use instead.
 const PRECACHE_ASSETS = [
@@ -35,6 +35,7 @@ const PRECACHE_ASSETS = [
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/tab-answer.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/app-update.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/app-back.js',
+  'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/skip-day.js',
   'https://cdn.jsdelivr.net/gh/SanghpalBhakte/Clarity-Desk@bc4d62d08831535a90ee3aa2894f84f615a2ba84/dev-notes.js',
   './manifest.json',
   'favicon.ico?v=375',
@@ -69,6 +70,7 @@ const FILE_IDS = {
   'tab-answer.js': '3f5e6a258360',
   'app-update.js': 'd381b7e8d94c',
   'app-back.js': '7210bd399279',
+  'skip-day.js': '21c6b34d40bd',
   'dev-notes.js': '0e204f8e9aca'
 };
 const FILES_NOTE = './app-files.json';

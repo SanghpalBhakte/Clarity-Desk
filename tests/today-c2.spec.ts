@@ -77,9 +77,9 @@ test.describe('rows', () => {
 
   test('the attendance line says it once, in words, when there are counts', async ({ page }) => {
     const today = await open(page, '2026-09-24T12:40:00', { cos_attendance_baseline: BASE });
-    await expect(today.locator('.c2-att')).toContainText(/Overall\s+\d+%/);
+    await expect(today.locator('.c2-att')).toContainText(/^Overall\s+\d+%|^\d+% · /);
     // innerText is what is drawn: a flex parent used to swallow the space before the bold figure ("Overall84%").
-    expect(await today.locator('.c2-att').evaluate((e) => (e as HTMLElement).innerText)).toMatch(/Overall \d+%/);
+    expect(await today.locator('.c2-att').evaluate((e) => (e as HTMLElement).innerText)).toMatch(/^(Overall )?\d+% · \S/);
   });
 
   // 19 of 26 overall. The one-subject tip is put away with "Not now", so the overall line speaks.

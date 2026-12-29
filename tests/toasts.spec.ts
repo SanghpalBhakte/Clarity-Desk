@@ -717,7 +717,7 @@ test.describe('celebrations during class', () => {
   });
 
   test('Today stays clear until Present, then the countdown and reply both show', async ({ page }) => {
-    for (const selector of ['#c2-lt-title', '.c2-smart', '#assistant-toggle-btn', '.c2-now [data-c2-mark]', '.c2-now [aria-label^="More choices"]']) {
+    for (const selector of ['#c2-lt-title', '.c2-smart', '.c2-att-btn', '.c2-now [data-c2-mark]', '.c2-now [aria-label^="More choices"]']) {
       const target = page.locator(selector).first();
       await expect(target).toBeVisible();
       expect(await target.evaluate(el => {
